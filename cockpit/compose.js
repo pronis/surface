@@ -26,6 +26,7 @@ let thinking = null; // { id, row }: the reasoning being written, open until the
 export function talkReplyOpened(id) {
   openReply = msgNodes.get(id) || null;
   openId = id;
+  spokenFrom = null; // a new reply is what gets read next
 }
 
 export function saidSoFar(id) {
@@ -52,12 +53,16 @@ function answerActions(bubble, text, box) {
     copied.textContent = "Copied";
     setTimeout(() => { copied.textContent = "Copy"; }, 1500);
   };
-  const speak = node("button", "msg-action", "Speak");
+  const speak = node("button", "msg-action msg-speak", "Speak");
   speak.type = "button";
-  speak.title = "Read this answer aloud; whatever is being said stops";
   speak.onclick = () => {
     if (el.composeVoice?.disabled) speak.textContent = "This box does not speak";
-    else if (link.isOpen()) link.send({ type: "voice.say", text });
+    else if (!link.isOpen()) return;
+    else if (speak.dataset.speaking) link.send({ type: "voice.hush" });
+    else {
+      spokenFrom = speak;
+      link.send({ type: "voice.say", text });
+    }
   };
   row.append(copied, speak);
   if (box === el.transcript) {
@@ -69,6 +74,30 @@ function answerActions(bubble, text, box) {
     row.append(again);
   }
   bubble.after(row);
+  showSpeaking();
+}
+
+/* While the box talks, the Speak of the answer being said reads Stop: the one pressed (kept across
+   the hush that voice.say starts with), else the last answer, which is what a spoken reply reads. */
+let speaking = false;
+let spokenFrom = null;
+
+export function setSpeaking(on) {
+  speaking = !!on;
+  showSpeaking();
+}
+
+function showSpeaking() {
+  const all = [...el.transcript.querySelectorAll(".msg-speak")];
+  const live = speaking ? (spokenFrom?.isConnected ? spokenFrom : all.at(-1)) : null;
+  for (const button of new Set([...all, spokenFrom].filter(Boolean))) {
+    if (button.textContent === "This box does not speak") continue;
+    button.textContent = button === live ? "Stop" : "Speak";
+    button.title = button === live ? "Stop talking"
+      : "Read this answer aloud; whatever is being said stops";
+    if (button === live) button.dataset.speaking = "1";
+    else delete button.dataset.speaking;
+  }
 }
 
 function regenerate() {

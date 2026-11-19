@@ -175,7 +175,6 @@ let grouped = stored(MAIL_GROUP_KEY) === "1";
 const folded = new Set((() => { try { return JSON.parse(stored(MAIL_FOLD_KEY)) || []; } catch { return []; } })());
 let trackId = "morning";
 let at = 0; // the playing track's place in TRACKS[trackId]
-let speaking = false; // the box is talking: the music button is a stop square
 const track = () => TRACKS[trackId][at];
 const srcs = () => TRACKS[trackId].map((t) => t.src);
 // null until the first play; false once the context refused to run, and the
@@ -374,17 +373,8 @@ function showTrack() {
   $("dawn").classList.toggle("playing", playing);
   const head = $("head-music");
   head.classList.toggle("playing", playing);
-  head.classList.toggle("speaking", speaking);
-  head.title = speaking ? "Stop talking" : `${playing ? "Pause" : "Play"} the music: ${t.title}`;
-  head.setAttribute("aria-label",
-    speaking ? "Stop talking" : playing ? "Pause the music" : "Play the music");
-}
-
-/* The box is talking (voice.speaking, or a snapshot taken mid-reply): the
-   music button turns into the stop square, the same one the orb shows. */
-export function setSpeaking(on) {
-  speaking = !!on;
-  showTrack();
+  head.title = `${playing ? "Pause" : "Play"} the music: ${t.title}`;
+  head.setAttribute("aria-label", playing ? "Pause the music" : "Play the music");
 }
 
 async function play(fadeSeconds = 1.2) {
@@ -1589,7 +1579,7 @@ export function initMorning(sendFn) {
     follow(document.body.dataset.mode);
   };
   $("head-music").onclick = () =>
-    (speaking ? send({ type: "voice.hush" }) : playing ? pause() : play());
+    (playing ? pause() : play());
   for (const id of ["direction-model", "reflection-model"]) {
     mountModelSelect($(id), "morning", {
       shared: "box", onopen: () => send({ type: "models.shared" }),

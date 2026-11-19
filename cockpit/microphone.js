@@ -1,8 +1,7 @@
 /* The microphone: Talk instead of type, the F10 key and the voice events. */
 
 import { createMicrophone } from "./avatar/mic.js";
-import { setSpeaking } from "./morning.js";
-import { fitInput } from "./compose.js";
+import { fitInput, setSpeaking } from "./compose.js";
 import { el } from "./model.js";
 import { showSaid } from "./dock.js";
 import { link } from "./wire.js";

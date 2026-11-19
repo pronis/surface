@@ -135,11 +135,10 @@ try {
          label says what it is waiting on; a click while armed cancels. -->
     <!-- The music, on every page: play/pause in this row, the track and its
          volume on a line under it. The window plays it (window/music.py), so
-         it outlives the page. While the box talks it is a stop square instead,
-         as the orb's button is (morning.js showTrack). -->
+         it outlives the page. Stopping the box's voice is the answer's own
+         Speak button (compose.js showSpeaking), not this one. -->
     <button type="button" id="head-music" class="head-btn music" title="Play the music" aria-label="Play the music">
       <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" fill="currentColor">
-        <rect class="glyph-stop" x="3.5" y="3.5" width="9" height="9" rx="1"/>
         <path class="glyph-play" d="M5 3.2v9.6l7.6-4.8z"/>
         <path class="glyph-pause" d="M4.5 3h2.4v10H4.5zM9.1 3h2.4v10H9.1z"/>
       </svg>

@@ -51,6 +51,7 @@ export const el = { strip: $("strip"), setup: $("setup"), stream: $("stream"), s
 export const model = {
   state: { avatar: { mode: "idle" }, impaired: {}, activity: {} },
   viewing: null,         // the talk on screen when it is not the live one (talk.js)
+  liveTalk: null,        // the live talk's id, from the last talk.list (talk.js)
   runs: new Map(),       // runId -> ledger row
   approvals: new Map(),  // approvalId -> request payload
   answering: new Set(),  // approvalIds answered here and not yet resolved: their buttons stay dead

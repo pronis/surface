@@ -4291,22 +4291,6 @@ def main() -> int:
             return fail(f"a second relayed voice.toggle did not stop it: {hot_off}")
         cdp.evaluate(CLEAR_COMPOSE)
 
-        # While the box talks the header's music button is the orb's stop
-        # square, and a click on it cuts the voice instead of touching the music.
-        music_state = ("(() => { const b = document.getElementById('head-music');"
-                       " return {speaking: b.classList.contains('speaking'), label: b.title}; })()")
-        relay("/selftest/speaking-on")
-        talking = until(lambda: cdp.evaluate(music_state), lambda s: s["speaking"], 5)
-        if not talking or talking["label"] != "Stop talking":
-            return fail(f"voice.speaking did not turn the music button into stop: {talking}")
-        cdp.evaluate("document.getElementById('head-music').click()")
-        if not until(lambda: list(page_frames[-1]), lambda f: "voice.hush" in f, 5):
-            return fail(f"the stop button sent no voice.hush: {page_frames[-1][-5:]}")
-        relay("/selftest/speaking-off")
-        quiet = until(lambda: cdp.evaluate(music_state), lambda s: not s["speaking"], 5)
-        if not quiet or not re.match(r"(Play|Pause) the music", quiet["label"]):
-            return fail(f"the music button did not come back after the voice: {quiet}")
-
         # The deck's genre menu picks the playlist on any page, and Auto gives it back.
         pick_genre = ("(v => { const s = document.getElementById('deck-genre'); s.value = v;"
                       " s.dispatchEvent(new Event('change'));"
@@ -8130,13 +8114,33 @@ def main() -> int:
             sent = until(lambda: regen_frames[known:], bool, 5)
             if sent != [{"type": "voice.say", "text": "first answer"}]:
                 return fail(f"Speak did not ask the box to read that answer: {sent}")
+            # While the box reads it, that answer's Speak is the stop and the music button stays
+            # music; the hush voice.say starts with does not move the stop to the last answer.
+            speaks = ("(() => ({speak: [...document.querySelectorAll('#transcript .msg-speak')]"
+                      ".map((b) => b.textContent), music: document.getElementById('head-music').title}))()")
+            def speaking_frame(on):
+                return json.dumps({"type": "CUSTOM", "name": "voice.speaking",
+                                   "value": {"on": on}}).encode()
+            for on in (False, True):
+                send_frame(PAGE_SOCKET[0], speaking_frame(on), mask=False)
+            shown = until(lambda: cdp.evaluate(speaks), lambda s: s["speak"] == ["Stop", "Speak"], 5)
+            if shown["speak"] != ["Stop", "Speak"] or not re.match(r"(Play|Pause) the music", shown["music"]):
+                return fail(f"the read answer's Speak did not become its stop, or the music button changed: {shown}")
+            hushes = page_frames[-1].count("voice.hush")
+            cdp.evaluate("document.querySelector('#transcript .msg-speak').click()")
+            if until(lambda: page_frames[-1].count("voice.hush"), lambda n: n > hushes, 5) <= hushes:
+                return fail(f"the answer's Stop sent no voice.hush: {page_frames[-1][-5:]}")
+            send_frame(PAGE_SOCKET[0], speaking_frame(False), mask=False)
+            shown = until(lambda: cdp.evaluate(speaks), lambda s: s["speak"] == ["Speak", "Speak"], 5)
+            if shown["speak"] != ["Speak", "Speak"]:
+                return fail(f"the answer's Stop did not go back to Speak after the voice: {shown}")
             known = len(regen_frames)
             cdp.evaluate("document.querySelector('#transcript .msg-regen').click()")
             sent = until(lambda: regen_frames[known:], bool, 5)
             said = [(m["role"], m["content"]) for m in (sent or [{}])[-1].get("messages") or []]
             if said != [("user", "first question"), ("assistant", "first answer"), ("user", "second question")]:
                 return fail(f"Regenerate did not ask the last question again with its context: {said}")
-            print("ok regen     Copy and Speak under each answer, Regenerate under the last asks it again", flush=True)
+            print("ok regen     Copy and Speak under each answer (Stop while it is read), Regenerate under the last asks it again", flush=True)
         failed = regenerate_leg()
         if failed is not None:
             return failed
@@ -10517,6 +10521,42 @@ def main() -> int:
         if until(cards, lambda c: not c["bodies"], 5)["bodies"]:
             return fail(f"a page with the Activity panel kept the floated notice cards: {cards()}")
         notice_line += "; a loud notice floats a card on research only, gone on click"
+
+        # An answer landing while its talk is on screen is read as written: no card, its row
+        # seen, and the gateway told (notification.open), so the orb's line lets it go too.
+        # The gate's only Talk page also lists Activity, so the panel is hidden for this.
+        cdp.evaluate("document.querySelector('#modes button[data-mode=\"cockpit\"]').click()")
+        until(lambda: cdp.evaluate(MODE_STATE), lambda st: st.get("mode") == "cockpit", 5)
+        cdp.evaluate("document.querySelector('[data-surface=\"activity\"]').hidden = true")
+        answered_at = time.time()
+        opens_before = len(notice_opens)
+
+        def answer_frame(at, talk, body):
+            return json.dumps({
+                "type": "CUSTOM", "name": "notification", "timestamp": at,
+                "value": {"app": "HAI OS", "summary": f"asked for {body}", "body": body,
+                          "importance": 1, "open": {"surface": "talk", "talk": talk}}}).encode()
+        send_frame(PAGE_SOCKET[0], json.dumps(
+            {"type": "CUSTOM", "name": "talk.list", "value": TALK_LIST}).encode(), mask=False)
+        send_frame(PAGE_SOCKET[0], answer_frame(answered_at, TALK_LIST["current"], "an answer"),
+                   mask=False)
+        # An @jarvis answer written into another talk is not on screen: it still floats.
+        send_frame(PAGE_SOCKET[0], answer_frame(answered_at + 1, "bbbbbbbbbbbb", "elsewhere"),
+                   mask=False)
+        watched = until(cards, lambda c: c["bodies"] == ["elsewhere"], 5)
+        answer_row = cdp.evaluate("[...document.querySelectorAll('#stream .kind-notice')]"
+                                  ".filter(r => r.textContent.includes('an answer'))"
+                                  ".map(r => r.classList.contains('seen'))")
+        told = until(lambda: notice_opens[opens_before:], bool, 5)
+        cdp.evaluate("document.querySelector('[data-surface=\"activity\"]').hidden = false")
+        if watched["bodies"] != ["elsewhere"] or answer_row != [True]:
+            return fail(f"an answer to the talk on screen floated a card or stayed unread: "
+                        f"{watched} {answer_row}")
+        if [m.get("key") for m in told or []] != [answered_at]:
+            return fail(f"the read answer was not told to the gateway: {told}")
+        cdp.evaluate("document.querySelector('#modes button[data-mode=\"coding\"]').click()")
+        until(cards, lambda c: not c["bodies"], 5)
+        notice_line += "; an answer to the talk on screen is read, with no card"
 
         # The closing shot is the evidence for the line printed beside it, so it
         # is taken back in cockpit and only once the page is whole again: those

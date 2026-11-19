@@ -88,6 +88,7 @@ export function talkList(value) {
   if (value?.view) view(value.view.id, value.view.messages);
   else if (leaving && value?.current === model.viewing) viewClosed();
   shown = value;
+  if (value?.current) model.liveTalk = value.current;
   drawList();
   goLive();
 }

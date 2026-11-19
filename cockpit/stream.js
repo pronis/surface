@@ -330,6 +330,14 @@ function streamShown() {
   return !!panel && !panel.hidden;
 }
 
+/* The talk `id` on screen: the live one, shown (`model.viewing` is another one being read). An
+   @jarvis answer names its own talk, which is not this one unless it is live. */
+function talkWatched(id) {
+  const panel = el.transcript.closest("[data-surface]");
+  return document.visibilityState === "visible" && !!panel && !panel.hidden && !model.viewing
+    && id === model.liveTalk;
+}
+
 function toastNotice(row, value) {
   if (!toasts || document.hidden || streamShown()) return;
   for (const old of toasts.children) if (old._row === row || old._same === row._line) old.remove();
@@ -434,6 +442,11 @@ export function notificationRead(value, ev) {
     _at: ev.timestamp ? ev.timestamp * 1000 : Date.now(), _line: `${value.app || "hai"}: ${said}`,
     _quiet: !!value.quiet });
   fromTerminal(row, value.terminal, ev.timestamp);
+  // An answer that lands while its talk is on screen was read as it was written: no toast, no line.
+  if (value.open?.talk && !ev.replay && talkWatched(value.open.talk)) {
+    row.classList.add("seen");
+    sendQuiet({ type: "notification.open", key: ev.timestamp });
+  }
   showTopNotice(!value.quiet && !row.classList.contains("seen"));
   /* Claude Code holding a peer session's message: a question with no hook
      behind it (terminal.HELD_TITLE), so the card is ours, keyed on the

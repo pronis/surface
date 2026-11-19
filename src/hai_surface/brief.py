@@ -790,12 +790,12 @@ def read(token: str, part: str, force: bool = False, now: datetime | None = None
     with _lock:
         hit = None if force else (cached(date).get(part) or {}).get("text")
         if hit:
-            return {**out, "text": hit, "cached": True}
+            return {**out, "text": _agreed(date, part, hit), "cached": True}
     # One generation at a time: a second ask for the same part waits, then hits the cache.
     with _lock, _generating(part):
         hit = None if force else (cached(date).get(part) or {}).get("text")
         if hit:
-            return {**out, "text": hit, "cached": True}
+            return {**out, "text": _agreed(date, part, hit), "cached": True}
         # The cache is this box's alone; the note syncs, so the other box's text is kept.
         # Chats are never in the note, so no note is read for them either.
         hit = None if force or part in CHAT_PARTS else _from_note(part, date)
@@ -847,7 +847,7 @@ def past(part: str, now: datetime) -> dict:
         raise ValueError(f"brief part must be one of {PARTS}")
     date = f"{now:%Y-%m-%d}"
     try:
-        text = (cached(date).get(part) or {}).get("text")
+        text = _from_note(part, date) or (cached(date).get(part) or {}).get("text")
     except (OSError, ValueError) as exc:
         return {"part": part, "date": date,
                 "error": f"the kept brief cannot be read ({type(exc).__name__})"}
@@ -868,6 +868,20 @@ def _from_note(part: str, date: str) -> str | None:
         logger.warning("the %s note was not read: %s", part, exc)
         return None
     return sections.get(day.REFLECTION if part == "dusk" else day.MORNING) or None
+
+
+def _agreed(date: str, part: str, hit: str) -> str:
+    """The day's text as the note holds it, when that differs from this box's cache.
+    Each box keeps its own cache but the note is shared (Obsidian Sync): the box that
+    wrote the note last set the day's text, and the page showed the other box's own,
+    so 2026-11-18 had two morning texts. The note is taken into the cache."""
+    if part in CHAT_PARTS:
+        return hit
+    note = _from_note(part, date)
+    if note and " ".join(note.split()) != " ".join(hit.split()):
+        _store(date, part, note)
+        return note
+    return hit
 
 
 def _to_note(part: str, text: str, now: datetime) -> str | None:

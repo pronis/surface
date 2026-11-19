@@ -558,6 +558,22 @@ def test_the_final_call_knows_the_day_and_whether_it_is_a_weekend(box, desk, mon
     assert "Friday 9 October 2026" in call["system"] and "weekend" in call["system"]
 
 
+def test_the_note_written_by_the_other_box_wins_over_this_boxs_cache(box, tmp_path, monkeypatch):
+    # Both boxes wrote a morning; the shared note kept the later one, and the page showed
+    # this box's own: two morning texts for 2026-11-18.
+    folder = tmp_path / "Daily Journal"
+    folder.mkdir()
+    brief._store(f"{NOW:%Y-%m-%d}", "dawn", "Mine.")
+    brief._store(f"{NOW:%Y-%m-%d}", "dusk", "My evening.")
+    (folder / f"{NOW:%Y-%m-%d}.md").write_text(day.compose(
+        "", "", {day.MORNING: "Their morning.\nSecond line.", day.REFLECTION: "Their evening."}))
+    monkeypatch.setattr(brief, "chat", lambda *a: pytest.fail("no model for a kept part"))
+    assert brief.read("tok", "dawn", now=NOW)["text"] == "Their morning.\nSecond line."
+    assert brief.cached(f"{NOW:%Y-%m-%d}")["dawn"]["text"] == "Their morning.\nSecond line."
+    assert brief.past("dusk", day.noon(NOW.date()))["text"] == "Their evening."
+    assert brief.past("dawn", day.noon(NOW.date()))["text"] == "Their morning.\nSecond line."
+
+
 def test_a_past_day_reads_its_kept_text_and_never_asks_the_model(box, monkeypatch):
     past = day.noon(datetime(2026, 10, 6).date())
     brief._put("2026-10-06", "dusk", {"text": "It moved.", "at": "2026-10-06T22:00:00+00:00"})

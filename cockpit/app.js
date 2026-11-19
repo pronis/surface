@@ -51,7 +51,7 @@ import { memoryOpened, libraryIndexRead, libraryFile, librarySaved, libraryAsked
 import { renderTailnet } from "./tailnet.js";
 import { initSharing, remoteStatus, sharingState } from "./sharing.js";
 import { renderApprovals, approvalRequested, approvalResolved, heldAnswered, approvalFailed } from "./approvals.js";
-import { rows, pushRow, setPreview, amend, notificationSeen, notificationRead } from "./stream.js";
+import { pushRow, amend, notificationSeen, notificationRead } from "./stream.js";
 import { renderSenses, senseMessage } from "./senses.js";
 import { loadCatalog, a2uiNode, renderPanels, renderPage, a2uiPanel, a2uiPage } from "./a2ui.js";
 import { voiceToggle, voicePartial, voiceTranscript, voiceSpeaking, voiceListening } from "./microphone.js";
@@ -162,19 +162,9 @@ window.setCompact = (on, tokens) => link.send({ type: "compact.set", on, tokens 
 // installs it; the `setup.read` answer opens the companions tab (setup.js).
 window.installCompanion = (id) => link.send({ type: "setup.companions", ids: [id], add: true });
 
-// The reply being written: a tool call cuts its narration from its Activity row too.
-let replyRow = null;
+/* A chat turn's run (translate.py mints its id from the reply's chatcmpl-) draws no
+   Activity row: the answer's notice is its one row (gateway `_announce_reply`). */
 const isChat = (runId) => String(runId).startsWith("chatcmpl-");
-/* A chat turn's run (translate.py mints its id from the reply's chatcmpl-) is
-   the conversation to the owner: its row opens Talk, not the run ledger, which
-   the first page holding it (setup) would show. */
-function chatRun(li, runId) {
-  if (!isChat(runId)) return li;
-  li._open = { surface: "talk" };
-  li.title = "Double-click to open the chat";
-  li.classList.add("to-terminal");
-  return li;
-}
 
 function handle(ev) {
   switch (ev.type) {
@@ -245,14 +235,7 @@ function handle(ev) {
       });
       renderLedger();
       endDoing("run:" + ev.runId);
-      // A chat turn's reply row is drawn live by TEXT_MESSAGE_*; the feed replays only runs,
-      // so a page opened later draws it from the answer the finish carries (translate.py).
-      if (isChat(ev.runId)) {
-        if (!rows.has(ev.runId) && result.text) {
-          chatRun(pushRow("say", ev.talk || "Talk", result.text, ev.timestamp, ev.runId), ev.runId)._msg = ev.runId;
-        }
-        break;
-      }
+      if (isChat(ev.runId)) break;
       pushRow("run", ev.runId, ["finished", row.status, row.duration && row.duration + "s",
         row.tokens && row.tokens + " tok", row.cost != null && "$" + row.cost]
         .filter(Boolean).join(" · "), ev.timestamp);
@@ -275,11 +258,7 @@ function handle(ev) {
       pushRow("tool", ev.toolCallName, "", ev.timestamp, ev.toolCallId);
       // A replayed tool is in the MESSAGES_SNAPSHOT that precedes it already.
       // The dock showed the narration as it streamed; nothing else replaces it until the answer.
-      if (!ev.replay && toolCallStarted(ev.toolCallId, ev.toolCallName)) {
-        showSaid("");
-        const said = rows.get(replyRow);
-        if (said) setPreview(said, "");
-      }
+      if (!ev.replay && toolCallStarted(ev.toolCallId, ev.toolCallName)) showSaid("");
       break;
     case "TOOL_CALL_ARGS":
       amend(ev.toolCallId, ev.delta);
@@ -291,16 +270,12 @@ function handle(ev) {
       if (!ev.replay) toolCallDone(ev.toolCallId, ev.content);
       break;
     case "TEXT_MESSAGE_START":
-      // A reply is named by its talk (gateway.ingest_chat_chunk); the owner's own line is "you".
-      pushRow("say", ev.role === "user" ? "you" : ev.talk || ev.role || "assistant", "", ev.timestamp,
-        ev.messageId)._msg = ev.messageId;
-      if (ev.role !== "user") replyRow = ev.messageId;
+      // No Activity row for either side: the owner knows what he sent, and the answer's
+      // notice is its row (gateway `_announce_reply`).
       addBubble(ev.messageId, ev.role || "assistant", "");
       if (ev.role !== "user") talkReplyOpened(ev.messageId);
       break;
     case "TEXT_MESSAGE_CONTENT": {
-      const li = rows.get(ev.messageId);
-      if (li) setPreview(li, li._full + (ev.delta || ""));
       appendBubble(ev.messageId, ev.delta || "");
       showSaid(msgNodes.get(ev.messageId)?.textContent);
       break;

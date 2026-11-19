@@ -10145,25 +10145,30 @@ def main() -> int:
         if replayed is not True:
             return fail(f"a terminal's notice seen before a reload came back lit: {replayed}")
         # A double-click on a row leads to the page that holds what it is about:
-        # a finished research run to that page in the research panel, a reply to
-        # the chat, and so does a chat turn's run row, never the ledger (whose first
-        # page was setup, 2026-11-12). Each starts from a page that does not carry its panel.
+        # a finished research run to that page in the research panel, an answer's
+        # notice to the chat (gateway `_announce_reply`). Each starts from a page
+        # that does not carry its panel.
         for surface, frames in (
             ("research", [{"type": "CUSTOM", "name": "notification", "timestamp": time.time(),
                            "value": {"app": "HAI OS", "summary": "Research finished",
                                      "body": "Why the sky is blue (2 sources).", "importance": 1,
                                      "open": {"surface": "research", "slug": "sky"}}}]),
-            ("talk", [{"type": "TEXT_MESSAGE_START", "messageId": "m-dbl", "role": "assistant",
+            # The turn itself draws nothing (2026-11-19, the owner: "I sent it, I know"):
+            # neither side's message nor its run, only the answer's notice after it.
+            ("talk", [{"type": "TEXT_MESSAGE_START", "messageId": "m-you", "role": "user",
                        "timestamp": time.time()},
-                      {"type": "TEXT_MESSAGE_CONTENT", "messageId": "m-dbl", "delta": "hello"}]),
-            # A chat turn's start and finish draw no run row; a finish replayed onto a page
-            # that never saw the reply draws the reply from the answer it carries.
-            ("talk", [{"type": "RUN_STARTED", "threadId": "t-dbl", "runId": "chatcmpl-dbl",
+                      {"type": "TEXT_MESSAGE_CONTENT", "messageId": "m-you", "delta": "any mail?"},
+                      {"type": "RUN_STARTED", "threadId": "t-dbl", "runId": "chatcmpl-dbl",
                        "timestamp": time.time()},
+                      {"type": "TEXT_MESSAGE_START", "messageId": "m-dbl", "role": "assistant",
+                       "timestamp": time.time()},
+                      {"type": "TEXT_MESSAGE_CONTENT", "messageId": "m-dbl", "delta": "hello"},
                       {"type": "RUN_FINISHED", "threadId": "t-dbl", "runId": "chatcmpl-dbl",
-                       "result": {"status": "done", "text": "the replayed answer"},
-                       "talk": "any mail?",
-                       "timestamp": time.time(), "replay": True}]),
+                       "result": {"status": "done", "text": "hello"}, "talk": "any mail?",
+                       "timestamp": time.time()},
+                      {"type": "CUSTOM", "name": "notification", "timestamp": time.time(),
+                       "value": {"app": "HAI OS", "summary": "any mail?", "body": "hello",
+                                 "importance": 1, "open": {"surface": "talk", "talk": "t-dbl"}}}]),
         ):
             away = cdp.evaluate(f"""(() => {{
               const p = window.HaiLayout.pages.find(
@@ -10173,18 +10178,17 @@ def main() -> int:
             for frame in frames:
                 send_frame(PAGE_SOCKET[0], json.dumps(frame).encode(), mask=False)
             row = ('#stream .kind-notice[title="Double-click to open it"]' if surface == "research"
-                   else '#stream .kind-say[title="Double-click to open the chat"]'
-                   if frames[0]["type"] == "RUN_STARTED" else '#stream .kind-say')
+                   else '#stream .kind-notice[data-notice="talk"]')
             until(lambda row=row: cdp.evaluate(f"!!document.querySelector({json.dumps(row)})"),
                   bool, 5)
-            if frames[0]["type"] == "RUN_STARTED":
-                drawn = cdp.evaluate(f"""({{runs: [...document.querySelectorAll('#stream .kind-run .label')]
-                  .some(l => l.textContent === 'chatcmpl-dbl'),
+            if surface == "talk":
+                drawn = cdp.evaluate(f"""({{turn: [...document.querySelectorAll('#stream .row')]
+                  .filter(r => r.dataset.kind === 'say' || [...r.querySelectorAll('.label')]
+                    .some(l => l.textContent === 'chatcmpl-dbl')).length,
                   said: document.querySelector({json.dumps(row)}).textContent,
-                  label: document.querySelector({json.dumps(row)} + ' .label').textContent}})""")
-                if drawn["runs"] or "the replayed answer" not in drawn["said"] \
-                        or drawn["label"] != "any mail?":
-                    return fail(f"a chat turn's rows were not its answer alone: {drawn}")
+                  mark: document.querySelector({json.dumps(row)} + ' .tag').textContent}})""")
+                if drawn["turn"] or "any mail? — hello" not in drawn["said"] or drawn["mark"] != "\u275d":
+                    return fail(f"a chat turn's rows were not its answer's notice alone: {drawn}")
             landed = cdp.evaluate(dblclick_row(row))
             holds = cdp.evaluate(f"""window.HaiLayout.pages.filter(p => p.items.some(
               it => it.surface === {json.dumps(surface)})).map(p => p.id)""")

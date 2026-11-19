@@ -3,7 +3,6 @@
 import { $, clip, clock, el, MAX_ROWS, model, node, ROW_CAP, svg, text } from "./model.js";
 import { link, sendQuiet } from "./wire.js";
 import { HELD_NOTICE, renderApprovals } from "./approvals.js";
-import { msgNodes } from "./compose.js";
 import { showTopNotice } from "./dock.js";
 
 // -- the activity stream ----------------------------------------------------
@@ -33,7 +32,7 @@ function ahead(a, b) {
    Its colour is the kind's, and a notice's is its importance (style.css);
    the word stays on hover and for a screen reader. */
 const MARK = { notice: "●", approval: "◆", error: "✕", security: "▲", run: "▸", step: "›",
-  tool: "◇", say: "❝", panel: "▣", page: "▤" };
+  tool: "◇", panel: "▣", page: "▤" };
 const IMPORTANCE = ["low", "ordinary", "to a group you are in", "for you"];
 /* A notice's mark says what sent it: a messenger (translate.is_message), a
    mail client (translate.is_mail), a cockpit terminal, or anything else. Drawn
@@ -43,6 +42,8 @@ const NOTICE_ICON = {
   mail: ["mail", svg("M2 4h12v8.5H2z M2 4l6 5 6-5")],
   work: ["work message", svg("M2 5.5h12v7.5H2z M6 5.5V3.5h4v2 M2 9h12")],
   terminal: ["terminal notice", svg("M2 3h12v10H2z M4.5 6l2 2-2 2 M8 10.5h3.5")],
+  // An answer from Talk (gateway `_announce_reply`, an @jarvis one too): the mark replies had.
+  talk: ["answer", "\u275d"],
   notice: ["notification", svg("M8 2.5a3.5 3.5 0 0 0-3.5 3.5v3L3 11h10l-1.5-2V6A3.5 3.5 0 0 0 8 2.5z M6.5 13a1.5 1.5 0 0 0 3 0")],
 };
 // New mail the dashboard read itself (translate: mail "dashboard"): an inbox tray, not a client's envelope.
@@ -63,8 +64,8 @@ const STREAM_FILTER = "hai.activity-filter";
 const STREAM_HIDDEN = "hai.activity-hidden";
 const FILTERS = { work: '.row[data-notice="work"]', messages: '.row[data-notice="message"]',
   mail: '.row[data-notice="mail"]',
-  notices: '.row.kind-notice:not([data-notice="work"], [data-notice="message"], [data-notice="mail"], [data-notice="terminal"])',
-  agents: '.row:is(.kind-run, .kind-step, .kind-tool, .kind-say, .kind-approval), .row[data-notice="terminal"]' };
+  notices: '.row.kind-notice:not([data-notice="work"], [data-notice="message"], [data-notice="mail"], [data-notice="terminal"], [data-notice="talk"])',
+  agents: '.row:is(.kind-run, .kind-step, .kind-tool, .kind-approval), .row:is([data-notice="terminal"], [data-notice="talk"])' };
 // Each toggle shows only its icon; its word is the hover and the spoken name.
 const FILTER_ICON = { work: NOTICE_ICON.work[1], messages: NOTICE_ICON.message[1], mail: NOTICE_ICON.mail[1],
   notices: NOTICE_ICON.notice[1],
@@ -256,9 +257,9 @@ el.stream.addEventListener("click", (e) => {
 });
 
 /* The panel a row of each kind leads to when nothing more exact is known: a
-   reply is in the chat, a panel or page where it was drawn, an approval in its
+   panel or page where it was drawn, an approval in its
    list, a run in the ledger. A notice names its own (gateway `_announce`). */
-const KIND_OPENS = { say: "talk", panel: "panels", page: "page", approval: "approvals", run: "ledger" };
+const KIND_OPENS = { panel: "panels", page: "page", approval: "approvals", run: "ledger" };
 
 // A double-click opens where the row came from, as a click on its popup card does.
 el.stream.addEventListener("dblclick", (e) => {
@@ -305,8 +306,6 @@ function openRow(li) {
     if (opens.slug) sendQuiet({ type: "research.read", slug: opens.slug });
     // An @jarvis answer's notice: the talk it was written into (jarvis_live.on_hit).
     if (opens.talk) sendQuiet({ type: "talk.open", id: opens.talk });
-    // The reply itself, not the end of the chat: it may be several turns back.
-    if (li.dataset.kind === "say") msgNodes.get(li._msg)?.scrollIntoView({ block: "nearest" });
   }
 }
 
@@ -412,7 +411,7 @@ export function notificationRead(value, ev) {
     ? [summary && `${summary} ×${bodies.length}`, bodies.join("\n")].filter(Boolean).join(" — ") : said;
   const row = pushRow("notice", value.app || "hai", shown, ev.timestamp, undefined, rank);
   const sender = value.work ? "work" : value.mail ? "mail" : value.message ? "message"
-    : value.terminal ? "terminal" : "notice";
+    : value.terminal ? "terminal" : value.open?.talk ? "talk" : "notice";
   const tag = row.querySelector(".tag");
   row.dataset.notice = sender;
   const inDashboard = value.mail === "dashboard";

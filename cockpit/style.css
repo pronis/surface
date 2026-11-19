@@ -701,9 +701,9 @@ h2 > .h2-title { flex: 0 1 auto; min-width: 0; overflow: hidden; white-space: no
 #stream[data-hide~="work"] > .row[data-notice="work"],
 #stream[data-hide~="messages"] > .row[data-notice="message"],
 #stream[data-hide~="mail"] > .row[data-notice="mail"],
-#stream[data-hide~="notices"] > .row.kind-notice:not([data-notice="work"], [data-notice="message"], [data-notice="mail"], [data-notice="terminal"]),
-#stream[data-hide~="agents"] > :is(.row:is(.kind-run, .kind-step, .kind-tool, .kind-say, .kind-approval),
-  .row[data-notice="terminal"]) { display: none; }
+#stream[data-hide~="notices"] > .row.kind-notice:not([data-notice="work"], [data-notice="message"], [data-notice="mail"], [data-notice="terminal"], [data-notice="talk"]),
+#stream[data-hide~="agents"] > :is(.row:is(.kind-run, .kind-step, .kind-tool, .kind-approval),
+  .row:is([data-notice="terminal"], [data-notice="talk"])) { display: none; }
 /* The toggles read as one control, a pill split in five: lit is shown, faded is hidden. */
 .stream-filter {
   order: 1; display: inline-flex; border: 1px solid var(--hair); border-radius: 999px;

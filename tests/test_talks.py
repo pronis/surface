@@ -440,6 +440,9 @@ async def test_a_coding_agent_neither_reads_nor_switches_the_talks(gateway_url, 
 def _quiet_gateway(said=True):
     from hai_surface.gateway import _Client
     gateway = Gateway(Config(tokens={"cockpit": TOKEN}, host="127.0.0.1", port=0))
+    # A whole number: a monotonic reading's fraction made `start + 30 * 60 - start`
+    # come out under 1800 in some runs, so a check at the boundary failed by chance.
+    gateway._talk_at = 1000.0
     if said:
         gateway.state.replace_messages([{"id": "u1", "role": "user", "content": "old question"},
                                         {"id": "a1", "role": "assistant", "content": "old answer"}])

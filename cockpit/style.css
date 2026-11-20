@@ -725,11 +725,12 @@ h2 > .h2-title { flex: 0 1 auto; min-width: 0; overflow: hidden; white-space: no
    at its right end, instead of running past the panel's edge: the rule becomes
    the line break. */
 .panel[data-surface="activity"] { container: activity / inline-size; }
-/* 314px: the heading in a grid panel with its "?", a three-digit count
-   (MAX_ROWS is 300) and its name cut to "A…", measured in Chrome. Above it the
-   name shrinks first, as every heading's does (.h2-title); only then does the
-   line break. */
-@container activity (width < 314px) {
+/* 302px: the heading in a grid panel with its "?" and its name cut to "A…",
+   measured in WebKitGTK (the window) at zoom 1, 1.25 and 1.5; Chrome draws the
+   controls about 14px wider and keeps only a sliver of the name here. Above it
+   the name shrinks first, as every heading's does (.h2-title); only then does
+   the line break. */
+@container activity (width < 302px) {
   /* row-gap 2px: the rule's empty line sits between two of them. */
   .panel[data-surface="activity"] > h2 { flex-wrap: wrap; gap: 2px 6px; }
   .panel[data-surface="activity"] > h2::after { flex-basis: 100%; height: 0; }

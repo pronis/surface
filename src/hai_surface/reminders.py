@@ -1,13 +1,13 @@
 """Calendar reminders: a notice before each timed event, through do not disturb.
 
-An event somewhere physical (`agenda.where` gives it a `place`) is announced
-`HAI_REMIND_PLACE_MIN` minutes before it starts (default 60), time to leave; any
-other timed event, online or saying nothing about where, `HAI_REMIND_ONLINE_MIN`
-before (default 10). Both are read on every pass, so an edit takes effect within a
-minute. All-day events get none.
-
-shortcut: the lead for a place is fixed, not the travel time from where the owner
-is; upgrade when the box knows its own location and a route time.
+An event somewhere physical (`agenda.where` gives it a `place`) is announced in time
+to leave. With `HAI_TRAVEL=on` (off by default; `travel.py` says what leaves the box)
+that is the trip time plus `HAI_REMIND_BUFFER_MIN` (default 10); the trip starts at the
+previous in-person event of the day when it ends before this one starts, else at home.
+Without a trip time it is `HAI_REMIND_PLACE_MIN` before (default 60). Any other timed
+event, online or saying nothing about where, is announced `HAI_REMIND_ONLINE_MIN`
+before (default 10). `HAI_REMIND=off` turns calendar reminders off. All are read on
+every pass, so an edit takes effect within a minute. All-day events get none.
 
 Which events were announced is kept in a state file per day, so a gateway restart
 inside an event's window (git_sync restarts it on every commit) does not announce
@@ -19,22 +19,24 @@ left to tell.
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 import os
 from datetime import date, datetime, timedelta
 from pathlib import Path
-from urllib.parse import quote
 
-from . import agenda, morning, statefile
+from . import agenda, morning, statefile, travel
 from .agui import EventType as AG
 from .agui import event as agui_event
 
 logger = logging.getLogger(__name__)
 
-PLACE_ENV, ONLINE_ENV = "HAI_REMIND_PLACE_MIN", "HAI_REMIND_ONLINE_MIN"
-PLACE_MIN, ONLINE_MIN = 60, 10
+ENV = "HAI_REMIND"
+PLACE_ENV, ONLINE_ENV, BUFFER_ENV = "HAI_REMIND_PLACE_MIN", "HAI_REMIND_ONLINE_MIN", "HAI_REMIND_BUFFER_MIN"
+PLACE_MIN, ONLINE_MIN, BUFFER_MIN = 60, 10, 10
 POLL_S = 60
-MAP_SEARCH = "https://www.google.com/maps/search/?api=1&query="
+#: Trip times are asked only this far ahead: nearer events, fewer requests.
+LOOKAHEAD = timedelta(hours=4)
 
 
 def state_path() -> Path:
@@ -56,13 +58,19 @@ def due(events: list[dict], day: date, now: datetime,
     """`(key, event, minutes to its start)` for each of `day`'s events whose reminder
     window holds `now` and whose key is not in `done`. The window runs from the lead
     to the start, so a box that wakes inside it still gets told."""
+    if os.environ.get(ENV, "").strip().lower() in ("off", "0", "false", "no"):
+        return []
     place, online = _minutes(PLACE_ENV, PLACE_MIN), _minutes(ONLINE_ENV, ONLINE_MIN)
+    buffer = _minutes(BUFFER_ENV, BUFFER_MIN)
     found = []
     for event in events:
         if event.get("all_day") or not event.get("start"):
             continue
         start = datetime.combine(day, datetime.strptime(event["start"], "%H:%M").time())
-        lead = place if event.get("place") else online
+        if event.get("travel") is not None:
+            lead = event["travel"] + buffer
+        else:
+            lead = place if event.get("place") else online
         key = f"{day.isoformat()} {event['start']} {event.get('title', '')}"
         if key not in done and start - timedelta(minutes=lead) <= now < start:
             found.append((key, event, round((start - now).total_seconds() / 60)))
@@ -73,6 +81,9 @@ def notice(event: dict, minutes: int) -> tuple[str, str]:
     """The summary and body for one reminder."""
     title = str(event.get("title") or "(no title)")
     when = f"in {minutes} min" if minutes else "now"
+    if event.get("travel") is not None:
+        return (f"Leave for {title}", f"{event['travel']} min by {event['mode']}; "
+                f"starts {when}, at {event['start']} — {event['place']}")
     if event.get("place"):
         return f"Leave for {title}", f"Starts {when}, at {event['start']} — {event['place']}"
     if event.get("online"):
@@ -81,10 +92,44 @@ def notice(event: dict, minutes: int) -> tuple[str, str]:
 
 
 def link(event: dict) -> str | None:
-    """What a click on the reminder opens: the place on a map, or the meeting's link."""
+    """What a click on the reminder opens: the trip, the place on a map, or the meeting's link."""
+    if event.get("travel") is not None:
+        return travel.directions(event["origin"], event["to"], event["mode"],
+                                 str(event["place"]), event["arrive"])
     if event.get("place"):
-        return MAP_SEARCH + quote(str(event["place"]))
+        return travel.search(str(event["place"]))
     return event.get("link")
+
+
+def trips(events: list[dict], day: date, now: datetime) -> list[dict]:
+    """`events` with `travel` (minutes), `mode`, `origin`, `to` and `arrive` added to each
+    in-person event starting within LOOKAHEAD whose trip time is known. Off, or with no
+    home set, it returns `events` as they are and nothing leaves the box. Blocking: it
+    asks the network."""
+    home = travel.home() if travel.enabled() else None
+    if home is None:
+        return events
+    cache, how, out = travel.load(), travel.mode(), []
+    before = json.dumps(cache, sort_keys=True)
+    last: tuple[tuple[float, float], datetime] | None = None  # previous place, its end
+    for event in sorted(events, key=lambda e: e.get("start") or ""):
+        event = dict(event)
+        out.append(event)
+        if event.get("all_day") or not event.get("start") or not event.get("place"):
+            continue
+        start = datetime.combine(day, datetime.strptime(event["start"], "%H:%M").time())
+        if start > now + LOOKAHEAD:
+            continue
+        to = travel.find(str(event["place"]), home, cache)
+        if to and now < start:
+            origin = last[0] if last and last[1] <= start else home
+            if (took := travel.minutes(origin, to, how, start, cache)) is not None:
+                event.update(travel=took, mode=how, origin=origin, to=to, arrive=start)
+        if to:
+            last = (to, ends(event, day))
+    if json.dumps(cache, sort_keys=True) != before:
+        travel.save(cache, day.isoformat())
+    return out
 
 
 def ends(event: dict, day: date) -> datetime:
@@ -104,6 +149,7 @@ async def once(gw, now: datetime | None = None) -> int:
     day = now.date()
     profile = morning.find_profile(morning.THUNDERBIRD.expanduser())
     events = (await asyncio.to_thread(agenda.days, profile, [day]))[day]
+    events = await asyncio.to_thread(trips, events, day, now)
     path = state_path()
     kept = statefile.read_json(path, {})
     kept = kept if isinstance(kept, dict) else {}

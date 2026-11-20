@@ -549,6 +549,7 @@ function sizeRing() {
   stage.style.setProperty("--ring-r", `${r}px`);
   stage.style.setProperty("--ring-d", `${ring.h}px`);
   stage.style.setProperty("--ring-x", `${ring.cx}px`);
+  ring.resized = true;
 }
 
 const mix = (a, b, t) => a.map((v, i) => Math.round(v + (b[i] - v) * t));
@@ -578,12 +579,17 @@ const SCROLL_HOLD_MS = 250;
 let scrolledAt = -Infinity;
 document.addEventListener("scroll", () => { scrolledAt = performance.now(); }, { capture: true, passive: true });
 
+// A resize clears the canvas and moves the clock, so it gets one frame even while
+// frozen (a journal box resized with the focus left the old ring stretched behind it);
+// still at the idle rate, so a panel dragged in edit mode costs 20 frames a second at most.
 function draw(now) {
   requestAnimationFrame(draw);
-  if (!ring.ctx || !ring.shown || document.hidden || typing() || document.body.dataset.edit
-      || now - scrolledAt < SCROLL_HOLD_MS) return;
+  if (!ring.ctx || !ring.shown || document.hidden) return;
+  if (!ring.resized && (typing() || document.body.dataset.edit
+      || now - scrolledAt < SCROLL_HOLD_MS)) return;
   const sweeping = bootAt && now - bootAt < 1400;
   if (!playing && !sweeping && now - drawnAt < IDLE_FRAME_MS) return;
+  ring.resized = false;
   drawnAt = now;
   const { ctx, w, h, levels, r, cx } = ring;
   const cy = h / 2;

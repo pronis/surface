@@ -7116,6 +7116,19 @@ def main() -> int:
         if not focused or draws:
             return fail(f"the ring drew {draws} times in 1s while the journal had the focus"
                         f" (focused: {focused}), wanted 0")
+        # A resize with the focus held still redraws it once: the clock moves with the
+        # new size, and a frozen ring stayed stretched behind it.
+        resized = cdp.evaluate("""new Promise((done) => {
+          const e = document.getElementById('journal-entry'); e.focus();
+          const stage = document.getElementById('dawn-ring').parentElement;
+          window.__ringDraws = 0; stage.style.width = (stage.offsetWidth - 40) + 'px';
+          setTimeout(() => { const n = window.__ringDraws;
+            stage.style.width = ''; e.blur();
+            setTimeout(() => done({n}), 300); }, 1000);  // the restore's own frame lands first
+        })""")
+        if not 1 <= resized["n"] <= 3:
+            return fail(f"the ring drew {resized['n']} times in 1s after a resize while the"
+                        " journal had the focus, wanted 1 to 3")
         # So does edit mode: the panels' drags repaint the page behind it.
         cdp.evaluate("document.body.dataset.edit = '1'; window.__ringDraws = 0")
         time.sleep(1)

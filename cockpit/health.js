@@ -17,28 +17,35 @@ function doctorChips(report) {
     if (OK_STATUS.includes(status)) continue;
     // A part nothing calls yet is absent by design: expected, not impaired.
     if (part.wired === false && status === "absent") continue;
-    chips.push({ part: part.name, detail: age ? `${status} · ${age}` : status, source: "doctor" });
+    // `missing`: optional programs never installed (Claude Code, omp), a note, never red.
+    // Its label already says "missing", so its chip carries only the report's age.
+    const missing = status === "missing";
+    const said = missing ? "" : status;
+    chips.push({ part: part.name, detail: [said, age].filter(Boolean).join(" · "), source: "doctor", missing });
   }
   return chips;
 }
 
 export function renderStrip() {
+  const doctor = doctorChips(model.doctor);
   const chips = Object.entries(model.state.impaired || {})
     .map(([part, detail]) => ({ part, detail: text(detail), source: "bus" }))
-    .concat(doctorChips(model.doctor));
+    .concat(doctor.filter((c) => !c.missing));
   if (model.link !== "live") {
     chips.unshift({ part: "surface gateway", detail: model.link, source: "link" });
   }
   model.impaired = chips;
-  el.strip.className = "strip " + (chips.length ? "bad" : "ok");
+  model.missing = doctor.filter((c) => c.missing);
+  el.strip.className = "strip " + (chips.length ? "bad" : model.missing.length ? "warn" : "ok");
   el.strip.replaceChildren();
   // A healthy box draws nothing here. "Every part wired" as a green pill is the
   // light beside the title saying the same thing a second time, in more words
   // and more pixels — the strip is for the exception, the dot is for the state.
-  if (chips.length) {
-    el.strip.append(node("span", "chip-label", "impaired"));
-    for (const c of chips) {
-      const chip = node("span", "chip bad");
+  for (const [label, group, kind] of [["impaired", chips, "bad"], ["missing", model.missing, "warn"]]) {
+    if (!group.length) continue;
+    el.strip.append(node("span", `chip-label ${kind}`, label));
+    for (const c of group) {
+      const chip = node("span", `chip ${kind}`);
       chip.dataset.part = c.part;
       chip.dataset.source = c.source;
       chip.append(node("b", null, c.part), node("i", null, clip(c.detail)));
@@ -60,13 +67,14 @@ export function renderStrip() {
 export function renderLight() {
   const short = model.setupShort;
   const down = model.link !== "live" || model.impaired.length;
-  el.link.dataset.health = down ? "bad" : short.length ? "warn" : "ok";
+  el.link.dataset.health = down ? "bad" : short.length || model.missing.length ? "warn" : "ok";
   el.link.title = [
     model.link === "live" ? "link live"
       : `link ${model.link}${model.linkWhy ? ` (${model.linkWhy})` : ""}`,
     model.impaired.length
       ? `impaired: ${model.impaired.map((c) => c.part).join(", ")}`
       : "every part wired",
+    model.missing.length ? `missing: ${model.missing.map((c) => c.part).join(", ")}` : null,
     // No setup line at all until the gateway has answered: an absent claim
     // beats a wrong one, and the dot stays keyed off the two facts it has.
     !model.setup || model.setup.error ? null

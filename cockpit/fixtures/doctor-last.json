@@ -7,6 +7,8 @@
      "probe": "connect 127.0.0.1:18702", "output": "connection refused", "note": ""},
     {"name": "voice", "status": "impaired", "wired": true,
      "probe": "hai-voice --check", "output": "kokoro weights missing", "note": "TTS falls back to espeak"},
+    {"name": "agent launchers", "status": "missing", "wired": true,
+     "probe": "records --check", "output": "omp: not installed where the cockpit looks", "note": ""},
     {"name": "research", "status": "absent", "wired": false,
      "probe": "", "output": "", "note": "nothing calls it yet"},
     {"name": "background", "status": "up", "wired": false,

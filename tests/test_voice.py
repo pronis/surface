@@ -81,7 +81,7 @@ async def test_audio_that_cannot_be_transcribed_is_refused_before_anything_is_sp
 
 
 async def test_a_missing_transcriber_says_so_rather_than_hanging():
-    with pytest.raises(voice.VoiceError, match="is hai-voice installed"):
+    with pytest.raises(voice.VoiceError, match="tick Voice on the cockpit's setup card"):
         await voice.transcribe(tone(), voice.RATE, ["/nonexistent/python", "-m", "hai_voice"])
 
 

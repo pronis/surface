@@ -336,38 +336,45 @@ def restore_sessions(
 VERSION_TIMEOUT_S = 10.0
 
 
-def _try_program(program: str, keys: list[str], env: dict[str, str]) -> tuple[bool, str]:
+#: A launcher's program states, worst last: one not installed is an optional companion
+#: never added (Claude Code, omp), one installed that fails to start is broken.
+UP, MISSING, BROKEN = "up", "missing", "broken"
+_RANK = {BROKEN: 0, MISSING: 1, UP: 2}
+#: `--check`'s exit status per state, which the doctor's row reads (hai-os `machine/doctor`).
+CHECK_EXIT = {UP: 0, BROKEN: 1, MISSING: 3}
+
+
+def _try_program(program: str, keys: list[str], env: dict[str, str]) -> tuple[str, str]:
     tabs = ", ".join(keys)
     found = shutil.which(program, path=env["PATH"])
     if not found:
-        return False, f"{program}: not installed where the cockpit looks, so the {tabs} tabs cannot open"
+        return MISSING, f"{program}: not installed where the cockpit looks, so the {tabs} tabs cannot open"
     try:
         done = subprocess.run([found, "--version"], env=env, capture_output=True, text=True,
                               stdin=subprocess.DEVNULL, timeout=VERSION_TIMEOUT_S, check=False)
     except (OSError, subprocess.TimeoutExpired) as exc:
-        return False, f"{program}: {found} --version failed ({type(exc).__name__}), so the {tabs} tabs cannot start"
+        return BROKEN, f"{program}: {found} --version failed ({type(exc).__name__}), so the {tabs} tabs cannot start"
     first = next((line.strip() for line in (done.stdout + done.stderr).splitlines() if line.strip()), "")
     if done.returncode != 0:
-        return False, f"{program}: {found} --version exit {done.returncode} {first}, so the {tabs} tabs cannot start"
-    return True, f"{program} {first} ({tabs})"
+        return BROKEN, f"{program}: {found} --version exit {done.returncode} {first}, so the {tabs} tabs cannot start"
+    return UP, f"{program} {first} ({tabs})"
 
 
-def check_launchers(table: dict[str, dict[str, Any]]) -> tuple[bool, str]:
-    """Whether each program an agent launcher starts is found on the PATH its tab gets
-    and answers `--version`, as one line, problems first: the doctor's row for the
-    tabs a person, or Talk's `code` tool, opens (hai-os `machine/doctor`)."""
+def check_launchers(table: dict[str, dict[str, Any]]) -> tuple[str, str]:
+    """The worst state of the programs the agent launchers start (each found on the PATH
+    its tab gets and answering `--version`), and one line, problems first: the doctor's
+    row for the tabs a person, or Talk's `code` tool, opens (hai-os `machine/doctor`)."""
     programs: dict[str, list[str]] = {}
     for key in launchers_taking_prefill(table):
         programs.setdefault(table[key]["argv"][0], []).append(key)
     if not programs:
-        return False, "no agent launcher in the table"
+        return BROKEN, "no agent launcher in the table"
     # Concurrent, so two slow starts cost one: the doctor's whole run is on a 30 s budget.
     with ThreadPoolExecutor() as pool:
-        results = list(pool.map(
+        results = sorted(pool.map(
             lambda item: _try_program(item[0], item[1], tmux._child_env(table[item[1][0]], "")),
-            programs.items()))
-    return all(ok for ok, _ in results), "; ".join(
-        line for _, line in sorted(results, key=lambda r: r[0]))
+            programs.items()), key=lambda r: _RANK[r[0]])
+    return results[0][0], "; ".join(line for _, line in results)
 
 
 def tab_replies(tabs: list[dict[str, Any]], name: str = "") -> list[dict[str, Any]]:
@@ -384,9 +391,9 @@ if __name__ == "__main__":
     import sys
 
     if sys.argv[1:] == ["--check"]:
-        _ok, _line = check_launchers(load_table())
+        _state, _line = check_launchers(load_table())
         print(_line)
-        raise SystemExit(0 if _ok else 1)
+        raise SystemExit(CHECK_EXIT[_state])
     if sys.argv[1:] == ["--tabs"]:
         # Talk's system_status: the open tabs exactly as the cockpit's tab row lists them.
         from hai_surface.terminals import serve

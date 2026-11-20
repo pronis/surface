@@ -78,6 +78,8 @@ DEFAULT_STREAM_COMMAND = "../hai-voice/.venv-live/bin/python -m hai_voice --stre
 #: which is also why a barge-in is a message here and not a kill. Overridden with
 #: `HAI_VOICE_SPEAK`, the way the two transcribers are.
 DEFAULT_SPEAK_COMMAND = "../hai-voice/.venv-live/bin/python -m hai_voice --speak"
+#: Voice is an optional companion (1.7 GB): a box that never ticked it has no .venv-live.
+NOT_INSTALLED = "voice is not installed on this box: tick Voice on the cockpit's setup card"
 #: 16 kHz mono 16-bit: a minute of speech is under 2 MB, so anything past this
 #: is not a held button and is refused rather than decoded.
 MAX_BYTES = 4 * 1024 * 1024
@@ -184,7 +186,7 @@ async def transcribe(pcm: bytes, rate: int, argv: list[str] | None = None) -> st
             raise VoiceError(detail[-1] if detail else f"transcriber exited {proc.returncode}")
         return out.decode(errors="replace").strip()
     except FileNotFoundError as exc:
-        raise VoiceError(f"no transcriber at {argv[0]} — is hai-voice installed?") from exc
+        raise VoiceError(f"no transcriber at {argv[0]} — {NOT_INSTALLED}") from exc
     finally:
         shutil.rmtree(workdir, ignore_errors=True)
 
@@ -221,7 +223,7 @@ class LiveTranscriber:
             )
         except FileNotFoundError as exc:
             raise VoiceError(
-                f"no streaming transcriber at {argv[0]} — is hai-voice installed?"
+                f"no streaming transcriber at {argv[0]} — {NOT_INSTALLED}"
             ) from exc
         return cls(proc)
 
@@ -308,7 +310,7 @@ class Speaker:
                 env={**os.environ, "HF_HUB_OFFLINE": "1"},
             )
         except FileNotFoundError as exc:
-            raise VoiceError(f"no synthesizer at {argv[0]} — is hai-voice installed?") from exc
+            raise VoiceError(f"no synthesizer at {argv[0]} — {NOT_INSTALLED}") from exc
         speaker = cls(proc)
         await speaker._ready()
         return speaker

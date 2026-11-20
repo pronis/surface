@@ -275,16 +275,16 @@ def launcher_table(tmp_path, programs: dict[str, str | None]) -> dict:
 
 def test_every_launcher_program_answering_is_one_ok_line(tmp_path):
     table = launcher_table(tmp_path, {"fake-claude": "echo claude 2.1", "fake-omp": "echo omp/18"})
-    ok, line = terminal_records.check_launchers(table)
-    assert ok, line
+    state, line = terminal_records.check_launchers(table)
+    assert state == "up", line
     assert line == (f"{tmp_path}/fake-claude claude 2.1 (claude); "
                     f"{tmp_path}/fake-omp omp/18 (omp, omp-hai)")
 
 
 def test_a_missing_program_names_every_tab_it_breaks_first(tmp_path):
     table = launcher_table(tmp_path, {"fake-claude": "echo claude 2.1", "fake-omp": None})
-    ok, line = terminal_records.check_launchers(table)
-    assert not ok
+    state, line = terminal_records.check_launchers(table)
+    assert state == "missing"
     assert line.startswith(f"{tmp_path}/fake-omp: not installed where the cockpit looks, "
                            "so the omp, omp-hai tabs cannot open; "), line
     assert line.endswith("claude 2.1 (claude)")
@@ -293,8 +293,8 @@ def test_a_missing_program_names_every_tab_it_breaks_first(tmp_path):
 def test_a_program_that_fails_to_start_is_not_ok_with_its_own_words(tmp_path):
     table = launcher_table(tmp_path, {"fake-claude": "echo 'bun: not found' >&2; exit 127",
                                       "fake-omp": "echo omp/18"})
-    ok, line = terminal_records.check_launchers(table)
-    assert not ok
+    state, line = terminal_records.check_launchers(table)
+    assert state == "broken"
     assert line.startswith(f"{tmp_path}/fake-claude: {tmp_path}/fake-claude --version exit 127 "
                            "bun: not found, so the claude tabs cannot start"), line
 
@@ -310,3 +310,24 @@ def test_the_check_runs_from_the_command_line_with_its_exit_status(tmp_path):
         env={**os.environ, "PYTHONPATH": str(src), "HAI_SURFACE_TERMINALS": str(tmp_path / "terminals.toml")},
     )
     assert run.returncode == 1 and run.stdout.count("\n") == 1 and "fake-claude" in run.stdout, run
+
+
+def test_a_broken_program_outranks_a_missing_one(tmp_path):
+    """Missing is an optional companion never added; an installed one failing to start is a fault."""
+    table = launcher_table(tmp_path, {"fake-claude": "exit 1", "fake-omp": None})
+    state, line = terminal_records.check_launchers(table)
+    assert state == "broken"
+    assert line.startswith(f"{tmp_path}/fake-claude: "), line
+
+
+def test_only_missing_programs_exit_3_from_the_command_line(tmp_path):
+    import os
+
+    launcher_table(tmp_path, {"fake-claude": None, "fake-omp": "echo omp/18"})
+    src = Path(terminal_records.__file__).resolve().parents[2]
+    run = subprocess.run(
+        [sys.executable, "-m", "hai_surface.terminals.records", "--check"],
+        capture_output=True, text=True, timeout=30,
+        env={**os.environ, "PYTHONPATH": str(src), "HAI_SURFACE_TERMINALS": str(tmp_path / "terminals.toml")},
+    )
+    assert run.returncode == 3 and "fake-claude: not installed" in run.stdout, run

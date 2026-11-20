@@ -2509,7 +2509,9 @@ SUMMARY = """(() => {
   return {
     link: document.getElementById('link').dataset.link,
     stripClass: document.getElementById('strip').className,
-    chips: [...document.querySelectorAll('#strip .chip')].map(c => c.dataset.part || c.textContent),
+    chips: [...document.querySelectorAll('#strip .chip.bad')].map(c => c.dataset.part || c.textContent),
+    missing: [...document.querySelectorAll('#strip .chip.warn')].map(c => c.dataset.part),
+    missingLabel: document.querySelector('#strip .chip-label.warn')?.textContent || null,
     voiceDetail: document.querySelector('#strip .chip[data-part="voice"] i')?.textContent || null,
     setup: {
       hidden: document.getElementById('setup').hidden,
@@ -6710,7 +6712,9 @@ def main() -> int:
         chatted = until(lambda: cdp.evaluate(SUMMARY),
                         lambda s: len(s["transcript"]) >= 2 and s["page"]["unknown"] >= 1
                         and s["transcript"][-2] == {"role": "user", "text": "hello hai"}
-                        and s["transcript"][-1].get("role") == "assistant", 10)
+                        # The whole reply, not the first chunk: the bubble exists before the
+                        # stream ends, and a grade taken then reads '' or 'hai says **hi'.
+                        and s["transcript"][-1] == {"role": "assistant", "text": "hai says hi back."}, 10)
         if not chatted or len(chatted["transcript"]) < 2:
             return fail("compose send never rendered a reply", chatted)
         # The last two bubbles, not the first two: every voice leg above sends a
@@ -10670,10 +10674,11 @@ def main() -> int:
         drawn = cdp.evaluate(drawn_js)
         if drawn["lines"] or not drawn["button"]:
             return fail(f"Past sessions' per-agent lines are open before 'details' is pressed: {drawn}")
+        hit = cdp.evaluate(f"(() => {{ const e = document.elementFromPoint({drawn['button'][0]}, {drawn['button'][1]}); return e && (e.id || e.className || e.tagName); }})()")
         cdp.click(*drawn["button"])
         drawn = until(lambda: cdp.evaluate(drawn_js), lambda v: v["lines"], 5)
         if not drawn or not drawn["lines"]:
-            return fail(f"pressing 'details' did not open the per-agent lines: {drawn}")
+            return fail(f"pressing 'details' did not open the per-agent lines: {drawn}, the click landed on {hit!r}")
         if moved["gone"] or moved["day"] != "Time spent":
             return fail(f"a folded panel is still on the page, or day kept its old title: {moved}")
         if "gate-said-line" in moved["gateway"] or "waiting for you" in moved["agents"]:
@@ -10760,6 +10765,9 @@ def check_render(s: dict) -> list[str]:
             bad.append(f"{part} missing from the impaired strip {s['chips']}")
     if "openjarvis server" in s["chips"] or "background" in s["chips"]:
         bad.append(f"a healthy part is on the strip: {s['chips']}")
+    # Optional programs never installed: an amber "missing" chip, never on the red side.
+    if s["missing"] != ["agent launchers"] or s["missingLabel"] != "missing":
+        bad.append(f"agent launchers not an amber missing chip: {s['missing']} {s['missingLabel']!r}")
     # The doctor marks a part nothing calls yet absent and unwired: expected, not impaired.
     if "research" in s["chips"]:
         bad.append(f"an unwired absent part is on the strip: {s['chips']}")

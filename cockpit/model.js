@@ -75,6 +75,8 @@ export const model = {
   // which installer steps are short. Derived, kept here so renderLight() reads
   // them without re-deriving what the two renderers above already have.
   impaired: [],
+  // Optional programs never installed (the doctor's `missing`): amber, never red.
+  missing: [],
   setupShort: [],
   // The signature of the short steps last dismissed from the card, or null.
   // In memory only, never persisted: a reload (or the always-on window

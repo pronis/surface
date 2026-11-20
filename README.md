@@ -119,7 +119,7 @@ systemctl --user daemon-reload && systemctl --user restart hai-surface
 
 Only the cockpit's own socket may read the mail: a coding agent holds the `surface` token and is refused.
 
-**Agenda and weather.** The panel under the mail lists today's events from Thunderbird's calendar cache (`src/hai_surface/agenda.py`; recurring events included), then the open `- [ ]` lines of a task note dated `@YYYY-MM-DD` today or earlier. The note is `HAI_TASKS_FILE`. A weather line sits under the date, from Open-Meteo (`src/hai_surface/weather.py`, no key, refreshed every half hour). It is sent only the coordinates in `HAI_WEATHER_LAT` and `HAI_WEATHER_LON`; leave them unset and nothing is fetched. All three go in `~/.config/hai/surface.env`, followed by a restart of `hai-surface`:
+**Agenda and weather.** The panel under the mail lists today's events from Thunderbird's calendar cache (`src/hai_surface/agenda.py`; recurring events included), then the open `- [ ]` lines of a task note dated `@YYYY-MM-DD` today or earlier. The note is `HAI_TASKS_FILE`. A weather line sits under the date, from Open-Meteo (`src/hai_surface/weather.py`, no key, refreshed every half hour). It is sent only the coordinates in `HAI_WEATHER_LAT` and `HAI_WEATHER_LON`; leave them unset and nothing is fetched. The same coordinates are home for the calendar reminders' trip times, which stay off until `HAI_TRAVEL=on` (`src/hai_surface/travel.py`; settings and what leaves the box in hai-os `docs/notifications.md`); write four decimals for those. All three go in `~/.config/hai/surface.env`, followed by a restart of `hai-surface`:
 
 ```sh
 printf '%s\n' 'HAI_TASKS_FILE=~/notes/Tasks.md' 'HAI_WEATHER_LAT=50.85' 'HAI_WEATHER_LON=4.35' \

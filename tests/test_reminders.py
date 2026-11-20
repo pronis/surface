@@ -35,6 +35,13 @@ def test_a_place_is_told_an_hour_before_and_the_rest_ten_minutes(monkeypatch):
     assert titles(reminders.due(EVENTS, DAY, at("14:00"), set())) == []  # started: too late
 
 
+def test_reminders_can_be_turned_off(monkeypatch):
+    monkeypatch.setenv(reminders.ENV, "off")
+    assert reminders.due(EVENTS, DAY, at("13:50"), set()) == []
+    monkeypatch.setenv(reminders.ENV, "on")
+    assert len(reminders.due(EVENTS, DAY, at("13:50"), set())) == 3
+
+
 def test_an_announced_event_is_not_told_again_and_the_leads_are_settings(monkeypatch):
     first = reminders.due(EVENTS, DAY, at("13:50"), set())
     done = {key for key, _, _ in first}
@@ -121,7 +128,7 @@ def test_once_lifts_do_not_disturb_and_survives_a_restart(tmp_path, monkeypatch)
     assert "Rue Haute 1" in notes[0]["value"]["body"]
     # A click opens the place on a map, or the meeting's link; an event with
     # neither opens nothing of its own.
-    assert notes[0]["value"]["url"] == reminders.MAP_SEARCH + "Rue%20Haute%201"
+    assert notes[0]["value"]["url"] == "https://www.openstreetmap.org/search?query=Rue+Haute+1"
     assert notes[1]["value"]["url"] == "https://meet.google.com/x"
     assert "url" not in notes[2]["value"]
     # A new gateway (a restart) in the same window tells nothing again.

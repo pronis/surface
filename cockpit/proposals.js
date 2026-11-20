@@ -6,9 +6,10 @@
      -> {"type":"proposals.act", action:"keep-applied"}
      <- CUSTOM proposals.listed {host, proposals:[{id, at, host, kind:"skill"|"page"|"repo"|"code",
                                   state:"applied"|"pending"|..., title, why, diff,
-                                  review?:{text, junk}}]} | {error}
+                                  review?:{text, junk, nearest?:{id, title, score}}}]} | {error}
    `review` is the local model's reading of the change (the work-summary job,
    proposals.review): one sentence, and junk when it judged the change not worth keeping.
+   `nearest` is the memoryfield page closest to the change, found by search, not by the model.
    An applied change is already live and offers Keep (close it as it is) and Cancel; a
    pending one is not and offers Approve and Reject. A pending skill also offers "Approve and
    share": installed here and published in hai-kit's hai-learned package for every other box.
@@ -117,6 +118,8 @@ function card(p, here) {
     review.append(node("span", "tag", p.review.junk ? "likely junk" : "local model"),
       node("span", null, p.review.text));
     li.append(review);
+    const near = p.review.nearest;
+    if (near) li.append(node("p", "prop-review", `Nearest page already held: ${near.title} (similarity ${near.score})`));
   }
   if (p.diff) li.append(diffNode(p.diff));
   const foot = node("div", "prop-foot");

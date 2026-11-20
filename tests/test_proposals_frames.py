@@ -158,3 +158,42 @@ async def test_only_the_cockpit_lists_and_acts(tmp_path, monkeypatch, token, all
     else:
         assert "may not send" in answer["value"]["error"]
         assert calls(seen) == []
+
+
+def test_the_model_sees_the_nearest_pages_and_the_card_names_the_closest(tmp_path, monkeypatch):
+    stub(tmp_path, {"host": "box", "proposals": [
+        {**REVIEWED["proposals"][1], "state": "applied", "change": {"page_id": "markdownify-1"}},
+        {**REVIEWED["proposals"][0], "title": "html-to-markdown"}]}, monkeypatch)
+    hits = [
+        {"id": "markdownify-1", "title": "markdownify", "score": 1.0, "skill_name": "", "excerpt": "itself"},
+        {"id": "skill-html-1", "title": "skill: html-to-markdown", "score": 0.9,
+         "skill_name": "html-to-markdown", "excerpt": "the drafted skill itself"},
+        {"id": "skill-defuddle-1", "title": "skill: defuddle", "score": 0.66, "skill_name": "defuddle",
+         "excerpt": "Extract clean Markdown from HTML pages"},
+    ]
+    search = tmp_path / "search.py"
+    search.write_text(
+        "import json, sys\n"
+        f"open({str(tmp_path / 'q.jsonl')!r}, 'a').write(json.dumps(sys.argv[1:]) + '\\n')\n"
+        f"print(json.dumps({hits!r}))\n")
+    monkeypatch.setenv("HAI_MEMORY_CLI", f"{sys.executable} {search}")
+    asked = []
+    proposals.review(lambda system, user: asked.append(user) or "useful: overlaps defuddle.")
+
+    page, skill = asked
+    assert '<data name="nearest pages">' in page and "skill: defuddle (similarity 0.66)" in page
+    assert "markdownify (similarity 1.0)" not in page
+    assert "the drafted skill itself" not in skill and "skill: defuddle" in skill
+    [query] = json.loads((tmp_path / "q.jsonl").read_text().splitlines()[0])[1:2]
+    assert query.startswith("markdownify\nw\n")
+    cards = {p["id"]: p for p in proposals.listing()["proposals"]}
+    assert cards[OTHER_ID]["review"]["nearest"] == {
+        "id": "skill-html-1", "title": "skill: html-to-markdown", "score": 0.9}
+
+
+def test_a_search_that_cannot_run_still_reviews_and_says_none_found(tmp_path, monkeypatch):
+    stub(tmp_path, {"host": "box", "proposals": REVIEWED["proposals"][:1]}, monkeypatch)
+    asked = []
+    assert proposals.review(lambda system, user: asked.append(user) or "useful: x.") == 1
+    assert "None found: no page in the shared notes is near this change." in asked[0]
+    assert "nearest" not in proposals.listing()["proposals"][0]["review"]

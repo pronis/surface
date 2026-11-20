@@ -98,6 +98,8 @@ def state_in_tmp(monkeypatch, tmp_path):
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "xdg"))
     # The morning reads the owner's WHY.md from his home by default (brief.py).
     monkeypatch.setenv("HAI_BRIEF_WHY", str(tmp_path / "no-why.md"))
+    # The evening review searches the memoryfield (proposals.nearest): never the owner's.
+    monkeypatch.setenv("HAI_MEMORY_CLI", str(tmp_path / "no-hai-memory"))
 
 
 @pytest.fixture(autouse=True)

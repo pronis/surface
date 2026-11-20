@@ -6,8 +6,9 @@ that is the trip time plus `HAI_REMIND_BUFFER_MIN` (default 10); the trip starts
 previous in-person event of the day when it ends before this one starts, else at home.
 Without a trip time it is `HAI_REMIND_PLACE_MIN` before (default 60). Any other timed
 event, online or saying nothing about where, is announced `HAI_REMIND_ONLINE_MIN`
-before (default 10). `HAI_REMIND=off` turns calendar reminders off. All are read on
-every pass, so an edit takes effect within a minute. All-day events get none.
+before (default 10). `HAI_REMIND=off` turns calendar reminders off. All come from
+`surface.env`, which systemd loads when hai-surface starts, so an edit needs a restart.
+All-day events get none.
 
 Which events were announced is kept in a state file per day, so a gateway restart
 inside an event's window (git_sync restarts it on every commit) does not announce

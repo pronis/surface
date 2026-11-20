@@ -62,7 +62,7 @@ def test_travel_off_asks_nothing_and_keeps_the_hour(asked, monkeypatch):
     assert [e["title"] for _, e, _ in reminders.due(events, DAY, at("09:00"), set())] == ["Client"]
 
 
-def test_the_lead_is_the_trip_plus_ten_minutes(asked, monkeypatch):
+def test_the_lead_is_the_trip_plus_twenty_minutes(asked, monkeypatch):
     monkeypatch.setenv(travel.ENV, "on")
     events = reminders.trips(EVENTS, DAY, at("08:00"))
     client = next(e for e in events if e["title"] == "Client")
@@ -75,8 +75,8 @@ def test_the_lead_is_the_trip_plus_ten_minutes(asked, monkeypatch):
     def told(hhmm):
         return [e["title"] for _, e, _ in reminders.due(events, DAY, at(hhmm), set())]
 
-    assert told("09:18") == []
-    assert told("09:19") == ["Client"]  # 41 minutes before: 31 travel + 10
+    assert told("09:08") == []
+    assert told("09:09") == ["Client"]  # 51 minutes before: 31 travel + 20
     summary, body = reminders.notice(client, 41)
     assert summary == "Leave for Client" and body.startswith("31 min by transit; starts in 41 min")
     assert reminders.link(client).startswith("https://api.transitous.org/?fromPlace=50.847%2C4.353")

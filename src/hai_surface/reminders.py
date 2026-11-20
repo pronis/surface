@@ -2,7 +2,8 @@
 
 An event somewhere physical (`agenda.where` gives it a `place`) is announced in time
 to leave. With `HAI_TRAVEL=on` (off by default; `travel.py` says what leaves the box)
-that is the trip time plus `HAI_REMIND_BUFFER_MIN` (default 10); the trip starts at the
+that is the trip time plus `HAI_REMIND_BUFFER_MIN` (default 20, a margin for a late
+bus or a slow exit); the trip starts at the
 previous in-person event of the day when it ends before this one starts, else at home.
 Without a trip time it is `HAI_REMIND_PLACE_MIN` before (default 60). Any other timed
 event, online or saying nothing about where, is announced `HAI_REMIND_ONLINE_MIN`
@@ -34,7 +35,7 @@ logger = logging.getLogger(__name__)
 
 ENV = "HAI_REMIND"
 PLACE_ENV, ONLINE_ENV, BUFFER_ENV = "HAI_REMIND_PLACE_MIN", "HAI_REMIND_ONLINE_MIN", "HAI_REMIND_BUFFER_MIN"
-PLACE_MIN, ONLINE_MIN, BUFFER_MIN = 60, 10, 10
+PLACE_MIN, ONLINE_MIN, BUFFER_MIN = 60, 10, 20
 POLL_S = 60
 #: Trip times are asked only this far ahead: nearer events, fewer requests.
 LOOKAHEAD = timedelta(hours=4)

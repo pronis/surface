@@ -625,11 +625,11 @@ def test_toast_text_keeps_its_own_colour_when_the_popup_is_unfocused():
 
 def test_window_options_default_off_and_keep_the_saved_size(tmp_path):
     path = str(tmp_path / "window.json")
-    assert hai_window.read_window_options(path) == {"mini": False}
+    assert hai_window.read_window_options(path) == {"mini": False, "full": False}
     hai_window.write_window_size((1400, 900), path=path)
     hai_window.write_window_options({"mini": True}, path)
 
-    assert hai_window.read_window_options(path) == {"mini": True}
+    assert hai_window.read_window_options(path) == {"mini": True, "full": False}
     assert hai_window.read_window_size(path=path) == (1400, 900)
     hai_window.write_window_size((1300, 800), path=path)
     assert hai_window.read_window_options(path)["mini"] is True
@@ -640,7 +640,16 @@ def test_only_a_true_option_is_on(tmp_path):
     path.write_text('{"options": {"mini": "yes", "still": true}}', encoding="utf-8")
 
     # "still" is the retired option: a saved one loads fine and is dropped
-    assert hai_window.read_window_options(str(path)) == {"mini": False}
+    assert hai_window.read_window_options(str(path)) == {"mini": False, "full": False}
+
+
+def test_f11_fullscreen_is_saved_beside_the_size(tmp_path):
+    path = str(tmp_path / "window.json")
+    hai_window.write_window_size((1400, 900), path=path)
+    hai_window.write_window_options({"mini": False, "full": True}, path)
+
+    assert hai_window.read_window_options(path)["full"] is True
+    assert hai_window.read_window_size(path=path) == (1400, 900)
 
 
 def test_the_mini_orb_is_the_headers_face_at_the_screens_scale():

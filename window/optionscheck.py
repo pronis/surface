@@ -321,6 +321,43 @@ def main():
         st.check(before != after, f"a saved \"still\" is ignored: {before} to {after}")
         stop(proc)
 
+        # F11 fullscreen is saved: the next open, and the next start, are fullscreen too.
+        screen = tuple(int(v) for v in st.run("xdotool", "getdisplaygeometry").stdout.split())
+
+        def open_cockpit(wid):
+            g = st.geometry(wid)
+            st.run("xdotool", "mousemove", "--sync", str(g["X"] + g["WIDTH"] // 2),
+                   str(g["Y"] + g["HEIGHT"] // 2 - 20), "click", "1")
+
+        def key(wid, name):
+            st.run("xdotool", "windowfocus", str(wid))
+            st.run("xdotool", "key", "--clearmodifiers", name)
+
+        def saved_full():
+            return json.loads(state.read_text()).get("options", {}).get("full")
+
+        proc, log, wid, state = start(None)
+        until(lambda: size(wid) == st.SIZE)
+        open_cockpit(wid)
+        st.check(until(lambda: size(wid) == (1000, 700)), f"F11 leg: cockpit open {size(wid)}")
+        key(wid, "F11")
+        st.check(until(lambda: size(wid) == screen), f"F11 filled the screen: {size(wid)}")
+        st.check(until(lambda: saved_full() is True, 5), "F11 fullscreen saved")
+        key(wid, "Escape")
+        st.check(until(lambda: size(wid) == st.SIZE), f"Escape closed to the orb: {size(wid)}")
+        st.check(saved_full() is True, "closing keeps the saved fullscreen")
+        open_cockpit(wid)
+        st.check(until(lambda: size(wid) == screen), f"reopened fullscreen: {size(wid)}")
+        stop(proc)
+        proc, log, wid, state = start({"full": True})
+        until(lambda: size(wid) == st.SIZE)
+        open_cockpit(wid)
+        st.check(until(lambda: size(wid) == screen), f"fullscreen after a restart: {size(wid)}")
+        key(wid, "F11")
+        st.check(until(lambda: size(wid) == (1000, 700)), f"F11 again left it: {size(wid)}")
+        st.check(until(lambda: saved_full() is False, 5), "leaving fullscreen saved")
+        stop(proc)
+
         # A minimised window returns by itself (the KDE no-trap path): seconds here.
         proc, log, wid, state = start(None, ("--minimise-minutes", "0.03"))
         COMMANDS.append({"window": {"minimise": True}})
@@ -332,7 +369,7 @@ def main():
             lg.flush()
             lg.seek(0)
             st.check("Traceback" not in lg.read(), "the window logged no traceback")
-        print("OK: mini orb, minimise with its ways back, and the tray icon")
+        print("OK: mini orb, saved F11 fullscreen, minimise with its ways back, and the tray icon")
         return 0
     except AssertionError as exc:
         print(f"FAIL: {exc}", file=sys.stderr)

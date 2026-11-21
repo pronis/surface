@@ -558,6 +558,8 @@ def main(argv=None):
             fresh = pages.cockpit_stale()
             placement.resize_to(placement.dashboard_target(), SWAP_BLANK_MS if fresh else REVEAL_MS)
             holder.set_visible_child(cockpit_view)
+            if options["full"]:
+                placement.set_full(True)
             if fresh:
                 pages.load_cockpit(terminal, route)
             else:
@@ -819,8 +821,10 @@ def main(argv=None):
     def on_key(_widget, event):
         # F11 toggles the cockpit fullscreen, focused terminal or not, and is
         # consumed so the page never sees it and WebKit never hands it back.
+        # Saved like the size, so the next open (a restart included) is fullscreen too.
         if event.keyval == Gdk.KEY_F11 and ui["level"] == 1:
             placement.set_full(not ui["full"])
+            set_options({"full": ui["full"]})
             return True
         # Ctrl + / Ctrl - / Ctrl 0 zoom the cockpit as in a browser, over a terminal too.
         mods = event.state & (Gdk.ModifierType.CONTROL_MASK | Gdk.ModifierType.MOD1_MASK

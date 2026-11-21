@@ -46,7 +46,8 @@ WINDOW_STATE_FILE = os.environ.get("HAI_WINDOW_STATE") or "~/.local/state/hai/wi
 # owner turns one on: "mini" draws the closed orb as small as the face in the
 # cockpit's header. They live in `window.json` under "options", beside the saved
 # size; a key no longer named here (the retired "still") is ignored on load.
-OPTION_NAMES = ("mini",)
+# "full" is F11's last state: the cockpit reopens fullscreen while it is on.
+OPTION_NAMES = ("mini", "full")
 # The cockpit header's face (`.dock-face canvas` in cockpit/style.css), in CSS
 # pixels: the mini orb's width, so the two read as one thing.
 MINI_CSS = 51

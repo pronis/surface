@@ -189,6 +189,8 @@ class Gateway:
         # The dot's box rows (boxes.summary), refreshed off the poll: hai-context asks the box.
         self._box_rows: list[dict] = []
         self._box_at = 0.0
+        # When the pick last changed: a box list asked before it may predate the load it made.
+        self._pick_at = 0.0
         self._box_task: asyncio.Task | None = None
         # Messages the owner has not seen here yet, told to every cockpit socket as
         # the dot on the Messages button: a notice raised, until its row is opened,
@@ -596,13 +598,28 @@ class Gateway:
 
     def _keep_pick(self, pick: str) -> None:
         self._pick = pick
+        self._pick_at = time.monotonic()
         choices.write_pick("header", pick)
+
+    def _follow_box(self, asked_at: float) -> None:
+        """A picked box that now runs another model (a job, a guest or the box's own app swapped
+        it) moves the saved pick onto what is loaded, so the header and the phone's Talk name the
+        model that answers (owner, 2026-11-21). A box that reads down or idle keeps the pick, and
+        a list asked before the pick last changed is not trusted over it."""
+        if not self._pick.startswith(choices.BOX) or asked_at < self._pick_at:
+            return
+        name, _, model = self._pick.removeprefix(choices.BOX).partition("/")
+        row = next((r for r in self._box_rows if r["name"] == name and r["state"] == "running"), None)
+        if row and model not in row["models"]:
+            logger.info("%s now runs %s; the pick follows it from %s", name, row["models"][0], model)
+            self._keep_pick(f"{choices.BOX}{name}/{row['models'][0]}")
 
     def _effective_pick(self) -> str:
         """The pick that routes a turn and shows in the header. A pick on a box that reads
         "down", or that runs another model now (a job or a guest swapped it), falls back to the
         local model, "whichever is loaded, box first", never to a cloud one; the saved pick
         stays, so it answers again when it is back (a reboot must not lose the owner's choice).
+        A swapped box only reads so until the next box poll moves the pick (`_follow_box`).
         An idle box keeps the pick: hai-context starts the picked model there."""
         if self._pick.startswith(choices.BOX):
             name, _, model = self._pick.removeprefix(choices.BOX).partition("/")
@@ -904,6 +921,7 @@ class Gateway:
         self._box_task = asyncio.create_task(self._fetch_box())
 
     async def _fetch_box(self) -> None:
+        asked_at = time.monotonic()
         try:
             listed = await asyncio.wait_for(
                 sources.shared_models(self.config, boxes=True), self.BOX_TIMEOUT_S)
@@ -911,6 +929,7 @@ class Gateway:
             listed = None
         before = self._effective_pick()
         self._box_rows = boxes.summary(listed)
+        self._follow_box(asked_at)
         if self._effective_pick() != before:
             await self._push_menu()
 

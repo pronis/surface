@@ -523,6 +523,44 @@ async def test_a_picked_box_running_another_model_answers_on_whatever_is_loaded(
     assert choices.read_pick("header") == BOX_PICK
 
 
+async def test_the_poll_moves_the_pick_onto_the_model_a_swapped_box_runs(models_dir, monkeypatch):
+    # The header kept naming a model the box no longer ran, and Talk asked for it (owner,
+    # 2026-11-21): the pick follows what the box loaded, and the header shows nothing away.
+    heretic = "trohrbaugh/Qwen3.8-27B-heretic-ara-Turbo"
+    gateway, sent, _ = await _boxed_gateway(models_dir, monkeypatch, None)
+    monkeypatch.setattr(boxes, "names", lambda: ["tiiny"])
+    answers: list = [[_m(heretic, available=True, loaded=True)]]
+
+    async def shared(_config, **_kwargs):
+        return answers[0]
+
+    monkeypatch.setattr(sources, "shared_models", shared)
+    await gateway._fetch_box()
+    await gateway.run_chat({"messages": [{"role": "user", "content": "hi"}]})
+    menu = await models_area.model_menu(gateway)
+    assert choices.read_pick("header") == f"box/tiiny/{heretic}"
+    assert sent[0]["model"] == f"box/tiiny/{heretic}"
+    assert menu["selected"] == f"box/tiiny/{heretic}"
+    assert menu["away"] == ""
+
+    answers[0] = None  # down: the pick stays for when the box is back
+    await gateway._fetch_box()
+    assert choices.read_pick("header") == f"box/tiiny/{heretic}"
+
+
+async def test_a_box_list_asked_before_a_pick_does_not_undo_it(models_dir, monkeypatch):
+    gateway, _, _ = await _boxed_gateway(models_dir, monkeypatch, None)
+    monkeypatch.setattr(boxes, "names", lambda: ["tiiny"])
+
+    async def shared(_config, **_kwargs):
+        gateway._keep_pick(BOX_PICK)  # the owner picked while the list was on its way
+        return [_m("trohrbaugh/Qwen3.8-27B-heretic-ara-Turbo", available=True, loaded=True)]
+
+    monkeypatch.setattr(sources, "shared_models", shared)
+    await gateway._fetch_box()
+    assert choices.read_pick("header") == BOX_PICK
+
+
 async def test_an_explicit_local_pick_while_the_box_is_down_replaces_the_saved_pick(
     models_dir, monkeypatch
 ):

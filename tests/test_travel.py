@@ -110,6 +110,21 @@ def test_a_place_not_found_or_far_away_falls_back_to_the_hour(asked, monkeypatch
     assert asked == [travel.GEOCODE]  # kept as not found for a day
 
 
+def test_a_venue_without_its_address_on_the_map_is_found_by_the_address(asked, monkeypatch):
+    # Real answers probed 2026-11-21: the full text matched nothing, the address alone a house.
+    monkeypatch.setattr(travel.time, "sleep", lambda s: None)
+    answers = {"Rue de la Madeleine 51, 1000 Bruxelles, Belgium":
+               [{"lat": "50.8449817", "lon": "4.3552039", "place_rank": 30}],
+               "1000 Bruxelles, Belgium": [{"lat": "50.8467", "lon": "4.3525", "place_rank": 16}]}
+    monkeypatch.setattr(travel, "_get", lambda url, q: asked.append(q["q"]) or answers.get(q["q"], []))
+    place = "Example Hub, 1 Example Street, 1000 City, Belgium"
+    assert travel.find(place, (50.8466, 4.3528), {"places": {}}) == (50.8449817, 4.3552039)
+    assert asked == [place, "Rue de la Madeleine 51, 1000 Bruxelles, Belgium"]
+    asked.clear()  # a shortened query answered only by a city centre is not used
+    assert travel.find("Nowhere Hall, 1000 Bruxelles, Belgium", (50.8466, 4.3528), {"places": {}}) is None
+    assert asked == ["Nowhere Hall, 1000 Bruxelles, Belgium", "1000 Bruxelles, Belgium"]
+
+
 def test_a_network_failure_falls_back_and_retries_later(asked, monkeypatch):
     monkeypatch.setenv(travel.ENV, "on")
 

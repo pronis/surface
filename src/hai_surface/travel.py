@@ -43,6 +43,11 @@ AGENT = "hai-os calendar reminders"
 #: A place found farther than this from home is a wrong match ("Room 3B" in another country).
 FAR_KM = 150
 NOT_FOUND_S, FAILED_S = 24 * 3600, 15 * 60
+#: Nominatim's rank for a street; a shortened query's answer coarser than this (a city's
+#: centre) would time the trip to the wrong place.
+STREET_RANK = 26
+#: Nominatim's usage policy: at most one request a second.
+PAUSE_S = 1.0
 #: Transitous drops a walk or ride longer than its default cap (30 min) unless told.
 MAX_DIRECT_S = 3 * 3600
 COORDS = re.compile(r"^\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*$")
@@ -98,7 +103,8 @@ def save(cache: dict, today: str) -> None:
 
 def find(place: str, near: Point, cache: dict, now: float | None = None) -> Point | None:
     """Where `place` is: coordinates written out, else Nominatim's first match within
-    FAR_KM of `near`."""
+    FAR_KM of `near`, for the place as written or, failing that, a shorter form of it
+    (`_queries`) matched to a street or finer."""
     if m := COORDS.match(place):
         return (float(m.group(1)), float(m.group(2)))
     now = time.time() if now is None else now
@@ -107,18 +113,35 @@ def find(place: str, near: Point, cache: dict, now: float | None = None) -> Poin
         return tuple(hit["at"])
     if hit and now < hit.get("retry", 0):
         return None
-    try:
-        found = _get(GEOCODE, {"q": place, "format": "json", "limit": 1})
-        point = (float(found[0]["lat"]), float(found[0]["lon"])) if found else None
-    except (OSError, ValueError, KeyError, IndexError, TypeError) as exc:
-        logger.warning("travel: looking up a place failed: %s", exc)
-        cache["places"][place] = {"retry": now + FAILED_S}
-        return None
-    if point is None or km(point, near) > FAR_KM:
+    point = None
+    for i, query in enumerate(_queries(place)):
+        if i:
+            time.sleep(PAUSE_S)
+        try:
+            found = _get(GEOCODE, {"q": query, "format": "json", "limit": 1})
+            hit = (float(found[0]["lat"]), float(found[0]["lon"])) if found else None
+            fine = i == 0 or (found and int(found[0].get("place_rank", 0)) >= STREET_RANK)
+        except (OSError, ValueError, KeyError, IndexError, TypeError) as exc:
+            logger.warning("travel: looking up a place failed: %s", exc)
+            cache["places"][place] = {"retry": now + FAILED_S}
+            return None
+        if hit and fine and km(hit, near) <= FAR_KM:
+            point = hit
+            break
+    if point is None:
         cache["places"][place] = {"retry": now + NOT_FOUND_S}
         return None
     cache["places"][place] = {"at": list(point)}
     return point
+
+
+def _queries(place: str) -> list[str]:
+    """The place as written, then with its leading parts dropped one by one while two
+    remain: Nominatim answers nothing unless every part matches one object, and a venue
+    whose map entry lacks its address ("Commons Hub Brussels, Rue de la Madeleine 51,
+    1000 Bruxelles") is then found by its address alone."""
+    parts = [p.strip() for p in place.split(",") if p.strip()]
+    return [place] + [", ".join(parts[i:]) for i in range(1, len(parts) - 1)]
 
 
 def minutes(origin: Point, dest: Point, how: str, arrive: datetime, cache: dict,

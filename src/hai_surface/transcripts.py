@@ -336,9 +336,8 @@ def _stamps(path: Path) -> tuple[float, float]:
         handle.seek(max(stat.st_size - STAMP_BYTES, 0))
         tail = handle.read()
     first = _STAMP.search(head)
-    last = None
-    for last in _STAMP.finditer(tail):
-        pass
+    stamps = list(_STAMP.finditer(tail))
+    last = stamps[-1] if stamps else None
     used = _epoch(last.group(1), stat.st_mtime) if last else stat.st_mtime
     # A closed session's last write is its exit record, so then the mtime is
     # when it was closed: no live session ends on one (2026-11-21, 6 of 6).

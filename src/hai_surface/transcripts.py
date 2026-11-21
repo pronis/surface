@@ -53,6 +53,8 @@ HEAD_BYTES = 16 * 1024
 #: Enough of each end of a log to find its first and last timestamped record.
 STAMP_BYTES = 8 * 1024
 _STAMP = re.compile(rb'"timestamp":\s*"(\d{4}-\d\d-\d\dT[^"]{5,40})"')
+#: Claude Code's exit record: untimestamped, written as the session closes.
+_CLOSED = re.compile(rb'"type":\s*"cost-state"')
 #: One turn's text, and how many turns a read returns. A session with 1,500
 #: turns is real; the reader shows the end of it and says so.
 TEXT_CAP = 4000
@@ -320,7 +322,8 @@ def _epoch(stamp: bytes, fallback: float) -> float:
 
 def _stamps(path: Path) -> tuple[float, float]:
     """When a session started and when it was last used: its first and last
-    timestamped records, each falling back to the file's mtime.
+    timestamped records, each falling back to the file's mtime; a session
+    closed after its last record was last used when it was closed.
 
     The mtime is neither: Claude Code keeps rewriting an open session's log
     long after its last turn (five of the newest seven here were written at
@@ -333,10 +336,17 @@ def _stamps(path: Path) -> tuple[float, float]:
         handle.seek(max(stat.st_size - STAMP_BYTES, 0))
         tail = handle.read()
     first = _STAMP.search(head)
-    last = _STAMP.findall(tail)
+    last = None
+    for last in _STAMP.finditer(tail):
+        pass
+    used = _epoch(last.group(1), stat.st_mtime) if last else stat.st_mtime
+    # A closed session's last write is its exit record, so then the mtime is
+    # when it was closed: no live session ends on one (2026-11-21, 6 of 6).
+    if _CLOSED.search(tail, last.end() if last else 0):
+        used = max(used, stat.st_mtime)
     return (
         _epoch(first.group(1), stat.st_mtime) if first else stat.st_mtime,
-        _epoch(last[-1], stat.st_mtime) if last else stat.st_mtime,
+        used,
     )
 
 

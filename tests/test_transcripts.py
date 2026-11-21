@@ -632,6 +632,26 @@ def test_sessions_order_by_last_use_or_by_start_never_by_mtime(stores):
     assert by_start[1]["at"] == by_start[1]["started"]
 
 
+def test_a_closed_session_was_last_used_when_it_was_closed(stores):
+    claude, _ = stores
+    # Claude Code writes an untimestamped cost-state record on exit, so the
+    # mtime of a log ending on one is the close; an open one ends without it.
+    turn = {"type": "user", "timestamp": "2026-09-09T08:00:00Z",
+            "message": {"role": "user", "content": "hi"}}
+    closed = claude_session(claude, "-home-someone-code", "c1053d00")
+    write_jsonl(closed, [turn, {"type": "cost-state", "sessionId": "c1053d00",
+                                "totalCostUSD": 0.1}])
+    still_open = claude_session(claude, "-home-someone-code", "0be70000")
+    write_jsonl(still_open, [turn])
+    os.utime(closed, (1_788_944_400, 1_788_944_400))  # 09:00Z, an hour on
+    os.utime(still_open, (1_788_948_000, 1_788_948_000))  # 10:00Z
+    rows = {s["id"]: s for s in transcripts.sessions()}
+    assert len(rows) == 2
+    assert rows["c1053d00"]["used"] == 1_788_944_400.0
+    assert rows["0be70000"]["used"] == 1_788_940_800.0  # its last turn, never the mtime
+    assert [s["id"] for s in transcripts.sessions()] == ["c1053d00", "0be70000"]
+
+
 def test_a_log_without_timestamps_is_ordered_by_its_mtime(stores):
     claude, _ = stores
     bare = claude / "-home-someone-code" / "bare0001.jsonl"

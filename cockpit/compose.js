@@ -1,6 +1,7 @@
 /* The compose box and the streamed reply (Spec 1's chat frame). */
 
 import { copyText, el, model, node } from "./model.js";
+import { setMusicSpeaking } from "./morning.js";
 import { renderMarkdown } from "./reader.js";
 import { link } from "./wire.js";
 
@@ -85,6 +86,7 @@ let spokenFrom = null;
 export function setSpeaking(on) {
   speaking = !!on;
   showSpeaking();
+  setMusicSpeaking(speaking);
 }
 
 function showSpeaking() {

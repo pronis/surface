@@ -175,6 +175,7 @@ let grouped = stored(MAIL_GROUP_KEY) === "1";
 const folded = new Set((() => { try { return JSON.parse(stored(MAIL_FOLD_KEY)) || []; } catch { return []; } })());
 let trackId = "morning";
 let at = 0; // the playing track's place in TRACKS[trackId]
+let speaking = false; // the box is talking: the music button is a stop square
 const track = () => TRACKS[trackId][at];
 const srcs = () => TRACKS[trackId].map((t) => t.src);
 // null until the first play; false once the context refused to run, and the
@@ -373,8 +374,17 @@ function showTrack() {
   $("dawn").classList.toggle("playing", playing);
   const head = $("head-music");
   head.classList.toggle("playing", playing);
-  head.title = `${playing ? "Pause" : "Play"} the music: ${t.title}`;
-  head.setAttribute("aria-label", playing ? "Pause the music" : "Play the music");
+  head.classList.toggle("speaking", speaking);
+  head.title = speaking ? "Stop talking" : `${playing ? "Pause" : "Play"} the music: ${t.title}`;
+  head.setAttribute("aria-label",
+    speaking ? "Stop talking" : playing ? "Pause the music" : "Play the music");
+}
+
+/* The box is talking (compose.js setSpeaking): the music button turns into the stop
+   square, the same one the orb shows, so the voice has a stop on every page. */
+export function setMusicSpeaking(on) {
+  speaking = !!on;
+  showTrack();
 }
 
 async function play(fadeSeconds = 1.2) {
@@ -1585,7 +1595,7 @@ export function initMorning(sendFn) {
     follow(document.body.dataset.mode);
   };
   $("head-music").onclick = () =>
-    (playing ? pause() : play());
+    (speaking ? send({ type: "voice.hush" }) : playing ? pause() : play());
   for (const id of ["direction-model", "reflection-model"]) {
     mountModelSelect($(id), "morning", {
       shared: "box", onopen: () => send({ type: "models.shared" }),

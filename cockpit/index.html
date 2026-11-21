@@ -104,7 +104,9 @@ try {
        BODY-PLAN.md) or is about to (Phase 4's edit mode), pulled forward onto
        the open window too rather than left reachable from only one of them.
        Immediately left of the face, mic nearest it, because the gesture "talk
-       to the box" belongs beside the thing that is listening. -->
+       to the box" belongs beside the thing that is listening. Outwards from
+       the face, as the owner ordered them: the mic, the music, notifications,
+       edit, the look and the window, then shutting down. -->
   <div id="head-controls" class="head-controls">
     <!-- Which model answers, in the header rather than in a panel: it applies to
          every thread on the page and to the orb's own turns, so it belongs where
@@ -133,48 +135,6 @@ try {
          watch (src/hai_surface/shutdown.py), which powers the box off once
          every terminal tab has been quiet for the minutes local.env sets. The
          label says what it is waiting on; a click while armed cancels. -->
-    <!-- The music, on every page: play/pause in this row, the track and its
-         volume on a line under it. The window plays it (window/music.py), so
-         it outlives the page. Stopping the box's voice is the answer's own
-         Speak button (compose.js showSpeaking), not this one. -->
-    <button type="button" id="head-music" class="head-btn music" title="Play the music" aria-label="Play the music">
-      <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" fill="currentColor">
-        <path class="glyph-play" d="M5 3.2v9.6l7.6-4.8z"/>
-        <path class="glyph-pause" d="M4.5 3h2.4v10H4.5zM9.1 3h2.4v10H9.1z"/>
-      </svg>
-    </button>
-    <!-- Do not disturb: no popup and no orange line, only the Activity rows.
-         The gateway keeps the switch (src/hai_surface/dnd.py); on, the button is lit. -->
-    <button type="button" id="head-dnd" class="head-btn dnd" title="Do not disturb: no popups, no orange line"
-            aria-label="Do not disturb" aria-pressed="false">
-      <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" fill="none"
-           stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round">
-        <path d="M8 2.2a3.6 3.6 0 0 0-3.6 3.6c0 3-1.4 4.2-1.4 4.2h10s-1.4-1.2-1.4-4.2A3.6 3.6 0 0 0 8 2.2zM6.7 12.4a1.4 1.4 0 0 0 2.6 0"/>
-        <path class="glyph-slash" d="M2.2 2.2l11.6 11.6"/>
-      </svg>
-    </button>
-    <span id="deck" class="head-deck">
-      <!-- R12: one strip, every impaired part visible. Never a silently worse
-           answer. On the deck's line, left of the track: in the header's own
-           row it grew under the absolutely-placed model picker and covered it.
-           Outside <main>, so it is never a GridStack item and needs no page
-           entry to stay visible in every one of them. -->
-      <span id="strip" class="strip"></span>
-      <!-- Reads the notice on the orange line, as a click on its Activity row
-           would. Here rather than at the line's end: the deck's place does not
-           move with the notice's length, so it can be clicked again and again. -->
-      <button type="button" id="deck-read" class="deck-read" title="Mark the orange notice read"
-              aria-label="Mark the orange notice read">×</button>
-      <!-- Which playlist plays: Auto follows the page (morning.js trackFor). -->
-      <select id="deck-genre" class="deck-genre" title="Which music plays" aria-label="Which music plays">
-        <option value="">Auto</option>
-        <option value="morning">Lofi</option>
-        <option value="coding">Synth</option>
-        <option value="research">Space</option>
-      </select>
-      <span class="deck-track"><b id="deck-title"></b> <span id="deck-artist"></span></span>
-      <input id="deck-volume" class="deck-volume" type="range" min="0" max="1" step="0.01" aria-label="Volume">
-    </span>
     <span class="power-wrap">
     <span id="head-power-label" class="head-power-label" hidden></span>
     <!-- The daily times (shutdown.py schedule): a drawer the caret beside the power button
@@ -215,10 +175,25 @@ try {
       </svg>
     </button>
     </span>
-    <button type="button" id="head-edit" class="head-btn" title="Edit the layout" aria-label="Edit layout">
+    <!-- Stops the whole interface (gateway stack.down -> haictl down), in a browser tab
+         too: the only way to end it that is not a terminal. -->
+    <button type="button" id="head-stop" class="head-btn" title="Shut down HAI OS"
+            aria-label="Shut down HAI OS">
       <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" fill="none"
            stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round">
-        <path d="M10.5 2.5l3 3-8 8-3.5 1 1-3.5z"/>
+        <rect x="3" y="3" width="10" height="10" rx="1.5"/>
+      </svg>
+    </button>
+    <!-- Brings the running interface up to the code on disk: the gateway asks git_sync
+         which units are stale and restarts those alone (stack.refresh), then the page
+         reloads, which is all a cockpit/ change needs. No dialog: it forces past work in
+         flight, and turns amber (.cuts, header.js stackChecked) while it would cut some. -->
+    <button type="button" id="head-refresh" class="head-btn"
+            title="Restart what changed and reload" aria-label="Restart what changed and reload">
+      <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" fill="none"
+           stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M13 8a5 5 0 1 1-1.5-3.6"/>
+        <path d="M13 2.5v2.5h-2.5"/>
       </svg>
     </button>
     <!-- The window's own controls, only where the page runs inside the always-on
@@ -238,27 +213,6 @@ try {
            stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round">
         <rect x="2" y="3" width="12" height="10" rx="1.5"/>
         <path d="M5 10h6"/>
-      </svg>
-    </button>
-    <!-- Brings the running interface up to the code on disk: the gateway asks git_sync
-         which units are stale and restarts those alone (stack.refresh), then the page
-         reloads, which is all a cockpit/ change needs. No dialog: it forces past work in
-         flight, and turns amber (.cuts, header.js stackChecked) while it would cut some. -->
-    <button type="button" id="head-refresh" class="head-btn"
-            title="Restart what changed and reload" aria-label="Restart what changed and reload">
-      <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" fill="none"
-           stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round">
-        <path d="M13 8a5 5 0 1 1-1.5-3.6"/>
-        <path d="M13 2.5v2.5h-2.5"/>
-      </svg>
-    </button>
-    <!-- Stops the whole interface (gateway stack.down -> haictl down), in a browser tab
-         too: the only way to end it that is not a terminal. -->
-    <button type="button" id="head-stop" class="head-btn" title="Shut down HAI OS"
-            aria-label="Shut down HAI OS">
-      <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" fill="none"
-           stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round">
-        <rect x="3" y="3" width="10" height="10" rx="1.5"/>
       </svg>
     </button>
     <button type="button" id="head-theme" class="head-btn" title="Light blue mode" aria-label="Toggle light blue mode">
@@ -295,6 +249,55 @@ try {
       </button>
       <div id="head-more-menu" class="head-menu" hidden></div>
     </span>
+    <button type="button" id="head-edit" class="head-btn" title="Edit the layout" aria-label="Edit layout">
+      <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" fill="none"
+           stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M10.5 2.5l3 3-8 8-3.5 1 1-3.5z"/>
+      </svg>
+    </button>
+    <!-- Do not disturb: no popup and no orange line, only the Activity rows.
+         The gateway keeps the switch (src/hai_surface/dnd.py); on, the button is lit. -->
+    <button type="button" id="head-dnd" class="head-btn dnd" title="Do not disturb: no popups, no orange line"
+            aria-label="Do not disturb" aria-pressed="false">
+      <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" fill="none"
+           stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M8 2.2a3.6 3.6 0 0 0-3.6 3.6c0 3-1.4 4.2-1.4 4.2h10s-1.4-1.2-1.4-4.2A3.6 3.6 0 0 0 8 2.2zM6.7 12.4a1.4 1.4 0 0 0 2.6 0"/>
+        <path class="glyph-slash" d="M2.2 2.2l11.6 11.6"/>
+      </svg>
+    </button>
+    <span id="deck" class="head-deck">
+      <!-- R12: one strip, every impaired part visible. Never a silently worse
+           answer. On the deck's line, left of the track: in the header's own
+           row it grew under the absolutely-placed model picker and covered it.
+           Outside <main>, so it is never a GridStack item and needs no page
+           entry to stay visible in every one of them. -->
+      <span id="strip" class="strip"></span>
+      <!-- Reads the notice on the orange line, as a click on its Activity row
+           would. Here rather than at the line's end: the deck's place does not
+           move with the notice's length, so it can be clicked again and again. -->
+      <button type="button" id="deck-read" class="deck-read" title="Mark the orange notice read"
+              aria-label="Mark the orange notice read">×</button>
+      <!-- Which playlist plays: Auto follows the page (morning.js trackFor). -->
+      <select id="deck-genre" class="deck-genre" title="Which music plays" aria-label="Which music plays">
+        <option value="">Auto</option>
+        <option value="morning">Lofi</option>
+        <option value="coding">Synth</option>
+        <option value="research">Space</option>
+      </select>
+      <span class="deck-track"><b id="deck-title"></b> <span id="deck-artist"></span></span>
+      <input id="deck-volume" class="deck-volume" type="range" min="0" max="1" step="0.01" aria-label="Volume">
+    </span>
+    <!-- The music, on every page: play/pause in this row, the track and its
+         volume on a line under it. The window plays it (window/music.py), so
+         it outlives the page. While the box talks it is a stop square instead,
+         as the orb's button is (morning.js setMusicSpeaking). -->
+    <button type="button" id="head-music" class="head-btn music" title="Play the music" aria-label="Play the music">
+      <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" fill="currentColor">
+        <rect class="glyph-stop" x="3.5" y="3.5" width="9" height="9" rx="1"/>
+        <path class="glyph-play" d="M5 3.2v9.6l7.6-4.8z"/>
+        <path class="glyph-pause" d="M4.5 3h2.4v10H4.5zM9.1 3h2.4v10H9.1z"/>
+      </svg>
+    </button>
     <!-- Drawn, not an emoji: this box has no emoji font, so a glyph here is a
          tofu box (avatar/index.html's #mic carries the same note). Copied from
          there rather than redrawn, so the two mic buttons stay one glyph. -->

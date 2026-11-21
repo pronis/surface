@@ -8131,8 +8131,8 @@ def main() -> int:
             sent = until(lambda: regen_frames[known:], bool, 5)
             if sent != [{"type": "voice.say", "text": "first answer"}]:
                 return fail(f"Speak did not ask the box to read that answer: {sent}")
-            # While the box reads it, that answer's Speak is the stop and the music button stays
-            # music; the hush voice.say starts with does not move the stop to the last answer.
+            # While the box reads it, that answer's Speak is the stop and so is the music button;
+            # the hush voice.say starts with does not move the stop to the last answer.
             speaks = ("(() => ({speak: [...document.querySelectorAll('#transcript .msg-speak')]"
                       ".map((b) => b.textContent), music: document.getElementById('head-music').title}))()")
             def speaking_frame(on):
@@ -8141,23 +8141,25 @@ def main() -> int:
             for on in (False, True):
                 send_frame(PAGE_SOCKET[0], speaking_frame(on), mask=False)
             shown = until(lambda: cdp.evaluate(speaks), lambda s: s["speak"] == ["Stop", "Speak"], 5)
-            if shown["speak"] != ["Stop", "Speak"] or not re.match(r"(Play|Pause) the music", shown["music"]):
-                return fail(f"the read answer's Speak did not become its stop, or the music button changed: {shown}")
-            hushes = page_frames[-1].count("voice.hush")
-            cdp.evaluate("document.querySelector('#transcript .msg-speak').click()")
-            if until(lambda: page_frames[-1].count("voice.hush"), lambda n: n > hushes, 5) <= hushes:
-                return fail(f"the answer's Stop sent no voice.hush: {page_frames[-1][-5:]}")
+            if shown["speak"] != ["Stop", "Speak"] or shown["music"] != "Stop talking":
+                return fail(f"the read answer's Speak or the music button did not become the stop: {shown}")
+            for stop, who in (("#transcript .msg-speak", "answer's Stop"), ("#head-music", "music button's stop")):
+                hushes = page_frames[-1].count("voice.hush")
+                cdp.evaluate(f"document.querySelector({json.dumps(stop)}).click()")
+                if until(lambda: page_frames[-1].count("voice.hush"), lambda n: n > hushes, 5) <= hushes:
+                    return fail(f"the {who} sent no voice.hush: {page_frames[-1][-5:]}")
             send_frame(PAGE_SOCKET[0], speaking_frame(False), mask=False)
-            shown = until(lambda: cdp.evaluate(speaks), lambda s: s["speak"] == ["Speak", "Speak"], 5)
-            if shown["speak"] != ["Speak", "Speak"]:
-                return fail(f"the answer's Stop did not go back to Speak after the voice: {shown}")
+            shown = until(lambda: cdp.evaluate(speaks), lambda s: s["speak"] == ["Speak", "Speak"]
+                          and re.match(r"(Play|Pause) the music", s["music"]), 5)
+            if shown["speak"] != ["Speak", "Speak"] or not re.match(r"(Play|Pause) the music", shown["music"]):
+                return fail(f"the answer's Stop or the music button did not go back after the voice: {shown}")
             known = len(regen_frames)
             cdp.evaluate("document.querySelector('#transcript .msg-regen').click()")
             sent = until(lambda: regen_frames[known:], bool, 5)
             said = [(m["role"], m["content"]) for m in (sent or [{}])[-1].get("messages") or []]
             if said != [("user", "first question"), ("assistant", "first answer"), ("user", "second question")]:
                 return fail(f"Regenerate did not ask the last question again with its context: {said}")
-            print("ok regen     Copy and Speak under each answer (Stop while it is read), Regenerate under the last asks it again", flush=True)
+            print("ok regen     Copy and Speak under each answer (Stop while it is read, the music button too), Regenerate under the last asks it again", flush=True)
         failed = regenerate_leg()
         if failed is not None:
             return failed

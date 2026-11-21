@@ -456,8 +456,9 @@ async def test_an_old_idle_time_moves_to_the_current_one(tmp_path, monkeypatch):
 BOX_PICK = "box/tiiny/Qwen/Qwen3.6-35B-A3B"
 
 
-def _down(state: str = "down") -> list[dict]:
-    return [{"name": "tiiny", "state": state, "text": f"tiiny: {state}"}]
+def _down(state: str = "down", running: tuple[str, ...] = ("Qwen/Qwen3.6-35B-A3B",)) -> list[dict]:
+    row = {"name": "tiiny", "state": state, "text": f"tiiny: {state}"}
+    return [{**row, "models": list(running)} if state == "running" else row]
 
 
 async def _boxed_gateway(models_dir, monkeypatch, state: str | None):
@@ -506,6 +507,20 @@ async def test_a_picked_box_that_answers_keeps_the_turn(models_dir, monkeypatch)
         assert sent[0]["model"] == BOX_PICK
         assert menu["selected"] == BOX_PICK
         assert menu["away"] == ""
+
+
+async def test_a_picked_box_running_another_model_answers_on_whatever_is_loaded(
+    models_dir, monkeypatch
+):
+    # The box swapped to another model (a job, a guest's pick): the pick asked for one no
+    # longer loaded and every phone turn got hai-context's 404 "not loaded" (owner, 2026-11-21).
+    gateway, sent, _ = await _boxed_gateway(models_dir, monkeypatch, None)
+    gateway._box_rows = _down("running", running=("trohrbaugh/Qwen3.8-27B-heretic-ara-Turbo",))
+    await gateway.run_chat({"messages": [{"role": "user", "content": "hi"}]})
+    menu = await models_area.model_menu(gateway)
+    assert "model" not in sent[0]
+    assert menu["away"] == BOX_PICK
+    assert choices.read_pick("header") == BOX_PICK
 
 
 async def test_an_explicit_local_pick_while_the_box_is_down_replaces_the_saved_pick(

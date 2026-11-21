@@ -251,14 +251,14 @@ async def test_the_gpu_frame_carries_the_box_only_when_one_is_configured(monkeyp
     await gw._box_task
     await gw.gpu_once()
     assert gw._gpu_frame["box"] == [
-        {"name": "tiiny", "state": "running", "text": "tiiny: Qwen loaded"}]
+        {"name": "tiiny", "state": "running", "text": "tiiny: Qwen loaded", "models": ["Qwen"]}]
     await gw.gpu_once()
     assert calls == [True]  # not asked again inside the interval
     # Whether it is serving is asked every tick, unlike the list.
     monkeypatch.setattr(gateway_boxes, "working", _working({"tiiny"}))
     await gw.gpu_once()
     assert gw._gpu_frame["box"] == [{"name": "tiiny", "state": "running", "busy": True,
-                                     "text": "tiiny: Qwen loaded, working"}]
+                                     "text": "tiiny: Qwen loaded, working", "models": ["Qwen"]}]
     assert calls == [True]
 
 

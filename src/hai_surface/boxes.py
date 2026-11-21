@@ -211,7 +211,7 @@ def state() -> list[dict]:
 def summary(listed: list[dict] | None) -> list[dict]:
     """The header dot's view of each configured box, from hai-context's list (sources.shared_models).
 
-    `[{"name", "state": "running" | "idle" | "down", "text"}]`: running names the loaded
+    `[{"name", "state": "running" | "idle" | "down", "text"}]`, `models` on a running row: running names the loaded
     chat model (loaded, not necessarily serving: the gateway adds `busy` from `working`), idle is a box up with none loaded, down carries the list's own reason (`listed`
     None: hai-context itself did not answer). No box configured, no rows.
     """
@@ -224,7 +224,8 @@ def summary(listed: list[dict] | None) -> list[dict]:
                    if isinstance(m.get("hai_box"), dict) and m["hai_box"].get("box") == name
                    and m["hai_box"].get("loaded")]
         if running:
-            rows.append({"name": name, "state": "running", "text": f"{name}: {', '.join(running)} loaded"})
+            rows.append({"name": name, "state": "running", "text": f"{name}: {', '.join(running)} loaded",
+                         "models": running})
         elif up:
             rows.append({"name": name, "state": "idle", "text": f"{name}: no model running"})
         else:

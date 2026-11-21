@@ -196,7 +196,8 @@ def test_summary_names_the_running_model(monkeypatch, tmp_path):
     _box_env(monkeypatch, tmp_path)
     rows = boxes.summary([_m("Qwen3.6-35B-A3B", available=True, loaded=True),
                           _m("other", available=True, loaded=False)])
-    assert rows == [{"name": "tiiny", "state": "running", "text": "tiiny: Qwen3.6-35B-A3B loaded"}]
+    assert rows == [{"name": "tiiny", "state": "running", "text": "tiiny: Qwen3.6-35B-A3B loaded",
+                     "models": ["Qwen3.6-35B-A3B"]}]
 
 
 def test_summary_idle_when_nothing_runs(monkeypatch, tmp_path):

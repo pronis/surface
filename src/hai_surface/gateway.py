@@ -600,11 +600,15 @@ class Gateway:
 
     def _effective_pick(self) -> str:
         """The pick that routes a turn and shows in the header. A pick on a box that reads
-        "down" falls back to the local model, never to a cloud one; the saved pick stays, so
-        the box answers again when it is back (a reboot must not lose the owner's choice)."""
+        "down", or that runs another model now (a job or a guest swapped it), falls back to the
+        local model, "whichever is loaded, box first", never to a cloud one; the saved pick
+        stays, so it answers again when it is back (a reboot must not lose the owner's choice).
+        An idle box keeps the pick: hai-context starts the picked model there."""
         if self._pick.startswith(choices.BOX):
-            name = self._pick.removeprefix(choices.BOX).split("/", 1)[0]
-            if any(r["name"] == name and r["state"] == "down" for r in self._box_rows):
+            name, _, model = self._pick.removeprefix(choices.BOX).partition("/")
+            if any(r["name"] == name and (r["state"] == "down" or (
+                    r["state"] == "running" and model not in r.get("models", [model])))
+                   for r in self._box_rows):
                 return ""
         return self._pick
 

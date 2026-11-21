@@ -8146,7 +8146,7 @@ def main() -> int:
             for stop, who in (("#transcript .msg-speak", "answer's Stop"), ("#head-music", "music button's stop")):
                 hushes = page_frames[-1].count("voice.hush")
                 cdp.evaluate(f"document.querySelector({json.dumps(stop)}).click()")
-                if until(lambda: page_frames[-1].count("voice.hush"), lambda n: n > hushes, 5) <= hushes:
+                if until(lambda: page_frames[-1].count("voice.hush"), lambda n, h=hushes: n > h, 5) <= hushes:
                     return fail(f"the {who} sent no voice.hush: {page_frames[-1][-5:]}")
             send_frame(PAGE_SOCKET[0], speaking_frame(False), mask=False)
             shown = until(lambda: cdp.evaluate(speaks), lambda s: s["speak"] == ["Speak", "Speak"]

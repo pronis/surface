@@ -4,7 +4,16 @@ import asyncio
 import sqlite3
 from datetime import date, datetime
 
-from hai_surface import agenda, calendars, reminders
+import pytest
+
+from hai_surface import agenda, calendars, reminders, travel
+
+
+@pytest.fixture(autouse=True)
+def _no_trips(monkeypatch):
+    """Trip times follow the shell's HAI_TRAVEL; a box that turned them on must not route these events."""
+    monkeypatch.delenv(travel.ENV, raising=False)
+
 
 DAY = date(2026, 10, 28)
 EVENTS = [

@@ -1,0 +1,9 @@
+# omp's "hai" profile, laid over its own config.yml by `--config=` in terminals.toml:
+# this file loads after that one and wins, so it holds only what the composition owns.
+
+# Titanium with the owner's own messages on a tinted bubble in their own colour:
+# titanium draws them on the tool rows' near-black in the default text colour, so a
+# chat read as one block (owner, 2026-11-22). install.sh links the theme into the
+# profile's themes/.
+theme:
+  dark: hai-titanium

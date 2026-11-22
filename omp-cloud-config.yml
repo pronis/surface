@@ -14,3 +14,7 @@
 # Read the owner's ~/.claude (CLAUDE.md, skills, commands, plugin skills and
 # agents, MCP servers) and ~/.codex (AGENTS.md, MCP servers, skills, prompts).
 enabledProviders: [claude, codex]
+
+# The same theme as omp-hai (omp-hai-config.yml says why).
+theme:
+  dark: hai-titanium

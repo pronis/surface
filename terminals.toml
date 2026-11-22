@@ -111,7 +111,12 @@ argv = [
   "omp",
   "--hook=~/.local/share/hai/root/machine/policy/omp_hook.js",
   "--hook=~/.local/share/hai/root/machine/policy/omp_state_hook.js",
+  # Follows hai-context's real window for the model now running, at launch and before
+  # each prompt; the models file carries only a start value (machine/policy/omp_window_hook.js).
+  "--hook=~/.local/share/hai/root/machine/policy/omp_window_hook.js",
   "--profile", "hai",
+  # Laid over the profile's own config.yml: the theme that sets the owner's messages apart.
+  "--config=~/.local/share/hai/root/hai-surface/omp-hai-config.yml",
   # `any-local`: a model a model box (the Tiiny) runs, on this box or another of the
   # owner's, before this box's own llama-server (hai-context, D.120).
   "--model", "hai/any-local",
@@ -119,6 +124,7 @@ argv = [
   "--thinking=off",
   # ~9.7k tokens of a 32k window went to omp's startup prompt; these cut it to
   # ~5.7k (measured 2026-10-20), dropping task, eval, todo, find and web tools.
+  # The laptop's own model still has 32k, so they stay.
   "--no-skills", "--no-lsp", "--no-rules",
   "--tools=read,edit,write,bash,grep",
 ]

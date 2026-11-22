@@ -13,7 +13,7 @@
                               guest_turn_after, queue_wait_s, queue:{card, boxes:{name: {owner_requests, running, waiting}}}|null,
                               queue_error, usage_error, tailnet_error, remotes:{name:url}, remotes_error, loaded,
                               reach:{name, port}} or {error}
-     <- CUSTOM models.shared {options, status:{name: "" | reason}, boxes:[{name, url, keyed}]}
+     <- CUSTOM models.shared {options, status:{name: "" | reason}, load:{name: {models, waiting?, busy_until?}}, boxes:[{name, url, keyed}]}
                               or {error}
 
    Every write answers with the state read back from disk, so nothing paints ahead of the box.
@@ -178,6 +178,32 @@ function renderGuests(state) {
 // Each friend's box as the last models.shared answer saw it: "" lends now, else the reason.
 // Only asked when the menu opens or "check" is pressed: asking wakes the friend's model.
 let status = null;
+// What each friend's box says it is doing, from the same answer: {name: {models:[{id, loaded}],
+// waiting, busy_until}}. A friend with no entry sent nothing (an older door): nothing is shown.
+let load = {};
+
+const clock = (d) => d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false });
+
+// "busy until 22:40 (about 3 h)", only for a time the friend's box declared and that is ahead.
+function busyLine(iso) {
+  const ms = Date.parse(iso) - Date.now();
+  if (!(ms > 0)) return "";
+  const mins = Math.round(ms / 60000);
+  const span = mins < 60 ? `${mins} min` : `${Math.round(mins / 60)} h`;
+  return `busy until ${clock(new Date(iso))} (about ${span})`;
+}
+
+// One quiet line under a friend's name: its models with the loaded one marked in words,
+// how many wait (a count, never who) and, when declared, how long it is busy.
+function loadLine(box) {
+  if (!box || !Array.isArray(box.models)) return null;
+  const line = node("span", "trust-line sharing-load");
+  const parts = [box.models.map((m) => m.id + (m.loaded ? " (loaded now)" : "")).join(", ")];
+  if (typeof box.waiting === "number") parts.push(box.waiting > 0 ? `${box.waiting} waiting` : "nobody waiting");
+  if (box.busy_until) parts.push(busyLine(box.busy_until));
+  line.textContent = parts.filter(Boolean).join(" · ");
+  return line;
+}
 
 function renderRemotes(state) {
   const box = $("sharing-remotes");
@@ -192,6 +218,10 @@ function renderRemotes(state) {
     row.dataset.remote = name;
     const who = node("div", "sharing-who");
     who.append(node("code", null, name), node("span", "trust-line", state.remotes[name]));
+    if (status && name in status && !status[name]) {
+      const extra = loadLine(load[name]);
+      if (extra) who.append(extra);
+    }
     const seen = !status ? "not checked yet"
       : !(name in status) ? "not asked yet" : status[name] ? `unavailable: ${status[name]}` : "lending a model";
     const remove = node("button", "gate-remove", "remove");
@@ -222,6 +252,7 @@ function renderBoxes(state) {
 /** CUSTOM models.shared, as the Sharing panel reads it: which friends' boxes lend now. */
 export function remoteStatus(value) {
   status = value && !value.error ? value.status || {} : null;
+  load = value && !value.error && value.load ? value.load : {};
   if (value?.error) $("sharing-remote-note").textContent = `could not ask: ${value.error}`;
   else $("sharing-remote-note").textContent = "";
   if (model.sharing) {

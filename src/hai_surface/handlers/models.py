@@ -138,6 +138,7 @@ async def shared_menu(gw) -> dict:
     await boxes.refresh()
     listed = await sources.shared_models(gw.config)
     return {"options": choices.shared_options(listed), "status": choices.shared_status(listed),
+            "load": choices.shared_load(listed),
             "boxes": await asyncio.to_thread(boxes.state)}
 
 

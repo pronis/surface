@@ -21,6 +21,7 @@ from __future__ import annotations
 import json
 import os
 import re
+from datetime import datetime
 from pathlib import Path
 
 from hai_surface import models, statefile
@@ -207,6 +208,50 @@ def shared_status(listed: list[dict]) -> dict[str, str]:
         lent = _lent(entry)
         out[_remote(entry)] = "" if lent.get("available") else str(
             lent.get("reason") or "shares nothing right now")
+    return out
+
+
+def _load_word(raw: object) -> dict:
+    """One friend model's `hai_load`, each field kept only when well-formed (it crossed a door
+    and a second hop): `loaded` a real bool, `waiting` a whole number from 0, `busy_until` an
+    ISO timestamp. A malformed field is dropped, never shown as a guess."""
+    if not isinstance(raw, dict):
+        return {}
+    out: dict = {}
+    if isinstance(raw.get("loaded"), bool):
+        out["loaded"] = raw["loaded"]
+    waiting = raw.get("waiting")
+    if isinstance(waiting, int) and not isinstance(waiting, bool) and waiting >= 0:
+        out["waiting"] = waiting
+    until = raw.get("busy_until")
+    if isinstance(until, str):
+        try:
+            datetime.fromisoformat(until.replace("Z", "+00:00"))
+            out["busy_until"] = until
+        except ValueError:
+            pass
+    return out
+
+
+def shared_load(listed: list[dict]) -> dict[str, dict]:
+    """What each friend's box says it is doing, for the Sharing panel's friend rows: its
+    models (`loaded` marking the one running now), how many wait on the box and, only when the
+    box declared one, when it is busy until. A friend whose door sends no `hai_load` (an older
+    door) has no entry at all, so the panel shows nothing extra; the owner's own boxes are
+    left out."""
+    out: dict[str, dict] = {}
+    for entry in listed:
+        lent, word = _lent(entry), _load_word(entry.get("hai_load"))
+        if "hai_shared" not in entry or lent.get("own") or not word:
+            continue
+        remote, ident = _remote(entry), str(entry.get("id") or "")
+        box = out.setdefault(remote, {"models": []})
+        box["models"].append({"id": ident.removeprefix(SHARED + remote + "/"),
+                              "loaded": word.get("loaded", False)})
+        if "waiting" in word:
+            box["waiting"] = max(box.get("waiting", 0), word["waiting"])
+        if "busy_until" in word:  # shortcut: string max, one door writes one format
+            box["busy_until"] = max(box.get("busy_until", ""), word["busy_until"])
     return out
 
 

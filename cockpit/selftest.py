@@ -333,12 +333,17 @@ SHARING_VIEW = {
 #: What {type:"models.shared"} is answered with: one friend's model, one friend offline (left
 #: out of the menu, its reason in the status the Sharing panel shows), and the owner's own
 #: Tiiny on USB, a group of its own, plugged in since the page connected and still keyless.
+SHARED_BUSY_UNTIL = (datetime.now(UTC) + timedelta(hours=3)).replace(second=0, microsecond=0)
 SHARED_VIEW = {"options": [
     {"id": "box/tiiny/Qwen/Qwen3-8B", "label": "Qwen3-8B ✓", "kind": "box", "group": "tiiny",
      "hint": "running on your tiiny", "modes": ["agent", "completion"]},
     {"id": "shared/ada-box/Tiny-Model-1B", "label": "ada-box: Tiny-Model-1B", "kind": "shared",
      "group": "shared", "hint": "answers on ada-box's box", "modes": ["completion"]},
 ], "status": {"ada-box": "", "bo-box": "offline", "tiiny": ""},
+    # choices.shared_load's shape: bo-box is offline and sent no `hai_load`, so it has none.
+    "load": {"ada-box": {"models": [{"id": "Tiny-Model-1B", "loaded": True},
+                                    {"id": "Small-Model-2B", "loaded": False}],
+                         "waiting": 2, "busy_until": SHARED_BUSY_UNTIL.isoformat()}},
     "boxes": [{"name": "tiiny", "url": "http://172.16.7.177", "keyed": False}]}
 sharing_frames: list[dict] = []
 #: How many models.shared asks the fake answers with an error first, as the gateway does while
@@ -5456,6 +5461,37 @@ def main() -> int:
         boxes = until(lambda: cdp.evaluate(remotes_js), bool, 5)
         if boxes != [["ada-box", "lending a model"], ["bo-box", "unavailable: offline"]]:
             return fail(f"the Sharing panel's friends' boxes read {boxes}")
+        # What a friend's box says it is doing: the loaded model in words, the count waiting and
+        # a declared busy-until in the owner's local time. A door with no `hai_load`, or one
+        # declaring nothing, shows nothing extra and never "free".
+        load_js = ("[...document.querySelectorAll('#sharing-remotes .sharing-guest')].map(r =>"
+                   " [r.dataset.remote, (r.querySelector('.sharing-load') || {}).textContent])")
+        want = ("Tiny-Model-1B (loaded now), Small-Model-2B · 2 waiting · busy until "
+                f"{SHARED_BUSY_UNTIL.astimezone().strftime('%H:%M')} (about 3 h)")
+        seen = until(lambda: cdp.evaluate(load_js), bool, 5)
+        if seen != [["ada-box", want], ["bo-box", None]]:
+            return fail(f"the friends' boxes' load reads {seen}, not {want!r} then nothing")
+        keep = SHARED_VIEW["load"]
+        for hai_load, shown in (
+                ({}, None),
+                ({"ada-box": {"models": [{"id": "Tiny-Model-1B", "loaded": False}], "waiting": 0}},
+                 "Tiny-Model-1B · nobody waiting")):
+            SHARED_VIEW["load"] = hai_load
+            cdp.evaluate("document.getElementById('sharing-remote-check').click()")
+            seen = until(lambda: cdp.evaluate(load_js)[0][1], lambda v, shown=shown: v == shown, 5)
+            if seen != shown or any(w in (seen or "") for w in ("free", "busy")):
+                return fail(f"a friend's box with load {hai_load} reads {seen!r}, not {shown!r}")
+        SHARED_VIEW["load"] = keep
+        cdp.evaluate("document.getElementById('sharing-remote-check').click()")
+        until(lambda: cdp.evaluate(load_js)[0][1], lambda v: v == want, 5)
+        # Layout is graded by eye: the friends' rows on their own, the loaded line under the name.
+        cdp.evaluate("document.querySelector('#modes button[data-mode=setup]').click();"
+                     "document.getElementById('sharing-remotes').scrollIntoView()")
+        region = cdp.evaluate("(() => { const r = document.getElementById('sharing-remotes')"
+                              ".getBoundingClientRect(); return {x: r.x, y: r.y,"
+                              " width: r.width, height: r.height}; })()")
+        shot.with_name("cockpit-sharing-remotes.png").write_bytes(base64.b64decode(
+            cdp.call("Page.captureScreenshot", format="png", clip={**region, "scale": 1})["data"]))
         # The owner's own box is lent as one more local model, its tick leaving as `boxes`.
         own_js = ("[...document.querySelectorAll('#sharing-boxes label')].map(l =>"
                   " [l.textContent, l.querySelector('input').checked])")

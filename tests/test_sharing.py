@@ -816,3 +816,42 @@ def test_pick_models_is_refused_for_an_unlisted_friend_or_a_non_boolean(file, me
     with pytest.raises(ValueError):
         sharing.change(message)
     assert file.read_text() == before
+
+
+FRIEND_ROWS = [
+    {"id": ID, "hai_shared": {"remote": "ada-box", "available": True},
+     "hai_load": {"loaded": True, "waiting": 2, "busy_until": "2026-11-22T21:40:00Z"}},
+    {"id": "shared/ada-box/Small-Model-2B", "hai_shared": {"remote": "ada-box", "available": True},
+     "hai_load": {"loaded": False, "waiting": 2}},
+    {"id": "shared/old-box/Tiny-Model-1B", "hai_shared": {"remote": "old-box", "available": True}},
+]
+
+
+async def test_the_menu_carries_each_friends_load_and_an_older_door_has_none(monkeypatch):
+    assert all("hai_load" in row for row in FRIEND_ROWS[:2])  # the population is not empty
+    monkeypatch.setattr(sources, "shared_models", _listing(*FRIEND_ROWS))
+    menu = await models_area.shared_menu(Gateway(config()))
+    assert menu["load"] == {"ada-box": {
+        "models": [{"id": "Tiny-Model-1B", "loaded": True},
+                   {"id": "Small-Model-2B", "loaded": False}],
+        "waiting": 2, "busy_until": "2026-11-22T21:40:00Z"}}
+    # No `busy_until` on a row means none declared: the key is absent, never a "free" value.
+    assert "busy_until" not in choices.shared_load(FRIEND_ROWS[1:2])["ada-box"]
+
+
+@pytest.mark.parametrize("bad", [
+    {"loaded": 1, "waiting": True, "busy_until": "soon"},
+    {"loaded": "yes", "waiting": -1, "busy_until": 5},
+    {"loaded": None, "waiting": 1.5, "busy_until": ""},
+    "loaded", None, [],
+])
+def test_a_malformed_load_is_dropped_field_by_field(bad):
+    row = {"id": ID, "hai_shared": {"remote": "ada-box", "available": True}, "hai_load": bad}
+    assert choices.shared_load([row]) == {}
+
+
+def test_a_partly_malformed_load_keeps_its_good_fields():
+    row = {"id": ID, "hai_shared": {"remote": "ada-box", "available": True},
+           "hai_load": {"loaded": True, "waiting": "many", "busy_until": "2026-11-22T21:40:00+00:00"}}
+    assert choices.shared_load([row]) == {"ada-box": {
+        "models": [{"id": "Tiny-Model-1B", "loaded": True}], "busy_until": "2026-11-22T21:40:00+00:00"}}

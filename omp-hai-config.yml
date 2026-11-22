@@ -7,3 +7,10 @@
 # profile's themes/.
 theme:
   dark: hai-titanium
+
+# Notes-backed context windows instead of omp's handoff summary: at the threshold the
+# model keeps a notebook (context_notes) and the recent tail, and reads older turns back
+# through history://current/full, so nothing is lost to a small model's summary (owner,
+# 2026-11-22). Needs read and grep in --tools; omp marks it experimental.
+compaction:
+  experimentalContextManagement: true

@@ -1207,6 +1207,7 @@ class Gateway:
 
 # Each area registers its kinds into HANDLERS on import and never imports this module back.
 from hai_surface.handlers import agents as agents_area  # noqa: E402,F401
+from hai_surface.handlers import clearance as clearance_area  # noqa: E402,F401
 from hai_surface.handlers import library as library_area  # noqa: E402,F401
 from hai_surface.handlers import pages as pages_area  # noqa: E402,F401
 from hai_surface.handlers import policy as policy_area  # noqa: E402,F401

@@ -345,6 +345,28 @@ SHARED_VIEW = {"options": [
                                     {"id": "Small-Model-2B", "loaded": False}],
                          "waiting": 2, "busy_until": SHARED_BUSY_UNTIL.isoformat()}},
     "boxes": [{"name": "tiiny", "url": "http://172.16.7.177", "keyed": False}]}
+#: The clearance section's fake (handlers/clearance.py): the rows the three hai-os tools would
+#: print for the made-up models above, changed by clearance.set/reset the way capabilities.py would.
+clearance_frames: list[dict] = []
+_NO_CODE = ["research", "reasoning", "human", "memory"]
+CLEARANCE_ROWS = {
+    "Nemotron-4B": {"kinds": list(_NO_CODE), "source": "table", "measured": None},
+    "Qwen3-0.6B-Q8_0": {"kinds": ["human"], "source": "yours", "measured": None},
+    "Qwen/Qwen3-8B": {"kinds": ["code", "research"], "source": "size", "measured": {
+        "setups": {"agent/told": {"code": {"runs": 11, "passes": 8}}},
+        "verdict": "not enough runs to clear for code (need 20)", "suggested": None}},
+}
+CLEARANCE_RUN = {"stamp": "20261122-190000", "state": "queued", "start": "2026-11-23T02:00:00+01:00",
+                 "box": "tiiny", "models": ["Qwen/Qwen3-8B"], "tasks": 12}
+
+
+def clearance_state(message: dict, **extra) -> dict:
+    asked = message.get("models") or []
+    return {"kinds": ["code", "research", "reasoning", "human", "memory"],
+            "models": {m: json.loads(json.dumps(CLEARANCE_ROWS[m])) for m in asked if m in CLEARANCE_ROWS},
+            "runs": [CLEARANCE_RUN], "errors": {}, **extra}
+
+
 sharing_frames: list[dict] = []
 #: How many models.shared asks the fake answers with an error first, as the gateway does while
 #: hai-context restarts.
@@ -1261,6 +1283,7 @@ class Handler(BaseHTTPRequestHandler):
         "/approvals.js": "approvals.js",
         "/tailnet.js": "tailnet.js",
         "/sharing.js": "sharing.js",
+        "/clearance.js": "clearance.js",
         "/library.js": "library.js",
         "/history.js": "history.js",
         "/setup.js": "setup.js",
@@ -1667,6 +1690,24 @@ class Handler(BaseHTTPRequestHandler):
                 value = ({"armed": True, "minutes": 5, "busy": [SHUTDOWN_BUSY],
                           "seconds_left": None} if armed else {"armed": False, "minutes": 5})
                 reply = {"type": "CUSTOM", "name": "shutdown.read", "value": value}
+                send_frame(self.connection, json.dumps(reply).encode(), mask=False)
+                continue
+            if str(message.get("type", "")).startswith("clearance"):
+                kind = message["type"]
+                extra = {}
+                if kind != "clearance":
+                    clearance_frames.append(message)
+                if kind == "clearance.set":
+                    CLEARANCE_ROWS[message["model"]].update(kinds=message["kinds"], source="yours")
+                elif kind == "clearance.reset":
+                    CLEARANCE_ROWS[message["model"]].update(kinds=list(_NO_CODE), source="default")
+                elif kind == "clearance.cost":
+                    extra = {"models_costed": message["bench"], "done": {
+                        "tasks": 12, "tasks_requested": 20, "tasks_available": 12, "repeats": 2,
+                        "cells": 24, "hours": 4.0,
+                        "absent": ["load_seconds_per_model: none timed yet"]}}
+                reply = {"type": "CUSTOM", "name": "clearance.state",
+                         "value": clearance_state(message, **extra)}
                 send_frame(self.connection, json.dumps(reply).encode(), mask=False)
                 continue
             if message.get("type") in ("sharing", "sharing.set", "models.shared"):
@@ -5269,6 +5310,57 @@ def main() -> int:
         if box_group != ["local", [["Qwen3-8B ✓", "box/tiiny/Qwen/Qwen3-8B",
                                     "running on your tiiny"]]]:
             return fail(f"the Tiiny's group is not below the local models as sent: {box_group}")
+        # Clearance: the Local model panel lists each model with a switch per kind and says
+        # which rule decided; Queue stays locked until an estimate of the ticked bench exists.
+        clr_js = ("(() => { const r = document.querySelector('#board-clearance');"
+                  " const q = (sel) => r.querySelector(sel);"
+                  " return {kinds: r.querySelectorAll('input[data-kind]').length,"
+                  " sources: [...r.querySelectorAll('.clearance-source')].map(e => e.firstChild.textContent),"
+                  " rate: [...r.querySelectorAll('.clearance-rate')].map(e => e.textContent),"
+                  " queue: q('#clearance-queue') && q('#clearance-queue').disabled,"
+                  " estimate: q('.clearance-estimate') && q('.clearance-estimate').textContent}; })()")
+        cdp.evaluate("document.querySelector('#clearance-at').value = '02:00';"
+                     "document.querySelector('#clearance-at')"
+                     ".dispatchEvent(new Event('input'))")
+        clr = until(lambda: cdp.evaluate(clr_js), lambda v: bool(v and v["kinds"] >= 15), 5)
+        if not clr or clr["kinds"] != 15:
+            return fail(f"the clearance panel did not draw a switch per kind per model: {clr}")
+        if sorted(clr["sources"]) != ["built-in table", "by size (24B or more codes)", "set by you"]:
+            return fail(f"the clearance sources are not said in plain words: {clr['sources']}")
+        if clr["rate"] != ["agent/told, code: 8/11 (73%), needs 20 runs to judge"]:
+            return fail(f"the measured rate line is wrong: {clr['rate']}")
+        if clr["queue"] is not True or not clr["estimate"].startswith("Press Estimate first"):
+            return fail(f"Queue is not locked before an estimate: {clr}")
+        cdp.evaluate("document.querySelector('#board-clearance input[data-bench]').click()")
+        until(lambda: cdp.evaluate("document.querySelector('#clearance-estimate').disabled"),
+              lambda v: v is False, 5)
+        clearance_frames.clear()
+        cdp.evaluate("document.querySelector('#clearance-estimate').click()")
+        until(lambda: cdp.evaluate("document.querySelector('#clearance-queue').disabled"),
+              lambda v: v is False, 5)
+        if clearance_frames != [{"type": "clearance.cost", "bench": ["Qwen/Qwen3-8B"], "tasks": 20,
+                                 "models": ["Qwen3-0.6B-Q8_0", "Nemotron-4B", "Qwen/Qwen3-8B"]}]:
+            return fail(f"the estimate sent {clearance_frames}")
+        said = cdp.evaluate("document.querySelector('.clearance-estimate').textContent")
+        if "24 runs, about 4 hours" not in said or "load_seconds_per_model" not in said:
+            return fail(f"the estimate does not say its cost and what is unmeasured: {said}")
+        clearance_frames.clear()
+        cdp.evaluate("document.querySelector('#board-clearance input[data-kind=code]').click()")
+        until(lambda: clearance_frames, bool, 5)
+        if (clearance_frames[0]["type"], clearance_frames[0]["model"], clearance_frames[0]["kinds"]) != (
+                "clearance.set", "Qwen3-0.6B-Q8_0", ["code", "human"]):
+            return fail(f"a switch sent {clearance_frames}")
+        # The Board is not the page on screen and its model panel is two rows tall and scrolls:
+        # lift the panel out for the picture, then put it back where it was.
+        cdp.evaluate("(() => { const p = document.querySelector('[data-surface=model]');"
+                     " window.__home = [p.parentNode, p.nextSibling]; document.body.append(p);"
+                     " p.style.cssText = 'position:fixed;top:70px;left:30px;width:760px;"
+                     "height:800px;z-index:99;display:flex;flex-direction:column;background:var(--panel)'; })()")
+        time.sleep(0.3)
+        shot.with_name("cockpit-clearance.png").write_bytes(
+            base64.b64decode(cdp.call("Page.captureScreenshot", format="png")["data"]))
+        cdp.evaluate("(() => { const p = document.querySelector('[data-surface=model]');"
+                     " p.style.cssText = ''; window.__home[0].insertBefore(p, window.__home[1]); })()")
         key_field = until(lambda: cdp.evaluate(
             "(() => { const f = document.querySelector("
             "'#setup [data-box=tiiny] input[type=password]');"

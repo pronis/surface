@@ -50,6 +50,7 @@ import { renderHistory, askHistory, transcriptList, transcriptSaved, transcriptD
 import { memoryOpened, libraryIndexRead, libraryFile, librarySaved, libraryAsked, noteRead } from "./library.js";
 import { renderTailnet } from "./tailnet.js";
 import { initSharing, remoteStatus, sharingState } from "./sharing.js";
+import { clearanceFeed, clearanceState, initClearance } from "./clearance.js";
 import { renderApprovals, approvalRequested, approvalResolved, heldAnswered, approvalFailed } from "./approvals.js";
 import { pushRow, amend, notificationSeen, notificationRead } from "./stream.js";
 import { renderSenses, senseMessage } from "./senses.js";
@@ -383,6 +384,7 @@ function custom(ev) {
     if (value.open?.talk && value.app === "HAI OS" && !ev.replay) noticesSeen();
   } else if (ev.name === "models.list") {
     modelsList(value);
+    if (!value.error) clearanceFeed("models", value);
   } else if (ev.name === "session.list") {
     model.replaySessions = value.sessions || [];
     renderReplaySessions();
@@ -446,6 +448,7 @@ function custom(ev) {
     stackRefreshed(value);
   } else if (ev.name === "models.shared") {
     sharedList(value);
+    clearanceFeed("shared", value);
     remoteStatus(value);
     // A box plugged in since the page connected is found on menu open: the setup card asks
     // for its key now, not at the next reload.
@@ -453,6 +456,8 @@ function custom(ev) {
       model.setup = { ...model.setup, boxes: value.boxes };
       renderSetup();
     }
+  } else if (ev.name === "clearance.state") {
+    clearanceState(value);
   } else if (ev.name === "sharing.state") {
     sharingState(value);
   } else if (ev.name === "tailnet.read") {
@@ -517,6 +522,7 @@ initChat();
 $("chat-toggle")?.addEventListener("click", () => sendQuiet({ type: "matrix.opened" }));
 initGate(sendQuiet);
 initSharing();
+initClearance();
 initMorning(sendQuiet);
 initProposals(sendQuiet);
 loadDoctor();

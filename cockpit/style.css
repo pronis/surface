@@ -2021,3 +2021,14 @@ body[data-edit] .edit-desc:not([hidden]) { display: block; }
 /* Two lists in one panel (the runner's, then systemd's timers): the panel body scrolls them
    together, so neither shrinks to a scroller of its own under the other. */
 [data-surface="jobs"] .jobs { flex-shrink: 0; overflow: visible; }
+
+/* The Local model panel's clearance section (clearance.js): text and checkboxes, nothing animated. */
+.clearance { display: flex; flex-direction: column; gap: 6px; font-size: var(--fs-2); margin-top: 8px; }
+.clearance h3 { margin: 6px 0 0; font-size: var(--fs-2); color: var(--dim); }
+.clearance-model { display: flex; flex-direction: column; gap: 2px; padding: 4px 0; border-top: 1px solid var(--line); }
+.clearance-kinds { display: flex; flex-wrap: wrap; gap: 2px 12px; }
+.clearance-kind { display: inline-flex; align-items: center; gap: 4px; }
+.clearance-form { display: flex; flex-wrap: wrap; gap: 4px; }
+.clearance-form input[type=text] { flex: 1; min-width: 9em; }
+.clearance-form input[type=number] { width: 5em; }
+.clearance-note { color: var(--bad); }

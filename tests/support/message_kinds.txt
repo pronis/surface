@@ -102,3 +102,9 @@ voice.stt
 fresh.set
 wake.set
 chat.regenerate
+clearance
+clearance.set
+clearance.reset
+clearance.cost
+clearance.queue
+clearance.cancel

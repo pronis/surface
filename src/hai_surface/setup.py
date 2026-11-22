@@ -160,29 +160,32 @@ async def choose_companions(value: object, argv: list[str] | None = None,
     return state
 
 
-async def _json(argv: list[str]) -> dict:
-    """One subprocess, one JSON object on its stdout."""
+async def _json(argv: list[str], *, timeout: float = TIMEOUT_S, what: str = "setup check",
+                array: bool = False) -> dict | list:
+    """One subprocess, one JSON object (with `array`, one JSON array) on its stdout.
+    `what` names the tool in the errors: clearance.py runs hai-os's model tools through this too."""
     try:
         proc = await asyncio.create_subprocess_exec(
             *argv, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
             start_new_session=True,
         )
     except (FileNotFoundError, PermissionError) as exc:
-        raise SetupError(f"no setup check at {argv[0]} — is hai-os beside this repo?") from exc
+        raise SetupError(f"no {what} at {argv[0]} — is hai-os beside this repo?") from exc
     try:
-        out, err = await asyncio.wait_for(proc.communicate(), TIMEOUT_S)
+        out, err = await asyncio.wait_for(proc.communicate(), timeout)
     except TimeoutError:
         kill_group(proc)
         with contextlib.suppress(ProcessLookupError):
             await proc.wait()
-        raise SetupError(f"setup check timed out after {TIMEOUT_S:.0f}s") from None
+        raise SetupError(f"{what} timed out after {timeout:.0f}s") from None
     if proc.returncode != 0:
         detail = err.decode(errors="replace").strip().splitlines()
-        raise SetupError(detail[-1] if detail else f"setup check exited {proc.returncode}")
+        raise SetupError(detail[-1] if detail else f"{what} exited {proc.returncode}")
     try:
         parsed = json.loads(out.decode(errors="replace"))
     except ValueError:
-        raise SetupError("setup check printed something that was not JSON") from None
-    if not isinstance(parsed, dict):
-        raise SetupError("setup check printed something that was not one JSON object")
+        raise SetupError(f"{what} printed something that was not JSON") from None
+    if not isinstance(parsed, list if array else dict):
+        raise SetupError(f"{what} printed something that was not one JSON "
+                         f"{'array' if array else 'object'}")
     return parsed

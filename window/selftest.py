@@ -518,14 +518,12 @@ def main():
             f"window painted the cockpit, not a blank frame: {dashboard_shot} {dsize}B",
         )
 
-        # The size the cockpit opened at is the one the grip persists, so this
-        # is the resize gesture's storage path end to end minus the pointer
-        # grab, which no headless display can drive.
+        # Only the grip's drag is remembered (test_window.py drives that path; no
+        # headless display can drive its pointer grab). Opening at a size the
+        # window chose itself is not the owner's: Hyprland's shrink across a lid
+        # close was saved this way and came back on every open.
         saved = hai_window.read_window_size(state_file)
-        check(
-            saved == DASHBOARD_SIZE,
-            f"the cockpit's size was saved for next time: {saved}",
-        )
+        check(saved is None, f"opening the cockpit did not save its size: {saved}")
 
         # F11 fills the screen with the cockpit and F11 gives the window back,
         # without the screen's size being saved as the dashboard's.
@@ -538,7 +536,7 @@ def main():
         )
         time.sleep(1)  # past the save debounce, which must not have fired
         saved = hai_window.read_window_size(state_file)
-        check(saved == DASHBOARD_SIZE, f"fullscreen was not saved as the cockpit size: {saved}")
+        check(saved is None, f"fullscreen was not saved as the cockpit size: {saved}")
         run("xdotool", "key", "--clearmodifiers", "F11")
         g = wait_for(DASHBOARD_SIZE)
         check(

@@ -3011,6 +3011,25 @@ CACHE_STATE = """(() => {
 #: terminal.js posts `{project}` every 5 s, so the last message alone may not be one.
 KEYBOARD_CLAIM = "window.__kb.findLast((m) => 'keyboard' in m)?.keyboard || ''"
 
+#: How many `{osk: true}` a tap on each kind of element posts to the window:
+#: a text field, the inside of an xterm, and a button. Built and dropped here so
+#: the count does not hang on which panels the fixture layout holds.
+OSK_ASKS = """(() => {
+  const asks = () => window.__kb.filter((m) => m.osk === true).length;
+  const tap = (host, target = host) => {
+    document.body.append(host);
+    const before = asks();
+    target.dispatchEvent(new PointerEvent("pointerup", {bubbles: true, pointerType: "touch"}));
+    host.remove();
+    return asks() - before;
+  };
+  const term = document.createElement("div");
+  term.className = "xterm";
+  const screen = term.appendChild(document.createElement("canvas"));
+  return {field: tap(document.createElement("input")), terminal: tap(term, screen),
+          button: tap(document.createElement("button"))};
+})()"""
+
 
 #: What the face's editor looks like once it is open: the constitution's text,
 #: whether the vault-drift line was drawn, and whether Save is armed. The drift
@@ -4131,6 +4150,12 @@ def main() -> int:
         cdp.evaluate(
             "window.__kb = []; window.webkit = {messageHandlers: {hai: {postMessage:"
             " (m) => window.__kb.push(m)}}}; null")
+        # Under XWayland KWin cannot see a focused field, so the page asks the
+        # window for the on-screen keyboard on a tap into one (`kde.show_keyboard`),
+        # and never on a tap on a button, or a touch on a button would open it.
+        osk = cdp.evaluate(OSK_ASKS)
+        if osk != {"field": 1, "terminal": 1, "button": 0}:
+            return fail(f"the page asked for the on-screen keyboard on the wrong taps: {osk}")
         cdp.evaluate("document.getElementById('avatar-canvas').click(); null")
         index = until(lambda: cdp.evaluate(LIBRARY_OPEN), lambda v: bool(v and v.get("rows")), 5)
         claim = until(lambda: cdp.evaluate(KEYBOARD_CLAIM),

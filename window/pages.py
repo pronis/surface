@@ -13,9 +13,11 @@ from __future__ import annotations
 import json
 import subprocess
 import sys
+import threading
 import urllib.parse
 
 import hypr
+import kde
 from gi.repository import Gdk, GLib, WebKit2
 from shared import (
     ASK_TITLE,
@@ -198,6 +200,9 @@ class Pages:
             self.press["resize"] = True
         elif asked.get("keyboard") in ("claim", "free"):
             self.keyboard["claimed"] = asked["keyboard"] == "claim"
+        elif asked.get("osk") is True:
+            # Off the main loop: two gdbus calls, and the watchdog must keep being fed.
+            threading.Thread(target=kde.show_keyboard, daemon=True).start()
         # Both arrive in device pixels; GTK's are those divided by its own
         # whole-number scale (1 on X11, 2 on a scaled Wayland output).
         elif isinstance(asked.get("orb"), (int, float)):

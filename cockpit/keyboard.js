@@ -47,6 +47,20 @@
 
   window.haiKeyboard = { refresh };
 
+  // Under XWayland (Plasma) the compositor cannot see a focused field, so it never
+  // opens its on-screen keyboard here; the window asks KWin for it instead
+  // (`kde.show_keyboard`), which opens it only after a touch or a pen, as it would
+  // for a native window. A tap on a field already focused asks again, as after
+  // the keyboard was dismissed.
+  const typed = (el) => el instanceof Element && Boolean(
+    el.closest(".xterm") || el.isContentEditable || el.matches("textarea")
+    || (el.matches("input") && !/^(button|checkbox|radio|range|submit|reset|color|file|image|hidden)$/.test(el.type)));
+  const askKeyboard = (e) => {
+    if (typed(e.target)) window.webkit?.messageHandlers?.hai?.postMessage({ osk: true });
+  };
+  document.addEventListener("pointerup", askKeyboard, true);
+  document.addEventListener("focusin", askKeyboard, true);
+
   // localStorage throws when the profile blocks storage; the page must run
   // without it, so every classic script and app.js reads and writes through here
   // (this is the first script loaded, and the only one all of them can reach).

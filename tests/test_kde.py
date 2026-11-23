@@ -107,3 +107,36 @@ def test_inactive_without_kglobalaccel(monkeypatch):
     monkeypatch.setattr(kde.shutil, "which", lambda _: "/usr/bin/gdbus")
     gone = lambda argv, **kw: subprocess.CompletedProcess(argv, 1, "", "ServiceUnknown")  # noqa: E731
     assert kde.active(gone) is False
+
+
+class FakeKwinKeyboard:
+    """KWin's /VirtualKeyboard; `will` is what `willShowOnActive` printed on Plasma 6.6.7."""
+
+    def __init__(self, will="(true,)", code=0):
+        self.will, self.code, self.methods = will, code, []
+
+    def __call__(self, argv, **kwargs):
+        assert argv[argv.index("--dest") + 1] == "org.kde.KWin"
+        assert argv[argv.index("--object-path") + 1] == "/VirtualKeyboard"
+        self.methods.append(argv[argv.index("--method") + 1])
+        out = self.will if self.methods[-1].endswith("willShowOnActive") else "()"
+        return subprocess.CompletedProcess(argv, self.code, out + "\n", "ServiceUnknown" if self.code else "")
+
+
+def test_the_keyboard_is_forced_open_after_a_touch():
+    fake = FakeKwinKeyboard("(true,)")
+    assert kde.show_keyboard(fake) is True
+    assert fake.methods == ["org.kde.kwin.VirtualKeyboard.willShowOnActive",
+                            "org.kde.kwin.VirtualKeyboard.forceActivate"]
+
+
+def test_a_mouse_click_or_a_disabled_keyboard_opens_nothing():
+    fake = FakeKwinKeyboard("(false,)")
+    assert kde.show_keyboard(fake) is False
+    assert fake.methods == ["org.kde.kwin.VirtualKeyboard.willShowOnActive"]
+
+
+def test_off_plasma_the_keyboard_is_quietly_not_asked():
+    fake = FakeKwinKeyboard(code=1)
+    assert kde.show_keyboard(fake) is False
+    assert len(fake.methods) == 1

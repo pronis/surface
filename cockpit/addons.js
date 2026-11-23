@@ -19,7 +19,33 @@ async function text(url) {
   return res.text();
 }
 
+/** A `place = "page"` panel is no grid panel: its markup goes straight into the body (a dock
+    button, a dialog) and its script and stylesheet load as usual. */
+async function mountPage(panel) {
+  if (panel.html) {
+    const holder = document.createElement("template");
+    holder.innerHTML = await text(panel.html);
+    document.body.append(holder.content);
+  }
+  if (panel.css) {
+    const link = document.createElement("link");
+    link.rel = "stylesheet";
+    link.href = panel.css;
+    document.head.append(link);
+  }
+  if (panel.js) {
+    const script = document.createElement("script");
+    script.type = "module";
+    script.src = panel.js;
+    document.body.append(script);
+  }
+}
+
 async function mount(panel) {
+  if (panel.place === "page") {
+    await mountPage(panel);
+    return null;
+  }
   const surface = panel.id;
   if (document.querySelector(`[data-surface="${CSS.escape(surface)}"]`)) {
     console.warn(`addon ${panel.addon}: panel "${surface}" skipped, the page already has that surface`);

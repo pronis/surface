@@ -427,24 +427,6 @@ a.tailnet-act:not([href]) { opacity: .5; cursor: default; }
 .tailnet-none { padding: 4px; color: var(--dim); }
 .tailnet-commits a { display: block; padding: 3px 4px; color: var(--dim); text-decoration: none; }
 .tailnet-commits a[href]:hover { color: var(--ink); }
-/* Messages (D.73): immediately left of the tailnet dots, same row — but its
-   own sibling, not nested inside that [hidden] span, so it stays visible with
-   no tailnet partner around. head-btn's hover/focus states, scaled to the
-   dock's own small controls. */
-.dock-face .chat-toggle {
-  position: absolute; top: 38px; left: -44px; display: flex; align-items: center; justify-content: center;
-  width: 24px; height: 24px; padding: 0; border: 1px solid var(--hair); border-radius: 50%;
-  background: var(--layer-1); color: var(--dim); cursor: pointer;
-}
-.dock-face .chat-toggle svg { width: 14px; height: 14px; }
-/* An unread message: the orange line's amber, on the side away from the tailnet dots. */
-.dock-face .chat-toggle[data-unread]::after {
-  content: ""; position: absolute; top: -2px; left: -2px; width: 8px; height: 8px; border-radius: 50%;
-  background: var(--warn); box-shadow: 0 0 0 1.5px var(--bg);
-}
-.dock-face .chat-toggle:hover { color: var(--ink); }
-.dock-face .chat-toggle:hover, .dock-face .chat-toggle:focus-visible { border-color: rgba(var(--teal), .5); }
-.dock-face .chat-toggle:focus-visible { outline: 0; box-shadow: 0 0 0 1px var(--edge); }
 .dock-face span {
   white-space: nowrap; padding: 1px 7px; border: 1px solid var(--hair); border-radius: 999px; background: var(--layer-1);
   color: var(--dim); text-transform: uppercase; font-size: var(--fs-0); letter-spacing: var(--track);
@@ -1222,55 +1204,6 @@ body:has(> .reader[open]) #notify-stack { visibility: visible; }
 /* Edit mode arranges the grid; a panel lifted out of it is not being arranged. */
 .lift :is(.edit-del, .edit-desc, .edit-text, .ui-resizable-handle) { display: none !important; }
 
-/* Messages (D.73): its own dialog (#chat), not #reader's body, because its
-   root is data-surface="messages" for the library's doc button (app.js
-   docButtons wants `section[data-surface] > h2`) — so it draws its own
-   chrome instead of the reader-head/reader-body split. */
-.chat-panel {
-  position: relative; height: 100%; padding: 14px 18px; overflow: hidden;
-  display: flex; flex-direction: column;
-}
-/* The "?" in the corner and Close left of it: the heading spans the panel, so
-   the "?" (its last item) landed under the absolute Close and took no clicks. */
-.chat-actions { position: absolute; top: 12px; right: 34px; }
-.chat-panel > h2 > .doc-btn { position: absolute; top: 8px; right: 8px; margin: 0; }
-.chat-frame { flex: 1 1 0; min-height: 0; width: 100%; margin-top: 10px; border: 0; background: var(--bg, #000); }
-/* Connect a network (B3): a view over the frame. Risk is colour and words together,
-   from the same status tokens both themes define. */
-.connect { flex: 1 1 0; min-height: 0; overflow: auto; margin-top: 10px; max-width: 46rem; padding-right: 24px; }
-.connect[hidden] { display: none; }
-.connect h3 { margin: 6px 0; font-size: var(--fs-4); }
-.connect-briefing h5 { margin: 12px 0 0; font-size: var(--fs-2); color: var(--dim); text-transform: uppercase; letter-spacing: .04em; }
-.connect-briefing p { margin: 2px 0 0; overflow-wrap: anywhere; }
-.connect-note, .connect-warning { color: var(--dim); line-height: 1.5; margin: 8px 0; }
-.connect-warning { color: var(--ink); }
-.connect-list { list-style: none; margin: 10px 0; padding: 0; display: grid; gap: 6px; }
-.connect-item { display: flex; gap: 6px; align-items: stretch; }
-.connect-act { flex: 0 0 auto; min-width: 7rem; }
-.connect-why.bad { color: var(--st-absent); }
-.connect-row {
-  flex: 1 1 auto; min-width: 0; width: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 10px; text-align: left;
-  padding: 8px 12px; border: 1px solid var(--hair); border-radius: var(--r-s); background: var(--layer-2); color: var(--ink);
-}
-.connect-row:hover:not([disabled]) { border-color: rgba(var(--teal), .45); }
-.connect-name { flex: 1 1 10rem; }
-.connect-why { flex: 1 1 100%; color: var(--dim); font-size: var(--fs-2); }
-.connect-on { color: var(--st-up); }
-.connect-status { min-height: 1.4em; color: var(--dim); }
-.connect-status.bad { color: var(--st-absent); }
-.connect-ack { display: flex; gap: 8px; align-items: center; margin: 12px 0; }
-.connect-field { display: grid; gap: 4px; margin: 12px 0; color: var(--ink); }
-.connect-field input {
-  font: inherit; font-family: var(--mono); color: var(--fg); background: var(--layer-1);
-  border: 1px solid var(--hair); border-radius: 3px; padding: 4px 8px; max-width: 28rem;
-}
-.connect-field input:focus-visible { outline: none; border-color: var(--accent); }
-.connect-go, .connect-back { margin: 8px 8px 8px 0; }
-.risk { padding: 1px 8px; border: 1px solid var(--hair); border-radius: var(--r-s); font-size: var(--fs-2); }
-.risk-low { color: var(--st-up); border-color: var(--st-up); background: rgba(var(--green), .1); }
-.risk-medium { color: var(--st-impaired); border-color: var(--st-impaired); background: rgba(var(--amber), .12); }
-.risk-high { color: var(--st-absent); border-color: var(--st-absent); background: rgba(var(--red), .1); }
-.risk-unavailable { color: var(--dim); }
 
 /* One turn of a conversation. The role is the gutter, so the eye runs down the
    left edge and finds who was speaking without reading anything. */

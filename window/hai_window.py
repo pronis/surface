@@ -579,7 +579,7 @@ def main(argv=None):
             placement.resize_to(args.size, SWAP_BLANK_MS if stale else REVEAL_MS)
             holder.set_visible_child(orb_view)
             # The cockpit stays loaded, so its load never takes Messages away:
-            # the view over it goes now and returns when chat.js posts a rect.
+            # the view over it goes now and returns when messages.js posts a rect.
             messages.cinny_hide()
             # Nothing in the hidden cockpit keeps the keyboard: a terminal left
             # focused would claim Escape again on return, and Escape closes.
@@ -617,7 +617,7 @@ def main(argv=None):
     def open_messages(path):
         """Open the cockpit's Messages on a message, as `open_terminal` does a tab.
 
-        `path` is a Messages notice's Cinny route (`matrix_notify.route`), or "other:"
+        `path` is a Messages notice's Cinny route (the messages addon's `matrix_notify.route`), or "other:"
         for the owner's other account; the page's `window.openMessages` opens the
         dialog and hands it to `on_cinny`."""
         if not (isinstance(path, str) and (path.startswith("/") or path == "other:")

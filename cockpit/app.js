@@ -28,8 +28,7 @@ import { initJobs, jobsRead, jobsSaved } from "./jobs.js";
 import { initInbox, inboxChanged, inboxOpened, inboxRead } from "./inbox.js";
 import { calendarsListed } from "./calendars.js";
 import { calendarFrame } from "./drawer.js";
-import { seamFrame, seamOpened } from "./seam.js";
-import { initChat } from "./chat.js";
+import { seamFrame, seamOpened, seamType } from "./seam.js";
 import "./overlay.js";
 import "./addons.js";
 import { marketplaceAsk, marketplaceRead, renderApps } from "./marketplace.js";
@@ -159,7 +158,6 @@ useLink(createLink({
     link.send({ type: "library" });
     // The gateway sends do not disturb and the unread count on connect only while on / above 0.
     renderDnd(false);
-    $("chat-toggle").removeAttribute("data-unread");
     noticesSeen();
   },
 }));
@@ -320,18 +318,11 @@ function handle(ev) {
     case "dnd": // dnd.py: the box's do not disturb switch
       renderDnd(ev.on);
       break;
-    case "matrix.unread": // matrix_notify.py: messages from other people not seen here yet
-      // One that lands while Messages is on screen is seen already.
-      if (ev.count > 0 && $("chat")?.open && document.visibilityState === "visible") {
-        sendQuiet({ type: "matrix.opened" });
-        break;
-      }
-      $("chat-toggle").toggleAttribute("data-unread", ev.count > 0);
-      break;
     case "inbox.changed": // inbox.py: a message, a draft or a state change; sent on connect only above 0
       inboxChanged(ev);
       break;
     default:
+      seamType(ev); // a frame an installed addon named (Messages' unread count)
       break;
   }
 }
@@ -527,10 +518,7 @@ initResearch(sendQuiet, a2uiNode);
 initCoder(sendQuiet);
 initJobs(sendQuiet);
 initInbox(sendQuiet);
-initChat();
 initTailnet();
-// Messages opened: the gateway lets the unread dot go (matrix_notify.py).
-$("chat-toggle")?.addEventListener("click", () => sendQuiet({ type: "matrix.opened" }));
 initGate(sendQuiet);
 initSharing();
 initClearance();

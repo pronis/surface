@@ -304,7 +304,7 @@ function openRow(li) {
   } else if (opens) {
     document.dispatchEvent(new CustomEvent("hai:jump", { detail: { surface: opens.surface } }));
     if (opens.slug) sendQuiet({ type: "research.read", slug: opens.slug });
-    // An @jarvis answer's notice: the talk it was written into (jarvis_live.on_hit).
+    // An @jarvis answer's notice: the talk it was written into (the messages addon's jarvis_live.on_hit).
     if (opens.talk) sendQuiet({ type: "talk.open", id: opens.talk });
   }
 }

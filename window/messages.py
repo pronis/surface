@@ -43,11 +43,11 @@ class Messages:
     # keeps a cross-origin frame's localStorage and IndexedDB in memory only, so Cinny
     # inside the cockpit's frame signed in as a new Matrix device on every restart
     # (docs/MESSAGING.md B13, DECISIONS.md D.81). As a top-level view in the same
-    # persistent web context its storage is saved. The cockpit's `cockpit/chat.js`
+    # persistent web context its storage is saved. The cockpit's the Messages addon's `cockpit/messages.js`
     # posts {"cinny": {"base", "rect": [x, y, w, h] | null, "hash", "token", "off"}}:
     # the dialog's content box in device pixels (null: hidden), a room to open, and
     # the sign-in answer. The view is made hidden when the window starts (on the
-    # cockpit URL's `cinny` base, as chat.js reads it), then only shown and hidden, so
+    # cockpit URL's `cinny` base, as messages.js reads it), then only shown and hidden, so
     # Cinny's first catch-up runs before Messages is opened and it keeps syncing with
     # the dialog closed or the window an orb. The owner's other Matrix account (B11) is
     # a second view on its own origin, so both stay signed in and switching is instant;

@@ -48,6 +48,26 @@ PROSPECTS_PANEL = {"addon": "prospects", "id": "prospects", "category": "Backgro
                    "css": "/addons/prospects/prospects.css"}
 
 
+#: The Messages addon's checkout (hai-texting): the dock button and the #chat dialog are its
+#: `place = "page"` panel, served like /addons/*. Without it the page has no Messages and every
+#: assertion about them is skipped, never weakened; `MESSAGES_SERVED` is the switch the last
+#: leg flips to see the page with the addon off and on.
+MESSAGES = Path(os.environ.get("HAI_MESSAGES_DIR") or HERE.parents[1] / "hai-texting")
+HAVE_MESSAGES = (MESSAGES / "hai-addon.toml").is_file()
+MESSAGES_FILES = ("messages.html", "messages.js", "messages.css")
+MESSAGES_PANEL = {"addon": "messages", "id": "messages", "category": "Messages", "place": "page",
+                  "html": "/addons/messages/messages.html",
+                  "js": "/addons/messages/messages.js",
+                  "css": "/addons/messages/messages.css"}
+MESSAGES_SERVED = [True]
+#: How many times the page asked which addon panels there are (the last leg waits on it).
+PANELS_ASKED = [0]
+
+
+def skip_messages(what: str) -> None:
+    print(f"skip messages {what}: the addon checkout is absent ({MESSAGES})", flush=True)
+
+
 def skip_prospects(what: str) -> None:
     print(f"skip prospects {what}: the addon checkout is absent ({PROSPECTS})", flush=True)
 
@@ -1376,7 +1396,6 @@ class Handler(BaseHTTPRequestHandler):
         "/proposals.css": "proposals.css",
         "/inbox.js": "inbox.js",
         "/inbox.css": "inbox.css",
-        "/chat.js": "chat.js",
         "/header.js": "header.js",
         "/microphone.js": "microphone.js",
         "/a2ui.js": "a2ui.js",
@@ -1442,8 +1461,15 @@ class Handler(BaseHTTPRequestHandler):
             # must survive, made to fire every run instead of by luck.
             time.sleep(1.5)
         if path == "/addons/panels.json":
-            return self.addon(json.dumps([PROSPECTS_PANEL] if HAVE_PROSPECTS else []).encode(),
-                              "application/json")
+            PANELS_ASKED[0] += 1
+            return self.addon(json.dumps([*([PROSPECTS_PANEL] if HAVE_PROSPECTS else []),
+                                          *([MESSAGES_PANEL] if HAVE_MESSAGES and MESSAGES_SERVED[0]
+                                            else [])]).encode(), "application/json")
+        if path.startswith("/addons/messages/") and HAVE_MESSAGES and MESSAGES_SERVED[0] \
+                and path.rsplit("/", 1)[1] in MESSAGES_FILES:
+            file = path.rsplit("/", 1)[1]
+            return self.addon((MESSAGES / "cockpit" / file).read_bytes(),
+                              self.types[Path(file).suffix])
         if path.startswith("/addons/prospects/") and HAVE_PROSPECTS \
                 and path.rsplit("/", 1)[1] in PROSPECTS_FILES:
             file = path.rsplit("/", 1)[1]
@@ -6546,18 +6572,21 @@ def main() -> int:
         # data-surface="messages", so the library's doc button (above) finds
         # it on `section[data-surface] > h2` the same way every grid panel's
         # heading does.
-        chat_btn = cdp.evaluate(
-            "(() => { const b = document.getElementById('chat-toggle'),"
-            " t = document.getElementById('tailnet');"
-            " if (!b || !t) return null;"
-            " const vis = getComputedStyle(b).display !== 'none'"
-            " && getComputedStyle(b).visibility !== 'hidden';"
-            " return {label: b.getAttribute('aria-label'), visible: vis,"
-            " beforeTailnet: b.nextElementSibling === t, tailnetHidden: t.hidden}; })()")
-        if not chat_btn or chat_btn.get("label") != "Messages" or not chat_btn.get("visible") \
-                or not chat_btn.get("beforeTailnet") or not chat_btn.get("tailnetHidden"):
-            return fail(
-                f"the chat button is not left of #tailnet, or hidden with it: {chat_btn!r}")
+        if HAVE_MESSAGES:
+            chat_btn = cdp.evaluate(
+                "(() => { const b = document.getElementById('chat-toggle'),"
+                " t = document.getElementById('tailnet');"
+                " if (!b || !t) return null;"
+                " const vis = getComputedStyle(b).display !== 'none'"
+                " && getComputedStyle(b).visibility !== 'hidden';"
+                " return {label: b.getAttribute('aria-label'), visible: vis,"
+                " beforeTailnet: b.nextElementSibling === t, tailnetHidden: t.hidden}; })()")
+            if not chat_btn or chat_btn.get("label") != "Messages" or not chat_btn.get("visible") \
+                    or not chat_btn.get("beforeTailnet") or not chat_btn.get("tailnetHidden"):
+                return fail(
+                    f"the chat button is not left of #tailnet, or hidden with it: {chat_btn!r}")
+        else:
+            skip_messages("the dock button")
         covered = cdp.evaluate(COVERED % json.dumps(
             "header button, header input, header select, header .gpu-dot"))
         if not covered or covered["seen"] < 5 or covered["out"]:
@@ -6879,130 +6908,133 @@ def main() -> int:
         cdp.call("Emulation.clearDeviceMetricsOverride")
         cdp.evaluate("document.body.dataset.edit = 'on'" if editing
                      else "delete document.body.dataset.edit")
-        chat_doc_btn = until(lambda: cdp.evaluate(
-            "document.querySelector('[data-surface=\"messages\"] > h2 > .doc-btn')"
-            "?.getAttribute('aria-label') || ''"), lambda v: v == "Documentation: Messages", 5)
-        if chat_doc_btn != "Documentation: Messages":
-            return fail(f"the messages panel carries no documentation button: {chat_doc_btn!r}")
-        cdp.evaluate("document.getElementById('chat-toggle').click()")
-        chat_open = until(
-            lambda: cdp.evaluate("document.getElementById('chat').open"), lambda v: v is True, 5)
-        if chat_open is not True:
-            return fail("the chat button did not open the messages dialog")
-        # Opening Messages lets the unread dot go, and a message landing while it
-        # is on screen is seen already: no dot, another matrix.opened instead.
-        if not until(lambda: len(matrix_opens), lambda n: n == 1, 5):
-            return fail(f"opening Messages did not tell the gateway: {matrix_opens}")
-        send_frame(PAGE_SOCKET[0], json.dumps({"type": "matrix.unread", "count": 1}).encode(),
-                   mask=False)
-        if until(lambda: len(matrix_opens), lambda n: n == 2, 5) != 2 or cdp.evaluate(
-                "document.getElementById('chat-toggle').hasAttribute('data-unread')"):
-            return fail(f"a message landing in open Messages lit the dot: {matrix_opens}")
-        covered = cdp.evaluate(COVERED % json.dumps("#chat button"))
-        if not covered or covered["seen"] < 2 or covered["out"]:
-            return fail(f"a messages dialog button is covered by another one: {covered!r}")
-        shot.with_name("cockpit-selftest-chat.png").write_bytes(
-            base64.b64decode(cdp.call("Page.captureScreenshot", format="png")["data"]))
-        # Connect a network (B3): the list renders from the stubbed bridges.list, a
-        # high-risk entry's Connect stays off until the box is ticked, an unavailable
-        # one is disabled with its reason.
-        cdp.evaluate("document.getElementById('chat-connect').click()")
-        rows = until(lambda: cdp.evaluate(
-            "[...document.querySelectorAll('#connect .connect-row')].map(b => [b.dataset.net,"
-            " b.disabled, b.querySelector('.risk').textContent,"
-            " b.textContent.includes('Connected')])"),
-            lambda v: bool(v), 5)
-        if rows != [["signal", False, "Low risk", True], ["discord", False, "High risk", False],
-                    ["imessage", True, "Unavailable", False],
-                    ["telegram", False, "Low risk", True]]:
-            return fail(f"the connect list is wrong: {rows!r}")
-        # A bridge that keeps stopping says why in its row, and one missing its own key
-        # offers the key form instead of Open: two fields, Save off until both are filled.
-        keyed = cdp.evaluate(
-            "(() => { const li = document.querySelector('#connect [data-net=telegram]')"
-            ".parentElement;"
-            " return [li.querySelector('.connect-why.bad')?.textContent,"
-            " [...li.querySelectorAll('.connect-act')].map(b => b.textContent)]; })()")
-        if keyed != ['the bridge keeps stopping (Configuration error error="api_hash is required")',
-                     ["Add your key"]]:
-            return fail(f"the telegram row does not say why it is down or offer the key: {keyed!r}")
-        cdp.evaluate("document.querySelector('[data-focus=\"telegram:act\"]').click()")
-        form = cdp.evaluate(
-            "(() => { const g = document.querySelector('.connect-go'),"
-            " f = [...document.querySelectorAll('#connect [data-credential]')];"
-            " const set = (i, v) => { i.value = v; i.dispatchEvent(new Event('input')); };"
-            " const off = g.disabled; set(f[0], '2040123'); const half = g.disabled;"
-            " set(f[1], '0123456789abcdef0123456789abcdef');"
-            " return [f.map(i => [i.dataset.credential, i.type]), g.textContent, off, half,"
-            " g.disabled]; })()")
-        if form != [[["api_id", "text"], ["api_hash", "password"]], "Save and start",
-                    True, True, False]:
-            return fail(f"the key form is wrong: {form!r}")
-        shot.with_name("cockpit-selftest-connect-key.png").write_bytes(
-            base64.b64decode(cdp.call("Page.captureScreenshot", format="png")["data"]))
-        cdp.evaluate("document.querySelector('.connect-back').click()")
-        until(lambda: cdp.evaluate("document.querySelectorAll('#connect .connect-row').length"),
-              lambda v: v == 4, 5)
-        shot.with_name("cockpit-selftest-connect.png").write_bytes(
-            base64.b64decode(cdp.call("Page.captureScreenshot", format="png")["data"]))
-        cdp.evaluate("document.querySelector('#connect [data-net=discord]').click()")
-        gate = cdp.evaluate("(() => { const g = document.querySelector('.connect-go'),"
-                            " a = document.getElementById('connect-ack'),"
-                            " link = document.querySelector('#connect a');"
-                            " const off = g.disabled; a.click(); return [off, g.disabled,"
-                            " link.target, link.rel]; })()")
-        if gate != [True, False, "_blank", "noopener"]:
-            return fail(f"the high-risk Connect is not gated by its checkbox: {gate!r}")
-        # The briefing (B9): six labelled sections before Install, a URL in the text becomes
-        # a link element, and markup in the text stays text.
-        brief = cdp.evaluate("(() => { const b = document.querySelector('.connect-briefing');"
-                             " return [[...b.querySelectorAll('h5')].map(h => h.textContent),"
-                             " [...b.querySelectorAll('a')].map(a => a.href),"
-                             " b.querySelectorAll('b').length,"
-                             " b.textContent.includes('<b>hai-texting')]; })()")
-        if brief != [["What the service sees", "Reported bans", "What triggers trouble",
-                      "What HAI OS does", "What is kept on this box", "If it goes wrong"],
-                     ["https://support.discord.com/hc/en-us/articles/115002192352-Automated-user-accounts-self-bots"],
-                     0, True]:
-            return fail(f"the connect detail view does not show the briefing: {brief!r}")
-        shot.with_name("cockpit-selftest-briefing.png").write_bytes(
-            base64.b64decode(cdp.call("Page.captureScreenshot", format="png")["data"]))
-        # Cinny is not served here: the dialog's only job on open is to point its
-        # frame at Cinny's start page (integration/cinny_panel.py proves the sign-in).
-        chat_src = until(
-            lambda: cdp.evaluate("document.getElementById('chat-frame').getAttribute('src')"),
-            lambda v: bool(v), 5)
-        if chat_src != "http://127.0.0.1:18708/hai-start.html":
-            return fail(f"the chat dialog did not point its frame at Cinny: {chat_src!r}")
-        if cdp.errors:
-            return fail(f"opening the messages panel logged a console error: {cdp.errors}")
-        # Escape closes it for free (a native <dialog> cancels on Escape with
-        # no code of this page's own) — proven directly against a real key
-        # press rather than the close button, since that is the one path
-        # nothing else here would catch a regression in.
-        cdp.call("Input.dispatchKeyEvent", type="keyDown", key="Escape", code="Escape",
-                 windowsVirtualKeyCode=27, nativeVirtualKeyCode=27)
-        cdp.call("Input.dispatchKeyEvent", type="keyUp", key="Escape", code="Escape",
-                 windowsVirtualKeyCode=27, nativeVirtualKeyCode=27)
-        chat_closed = until(
-            lambda: cdp.evaluate("document.getElementById('chat').open"), lambda v: v is False, 10)
-        if chat_closed is not False:
-            return fail("Escape did not close the messages dialog")
-        # A real click on the backdrop beside the panel closes it too, as #reader's does.
-        cdp.evaluate("document.getElementById('chat-toggle').click()")
-        if until(lambda: cdp.evaluate("document.getElementById('chat').open"),
-                 lambda v: v is True, 5) is not True:
-            return fail("the chat button did not reopen the messages dialog")
-        beside = cdp.evaluate("(() => { const r = document.querySelector('#chat .chat-panel')"
-                              ".getBoundingClientRect(); return [r.left / 2, r.top / 2]; })()")
-        if not beside or max(beside) < 2:
-            return fail(f"the messages panel leaves no backdrop to click: {beside!r}")
-        for kind in ("mousePressed", "mouseReleased"):
-            cdp.call("Input.dispatchMouseEvent", type=kind, x=beside[0], y=beside[1],
-                     button="left", clickCount=1)
-        if until(lambda: cdp.evaluate("document.getElementById('chat').open"),
-                 lambda v: v is False, 5) is not False:
-            return fail("a click beside the messages panel did not close it")
+        if HAVE_MESSAGES:
+            chat_doc_btn = until(lambda: cdp.evaluate(
+                "document.querySelector('[data-surface=\"messages\"] > h2 > .doc-btn')"
+                "?.getAttribute('aria-label') || ''"), lambda v: v == "Documentation: Messages", 5)
+            if chat_doc_btn != "Documentation: Messages":
+                return fail(f"the messages panel carries no documentation button: {chat_doc_btn!r}")
+            cdp.evaluate("document.getElementById('chat-toggle').click()")
+            chat_open = until(
+                lambda: cdp.evaluate("document.getElementById('chat').open"), lambda v: v is True, 5)
+            if chat_open is not True:
+                return fail("the chat button did not open the messages dialog")
+            # Opening Messages lets the unread dot go, and a message landing while it
+            # is on screen is seen already: no dot, another matrix.opened instead.
+            if not until(lambda: len(matrix_opens), lambda n: n == 1, 5):
+                return fail(f"opening Messages did not tell the gateway: {matrix_opens}")
+            send_frame(PAGE_SOCKET[0], json.dumps({"type": "matrix.unread", "count": 1}).encode(),
+                       mask=False)
+            if until(lambda: len(matrix_opens), lambda n: n == 2, 5) != 2 or cdp.evaluate(
+                    "document.getElementById('chat-toggle').hasAttribute('data-unread')"):
+                return fail(f"a message landing in open Messages lit the dot: {matrix_opens}")
+            covered = cdp.evaluate(COVERED % json.dumps("#chat button"))
+            if not covered or covered["seen"] < 2 or covered["out"]:
+                return fail(f"a messages dialog button is covered by another one: {covered!r}")
+            shot.with_name("cockpit-selftest-chat.png").write_bytes(
+                base64.b64decode(cdp.call("Page.captureScreenshot", format="png")["data"]))
+            # Connect a network (B3): the list renders from the stubbed bridges.list, a
+            # high-risk entry's Connect stays off until the box is ticked, an unavailable
+            # one is disabled with its reason.
+            cdp.evaluate("document.getElementById('chat-connect').click()")
+            rows = until(lambda: cdp.evaluate(
+                "[...document.querySelectorAll('#connect .connect-row')].map(b => [b.dataset.net,"
+                " b.disabled, b.querySelector('.risk').textContent,"
+                " b.textContent.includes('Connected')])"),
+                lambda v: bool(v), 5)
+            if rows != [["signal", False, "Low risk", True], ["discord", False, "High risk", False],
+                        ["imessage", True, "Unavailable", False],
+                        ["telegram", False, "Low risk", True]]:
+                return fail(f"the connect list is wrong: {rows!r}")
+            # A bridge that keeps stopping says why in its row, and one missing its own key
+            # offers the key form instead of Open: two fields, Save off until both are filled.
+            keyed = cdp.evaluate(
+                "(() => { const li = document.querySelector('#connect [data-net=telegram]')"
+                ".parentElement;"
+                " return [li.querySelector('.connect-why.bad')?.textContent,"
+                " [...li.querySelectorAll('.connect-act')].map(b => b.textContent)]; })()")
+            if keyed != ['the bridge keeps stopping (Configuration error error="api_hash is required")',
+                         ["Add your key"]]:
+                return fail(f"the telegram row does not say why it is down or offer the key: {keyed!r}")
+            cdp.evaluate("document.querySelector('[data-focus=\"telegram:act\"]').click()")
+            form = cdp.evaluate(
+                "(() => { const g = document.querySelector('.connect-go'),"
+                " f = [...document.querySelectorAll('#connect [data-credential]')];"
+                " const set = (i, v) => { i.value = v; i.dispatchEvent(new Event('input')); };"
+                " const off = g.disabled; set(f[0], '2040123'); const half = g.disabled;"
+                " set(f[1], '0123456789abcdef0123456789abcdef');"
+                " return [f.map(i => [i.dataset.credential, i.type]), g.textContent, off, half,"
+                " g.disabled]; })()")
+            if form != [[["api_id", "text"], ["api_hash", "password"]], "Save and start",
+                        True, True, False]:
+                return fail(f"the key form is wrong: {form!r}")
+            shot.with_name("cockpit-selftest-connect-key.png").write_bytes(
+                base64.b64decode(cdp.call("Page.captureScreenshot", format="png")["data"]))
+            cdp.evaluate("document.querySelector('.connect-back').click()")
+            until(lambda: cdp.evaluate("document.querySelectorAll('#connect .connect-row').length"),
+                  lambda v: v == 4, 5)
+            shot.with_name("cockpit-selftest-connect.png").write_bytes(
+                base64.b64decode(cdp.call("Page.captureScreenshot", format="png")["data"]))
+            cdp.evaluate("document.querySelector('#connect [data-net=discord]').click()")
+            gate = cdp.evaluate("(() => { const g = document.querySelector('.connect-go'),"
+                                " a = document.getElementById('connect-ack'),"
+                                " link = document.querySelector('#connect a');"
+                                " const off = g.disabled; a.click(); return [off, g.disabled,"
+                                " link.target, link.rel]; })()")
+            if gate != [True, False, "_blank", "noopener"]:
+                return fail(f"the high-risk Connect is not gated by its checkbox: {gate!r}")
+            # The briefing (B9): six labelled sections before Install, a URL in the text becomes
+            # a link element, and markup in the text stays text.
+            brief = cdp.evaluate("(() => { const b = document.querySelector('.connect-briefing');"
+                                 " return [[...b.querySelectorAll('h5')].map(h => h.textContent),"
+                                 " [...b.querySelectorAll('a')].map(a => a.href),"
+                                 " b.querySelectorAll('b').length,"
+                                 " b.textContent.includes('<b>hai-texting')]; })()")
+            if brief != [["What the service sees", "Reported bans", "What triggers trouble",
+                          "What HAI OS does", "What is kept on this box", "If it goes wrong"],
+                         ["https://support.discord.com/hc/en-us/articles/115002192352-Automated-user-accounts-self-bots"],
+                         0, True]:
+                return fail(f"the connect detail view does not show the briefing: {brief!r}")
+            shot.with_name("cockpit-selftest-briefing.png").write_bytes(
+                base64.b64decode(cdp.call("Page.captureScreenshot", format="png")["data"]))
+            # Cinny is not served here: the dialog's only job on open is to point its
+            # frame at Cinny's start page (integration/cinny_panel.py proves the sign-in).
+            chat_src = until(
+                lambda: cdp.evaluate("document.getElementById('chat-frame').getAttribute('src')"),
+                lambda v: bool(v), 5)
+            if chat_src != "http://127.0.0.1:18708/hai-start.html":
+                return fail(f"the chat dialog did not point its frame at Cinny: {chat_src!r}")
+            if cdp.errors:
+                return fail(f"opening the messages panel logged a console error: {cdp.errors}")
+            # Escape closes it for free (a native <dialog> cancels on Escape with
+            # no code of this page's own) — proven directly against a real key
+            # press rather than the close button, since that is the one path
+            # nothing else here would catch a regression in.
+            cdp.call("Input.dispatchKeyEvent", type="keyDown", key="Escape", code="Escape",
+                     windowsVirtualKeyCode=27, nativeVirtualKeyCode=27)
+            cdp.call("Input.dispatchKeyEvent", type="keyUp", key="Escape", code="Escape",
+                     windowsVirtualKeyCode=27, nativeVirtualKeyCode=27)
+            chat_closed = until(
+                lambda: cdp.evaluate("document.getElementById('chat').open"), lambda v: v is False, 10)
+            if chat_closed is not False:
+                return fail("Escape did not close the messages dialog")
+            # A real click on the backdrop beside the panel closes it too, as #reader's does.
+            cdp.evaluate("document.getElementById('chat-toggle').click()")
+            if until(lambda: cdp.evaluate("document.getElementById('chat').open"),
+                     lambda v: v is True, 5) is not True:
+                return fail("the chat button did not reopen the messages dialog")
+            beside = cdp.evaluate("(() => { const r = document.querySelector('#chat .chat-panel')"
+                                  ".getBoundingClientRect(); return [r.left / 2, r.top / 2]; })()")
+            if not beside or max(beside) < 2:
+                return fail(f"the messages panel leaves no backdrop to click: {beside!r}")
+            for kind in ("mousePressed", "mouseReleased"):
+                cdp.call("Input.dispatchMouseEvent", type=kind, x=beside[0], y=beside[1],
+                         button="left", clickCount=1)
+            if until(lambda: cdp.evaluate("document.getElementById('chat').open"),
+                     lambda v: v is False, 5) is not False:
+                return fail("a click beside the messages panel did not close it")
+        else:
+            skip_messages("dialog, connect list and documentation button")
         cdp.evaluate("document.querySelector('[data-surface=\"jobs\"]').scrollIntoView()")
         time.sleep(0.3)
         jobs_png = base64.b64decode(cdp.call("Page.captureScreenshot", format="png")["data"])
@@ -10707,14 +10739,17 @@ def main() -> int:
         if not tn_menu or tn_menu["menus"] != [[["Forgejo activity", "https://forge.test/here?tab=activity"],
                                           ["Message", None]], None]:
             return fail(f"a person's row did not open their menu alone: {tn_menu!r}")
-        people_frames.clear()
-        cdp.evaluate("document.querySelectorAll('#tailnet-people .tailnet-act')[1].click()")
-        tn_asked = until(lambda: cdp.evaluate(tn_people), lambda v: v["why"][0], 10)
-        if not tn_asked or tn_asked["why"][0] != PEOPLE_ERROR \
-                or [(f.get("servers"), f.get("matrix")) for f in people_frames] \
-                != [(["pc.tail.test", "phone.tail.test"], "@here:pc.tail.test")]:
-            return fail(f"Message did not ask for that person's machines and address and show why: "
-                        f"{tn_asked!r} {people_frames!r}")
+        if HAVE_MESSAGES:
+            people_frames.clear()
+            cdp.evaluate("document.querySelectorAll('#tailnet-people .tailnet-act')[1].click()")
+            tn_asked = until(lambda: cdp.evaluate(tn_people), lambda v: v["why"][0], 10)
+            if not tn_asked or tn_asked["why"][0] != PEOPLE_ERROR \
+                    or [(f.get("servers"), f.get("matrix")) for f in people_frames] \
+                    != [(["pc.tail.test", "phone.tail.test"], "@here:pc.tail.test")]:
+                return fail(f"Message did not ask for that person's machines and address and show why: "
+                            f"{tn_asked!r} {people_frames!r}")
+        else:
+            skip_messages("the tailnet Message action")
         tn_top = ("(() => { const p = document.getElementById('tailnet-people'), r = p.getBoundingClientRect();"
                   " return [[r.left + 8, r.top + 8], [r.right - 8, r.bottom - 8], [r.left + 8, r.bottom - 8]]"
                   ".every(([x, y]) => p.contains(document.elementFromPoint(x, y))); })()")
@@ -11573,6 +11608,43 @@ def main() -> int:
             f"{m} {sum(m in v for v in modes['table'].values())} ids {kb // 1024}KB"
             for m, kb in mode_shots.items())
             + f" ({shot.parent}/cockpit-selftest-<mode>.png)")
+        # The Messages addon is the only thing that carries the dock button and the dialog: the
+        # page with the addon off has neither, and with it on has both, the button in the dock.
+        if HAVE_MESSAGES:
+            page_url = (f"http://127.0.0.1:{PORT}/index.html?gw=ws://127.0.0.1:{PORT}/ws"
+                        "&token=selftest&mode=cockpit")
+            probe = ("(() => ({dialog: !!document.getElementById('chat'),"
+                     " button: !!document.getElementById('chat-toggle'),"
+                     " api: typeof window.openMessages, person: typeof window.openPerson,"
+                     " docked: document.getElementById('chat-toggle')?.parentElement"
+                     "?.classList.contains('dock-face') === true,"
+                     " before: document.getElementById('chat-toggle')?.nextElementSibling?.id ?? null,"
+                     " grid: !!document.querySelector('#grid [data-surface=\"messages\"]:not(dialog *)')"
+                     "}))()")
+            for served in (False, True):
+                MESSAGES_SERVED[0] = served
+                asked = PANELS_ASKED[0]
+                cdp.call("Page.navigate", url=page_url)
+                until(lambda: PANELS_ASKED[0], lambda n, asked=asked: n > asked, 10)
+                if served:
+                    seen = until(lambda: cdp.evaluate(probe), lambda v: v["dialog"], 10)
+                else:
+                    time.sleep(1.5)  # the page has had its answer; nothing is left to mount
+                    seen = cdp.evaluate(probe)
+                png_name = "on" if served else "off"
+                shot.with_name(f"cockpit-selftest-messages-{png_name}.png").write_bytes(
+                    base64.b64decode(cdp.call("Page.captureScreenshot", format="png")["data"]))
+                want = ({"dialog": True, "button": True, "api": "function", "person": "function",
+                         "docked": True, "before": "tailnet", "grid": False} if served else
+                        {"dialog": False, "button": False, "api": "undefined", "person": "undefined",
+                         "docked": False, "before": None, "grid": False})
+                if not seen or seen != want:
+                    return fail(f"with the Messages addon {png_name} the page is wrong: "
+                                f"{seen!r}, wanted {want!r}")
+            print("ok messages  the dialog and its dock button are absent with the addon off, "
+                  "present and docked left of the tailnet dots with it on", flush=True)
+        else:
+            skip_messages("the dialog's presence switch")
         # strip, activity, ledger, approvals, senses, panels, page, replay, trust:
         # every section of the roster but the compose box, which drives the turn
         # without being one of the rendered surfaces. Counted off the roster so

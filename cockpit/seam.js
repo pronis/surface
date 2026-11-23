@@ -8,6 +8,7 @@
 import { sendQuiet } from "./wire.js";
 
 const handlers = new Map();
+const rawHandlers = new Map();
 const openers = [];
 const links = [];
 let opened = false;
@@ -18,6 +19,8 @@ export const seam = {
   socket: {
     send: (message) => sendQuiet(message),
     on: (name, fn) => { handlers.set(name, fn); },
+    /** A raw gateway frame (`{type: ...}`, not CUSTOM) core has no branch for, by its type. */
+    onType: (type, fn) => { rawHandlers.set(type, fn); },
     onOpen: (fn) => { openers.push(fn); if (opened) fn(); },
   },
   /** Extra entries in the Morning page's links row: {label, title, onClick}, after Instructions. */
@@ -32,6 +35,14 @@ export function seamFrame(name, value) {
   const fn = handlers.get(name);
   if (!fn) return false;
   fn(value);
+  return true;
+}
+
+/** app.js: a raw frame core has no branch for; true when an addon took it. */
+export function seamType(ev) {
+  const fn = rawHandlers.get(ev.type);
+  if (!fn) return false;
+  fn(ev);
   return true;
 }
 

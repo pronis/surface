@@ -21,7 +21,6 @@
 <link rel="modulepreload" href="coder.js">
 <link rel="modulepreload" href="jobs.js">
 <link rel="modulepreload" href="model-select.js">
-<link rel="modulepreload" href="chat.js">
 <link rel="modulepreload" href="gate.js">
 <link rel="modulepreload" href="proposals.js">
 <link rel="modulepreload" href="calendars.js">
@@ -330,17 +329,6 @@ try {
     <div class="dock-face">
       <canvas id="avatar-canvas" width="320" height="320"></canvas>
       <span id="avatar-mode">idle</span>
-      <!-- Messages (D.73): end-to-end encrypted chat, Cinny in an iframe
-           (chat.js signs it in through the gateway).
-           Left of the tailnet dots and its own sibling, not nested in that
-           hidden span, so it stays visible with no tailnet partner around. -->
-      <button type="button" id="chat-toggle" class="chat-toggle" aria-label="Messages"
-              title="Messages — end-to-end encrypted chat">
-        <svg viewBox="0 0 16 16" width="10" height="10" aria-hidden="true" fill="none"
-             stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round">
-          <path d="M2 3.5h12v7H6.5L3 13.5V10.5H2z"/>
-        </svg>
-      </button>
       <!-- Tailscale, asked by the gateway (tailnet.py): the server node, then
            anyone else on the tailnet. The green dot's tooltip names the server and
            a click opens the owner's Forgejo activity; the blue dot opens
@@ -1024,24 +1012,6 @@ try {
   <div id="reader-body" class="reader-body"></div>
 </dialog>
 
-<!-- Messages (D.73): a second overlay of its own rather than reusing #reader,
-     because its root carries data-surface="messages" — the same convention
-     every grid panel uses so the library's "?" button (app.js docButtons)
-     finds `section[data-surface] > h2` and attaches without any special
-     case. Escape and click-outside close it the same way #reader does: a
-     native <dialog> cancels on Escape, and keyboard.js's MutationObserver on
-     `[open]` claims/frees the keyboard for any dialog, this one included. -->
-<dialog id="chat" class="reader">
-  <section class="chat-panel" data-surface="messages">
-    <h2>Messages</h2>
-    <div class="reader-actions chat-actions">
-      <button id="chat-connect" type="button">Connect a network</button>
-      <button id="chat-close" type="button">Close <kbd>Esc</kbd></button>
-    </div>
-    <div id="connect" class="connect" hidden></div>
-    <iframe id="chat-frame" class="chat-frame" title="Messages"></iframe>
-  </section>
-</dialog>
 
 <!-- ⌘K: the modes and the surfaces, filtered as you type; Enter jumps. -->
 <dialog id="palette" class="palette">

@@ -299,7 +299,7 @@ def loopback_base(base):
 
 
 def cinny_bases(cockpit_url):
-    """(HAI base, other account's base) as `cockpit/chat.js` reads them off the cockpit
+    """(HAI base, other account's base) as the messages addon's `cockpit/messages.js` reads them off the cockpit
     URL: `?cinny=` (default 127.0.0.1:18708) and `?cinny_other=` (default: the same host
     one port up). Either is None when it is not a loopback origin."""
     query = urllib.parse.parse_qs(urllib.parse.urlsplit(cockpit_url or "").query)

@@ -1,5 +1,8 @@
 {
   "taken_at": "2026-09-07T09:00:00+00:00",
+  "model": {"model": "NVIDIA-Nemotron-3-Nano-4B-UD-Q4_K_XL.gguf", "path": "/models/NVIDIA-Nemotron-3-Nano-4B-UD-Q4_K_XL.gguf",
+            "present": true, "gigabytes": 2.92, "context_tokens": 32768, "server": "/opt/llama.cpp/llama-server",
+            "server_present": true, "beside": ["Lucy-Q8_0.gguf", "Qwen3-Embedding-0.6B-Q8_0.gguf"]},
   "context": {"day": "2026-09-07", "tokens_spent": 2100, "local_calls": 12, "local_tokens": 900,
               "cloud_calls": 3, "cloud_tokens": 1200, "cloud_cost_usd": 0.31, "dial": "assistant",
               "dial_from_gateway": true, "daily_tokens": 150000,

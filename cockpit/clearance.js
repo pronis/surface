@@ -431,6 +431,19 @@ function runsSection() {
   return sec;
 }
 
+/** One line per model box: what it is running now, read off the rows (this computer's model is
+    the line above, in the snapshot). */
+function boxLines() {
+  const boxes = new Map();
+  for (const m of rows()) {
+    if (m.where === "this computer") continue;
+    if (!boxes.has(m.where)) boxes.set(m.where, []);
+    if (m.loaded) boxes.get(m.where).push(m.label);
+  }
+  return [...boxes].map(([box, running]) => node("p", "lede clearance-box-line",
+    `${box}: ${running.length ? running.join(", ") : "no model running"}`));
+}
+
 function render() {
   const root = $("board-clearance");
   if (!root) return;
@@ -441,6 +454,7 @@ function render() {
     root.append(node("div", "trust-line", "reading the model rules…"));
     return;
   }
+  root.prepend(...boxLines());
   root.append(estimatorBar());
   const verdict = verdictBlock();
   if (verdict) root.append(verdict);

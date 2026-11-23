@@ -274,13 +274,10 @@
         }
         return;
       }
-      host.append(node("p", "lede",
-        `${m.model} — ${m.gigabytes} GB, ${m.context_tokens} token window`));
-      rows(host, [
-        ["backend", m.server_present ? "installed" : "missing", m.server],
-        ["window", `${m.context_tokens}`, "raise it in hai-llama-server.service"],
-        ["also here", m.beside.join(", ") || "nothing else", "swap by editing the unit"],
-      ], ([k, v, d]) => [["k", k], ["v", v], ["d", d]]);
+      // One line: the models beside it are listed, one row each, under "What each model may do".
+      const lede = node("p", "lede", `This computer: ${m.model} — ${m.gigabytes} GB, ${m.context_tokens} token window`);
+      lede.title = "the token window is raised in hai-llama-server.service";
+      host.append(lede);
       if (!m.server_present) {
         hint(host, "The model is there but llama-server is not.",
              "machine/install/model-backend.sh");

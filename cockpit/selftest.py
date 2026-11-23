@@ -5413,6 +5413,7 @@ def main() -> int:
                   " const q = (sel) => r.querySelector(sel);"
                   " return {kinds: r.querySelectorAll('input[data-kind]').length,"
                   " rows: r.querySelectorAll('.clearance-model').length,"
+                  " boxes: [...r.querySelectorAll('.clearance-box-line')].map(e => e.textContent),"
                   " first: [...r.children].map(e => e.className).filter(c => /clearance-(judge|bench)/.test(c)),"
                   " ticks: [...r.querySelectorAll('input[data-bench]')].map(e => [e.disabled, e.parentNode.title]),"
                   " sources: [...r.querySelectorAll('.clearance-source')].map(e => e.firstChild.textContent),"
@@ -5427,6 +5428,10 @@ def main() -> int:
         clr = until(lambda: cdp.evaluate(clr_js), lambda v: bool(v and v["kinds"] >= 30), 5)
         if not clr or clr["kinds"] != 30 or clr["rows"] != 7:
             return fail(f"the clearance panel did not draw a switch per kind per model: {clr}")
+        # Under this computer's line (from the snapshot, graded where the snapshot loads), one line
+        # per box says what it runs.
+        if clr["boxes"] != ["tiiny: Qwen3.6-35B-A3B"]:
+            return fail(f"the top of the model panel does not say what each machine runs: {clr}")
         if clr["first"] != ["clearance-bar clearance-judge", "clearance-bar clearance-bench"]:
             return fail(f"the estimator bar and the benchmark bar are not first, in that order: {clr['first']}")
         if [t[0] for t in clr["ticks"]] != [True, True, True, False, False, False] or not all(
@@ -11242,6 +11247,7 @@ def main() -> int:
             stores: t('[data-surface="history"] #board-sessions'),
             senses: t('[data-surface="senses"] #board-senses'),
             gateway: t('#board-surface'), agents: t('#board-agents'),
+            model: [...document.querySelectorAll('#board-model > *')].map((e) => e.textContent),
             day: document.querySelector('[data-surface="day"] h2')?.textContent.trim(),
             gone: ['operator', 'budget', 'sessions', 'ingest']
               .filter((s) => document.querySelector(`[data-surface="${s}"]`)),
@@ -11256,6 +11262,9 @@ def main() -> int:
         for key, want in want_moved.items():
             if not moved or not moved[key] or want not in moved[key]:
                 return fail(f"the {key} line did not move onto its panel: {moved}")
+        # This computer's model is one line; the files beside it are rows under "What each model may do".
+        if moved["model"] != ["This computer: NVIDIA-Nemotron-3-Nano-4B-UD-Q4_K_XL.gguf — 2.92 GB, 32768 token window"]:
+            return fail(f"this computer's model is not one line: {moved['model']}")
         # The per-agent lines are closed until the heading's "details" opens
         # them (owner, 2026-11-16): a real click, then the line is drawn.
         drawn_js = """(() => {

@@ -6392,6 +6392,15 @@ def main() -> int:
             return fail(f"a panel closed then opened at once did not stay open: {again}")
         print("ok lift      data-open-panel lifts a panel on top, Close puts it back, "
               "a jump to a surface on no page lifts it, a close then open stays open", flush=True)
+        # The run ledger sits on no page: the Background heading's "runs" opens it on top.
+        cdp.evaluate("document.getElementById('jobs-runs').click()")
+        runs = until(lambda: cdp.evaluate(
+            "document.querySelector('dialog.lift[open]')?.dataset.panel ?? null"),
+            lambda v: v == "ledger", 5)
+        cdp.evaluate("window.haiPanels.close('ledger')")
+        if runs != "ledger":
+            return fail(f"the Background heading's runs did not open the run ledger on top: {runs}")
+        print("ok runs      the Background heading's runs opens the run ledger on top", flush=True)
         # Messages (D.73): the chat button sits immediately left of #tailnet,
         # its own sibling rather than nested inside that [hidden] span, so it
         # stays visible with no tailnet partner — and its dialog carries

@@ -22,10 +22,8 @@ import time
 from hai_surface import (
     addon_seam,
     away_mail,
-    jarvis_live,
     library,
     mailwatch,
-    matrix_notify,
     models,
     reminders,
     shutdown,
@@ -124,15 +122,6 @@ async def run(config: Config) -> None:
         await shutdown.run(gateway.shutdown, on_poweroff=lambda: gateway._announce(
             "Shutting down", "Every terminal has been quiet; powering off."))
 
-    async def watch_matrix() -> None:
-        await matrix_notify.run(
-            functools.partial(inbox_area.announce_message, gateway),
-            functools.partial(inbox_area.matrix_read, gateway),
-            functools.partial(inbox_area.matrix_rooms_read, gateway))
-
-    async def watch_jarvis() -> None:
-        await jarvis_live.watch(gateway)
-
     async def watch_inbox() -> None:
         await inbox_area.watch_inbox_replies(gateway)
 
@@ -174,13 +163,11 @@ async def run(config: Config) -> None:
             logging.getLogger("hai_surface").info(
                 "load when needed: idle time moved to %ss", models.SLEEP_IDLE_S)
         pumps = [pump_bus, pump_reasoning, pump_notifications, pump_budget, pump_terminal, pump_runs,
-                 watch_shutdown, watch_matrix, watch_inbox,
+                 watch_shutdown, watch_inbox,
                  gateway.watch_gpu, watch_reminders, watch_mail, watch_away, watch_fresh]
         if config.approvals_source == "poll":
             pumps.append(pump_approvals)
-        # Off unless the owner's jarvis.toml says so at startup: a change needs a restart.
-        if jarvis_live.settings().enabled:
-            pumps.append(watch_jarvis)
+        pumps += addon_seam.pumps(gateway)  # the enabled addons' own loops (Messages' feed watchers)
         await asyncio.gather(*(supervised(pump) for pump in pumps))
 
 

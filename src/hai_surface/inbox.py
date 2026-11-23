@@ -2,7 +2,7 @@
 has handled them, each with a reply the local model drafts for him to edit.
 
 Every desktop notification reaches the gateway (`dbus_daemon` / `dbus_notify`),
-and every Messages notice too (`matrix_notify`, through `announce_message`).
+and every Messages notice too (the Messages addon, through `announce_message`).
 `Inbox.take` sees each one. It records which app sent it, so the panel can
 offer every app the box has heard from beside the messaging apps installed
 here, and files it in a thread when its app is switched on or its sender is
@@ -56,7 +56,7 @@ from pathlib import Path
 
 import httpx
 
-from hai_surface import facts, llm, matrix_notify, stages, statefile
+from hai_surface import chats, facts, llm, stages, statefile
 from hai_surface.terminal import _desktop_env
 
 DIR_ENV = "HAI_INBOX_DIR"
@@ -101,7 +101,7 @@ PREVIEW_CHARS = 120
 
 #: The app name the gateway's Messages notices carry (`Gateway.announce_message`).
 MESSAGES_APP = "Messages"
-#: A Messages notice whose text could not be read (`matrix_notify.UNREAD`).
+#: A Messages notice whose text could not be read (the Messages addon's `UNREAD`).
 UNREADABLE = "New message"
 #: The bridges the owner enabled (hai-os `machine/install/messages_choice.py`), one key
 #: per network, the same file `install.sh --bridges` writes. `HAI_BRIDGES_FILE` moves it.
@@ -339,8 +339,8 @@ async def draft_thread(box: Inbox, job: dict, token: str) -> None:
     """Draft one job from `next_draft`, the gateway's instant path and the background
     job alike. A Messages chat is read from the room itself, both sides: what the owner
     sent from his phone never raised a notification here."""
-    room = matrix_notify.room_of(job["cinny"]) if job["cinny"] else ""
-    told = await matrix_notify.history(room, DRAFT_MESSAGES)
+    room = chats.room_of(job["cinny"]) if job["cinny"] else ""
+    told = await chats.history(room, DRAFT_MESSAGES)
     if told:
         job["messages"], job["from_room"] = recent(told), True
     await asyncio.to_thread(box.draft, job, functools.partial(chat, token))
@@ -842,7 +842,7 @@ class Inbox:
         rooms = set(rooms)
         return sum(self._close(thread, last_at, "dismissed")
                    for thread, path, last_at in self.waiting_rooms()
-                   if matrix_notify.room_of(path) in rooms)
+                   if chats.room_of(path) in rooms)
 
     def _close(self, thread_id: int, last_at: float, state: str,
                reply: str | None = None) -> bool:
@@ -894,7 +894,7 @@ class Inbox:
     def route_wanted(self, thread_id: object) -> tuple[str, str] | None:
         """(network key, chat name) for a card a desktop app raised for a network
         whose bridge is enabled, while it has no Messages chat yet: the chat to look
-        up (`matrix_notify.find_chat`) so it opens in Messages, not the desktop app."""
+        up (`chats.find_chat`) so it opens in Messages, not the desktop app."""
         with self._db() as db:
             row = self._thread(db, thread_id)
         key = _norm(row["app"])

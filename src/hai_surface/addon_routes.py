@@ -1,6 +1,6 @@
 """The two HTTP routes that carry an enabled addon's panels to the cockpit page.
 
-- `GET /addons/panels.json`: `[{addon, id, category, html, js, css}]`, each file as a
+- `GET /addons/panels.json`: `[{addon, id, category, html, js, css, place?}]`, each file as a
   `/addons/<addon>/<basename>` URL (null when a panel has none). Token-gated like the
   server's `data/`: it names what is installed on this box.
 - `GET /addons/<addon>/<basename>`: the file, only when it is one of the html/js/css
@@ -58,7 +58,8 @@ def panels(root: str | Path) -> list[dict]:
     """The enabled panels with URLs, in the order `addons.py` lists them."""
     _files(root)  # a name clash is refused here too, so a URL never points at the wrong file
     return [{"addon": p["addon"], "id": p["id"], "category": p["category"],
-             **{k: f"{PREFIX}{p['addon']}/{Path(p[k]).name}" if p.get(k) else None for k in KINDS}}
+             **{k: f"{PREFIX}{p['addon']}/{Path(p[k]).name}" if p.get(k) else None for k in KINDS},
+             **({"place": p["place"]} if p.get("place") else {})}
             for p in addon_seam.contributions(root).get("panels", [])]
 
 

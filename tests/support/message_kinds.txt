@@ -40,7 +40,6 @@ library.save
 mail.connect
 mail.rank
 mail.seen
-matrix.opened
 memory.archive
 memory.open
 memory.review
@@ -68,8 +67,6 @@ setup
 setup.apply
 setup.box_key
 setup.companions
-setup.messages
-setup.other
 sharing
 sharing.set
 shutdown

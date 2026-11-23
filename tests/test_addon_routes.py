@@ -62,6 +62,15 @@ def test_the_panels_route_lists_urls_not_filesystem_paths(box):
     assert str(root.parent) not in body.decode()
 
 
+def test_a_page_panel_tells_the_cockpit_to_place_it_in_the_page(box):
+    tmp, root = box
+    manifest = tmp / "repos/hai-money/hai-addon.toml"
+    manifest.write_text(manifest.read_text() + 'place = "page"\n')
+    enable(tmp, "prospects", "money")
+    rows = {p["id"]: p for p in json.loads(get(root, "/addons/panels.json")[2])}
+    assert (rows["money"].get("place"), "place" in rows["prospects"]) == ("page", False)
+
+
 def test_the_panels_route_needs_the_token_and_follows_disable(box):
     tmp, root = box
     assert get(root, "/addons/panels.json", token=False)[0] == 401

@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING
 
 from websockets.asyncio.server import ServerConnection
 
-from hai_surface import jarvis_turn, talks
+from hai_surface import chats, talks
 from hai_surface.agui import EventType as AG
 from hai_surface.agui import event
 from hai_surface.config import COCKPIT, PHONE
@@ -166,7 +166,7 @@ async def delete_talk(gw, client: _Client, message: dict) -> dict:
     await asyncio.to_thread(talks.trash, talk_id)
     if agent_id:
         try:
-            await jarvis_turn.archive(gw.config, agent_id)
+            await chats.jarvis_archive(gw.config, agent_id)
         except Exception as exc:  # noqa: BLE001 - the talk is already gone; an agent is only clutter
             logger.warning("@jarvis agent not archived: %s", type(exc).__name__)
     return gw.talk_listing(client)
@@ -202,7 +202,7 @@ async def switch_talk(gw, client: _Client, message: dict) -> dict:
     messages = saved.get("messages", [])
     # `_turn` too: until its first chunk, which can take a minute, a turn holds no open message.
     # A talk whose @jarvis hit is still being written is read-only too: our save would race its.
-    if gw.state.replying() or gw._turn is not None or talk_id in jarvis_turn.RUNNING:
+    if gw.state.replying() or gw._turn is not None or chats.jarvis_running(talk_id):
         if not opening:
             raise RuntimeError("a reply is still coming; try again once it ends")
         return {**gw.talk_listing(client), "view": {"id": talk_id, "messages": messages}}

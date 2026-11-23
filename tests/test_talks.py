@@ -6,7 +6,7 @@ import json
 import pytest
 from websockets.asyncio.client import connect
 
-from hai_surface import jarvis_turn, research, talks
+from hai_surface import chats, research, talks
 from hai_surface.agui import EventType as AG
 from hai_surface.config import Config
 from hai_surface.gateway import Gateway
@@ -300,8 +300,9 @@ async def _code_run_during_a_turn(*, switch=False, started=True, jarvis=False):
 
     tokens = {"cockpit": TOKEN, "gateway": "engine-secret"}
     gateway = Gateway(Config(tokens=tokens, host="127.0.0.1", port=0), chat=turn)
-    if jarvis:
-        jarvis_turn.RUNNING.add("aaaaaaaaaaaa")
+    saved = chats.snapshot()
+    if jarvis:  # an @jarvis hit is still writing that talk, as the Messages addon would say
+        chats.register(jarvis_running=lambda talk_id="": talk_id in ("", "aaaaaaaaaaaa"))
     try:
         async with gateway.serve() as server:
             port = next(iter(server.sockets)).getsockname()[1]
@@ -329,7 +330,7 @@ async def _code_run_during_a_turn(*, switch=False, started=True, jarvis=False):
                 await barrier(tool)
                 shown = list(gateway.state.messages)
     finally:
-        jarvis_turn.RUNNING.discard("aaaaaaaaaaaa")
+        chats.restore(saved)
     return talk, shown
 
 

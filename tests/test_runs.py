@@ -195,4 +195,4 @@ def test_the_goal_and_bridge_lanes_are_read_and_labelled(tmp_path):
 
     assert {r["id"]: r["label"] for r in runs.read(src)} == {
         "goal:g": "goal · fix it", "bridge:b": "bridge · whatsapp"}
-    assert {"goal", "bridge"} <= set(runs.SOURCES)
+    assert "goal" in runs.SOURCES and "bridge" not in runs.SOURCES  # the Messages addon adds its lane

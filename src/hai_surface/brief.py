@@ -58,11 +58,10 @@ from pathlib import Path
 
 from hai_surface import (
     agenda,
+    chats,
     choices,
     day,
-    jarvis_watch,
     llm,
-    matrix_notify,
     morning,
     prospects,
     stages,
@@ -578,10 +577,10 @@ def _rooms(start: float) -> dict[str, list[dict]]:
     `asyncio.run` is allowed. Nothing here is kept: the messages live for one stage."""
     out: dict[str, list[dict]] = {}
     most = chat_count()
-    for network, room in asyncio.run(matrix_notify.active_rooms(start)):
+    for network, room in asyncio.run(chats.active_rooms(start)):
         if len(out) >= most:
             break
-        told = [m for m in asyncio.run(matrix_notify.history(room, CHATS_MESSAGES))
+        told = [m for m in asyncio.run(chats.history(room, CHATS_MESSAGES))
                 if m["at"] >= start]
         if all(m.get("from_me") for m in told):  # only the owner spoke: not read
             continue
@@ -670,7 +669,7 @@ def _missed_jarvis(now: datetime) -> str:
     rate limit or noticed late."""
     end = day.midnight(now)
     start = day.midnight(end - timedelta(hours=1))
-    hits = jarvis_watch.missed_between(int(start.timestamp() * 1000), int(end.timestamp() * 1000))
+    hits = chats.missed_jarvis(int(start.timestamp() * 1000), int(end.timestamp() * 1000))
     if not hits:
         return ""
     return "Missed @jarvis messages:\n" + "\n".join(

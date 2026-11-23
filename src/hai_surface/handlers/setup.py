@@ -45,25 +45,6 @@ async def on_setup_box_key(
                              lambda: save_box_key(message.get("name"), message.get("key")))
 
 
-@handles("setup.messages", principal=COCKPIT_ONLY)
-async def on_setup_messages(
-    gw, connection: ServerConnection, client: _Client, message: dict
-) -> None:
-    # The setup card's *Messages* answer (D.76): it decides whether this
-    # box runs a server others can reach, so the cockpit's alone.
-    await gw.private_async(connection, "setup.read",
-                             lambda: choose_messages(gw, client, message.get("choice")))
-
-
-@handles("setup.other", principal=COCKPIT_ONLY)
-async def on_setup_other(
-    gw, connection: ServerConnection, client: _Client, message: dict
-) -> None:
-    # "Do you already have a Matrix account?" (B11); the cockpit's alone, like the rest.
-    await gw.private_async(connection, "setup.read",
-                             lambda: choose_other(gw, client, message.get("choice")))
-
-
 @handles("setup.companions", principal=COCKPIT_ONLY)
 async def on_setup_companions(
     gw, connection: ServerConnection, client: _Client, message: dict
@@ -104,14 +85,6 @@ async def save_box_key(name: object, key: object) -> dict:
 
 async def apply_setup(gw, client: _Client, ids: object) -> dict:
     return await with_boxes(await setup.apply(ids))
-
-
-async def choose_messages(gw, client: _Client, value: object) -> dict:
-    return await with_boxes(await setup.choose_messages(value))
-
-
-async def choose_other(gw, client: _Client, value: object) -> dict:
-    return await with_boxes(await setup.choose_other(value))
 
 
 async def choose_companions(gw, client: _Client, value: object, *, add: bool = False) -> dict:

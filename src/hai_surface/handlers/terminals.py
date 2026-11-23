@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING
 
 from websockets.asyncio.server import ServerConnection
 
-from hai_surface import jarvis_turn
+from hai_surface import chats
 from hai_surface.config import OMP
 from hai_surface.handlers import GATEWAY_OR_COCKPIT, handles
 from hai_surface.handlers import chat as chat_area
@@ -57,7 +57,7 @@ async def on_code_started(
     at all; the run then reports on the desktop alone. The map lives in memory, so a surface
     restart during the run loses only the talk's copy of the report."""
     run = str(message.get("run") or "")[:RUN_ID_CHARS]
-    if run and gw._turn is not None and not jarvis_turn.RUNNING:
+    if run and gw._turn is not None and not chats.jarvis_running():
         gw._code_talks[run] = gw._talk_id
 
 

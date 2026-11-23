@@ -11,7 +11,9 @@ run (or a `running` line, then a finished one under the same id):
 * research — hai-research's `cli.cmd_ask`, one pair per question;
 * goal — `background/coder.py`'s `run_goal`, one pair per goal run (`goals.jsonl`, not
   the coder lane's spend record), alive for the minutes between agent steps;
-* bridge — `bridges._install`, one pair per messaging-bridge install.
+
+The Messages addon adds a lane of its own (`bridge`, one pair per messaging-bridge install) by
+putting a line in `SOURCES` when hai-surface loads it.
 
 This module is the one place that knows where those records live and turns each
 into the same row. The shape is restated in every writer rather than imported
@@ -55,7 +57,6 @@ SOURCES: dict[str, Path] = {
     "job": STATE / "jobs" / "runs.jsonl",
     "research": STATE / "research" / "runs.jsonl",
     "goal": STATE / "coder" / "goals.jsonl",
-    "bridge": STATE / "bridges" / "runs.jsonl",
 }
 #: The cockpit's Talk turns, written by `gateway._chat_turn` for the sync job alone: the ledger
 #: already shows each turn off the engine's stream, so this record is not one of `SOURCES`.

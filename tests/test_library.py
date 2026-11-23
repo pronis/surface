@@ -110,8 +110,10 @@ def test_a_doc_names_the_panels_it_explains_and_each_is_on_the_page(box):
     html = (Path(__file__).parents[1] / "cockpit" / "index.html").read_text()
     named = [p for e in library.MANIFEST for p in e.panels]
     assert named, "no entry names a panel"
+    addon_panels = {"messages"}  # the messages addon's dialog; its own cockpit page carries the surface
     for surface in named:
-        assert f'data-surface="{surface}"' in html, f"{surface} is not a cockpit panel"
+        assert surface in addon_panels or f'data-surface="{surface}"' in html, f"{surface} is not a cockpit panel"
+    assert 'data-surface="messages"' not in html, "core's page carries the addon's Messages dialog"
 
 
 def headed_surfaces(html: str) -> set[str]:

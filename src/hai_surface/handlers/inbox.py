@@ -3,18 +3,15 @@
 from __future__ import annotations
 
 import asyncio
-import json
 import logging
 import os
 import sqlite3
-import time
-from pathlib import Path
 from typing import TYPE_CHECKING
 
 import httpx
 from websockets.asyncio.server import ServerConnection
 
-from hai_surface import dbus_daemon, favorites, inbox, matrix_notify
+from hai_surface import chats, dbus_daemon, inbox
 from hai_surface.agui import EventType as AG
 from hai_surface.agui import event
 from hai_surface.config import COCKPIT, SURFACE, token_for
@@ -32,17 +29,6 @@ INBOX_ACTIONS = ("inbox", "inbox.prefs", "inbox.draft", "inbox.redraft", "inbox.
 # of messages is answered once rather than once per message. A draft is several model
 # calls, so one wasted on a message the next second replaced costs the owner a wait.
 INBOX_SETTLE_S = float(os.environ.get("HAI_INBOX_SETTLE_S") or 15.0)
-# The notice map (`Gateway._matrix_notices`) kept across restarts: entries this old
-# or beyond this many (oldest first) are dropped.
-NOTICE_KEEP_S = 7 * 86400
-NOTICE_KEEP = 500
-
-
-def notices_path() -> Path:
-    base = os.environ.get("XDG_STATE_HOME") or "~/.local/state"
-    return Path(base).expanduser() / "hai" / "matrix-notices.json"
-
-
 def _capped(value: object, limit: int) -> str:
     text = str(value or "")
     return text if len(text) <= limit else text[: limit - 1] + "…"
@@ -80,13 +66,6 @@ async def on_notification(
     gw, connection: ServerConnection, client: _Client, message: dict
 ) -> None:
     await gw.notice_seen(client, message)
-
-
-@handles("matrix.opened")
-async def on_matrix_opened(
-    gw, connection: ServerConnection, client: _Client, message: dict
-) -> None:
-    await matrix_opened(gw, client)
 
 
 @handles("notify", principal=ANY)
@@ -136,110 +115,6 @@ async def on_notify_done(
                              name="notification.seen", value={"key": key})])
 
 
-async def set_matrix_unread(gw, count: int) -> None:
-    """Tell every cockpit socket the unread count, when it changed. Not `emit`:
-    it is a badge, not something that happened, and stays out of the log."""
-    if count == gw.matrix_unread:
-        return
-    gw.matrix_unread = count
-    for client in gw._clients:
-        if client.principal == COCKPIT:
-            client.offer(_unread_frame(gw))
-
-
-async def announce_message(gw, who: str, summary: str, body: str,
-                           event_id: str = "", path: str = "", quiet: bool = False) -> None:
-    """A Messages notice whose text only the cockpit sees (`_view`): every other
-    reader, the session log included, gets the sender's localpart and "New message".
-    `event_id` is remembered so `matrix_read` can let the notice go; `path` is the
-    Cinny route a click opens (`matrix_notify.route`), the cockpit's alone too.
-    `quiet` (a group, `matrix_notify.quiet`) leaves it at its Activity row."""
-    data = {"app_name": "Messages", "summary": summary, "body": body, "urgency": 1,
-            "quiet": quiet, "sender": who}
-    if path:
-        data["cinny"] = path
-    events = gw.translator.bus({"type": "notification", "data": data})
-    if (summary, body, path) != (who, matrix_notify.UNREAD, ""):
-        plain = gw.translator.bus({"type": "notification", "data": {
-            "app_name": "Messages", "summary": who, "body": matrix_notify.UNREAD,
-            "urgency": 1, "quiet": quiet, "sender": who}})[0]["value"]
-        for ev in events:
-            ev["redacted"] = plain
-    if favorites.favorite(who):
-        for ev in events:
-            ev["favorite"] = True  # popped by `Gateway.emit`: it lifts do not disturb
-    await gw.emit(events)
-    if event_id:
-        gw._matrix_notices[event_id] = events[0]["timestamp"]
-        _save_notices(gw)
-        gw._matrix_dot.add(event_id)
-        await set_matrix_unread(gw, len(gw._matrix_dot))
-    # `who` is the sender's localpart: a bridge's ghost names its network (inbox.py).
-    await _inbox_take(gw, {**data, "summary": summary, "body": body, "sender": who})
-
-
-def _load_notices(gw) -> dict[str, float]:
-    try:
-        raw = json.loads(gw._notices_path.read_text())
-    except FileNotFoundError:
-        return {}
-    except (OSError, ValueError) as exc:
-        logger.warning("matrix notice map unreadable, started empty: %s", exc)
-        return {}
-    if not isinstance(raw, dict):
-        logger.warning("matrix notice map is not an object, started empty")
-        return {}
-    return {e: float(k) for e, k in raw.items()
-            if isinstance(e, str) and isinstance(k, (int, float)) and not isinstance(k, bool)}
-
-
-def _save_notices(gw) -> None:
-    """Prune, then write by temp file and rename. A disk that refuses costs the
-    persistence, never the notice."""
-    cutoff = time.time() - NOTICE_KEEP_S
-    newest = sorted(((k, e) for e, k in gw._matrix_notices.items() if k >= cutoff))
-    gw._matrix_notices = {e: k for k, e in newest[-NOTICE_KEEP:]}
-    tmp = gw._notices_path.with_suffix(".tmp")
-    try:
-        gw._notices_path.parent.mkdir(parents=True, exist_ok=True)
-        tmp.write_text(json.dumps(gw._matrix_notices))
-        tmp.replace(gw._notices_path)
-    except OSError as exc:
-        logger.warning("matrix notice map not saved: %s", exc)
-
-
-async def matrix_opened(gw, client: _Client) -> None:
-    """The owner opened Messages: everything until now counts as seen for the dot.
-    The notices stay undimmed, since opening Messages is not reading every chat."""
-    if client.principal == COCKPIT:
-        gw._matrix_dot.clear()
-        await set_matrix_unread(gw, 0)
-
-
-async def matrix_read(gw, event_ids: set[str]) -> None:
-    """Messages the owner read in another client (Cinny, the phone): their notices
-    are seen, by the same `notification.seen` key a click on the row sends."""
-    for eid in sorted(event_ids & gw._matrix_notices.keys()):
-        key = gw._matrix_notices.pop(eid)
-        _save_notices(gw)
-        await gw.emit([event(AG.CUSTOM, gw.translator.session_id,
-                               name="notification.seen", value={"key": key})])
-    gw._matrix_dot -= event_ids
-    await set_matrix_unread(gw, len(gw._matrix_dot))
-
-
-async def matrix_rooms_read(gw, rooms: set[str]) -> None:
-    """Rooms whose newest message the owner read elsewhere: close their waiting
-    threads when the Inbox's `read_clears` choice is on. Pushes only when something
-    closed, as `inbox_replies_once` does."""
-    try:
-        if rooms and gw.inbox.prefs()["read_clears"] and await asyncio.to_thread(
-                gw.inbox.read_elsewhere, rooms):
-            await _inbox_push(gw)
-    except (OSError, sqlite3.Error) as exc:
-        logger.warning("inbox: read check stopped: %s", exc)
-
-
 async def _inbox_take(gw, data: dict) -> None:
     """File one notification in the Inbox, if its app or sender is chosen. A
     broken store must never cost the notification itself, which already went out."""
@@ -259,7 +134,7 @@ async def _inbox_route(gw, thread: object) -> str:
     network is bridged: the owner answers there, without leaving the cockpit."""
     try:
         want = await asyncio.to_thread(gw.inbox.route_wanted, thread)
-        path = await matrix_notify.find_chat(*want) if want else ""
+        path = await chats.find_chat(*want) if want else ""
         if path:
             await asyncio.to_thread(gw.inbox.set_route, thread, path)
         return path
@@ -334,8 +209,8 @@ async def inbox_replies_once(gw) -> int:
         for (thread, path, last_at), close in [
                 *((r, gw.inbox.replied_elsewhere) for r in waiting),
                 *((r, gw.inbox.replied_after_reading) for r in dismissed)]:
-            room = matrix_notify.room_of(path)
-            told = await matrix_notify.history(room, inbox.CONTEXT_MESSAGES) if room else []
+            room = chats.room_of(path)
+            told = await chats.history(room, inbox.CONTEXT_MESSAGES) if room else []
             if not told:
                 continue
             changed |= await asyncio.to_thread(gw.inbox.save_history, thread, told)
@@ -368,10 +243,6 @@ def inbox_act(gw, client: _Client, message: dict) -> dict:
     elif kind == "inbox.about":
         gw.inbox.save_about(message.get("who"), message.get("text"))
     return gw.inbox.view()
-
-
-def _unread_frame(gw) -> dict:
-    return {"type": "matrix.unread", "count": gw.matrix_unread}
 
 
 async def watch_inbox_replies(gw) -> None:

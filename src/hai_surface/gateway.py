@@ -18,15 +18,13 @@ from websockets.exceptions import ConnectionClosed
 
 from hai_surface import (
     boxes,
+    chats,
     choices,
     dbus_daemon,
     dnd,
     favorites,
     gpu,
     inbox,
-    jarvis_live,
-    jarvis_turn,
-    matrix_tunnel,
     models,
     runs,
     shutdown,
@@ -54,7 +52,6 @@ from hai_surface.handlers import inbox as inbox_area
 from hai_surface.handlers import models as models_area
 from hai_surface.handlers import sharing as sharing_area
 from hai_surface.handlers import speech as speech_area
-from hai_surface.handlers.inbox import notices_path
 from hai_surface.sessionlog import SessionLog
 from hai_surface.state import SurfaceState
 from hai_surface.translate import Translator
@@ -192,18 +189,10 @@ class Gateway:
         # When the pick last changed: a box list asked before it may predate the load it made.
         self._pick_at = 0.0
         self._box_task: asyncio.Task | None = None
-        # Messages the owner has not seen here yet, told to every cockpit socket as
-        # the dot on the Messages button: a notice raised, until its row is opened,
-        # Messages is opened, or the server reports it read.
-        self.matrix_unread = 0
-        self._matrix_dot: set[str] = set()
+        # What an addon keeps per gateway (the Messages addon's unread dot and notice map).
+        self.addon_state: dict[str, object] = {}
         # Do not disturb (`dnd.py`): every notification is marked quiet while it is on.
         self.dnd = dnd.read()
-        # Matrix event id -> the timestamp of its Messages notice, until it is read.
-        # Kept in a file so a receipt after a restart still dims the row the replayed
-        # feed brought back. The dot is not rebuilt: it counts what is unread now.
-        self._notices_path = notices_path()
-        self._matrix_notices: dict[str, float] = inbox_area._load_notices(self)
         # (principal, ref) -> the timestamp of a `notify` that named a `ref`, until its
         # sender says it is done (`notify.done`). In memory: a restart drops the links.
         self._notice_refs: dict[tuple[str, str], float] = {}
@@ -396,8 +385,9 @@ class Gateway:
         # launcher table (terminal.py); everything else is the AG-UI stream this
         # gateway has always served, and an unknown path lands there rather than
         # being refused, because the page has only ever connected to "/".
-        if (connection.request.path or "/").rstrip("/") == "/matrix":
-            await matrix_tunnel.serve(connection, caller)
+        served = chats.routes.get((connection.request.path or "/").rstrip("/"))
+        if served:  # an addon's own path (Messages' `/matrix`), the cockpit's alone
+            await served(connection, caller)
             return
         if (connection.request.path or "/").rstrip("/") == "/terminal":
             # The cockpit's alone, like `/matrix`: a launch, an attach or a keystroke
@@ -477,8 +467,8 @@ class Gateway:
             return
         if self.dnd:  # a page assumes off
             await connection.send(json.dumps(self._dnd_frame()))
-        if self.matrix_unread:
-            await connection.send(json.dumps(inbox_area._unread_frame(self)))
+        for frame in chats.badges(self):
+            await connection.send(json.dumps(frame))
         if self._gpu_frame:
             await connection.send(json.dumps(self._gpu_frame))
         # Like the Messages dot: only while something waits, so a page assumes 0.
@@ -862,12 +852,10 @@ class Gateway:
         elif isinstance(keys, list):
             value = {"keys": [k for k in keys
                               if isinstance(k, (int, float)) and not isinstance(k, bool)]}
-            self._matrix_dot -= {e for e, k in self._matrix_notices.items() if k in value["keys"]}
-            await inbox_area.set_matrix_unread(self, len(self._matrix_dot))
+            await chats.notice_seen(self, keys=value["keys"])
         else:
             value = {"key": message.get("key")}
-            self._matrix_dot -= {e for e, k in self._matrix_notices.items() if k == value["key"]}
-            await inbox_area.set_matrix_unread(self, len(self._matrix_dot))
+            await chats.notice_seen(self, key=value["key"])
             nid = message.get("id")
             if isinstance(nid, int) and not isinstance(nid, bool) and nid > 0:
                 await dbus_daemon.invoke_default(nid)
@@ -1045,7 +1033,7 @@ class Gateway:
     def _announce_reply(self, request: dict) -> None:
         """The answer as a notice, so it toasts beside the orb, waits unread on its line and in
         Activity, and opens its talk like any other. An @jarvis talk (`local_only`) is someone
-        else's room: its notice names no text, as `jarvis_live.on_hit`'s does. Read now and
+        else's room: its notice names no text, as the Messages addon's does. Read now and
         sent from its own task: a question sent the moment the turn ends must not find the
         turn still running and be refused, nor move the thread under this read."""
         last = self.state.messages[-1] if self.state.messages else {}
@@ -1098,14 +1086,7 @@ class Gateway:
         `cloud:` pick would otherwise ship the room's history out."""
         if not self._talk_meta.get("local_only"):
             return self._chat(request, agent=self._chat_mode() == choices.AGENT)
-        if not self._talk_meta.get("agent_id"):
-            raise RuntimeError("this @jarvis talk has no agent to answer it")
-        last = jarvis_turn.with_reports(
-            list(self.state.messages), str((request.get("messages") or [{}])[-1].get("content", "")),
-            chat_area.REPORT_PREFIX)
-        return jarvis_turn.frames(self.config, self._talk_meta["agent_id"], last,
-                                  jarvis_live.settings().tools,
-                                  self._talk_meta.get("private") is True)
+        return chats.jarvis_frames(self, request)
 
     async def run_chat(self, request: dict) -> None:
         """Relay one chat turn: the body asks here, never at the engine directly."""

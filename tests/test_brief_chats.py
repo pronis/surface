@@ -11,7 +11,8 @@ from datetime import datetime, timedelta
 
 import pytest
 
-from hai_surface import brief, day, jarvis_watch, llm, matrix_notify
+from hai_surface import brief, day, llm
+from tests.support import chat_hooks
 
 NOW = datetime(2026, 10, 7, 8, 0).astimezone()
 YESTERDAY = day.midnight(NOW - timedelta(days=1))
@@ -25,8 +26,15 @@ def at(hours: float) -> float:
     return (YESTERDAY + timedelta(hours=hours)).timestamp()
 
 
+MISSED: list[tuple[int, str]] = []
+
+
 class Seams:
+    def missed_jarvis(self, start_ms, end_ms):
+        return sorted(h for h in MISSED if start_ms <= h[0] < end_ms)
+
     def __init__(self):
+        MISSED.clear()
         self.chat_calls: list[dict] = []
         self.history_rooms: list[str] = []
         self.told = {
@@ -67,8 +75,8 @@ def seams(monkeypatch, tmp_path):
                 if last >= since]
 
     monkeypatch.setattr(brief, "chat", chat)
-    monkeypatch.setattr(matrix_notify, "active_rooms", active_rooms)
-    monkeypatch.setattr(matrix_notify, "history", history)
+    chat_hooks.install(monkeypatch, active_rooms=active_rooms, history=history,
+                       missed_jarvis=s.missed_jarvis)
     return s
 
 
@@ -77,10 +85,11 @@ def thread(network, room, last_at):
 
 
 def hit(event_id, ts_hours, text, status, late_s=0):
-    with jarvis_watch._connect() as db:
-        ts = int(at(ts_hours) * 1000)
-        db.execute("INSERT INTO hits (event_id, room_id, ts, seen_at, text, status) VALUES (?,?,?,?,?,?)",
-                   (event_id, ROOM_A, ts, ts + late_s * 1000, text, status))
+    """A `@jarvis` message left unanswered, as the addon's hook reports it. Which messages
+    count as missed (rate-limited, or seen late) is the addon's own test; here the hook has
+    already chosen."""
+    if status == "rate-limited" or late_s > 1800:
+        MISSED.append((int(at(ts_hours) * 1000), text))
 
 
 @pytest.mark.parametrize("part", brief.CHAT_PARTS)
@@ -94,8 +103,7 @@ def test_a_chat_part_is_off_unless_the_owner_ticked_it(seams, tmp_path, monkeypa
     def boom(*a, **k):
         raise AssertionError("a chat was read while the part is off")
 
-    monkeypatch.setattr(matrix_notify, "active_rooms", boom)
-    monkeypatch.setattr(jarvis_watch, "missed_between", boom)
+    chat_hooks.install(monkeypatch, active_rooms=boom, missed_jarvis=boom)
     out = brief.read("tok", part, now=NOW)
     assert out.get("off") is True and "text" not in out and "error" not in out
     assert seams.chat_calls == [] and seams.history_rooms == []
@@ -130,8 +138,7 @@ def test_a_pick_that_is_not_local_reads_nothing_and_asks_no_model(seams, tiers, 
     def boom(*a, **k):
         raise AssertionError("a chat was read under a cloud pick")
 
-    monkeypatch.setattr(matrix_notify, "active_rooms", boom)
-    monkeypatch.setattr(jarvis_watch, "missed_between", boom)
+    chat_hooks.install(monkeypatch, active_rooms=boom, missed_jarvis=boom)
     out = brief.read("tok", "chats", now=NOW)
     assert out["error"] == brief.CHATS_LOCAL_ONLY and "text" not in out
     assert seams.chat_calls == [] and seams.history_rooms == []

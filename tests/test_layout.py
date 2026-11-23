@@ -259,14 +259,14 @@ def test_the_shipped_layout_is_valid_and_places_only_real_panels(name):
 def test_every_panel_has_a_category_the_add_picker_lists():
     """The add picker groups panels by their section's `data-category`; one
     without it, or with a name edit.js's CATEGORIES lacks, lands in a stray group.
-    Text boxes (`h2.band`) and the Messages overlay (outside #grid) are not panels."""
+    Text boxes (`h2.band`) are not panels; the Messages dialog is the messages addon's, not core's."""
     import re
     from pathlib import Path
     cockpit = Path(__file__).parents[1] / "cockpit"
     html = (cockpit / "index.html").read_text()
     tags = re.findall(r'<section\b[^>]*\bdata-surface="([a-z0-9-]+)"[^>]*>', html)
     sections = {s: re.search(rf'<section\b[^>]*\bdata-surface="{s}"[^>]*>', html).group(0) for s in tags}
-    sections.pop("messages")
+    assert "messages" not in sections
     assert len(sections) > 30, sorted(sections)
     listed = re.search(r"const CATEGORIES = \[([^\]]*)\]", (cockpit / "edit.js").read_text())
     assert listed, "edit.js has no CATEGORIES list"

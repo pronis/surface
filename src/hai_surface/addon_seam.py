@@ -32,6 +32,8 @@ logger = logging.getLogger(__name__)
 TTL = 3.0
 TIMEOUT = 10
 _cache: dict[tuple, tuple[float, dict]] = {}
+#: The handler modules `load_handlers` imported and kept, for `pumps`.
+_loaded: list[str] = []
 
 
 class AddonSeamError(RuntimeError):
@@ -76,6 +78,22 @@ def clear_cache() -> None:
     _cache.clear()
 
 
+def pumps(gateway) -> list:
+    """The background loops the loaded handler modules ask the gateway to run: a module may define
+    `pumps(gateway) -> list[async callable]`, and `__main__` supervises each beside core's own.
+    A module that raises here is logged and contributes none; core's loops are unaffected."""
+    found = []
+    for name in _loaded:
+        make = getattr(sys.modules.get(name), "pumps", None)
+        if make is None:
+            continue
+        try:
+            found.extend(make(gateway))
+        except Exception:  # noqa: BLE001 - a broken addon must not take the gateway down
+            logger.exception("addon module %r: its pumps were not started", name)
+    return found
+
+
 def load_handlers(root: str | Path) -> list[str]:
     """Import every enabled addon's `[surface] handlers` modules into the gateway's `HANDLERS`.
 
@@ -84,9 +102,9 @@ def load_handlers(root: str | Path) -> list[str]:
     (`handles` refuses a duplicate; there is no override, an addon cannot replace a core kind),
     or registers a kind open to `ANY` token (an agent's token must not reach an addon's
     handler) is logged, its kinds are taken back out of the table, and core keeps running.
-    Returns the modules that loaded. An addons seam that fails is logged and loads nothing.
+    Returns the modules that loaded; `pumps` then asks them for their background loops. An addons seam that fails is logged and loads nothing.
     """
-    from hai_surface import suggestions
+    from hai_surface import chats, suggestions
     from hai_surface.handlers import ANY, HANDLERS
 
     try:
@@ -95,12 +113,13 @@ def load_handlers(root: str | Path) -> list[str]:
         logger.error("addon handlers not loaded: %s", exc)
         return []
     loaded = []
+    _loaded.clear()
     for entry in entries:
         for directory in entry["pythonpath"]:
             if directory not in sys.path:
                 sys.path.append(directory)  # last: an addon never shadows core or the stdlib
         for name in entry["handlers"]:
-            before, providers = dict(HANDLERS), suggestions.snapshot()
+            before, providers, hooks = dict(HANDLERS), suggestions.snapshot(), chats.snapshot()
             try:
                 importlib.import_module(name)
                 bad = [k for k, h in HANDLERS.items() if k not in before and h.principal == ANY]
@@ -111,7 +130,9 @@ def load_handlers(root: str | Path) -> list[str]:
                 HANDLERS.clear()
                 HANDLERS.update(before)
                 suggestions.restore(providers)  # a refused module's providers go with its kinds
+                chats.restore(hooks)
                 sys.modules.pop(name, None)
             else:
                 loaded.append(name)
+                _loaded.append(name)
     return loaded

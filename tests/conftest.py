@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from hai_surface import agent_spend, boxes, bridges, dnd, inbox, morning, runs, talks
+from hai_surface import agent_spend, boxes, dnd, inbox, morning, runs, talks
 from hai_surface.handlers import inbox as inbox_area
 from hai_surface.terminals import records as terminal_records
 from hai_surface.terminals import table as terminal_table
@@ -30,9 +30,8 @@ def talks_in_tmp(monkeypatch, tmp_path):
 
 
 @pytest.fixture(autouse=True)
-def bridge_runs_in_tmp(monkeypatch, tmp_path):
-    """An install and a Talk turn write their run rows: never the owner's records."""
-    monkeypatch.setattr(bridges, "RUNS", tmp_path / "bridge-runs.jsonl")
+def talk_turns_in_tmp(monkeypatch, tmp_path):
+    """A Talk turn writes its run row: never the owner's records."""
     monkeypatch.setattr(runs, "TALK_TURNS", tmp_path / "talk-turns.jsonl")
 
 

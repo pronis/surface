@@ -163,6 +163,11 @@ def _place_lua(
         _find_lua(pid, title)
         + "local w = find() "
         "if not w then return 'pending' end "
+        # Hyprland pins no fullscreen window: F11's own fullscreen, left a beat
+        # before the client's unfullscreen lands, is left here first.
+        "if w.fullscreen == 2 then "
+        "hl.dispatch(hl.dsp.window.fullscreen({mode = 'fullscreen', window = w})) "
+        "w = find() end "
         "if not w.floating then "
         "hl.dispatch(hl.dsp.window.float({action = 'set', window = w})) "
         "w = find() end "
@@ -199,6 +204,22 @@ def place(
     if answer != "floating pinned":
         raise HyprError(f"window placed but not as asked: {answer}")
     return True
+
+
+def _unpin_lua(pid: int, title: str | None) -> str:
+    # `pin` toggles like `float`: guarded on the state it leaves.
+    return (
+        _find_lua(pid, title)
+        + "local w = find() "
+        "if w and w.pinned then hl.dispatch(hl.dsp.window.pin({action = 'set', window = w})) end "
+        "return 'ok'"
+    )
+
+
+def unpin(pid: int, title: str | None = None, run=None) -> None:
+    """Unpin `pid`'s window titled `title`: Hyprland ignores a pinned window's
+    fullscreen request, so F11 did nothing on the floating, pinned cockpit."""
+    lua(_unpin_lua(pid, title), run=run)
 
 
 def _geometry_lua(pid: int, title: str) -> str:

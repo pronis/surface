@@ -154,6 +154,8 @@ class Placement:
         tries = [PLACEMENT_TRIES]
 
         def attempt():
+            if self.ui["full"]:
+                return False  # a placement would re-pin the window and leave fullscreen
             tries[0] -= 1
             try:
                 x, y = anchored(hypr.workarea(self.args.monitor), size, self.ui["inset"])
@@ -395,11 +397,18 @@ class Placement:
             monitor = self.win.get_display().get_monitor_at_window(self.win.get_window())
             self.zoom(monitor.get_geometry().width)
             self.unpin()  # the screen's size is past the pinned maximum
+            if self.on_hyprland:
+                try:
+                    hypr.unpin(os.getpid(), TITLE)
+                except hypr.HyprError as exc:
+                    print(f"hai-window: unpinning for fullscreen failed: {exc}", file=sys.stderr)
             self.win.fullscreen()
         else:
             self.zoom(self.dashboard_target()[0])
             self.win.unfullscreen()
             self.pin(self.ui["size"])
+            if self.on_hyprland:
+                self.anchor_hyprland(self.ui["size"])  # floats and pins it again
 
     def fit_orb(self, was):
         """The closed window takes the small or the normal size after `small()` changed."""

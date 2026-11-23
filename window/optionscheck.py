@@ -41,6 +41,8 @@ _SPEC = importlib.util.spec_from_file_location("window_selftest", HERE / "selfte
 st = importlib.util.module_from_spec(_SPEC)
 _SPEC.loader.exec_module(st)
 
+from shared import SWAP_BLANK_MS  # noqa: E402  (the script's own directory)
+
 DPI_SCALE = 1.5  # Xft.dpi 144, the selftest's own
 COMMANDS: list = []
 MARK = '<script src="body.js"></script>'  # the avatar page has no <head> to inject into
@@ -56,11 +58,18 @@ RELAY = """<script>(() => {
   poll();
 })();</script>"""
 
-# The cockpit says what its small-orb button shows, so a check can read the page.
+# The cockpit says what its small-orb button shows, so a check can read the page,
+# and presses the header button named in CLICKS: the orb page's relay is dropped
+# while the cockpit is on screen.
 PRESSED: list = []
-REPORT = """<script>setInterval(() => {
+CLICKS: list = []
+REPORT = """<script>setInterval(async () => {
   const b = document.getElementById("head-mini");
   if (b) fetch("/__mini?" + b.getAttribute("aria-pressed")).catch(() => {});
+  try {
+    const id = await (await fetch("/__click")).json();
+    if (id) document.getElementById(id).click();
+  } catch (_) { /* the server is gone */ }
 }, 200);</script>"""
 
 # The orb page says whether it wears its mini look: the window can be mini-sized
@@ -75,6 +84,8 @@ class Handler(st.QuietHandler):
     def do_GET(self):
         if self.path == "/__cmd":
             data = json.dumps(COMMANDS.pop(0) if COMMANDS else None).encode()
+        elif self.path == "/__click":
+            data = json.dumps(CLICKS.pop(0) if CLICKS else None).encode()
         elif self.path.startswith("/__mini?"):
             PRESSED.append(self.path.split("?", 1)[1])
             data = b"null"
@@ -346,6 +357,8 @@ def main():
         key(wid, "Escape")
         st.check(until(lambda: size(wid) == st.SIZE), f"Escape closed to the orb: {size(wid)}")
         st.check(saved_full() is True, "closing keeps the saved fullscreen")
+        # Escape blanks the window across the swap; a click inside it lands on nothing.
+        time.sleep(SWAP_BLANK_MS / 1000 + 0.5)
         open_cockpit(wid)
         st.check(until(lambda: size(wid) == screen), f"reopened fullscreen: {size(wid)}")
         stop(proc)
@@ -356,6 +369,12 @@ def main():
         key(wid, "F11")
         st.check(until(lambda: size(wid) == (1000, 700)), f"F11 again left it: {size(wid)}")
         st.check(until(lambda: saved_full() is False, 5), "leaving fullscreen saved")
+        # The cockpit's fullscreen button posts the same option F11 sets.
+        CLICKS.append("head-full")
+        st.check(until(lambda: size(wid) == screen), f"the button filled the screen: {size(wid)}")
+        st.check(until(lambda: saved_full() is True, 5), "the button's fullscreen saved")
+        CLICKS.append("head-full")
+        st.check(until(lambda: size(wid) == (1000, 700)), f"the button left it: {size(wid)}")
         stop(proc)
 
         # A minimised window returns by itself (the KDE no-trap path): seconds here.

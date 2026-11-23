@@ -6179,17 +6179,17 @@ def main() -> int:
             state = cdp.evaluate(
                 "(() => { const q = id => document.getElementById(id);"
                 " return {wrapHidden: q('head-win-wrap').hidden,"
-                " inMenu: ['head-mini', 'head-minimise', 'head-stop']"
+                " inMenu: ['head-full', 'head-mini', 'head-minimise', 'head-stop']"
                 ".map(i => q('head-win-menu').contains(q(i))),"
                 " refreshIn: q('head-win-menu').contains(q('head-refresh'))}; })()")
             if state["wrapHidden"] or not all(state["inMenu"]) or state["refreshIn"]:
-                return f"the window menu at step {step} does not hold its three controls: {state!r}"
+                return f"the window menu at step {step} does not hold its four controls: {state!r}"
             button = reachable("#head-win")
             if not button:
                 return f"the window menu button is missing or covered at step {step}"
             shown = "document.getElementById('head-stop').checkVisibility()"
-            away = lambda: cdp.call("Input.dispatchMouseEvent", type="mouseMoved", x=0,
-                                    y=button["y"] + 300)
+            def away():
+                cdp.call("Input.dispatchMouseEvent", type="mouseMoved", x=0, y=button["y"] + 300)
             away()
             if until(lambda: cdp.evaluate(shown), lambda v: v is False, 3) is not False:
                 return f"the window menu shows with the pointer away at step {step}"
@@ -10165,14 +10165,15 @@ def main() -> int:
         cdp.evaluate("document.getElementById('head-win').click()")
         win_ui = cdp.evaluate("""(() => {
           const w = (id) => document.getElementById(id).getBoundingClientRect().width > 0;
-          return {mini: w('head-mini'), minimise: w('head-minimise'), stop: w('head-stop'),
+          return {full: w('head-full'), mini: w('head-mini'), minimise: w('head-minimise'),
+                  stop: w('head-stop'),
                   refresh: w('head-refresh')};
         })()""")
         if not win_ui or not all(win_ui.values()):
             return fail(f"a header control for the window or the stack is not drawn: {win_ui}")
         overlapping = cdp.evaluate(OVERLAPPING % json.dumps(
-            "#head-mini, #head-minimise, #head-stop"))
-        if not overlapping or overlapping["seen"] < 3 or overlapping["out"]:
+            "#head-full, #head-mini, #head-minimise, #head-stop"))
+        if not overlapping or overlapping["seen"] < 4 or overlapping["out"]:
             return fail(f"a control in the window menu overlaps another: {overlapping!r}")
         cdp.evaluate("document.getElementById('head-win').click()")
         overlapping = cdp.evaluate(OVERLAPPING % json.dumps(
@@ -10183,6 +10184,15 @@ def main() -> int:
         DIALOG = """(() => { const d = document.getElementById('confirm');
           return {open: d.open, title: document.getElementById('confirm-title').textContent,
                   body: document.getElementById('confirm-body').textContent}; })()"""
+        # Fullscreen posts the option F11 sets, and lights once the window says it is on.
+        cdp.evaluate("""(() => { window.__posted.length = 0;
+          window.haiWindowOptions({full: false, mini: false});
+          document.getElementById('head-full').click(); })()""")
+        sent = cdp.evaluate("window.__posted.filter((m) => m.window).map((m) => m.window)")
+        cdp.evaluate("window.haiWindowOptions({full: true, mini: false})")
+        lit = cdp.evaluate("document.getElementById('head-full').getAttribute('aria-pressed')")
+        if sent != [{"options": {"full": True}}] or lit != "true":
+            return fail(f"the fullscreen button sent {sent} and shows {lit!r}")
         cdp.evaluate("""(() => { window.__posted.length = 0;
           window.haiWindowOptions({mini: false, summon: 'SUPER + F10', minutes: 30});
           document.getElementById('head-mini').click(); })()""")

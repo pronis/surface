@@ -36,6 +36,21 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent / "src"))
 
+#: The prospecting addon's checkout (its cockpit panel is served the way the real cockpit
+#: server serves /addons/*). Without it the page has no Prospects panel, Events/News tabs or
+#: Sources link, and every assertion about them is skipped, never weakened.
+PROSPECTS = Path(os.environ.get("HAI_PROSPECTS_DIR") or HERE.parents[1] / "hai-prospects")
+HAVE_PROSPECTS = (PROSPECTS / "hai-addon.toml").is_file()
+PROSPECTS_FILES = ("prospects.html", "prospects.js", "prospects.css")
+PROSPECTS_PANEL = {"addon": "prospects", "id": "prospects", "category": "Background",
+                   "html": "/addons/prospects/prospects.html",
+                   "js": "/addons/prospects/prospects.js",
+                   "css": "/addons/prospects/prospects.css"}
+
+
+def skip_prospects(what: str) -> None:
+    print(f"skip prospects {what}: the addon checkout is absent ({PROSPECTS})", flush=True)
+
 from hai_surface.agui import EventType as AG  # noqa: E402
 from hai_surface.agui import event  # noqa: E402
 from hai_surface.layout import validate as layout_validate  # noqa: E402
@@ -1111,7 +1126,11 @@ def gate_layout() -> dict:
     its text boxes, history on the Cockpit page), which the owner's own shipped
     arrangement no longer carries since 2026-10-12; tests/test_layout.py checks
     the real shipped file instead."""
-    return json.loads((HERE / "fixtures" / "layout-gate.json").read_text())
+    doc = json.loads((HERE / "fixtures" / "layout-gate.json").read_text())
+    if not HAVE_PROSPECTS:
+        # The fixture keeps its Prospects page; a box without the addon has no such panel.
+        doc["pages"] = [p for p in doc["pages"] if p["id"] != "prospects"]
+    return doc
 
 
 # Phase 3's layout leg: a document the shipped layout-default.json's own
@@ -1298,8 +1317,9 @@ class Handler(BaseHTTPRequestHandler):
         "/addons.js": "addons.js",
         "/marketplace.js": "marketplace.js",
         "/companions.js": "companions.js",
-        "/prospects.js": "prospects.js",
-        "/prospects.css": "prospects.css",
+        "/seam.js": "seam.js",
+        "/drawer.js": "drawer.js",
+        "/drawer.css": "drawer.css",
         "/talk.js": "talk.js",
         "/jobs.js": "jobs.js",
         "/model-select.js": "model-select.js",
@@ -1377,6 +1397,14 @@ class Handler(BaseHTTPRequestHandler):
             # always arrives before the catalog does — the race loadCatalog()
             # must survive, made to fire every run instead of by luck.
             time.sleep(1.5)
+        if path == "/addons/panels.json":
+            return self.addon(json.dumps([PROSPECTS_PANEL] if HAVE_PROSPECTS else []).encode(),
+                              "application/json")
+        if path.startswith("/addons/prospects/") and HAVE_PROSPECTS \
+                and path.rsplit("/", 1)[1] in PROSPECTS_FILES:
+            file = path.rsplit("/", 1)[1]
+            return self.addon((PROSPECTS / "cockpit" / file).read_bytes(),
+                              self.types[Path(file).suffix])
         name = self.static.get(path)
         if name is None:
             return self.send_error(404)
@@ -1384,6 +1412,17 @@ class Handler(BaseHTTPRequestHandler):
                 else (HERE / name).read_bytes())
         self.send_response(200)
         self.send_header("Content-Type", self.types[Path(name).suffix])
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def addon(self, body: bytes, kind: str) -> None:
+        # The real server wants the token; addons.js reads it before app.js has stored the
+        # ?token= this gate loads with, so a first load sends none: only a wrong one is refused.
+        if self.headers.get("x-hai-token") not in (None, "", "selftest"):
+            return self.send_error(401)
+        self.send_response(200)
+        self.send_header("Content-Type", kind)
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
         self.wfile.write(body)
@@ -3272,8 +3311,8 @@ CLOSE_READER = "(() => { document.getElementById('reader-close').click(); return
 # once, not in three places.
 MODE_IDS = ["strip", "transcript", "stream", "page", "approvals", "senses-body",
             "panels", "ledger-body", "trust-dial", "replay-scrubber",
-            "terminal-screen", "research-list", "jobs-list", "prospects-sources-list",
-            "inbox-list"]
+            "terminal-screen", "research-list", "jobs-list",
+            *(["prospects-sources-list"] if HAVE_PROSPECTS else []), "inbox-list"]
 
 # The mode shell's one table, keyed by the id the socket fills inside each
 # panel — the expectation below is derived from this, never written out a
@@ -6363,7 +6402,7 @@ def main() -> int:
             lambda v: v and v[0] and v[1].startswith('"Gate Mono"'), 5)
         if not gate_font or not gate_font[0] or not gate_font[1].startswith('"Gate Mono"'):
             return fail(f"the gate's font did not load, so the header fit is the box's: {gate_font}")
-        # The fit step each width reaches, measured on the gate's seven pages. Edit mode has
+        # The fit step each width reaches, measured on the gate's seven pages (six without the prospecting addon). Edit mode has
         # more buttons beside the face and in the strip, so it gives way a step sooner at some
         # widths; 1100 is where both pick step 1, 760 to 880 are where
         # the settings fold so the digits stay beside the face (step 3, before
@@ -6376,6 +6415,11 @@ def main() -> int:
                (True, 1440): "1", (True, 1100): "1", (True, 1000): "2", (True, 880): "3",
                (True, 840): "3", (True, 800): "6", (True, 760): "6", (True, 680): "6",
                (True, 600): "6", (True, 540): "6", (True, 450): "6", (True, 400): "6"}
+        if not HAVE_PROSPECTS:
+            # Six pages, no Prospects button in the strip: the normal-mode steps arrive at
+            # narrower widths (edit mode, bounded by its pencils, takes the same steps).
+            FIT.update({(False, 880): "1", (False, 840): "2", (False, 800): "2",
+                        (False, 760): "3", (False, 540): "6", (False, 680): "6"})
         def hit_state(selector):
             """Centre of `selector` hit-tested: is the element (or a child) what a click hits."""
             return cdp.evaluate(
@@ -7323,13 +7367,21 @@ def main() -> int:
         # checked against the layout document's own table, one painted shot
         # per mode.
         layout_doc = cdp.evaluate("window.HaiLayout.doc")
+        if HAVE_PROSPECTS:
+            # The addon's panel is mounted after an async fetch of /addons/panels.json.
+            until(lambda: cdp.evaluate(
+                "!!document.getElementById('prospects-sources-list')"
+                " && document.querySelectorAll('#modes button[data-mode]').length > 6"),
+                bool, 10)
+        else:
+            skip_prospects("panel, Prospects mode button and its mode-table id")
         modes = cdp.evaluate(MODE_TABLE)
         missing = [i for i, m in modes["table"].items() if not m]
         if missing:
             return fail(f"ids with no page in the layout document: {missing}")
         strip = [b["mode"] for b in modes["buttons"]]
         if strip != ["morning", "board", "setup", "coding", "research", "cockpit",
-                     "prospects"]:
+                     *(["prospects"] if HAVE_PROSPECTS else [])]:
             return fail(f"mode strip wrong: {strip}")
         first = cdp.evaluate(MODE_STATE)
         if first["mode"] != "cockpit" or first["stored"] != "cockpit":
@@ -7849,13 +7901,15 @@ def main() -> int:
             " hit: document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2) === yes,"
             " links: [...document.querySelectorAll('#dawn-links a')]"
             "  .map((a) => a.textContent)}; })()"),
-            lambda d: d["shown"] and d["hit"], 5)
+            lambda d: d["shown"] and d["hit"]
+            and (not HAVE_PROSPECTS or "Sources" in d["links"]), 5)
         if (not suggest["shown"] or not suggest["hit"] or suggest["injected"]
                 or suggest["titles"] != ["<b>BruSec</b> meetup", "Serres Royales", "Royal Palace"]
                 or suggest["hrefs"] != ["https://brusec.example/", None, "https://palace.example/"]
                 or suggest["clash"] != "Brussels · free · clashes with Dinner 18:30"
                 or suggest["sections"] != ["Suggested", "Coming up"]
-                or suggest["links"] != ["Instructions", "Sources", "Tasks"]):
+                or suggest["links"] != ["Instructions", *(["Sources"] if HAVE_PROSPECTS else []),
+                                        "Tasks"]):
             return fail(f"the suggestions or the links did not render as text: {suggest}")
         cdp.evaluate("document.querySelector('.suggest[data-id=\"p1\"] .suggest-yes').click()")
         left = until(lambda: cdp.evaluate(
@@ -7874,17 +7928,20 @@ def main() -> int:
         if not sources["open"] or sources["tab"] != "Instructions":
             return fail(f"Instructions did not open the library on Instructions: {sources}")
         # Sources, beside it, opens the Prospects panel on top on its Sources tab; Home stays.
-        cdp.evaluate("document.querySelector('#prospects-tabs [data-tab=\"news\"]').click();"
-                     " [...document.querySelectorAll('#dawn-links a')]"
-                     ".find((a) => a.textContent === 'Sources').click()")
-        sites = until(lambda: cdp.evaluate(
-            "[document.body.dataset.mode, !document.getElementById('prospects-sources').hidden,"
-            " document.querySelector('[data-surface=\"prospects\"]').checkVisibility(),"
-            " document.querySelector('dialog.lift[open]')?.dataset.panel ?? null]"),
-            lambda v: v[1] and v[2] and v[3] == "prospects", 5)
-        cdp.evaluate("window.haiPanels.close('prospects')")
-        if sites != ["morning", True, True, "prospects"]:
-            return fail(f"Sources did not open the Prospects panel on top on Sources: {sites}")
+        if not HAVE_PROSPECTS:
+            skip_prospects("Sources link")
+        else:
+            cdp.evaluate("document.querySelector('#prospects-tabs [data-tab=\"news\"]').click();"
+                         " [...document.querySelectorAll('#dawn-links a')]"
+                         ".find((a) => a.textContent === 'Sources').click()")
+            sites = until(lambda: cdp.evaluate(
+                "[document.body.dataset.mode, !document.getElementById('prospects-sources').hidden,"
+                " document.querySelector('[data-surface=\"prospects\"]').checkVisibility(),"
+                " document.querySelector('dialog.lift[open]')?.dataset.panel ?? null]"),
+                lambda v: v[1] and v[2] and v[3] == "prospects", 5)
+            cdp.evaluate("window.haiPanels.close('prospects')")
+            if sites != ["morning", True, True, "prospects"]:
+                return fail(f"Sources did not open the Prospects panel on top on Sources: {sites}")
         if dawn["weather"] != "18° drizzle, 15–23°, rain 100%":
             return fail(f"the weather line is wrong: {dawn['weather']!r}")
         if not re.fullmatch(r"\d\d:\d\d", dawn["clock"]) or dawn["ring"] < 100:
@@ -9911,15 +9968,24 @@ def main() -> int:
             elif b["mode"] == "morning":
                 # The news drawer: a handle beside the clock opens it, the clock's own
                 # click (the morning sequence) is untouched, the items are text.
+                # The News and Events handles come from the prospecting addon, mounted after an
+                # async fetch; core's own handle is the Calendar's.
+                if HAVE_PROSPECTS:
+                    until(lambda: cdp.evaluate(
+                        "['news-open', 'events-open', 'drawer-news', 'drawer-events']"
+                        ".every((id) => document.getElementById(id))"), bool, 10)
+                else:
+                    skip_prospects("News and Events drawer handles and tabs")
+                first_handle = "news-open" if HAVE_PROSPECTS else "calendar-open"
                 handle = cdp.evaluate(
-                    "(() => { const b = document.getElementById('news-open');"
+                    "(() => { const b = document.getElementById(" + json.dumps(first_handle) + ");"
                     " const r = b.getBoundingClientRect();"
                     " return {x: r.x + r.width / 2, y: r.y + r.height / 2,"
                     "  hit: document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)"
                     "   === b}; })()")
                 if not handle["hit"]:
                     return fail(f"the news handle is missing or covered: {handle}")
-                apart = "#news-open, #dawn-clock, #phase-flip"
+                apart = f"#{first_handle}, #dawn-clock, #phase-flip"
                 covered = cdp.evaluate(COVERED % json.dumps(apart))
                 overlapping = cdp.evaluate(OVERLAPPING % json.dumps(apart))
                 if covered["seen"] != 3 or covered["out"] or overlapping["seen"] != 3 \
@@ -9953,30 +10019,40 @@ def main() -> int:
                                 f"the clock reached was kept: {moon_was} {moon_on} {moon_off} "
                                 f"{pin_left!r} {phase_now!r}")
                 cdp.click(handle["x"], handle["y"])
-                drawer = until(lambda: cdp.evaluate(
-                    "(() => { const d = document.getElementById('news-drawer');"
-                    " const l = document.querySelectorAll('#news-list .news-title');"
-                    " const c = document.getElementById('news-close').getBoundingClientRect();"
-                    " return {open: !d.hidden && d.checkVisibility(),"
-                    "  titles: [...l].map((a) => a.textContent),"
-                    "  hrefs: [...l].map((a) => a.getAttribute('href')),"
-                    "  injected: d.querySelectorAll('#news-list b, #news-list i').length,"
-                    "  day: document.getElementById('news-day').textContent,"
-                    "  scores: [...document.querySelectorAll('#news-list .news-score')]"
-                    "   .map((s) => s.textContent),"
-                    "  closeHit: document.elementFromPoint(c.x + c.width / 2, c.y + c.height / 2)"
-                    "   === document.getElementById('news-close'),"
-                    "  booting: document.body.classList.contains('dawn-boot')}; })()"),
-                    lambda d: d["open"] and d["titles"], 5)
-                if (not drawer["open"] or drawer["titles"] != ["<b>Big</b> story", "Again"]
-                        or drawer["hrefs"] != ["https://n.example/a", None]
-                        or drawer["injected"] or drawer["day"] != "Graded today"
-                        or drawer["scores"] != ["9", "6"] or not drawer["closeHit"]
-                        or drawer["booting"]):
-                    return fail(f"the news drawer did not open on today's items: {drawer}")
-                morning_drawer_shot = shot.with_name("cockpit-selftest-news-drawer.png")
-                morning_drawer_shot.write_bytes(base64.b64decode(
-                    cdp.call("Page.captureScreenshot", format="png")["data"]))
+                morning_drawer_shot = drawer_events_shot = None
+                if HAVE_PROSPECTS:
+                    drawer = until(lambda: cdp.evaluate(
+                        "(() => { const d = document.getElementById('news-drawer');"
+                        " const l = document.querySelectorAll('#news-list .news-title');"
+                        " const c = document.getElementById('news-close').getBoundingClientRect();"
+                        " return {open: !d.hidden && d.checkVisibility(),"
+                        "  titles: [...l].map((a) => a.textContent),"
+                        "  hrefs: [...l].map((a) => a.getAttribute('href')),"
+                        "  injected: d.querySelectorAll('#news-list b, #news-list i').length,"
+                        "  day: document.getElementById('news-day').textContent,"
+                        "  scores: [...document.querySelectorAll('#news-list .news-score')]"
+                        "   .map((s) => s.textContent),"
+                        "  closeHit: document.elementFromPoint(c.x + c.width / 2, c.y + c.height / 2)"
+                        "   === document.getElementById('news-close'),"
+                        "  booting: document.body.classList.contains('dawn-boot')}; })()"),
+                        lambda d: d["open"] and d["titles"], 5)
+                    if (not drawer["open"] or drawer["titles"] != ["<b>Big</b> story", "Again"]
+                            or drawer["hrefs"] != ["https://n.example/a", None]
+                            or drawer["injected"] or drawer["day"] != "Graded today"
+                            or drawer["scores"] != ["9", "6"] or not drawer["closeHit"]
+                            or drawer["booting"]):
+                        return fail(f"the news drawer did not open on today's items: {drawer}")
+                    morning_drawer_shot = shot.with_name("cockpit-selftest-news-drawer.png")
+                    morning_drawer_shot.write_bytes(base64.b64decode(
+                        cdp.call("Page.captureScreenshot", format="png")["data"]))
+                else:
+                    cal_open = until(lambda: cdp.evaluate(
+                        "[document.getElementById('news-drawer').hidden,"
+                        " document.querySelector('#drawer-tabs .reader-tab.on')?.textContent]"),
+                        lambda v: v[0] is False, 5)
+                    if cal_open != [False, "Calendar"]:
+                        return fail(f"the Calendar handle did not open the drawer on the Calendar "
+                                    f"tab: {cal_open}")
                 # Calendar tab: the fortnight, an accepted suggestion with its clash, the
                 # calendars that are not on disk named with how to fix it; all text.
                 cdp.evaluate("document.querySelector('#drawer-tabs [data-tab=\"calendar\"]')"
@@ -9985,7 +10061,7 @@ def main() -> int:
                     "(() => { const p = document.getElementById('drawer-calendar');"
                     " const n = document.getElementById('drawer-unreadable');"
                     " return {shown: !p.hidden && p.checkVisibility(),"
-                    "  newsHidden: document.getElementById('drawer-news').hidden,"
+                    "  newsHidden: document.getElementById('drawer-news')?.hidden ?? true,"
                     "  titles: [...p.querySelectorAll('.news-title')].map((a) => a.textContent),"
                     "  hrefs: [...p.querySelectorAll('a.news-title')]"
                     "   .map((a) => a.getAttribute('href')),"
@@ -10033,72 +10109,88 @@ def main() -> int:
                 if not until(lambda: cdp.evaluate("document.getElementById('news-drawer').hidden"),
                              bool, 5):
                     return fail("the news drawer's close button did not close it")
-                # The Prospects handle beside the clock opens the drawer on Events: the
-                # suggestion to answer, then the scored log; ✓ answers it and ↶ takes it back.
-                cdp.evaluate("document.getElementById('events-open').click()")
-                ev = until(lambda: cdp.evaluate(
-                    "(() => { const p = document.getElementById('drawer-events');"
-                    " const d = document.getElementById('news-drawer');"
-                    " const c = document.getElementById('dawn-clock').getBoundingClientRect();"
-                    " const r = d.getBoundingClientRect();"
-                    " return {open: !d.hidden && p.checkVisibility(),"
-                    "  on: document.querySelector('#drawer-tabs .reader-tab.on')?.textContent,"
-                    "  sections: [...p.querySelectorAll('.mail-section')]"
-                    "   .map((s) => s.textContent),"
-                    "  todo: [...p.querySelectorAll('li.news-item')].filter((l) =>"
-                    "   l.querySelector('.suggest-yes')).map((l) => l.dataset.id),"
-                    "  titles: [...p.querySelectorAll('.news-title')].map((a) => a.textContent),"
-                    "  injected: p.querySelectorAll('b, i').length,"
-                    "  clock: c.right > r.left && c.left < r.right && c.bottom > r.top"
-                    "   && c.top < r.bottom}; })()"),
-                    # The ring moves off the drawer in the resize observer, a frame after
-                    # the class flips: wait for the settle, not the click.
-                    lambda d: d["open"] and d["titles"] and not d["clock"], 5)
-                if (not ev["open"] or ev["on"] != "Events" or ev["todo"] != ["e1"]
-                        or ev["sections"] != ["To answer", "Scored by the job, best first"]
-                        or ev["titles"] != ["<b>Jazz</b> night", "Hostile", "Low score"]
-                        or ev["injected"]):
-                    return fail(f"the Prospects handle did not open the drawer on Events: {ev}")
-                drawer_events_shot = shot.with_name("cockpit-selftest-drawer-events.png")
-                drawer_events_shot.write_bytes(base64.b64decode(
-                    cdp.call("Page.captureScreenshot", format="png")["data"]))
-                if ev["clock"]:
-                    return fail(f"the open drawer covers the clock: {ev}")
-                cdp.evaluate("document.querySelector('#drawer-events [data-id=\"e1\"] "
-                             ".suggest-yes').click()")
-                taken = until(lambda: cdp.evaluate(
-                    "document.querySelector('#drawer-events [data-id=\"e1\"] .suggest-undo')"
-                    " !== null"), bool, 5)
-                if not taken or ("e1", "accepted") not in PROSPECT_ANSWERS:
-                    return fail(f"answering in the drawer did not reach the gateway: "
-                                f"{PROSPECT_ANSWERS}")
-                cdp.evaluate("document.querySelector('#drawer-events [data-id=\"e1\"] "
-                             ".suggest-undo').click()")
-                back = until(lambda: cdp.evaluate(
-                    "document.querySelector('#drawer-events [data-id=\"e1\"] .suggest-yes')"
-                    " !== null"), bool, 5)
-                if not back or PROSPECT_ANSWERS[-1] != ("e1", "pending"):
-                    return fail(f"the drawer's undo did not take the answer back: "
-                                f"{PROSPECT_ANSWERS}")
-                # The Calendar and News handles switch the open drawer to their tabs; a
-                # second press on the tab showing closes it. With the drawer open the quote
-                # gives up its room.
-                state_js = ("[document.querySelector('#drawer-tabs .reader-tab.on')?.textContent,"
-                            " document.getElementById('news-drawer').hidden,"
-                            " document.getElementById('direction-quote').checkVisibility()]")
-                cdp.evaluate("document.getElementById('calendar-open').click()")
-                on_calendar = cdp.evaluate(state_js)
-                cdp.evaluate("document.getElementById('news-open').click()")
-                on_news = cdp.evaluate(state_js)
-                cdp.evaluate("document.getElementById('news-open').click()")
-                closed = cdp.evaluate(state_js)
-                if on_calendar != ["Calendar", False, False] or on_news != ["News", False, False] \
-                        or closed[1:] != [True, True]:
-                    return fail("the drawer handles did not switch and close the drawer:"
-                                f" {on_calendar} {on_news} {closed}")
-                print("ok news      drawer opened beside the clock on today's items by score, "
-                      "inert text, closed again, the clock untouched; the Prospects handle "
-                      "opens it on Events (answered, taken back), the Calendar tab draws the "
+                if HAVE_PROSPECTS:
+                    # The Prospects handle beside the clock opens the drawer on Events: the
+                    # suggestion to answer, then the scored log; ✓ answers it and ↶ takes it back.
+                    cdp.evaluate("document.getElementById('events-open').click()")
+                    ev = until(lambda: cdp.evaluate(
+                        "(() => { const p = document.getElementById('drawer-events');"
+                        " const d = document.getElementById('news-drawer');"
+                        " const c = document.getElementById('dawn-clock').getBoundingClientRect();"
+                        " const r = d.getBoundingClientRect();"
+                        " return {open: !d.hidden && p.checkVisibility(),"
+                        "  on: document.querySelector('#drawer-tabs .reader-tab.on')?.textContent,"
+                        "  sections: [...p.querySelectorAll('.mail-section')]"
+                        "   .map((s) => s.textContent),"
+                        "  todo: [...p.querySelectorAll('li.news-item')].filter((l) =>"
+                        "   l.querySelector('.suggest-yes')).map((l) => l.dataset.id),"
+                        "  titles: [...p.querySelectorAll('.news-title')].map((a) => a.textContent),"
+                        "  injected: p.querySelectorAll('b, i').length,"
+                        "  clock: c.right > r.left && c.left < r.right && c.bottom > r.top"
+                        "   && c.top < r.bottom}; })()"),
+                        # The ring moves off the drawer in the resize observer, a frame after
+                        # the class flips: wait for the settle, not the click.
+                        lambda d: d["open"] and d["titles"] and not d["clock"], 5)
+                    if (not ev["open"] or ev["on"] != "Events" or ev["todo"] != ["e1"]
+                            or ev["sections"] != ["To answer", "Scored by the job, best first"]
+                            or ev["titles"] != ["<b>Jazz</b> night", "Hostile", "Low score"]
+                            or ev["injected"]):
+                        return fail(f"the Prospects handle did not open the drawer on Events: {ev}")
+                    drawer_events_shot = shot.with_name("cockpit-selftest-drawer-events.png")
+                    drawer_events_shot.write_bytes(base64.b64decode(
+                        cdp.call("Page.captureScreenshot", format="png")["data"]))
+                    if ev["clock"]:
+                        return fail(f"the open drawer covers the clock: {ev}")
+                    cdp.evaluate("document.querySelector('#drawer-events [data-id=\"e1\"] "
+                                 ".suggest-yes').click()")
+                    taken = until(lambda: cdp.evaluate(
+                        "document.querySelector('#drawer-events [data-id=\"e1\"] .suggest-undo')"
+                        " !== null"), bool, 5)
+                    if not taken or ("e1", "accepted") not in PROSPECT_ANSWERS:
+                        return fail(f"answering in the drawer did not reach the gateway: "
+                                    f"{PROSPECT_ANSWERS}")
+                    cdp.evaluate("document.querySelector('#drawer-events [data-id=\"e1\"] "
+                                 ".suggest-undo').click()")
+                    back = until(lambda: cdp.evaluate(
+                        "document.querySelector('#drawer-events [data-id=\"e1\"] .suggest-yes')"
+                        " !== null"), bool, 5)
+                    if not back or PROSPECT_ANSWERS[-1] != ("e1", "pending"):
+                        return fail(f"the drawer's undo did not take the answer back: "
+                                    f"{PROSPECT_ANSWERS}")
+                    # The Calendar and News handles switch the open drawer to their tabs; a
+                    # second press on the tab showing closes it. With the drawer open the quote
+                    # gives up its room.
+                    state_js = ("[document.querySelector('#drawer-tabs .reader-tab.on')?.textContent,"
+                                " document.getElementById('news-drawer').hidden,"
+                                " document.getElementById('direction-quote').checkVisibility()]")
+                    cdp.evaluate("document.getElementById('calendar-open').click()")
+                    on_calendar = cdp.evaluate(state_js)
+                    cdp.evaluate("document.getElementById('news-open').click()")
+                    on_news = cdp.evaluate(state_js)
+                    cdp.evaluate("document.getElementById('news-open').click()")
+                    closed = cdp.evaluate(state_js)
+                    if on_calendar != ["Calendar", False, False] or on_news != ["News", False, False] \
+                            or closed[1:] != [True, True]:
+                        return fail("the drawer handles did not switch and close the drawer:"
+                                    f" {on_calendar} {on_news} {closed}")
+                else:
+                    skip_prospects("Events and News handles, tabs and the drawer's undo")
+                    # Core's one handle: pressed once it opens the Calendar, again it closes.
+                    state_js = ("[document.querySelector('#drawer-tabs .reader-tab.on')?.textContent,"
+                                " document.getElementById('news-drawer').hidden,"
+                                " document.getElementById('direction-quote').checkVisibility()]")
+                    cdp.evaluate("document.getElementById('calendar-open').click()")
+                    on_calendar = cdp.evaluate(state_js)
+                    cdp.evaluate("document.getElementById('calendar-open').click()")
+                    closed = cdp.evaluate(state_js)
+                    if on_calendar != ["Calendar", False, False] or closed[1:] != [True, True]:
+                        return fail("the Calendar handle did not open and close the drawer:"
+                                    f" {on_calendar} {closed}")
+                print("ok news      drawer opened beside the clock"
+                      + (" on today's items by score, inert text, closed again, the clock "
+                         "untouched; the Prospects handle opens it on Events (answered, taken "
+                         "back)" if HAVE_PROSPECTS else " on the Calendar handle")
+                      + ", the Calendar tab draws the "
                       "fortnight, names the calendars not on disk and opens an event's details "
                       "in the reader; a handle pressed twice "
                       "closes it and the quote returns "
@@ -10132,7 +10224,7 @@ def main() -> int:
                 if (not help_["shown"] or "iCal feed" not in help_["text"]
                         or "browser" not in help_["text"]
                         or not help_["cmd"].startswith(
-                            "EvolveJarvis/.venv/bin/python background/prospect_login.py ")):
+                            "EvolveJarvis/.venv/bin/python hai-prospects/prospect_login.py ")):
                     return fail(f"the Sources tab does not explain logging in: {help_}")
                 # The approvals float over any page's top-right corner (#notify-stack); the
                 # controls under them are graded with the cards out of the way.

@@ -401,13 +401,19 @@ CLEARANCE_RUN = {"stamp": "20261122-190000", "state": "queued", "start": "2026-1
 CLEARANCE_ESTIMATE = {"state": "done", "stamp": "20261123-100000", "model": "DeepSeek V4 Pro",
                       "finished": "2026-11-23 10:42",
                       "verdict": "Your laptop's 4B is a good talker and rememberer and nothing more; the Tiiny's "
-                                 "35B and 27B models do every kind of work, so the 27B is a fallback only.",
+                                 "35B and 27B models do every kind of work, so the 27B is a fallback only. "
+                                 "Add a coding benchmark for the 35B.",
                       "proposals": {
                           "local/Lucy-Q8_0": {"kinds": ["research"], "keep": True, "why": "small, built for look-ups"},
                           "local/Qwen3-0.6B-Q8_0": {"kinds": [], "keep": False,
                                                     "why": "too small for any job here"},
                           "box/tiiny/Qwen/Qwen3.8-27B": {"kinds": ["research", "reasoning"], "keep": True,
-                                                          "why": "the 35B does all of this; kept as a fallback"}}}
+                                                          "why": "the 35B does all of this; kept as a fallback"}},
+                      "research": {
+                          "local/Lucy-Q8_0": {"ok": True, "digest": "A 1.7B model tuned for web search.",
+                                              "claims": [{"text": "t", "url": "https://docs.example.test/lucy"},
+                                                         {"text": "u", "url": "https://docs.example.test/lucy"},
+                                                         {"text": "v", "url": "javascript:alert(1)"}]}}}
 
 
 def clearance_state(message: dict, **extra) -> dict:
@@ -5466,19 +5472,34 @@ def main() -> int:
         est_js = ("(() => { const r = document.querySelector('#board-clearance');"
                   " return {verdict: (r.querySelector('.clearance-fleet-verdict') || {}).textContent,"
                   " by: [...r.querySelectorAll('.clearance-verdict-box .trust-line')].map(e => e.textContent),"
-                  " lines: [...r.querySelectorAll('.clearance-suggest')].map(e => e.firstChild.textContent),"
+                  " lines: [...r.querySelectorAll('.clearance-suggest summary > span')].map(e => e.textContent),"
+                  " folded: [...r.querySelectorAll('.clearance-suggest, .clearance-verdict-fold')].filter(e => e.open).length,"
+                  " rest: (r.querySelector('.clearance-fleet-rest') || {}).textContent,"
                   " uses: r.querySelectorAll('.clearance-use').length,"
                   " button: r.querySelector('#judge-button').textContent,"
                   " options: [...r.querySelectorAll('#judge-model option')].map(o => [o.value, o.textContent]),"
                   " selected: r.querySelector('#judge-model').value,"
                   " title: r.querySelector('#judge-button').title}; })()")
         est = cdp.evaluate(est_js)
-        if est["by"] != ["judged by DeepSeek V4 Pro at 2026-11-23 10:42"] or "fallback only" not in est["verdict"]:
-            return fail(f"the verdict is not drawn under the bar: {est}")
-        if est["lines"] != ["suggested: research · keep — small, built for look-ups",
-                            "suggested: nothing · could be removed — too small for any job here",
-                            "suggested: research, reasoning · keep — the 35B does all of this; kept as a fallback"]:
-            return fail(f"the proposals under the model rows are wrong: {est['lines']}")
+        if est["by"] != ["judged by DeepSeek V4 Pro at 2026-11-23 10:42"] or "fallback only." not in est["verdict"] \
+                or "benchmark" in est["verdict"] or est["rest"] != "Add a coding benchmark for the 35B.":
+            return fail(f"the verdict is not its first sentence with the rest folded: {est}")
+        if est["lines"] != ["suggested: research · keep",
+                            "suggested: nothing · could be removed",
+                            "suggested: research, reasoning · keep"] or est["folded"] != 0:
+            return fail(f"the proposals under the model rows are wrong or open: {est['lines']} {est['folded']}")
+        # A fold opens on its line, shows the reason, the research and each source once (a
+        # non-web url dropped), and stays open across the re-render the next answer causes.
+        lucy_js = ("(() => { const d = document.querySelector('#board-clearance "
+                   "[data-model=\"local/Lucy-Q8_0\"] .clearance-suggest');"
+                   " return d && {open: d.open, why: (d.querySelector('.clearance-why') || {}).textContent,"
+                   " found: (d.querySelector('.clearance-found') || {}).textContent,"
+                   " links: [...d.querySelectorAll('.clearance-sources a')].map(a => [a.textContent, a.href])}; })()")
+        cdp.evaluate("document.querySelector('#board-clearance [data-model=\"local/Lucy-Q8_0\"] .clearance-suggest summary').click()")
+        lucy = until(lambda: cdp.evaluate(lucy_js), lambda v: bool(v and v["open"]), 5)
+        if lucy != {"open": True, "why": "small, built for look-ups", "found": "On the web: A 1.7B model tuned for web search.",
+                    "links": [["docs.example.test", "https://docs.example.test/lucy"]]}:
+            return fail(f"a model's fold does not open on its reason and research: {lucy}")
         if est["uses"] != 1:  # two proposals equal the kinds already set: nothing to apply
             return fail(f"'use this' is not offered exactly where a proposal differs: {est['uses']}")
         if est["options"][0] != ["cheap", "DeepSeek V4.1 Flash (cloud)"] or est["options"][1][0] != "reason" or (
@@ -5495,6 +5516,12 @@ def main() -> int:
         if clearance_frames != [{"type": "clearance.set", "model": "box/tiiny/Qwen/Qwen3.8-27B",
                                  "kinds": ["research", "reasoning"]}]:
             return fail(f"'use this' sent {clearance_frames}")
+        # The answer re-rendered the panel: Lucy's fold is still open, and the press did not open the 27B's.
+        opened = until(lambda: cdp.evaluate("[...document.querySelectorAll('#board-clearance .clearance-suggest')]"
+                                            ".filter(d => d.open).map(d => d.closest('[data-model]').dataset.model)"),
+                       lambda v: v == ["local/Lucy-Q8_0"], 5)
+        if opened != ["local/Lucy-Q8_0"]:
+            return fail(f"the open folds did not survive the re-render, or 'use this' opened one: {opened}")
         CLEARANCE_ROWS["box/tiiny/Qwen/Qwen3.8-27B"].update(kinds=list(_ALL), source="size")
         # The Board is not the page on screen and its model panel is two rows tall and scrolls:
         # lift the panel out for the picture, then put it back where it was. The picture is

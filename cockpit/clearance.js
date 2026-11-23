@@ -20,7 +20,8 @@
                       measured:{setups, verdict, suggested}|null}},
           runs:[{stamp, state, start, box, models, tasks}],
           estimate:{state:none}|{state:running|done|failed, stamp, model, finished, step, verdict,
-                                 proposals:{id:{kinds, keep, why}}, error}|null,
+                                 proposals:{id:{kinds, keep, why}},
+                                 research:{id:{ok, digest, claims:[{text, url}]}|{ok:false, error}}, error}|null,
           errors:{runs, kinds, rates, boxes, estimate}, error?, done?, models_costed?, judged?, started?}
         (every write answers with the state read back)
 
@@ -54,6 +55,7 @@ const node = (tag, cls, text) => {
 const ui = {
   data: null, ticked: new Set(), at: "", tasks: 20, bench: null, note: "",
   judge: "cheap", judgeCost: null, judgeAsk: false, starting: null, armed: null,
+  open: new Set(),  // the judge's folds the owner opened, kept across the re-render each answer causes
 };
 const ARM_REMOVE_MS = 5000;
 const ARM_JUDGE_MS = 8000;
@@ -167,19 +169,62 @@ function benchTick(m) {
   return label;
 }
 
+/** A fold that stays open across re-renders once the owner opened it. */
+function fold(cls, key, summary) {
+  const box = node("details", cls);
+  box.open = ui.open.has(key);
+  box.ontoggle = () => (box.open ? ui.open.add(key) : ui.open.delete(key));
+  const head = node("summary");
+  head.append(...summary);
+  box.append(head);
+  return box;
+}
+
+function sourceLink(url) {
+  let host = url;
+  try { host = new URL(url).hostname.replace(/^www\./, ""); } catch { return null; }
+  if (!/^https?:\/\//i.test(url)) return null;
+  const a = node("a", "clearance-source-link", host);
+  a.href = url;
+  a.title = url;
+  a.target = "_blank";
+  a.rel = "noopener noreferrer";
+  return a;
+}
+
+/** The judge's word on one model, folded: the suggestion on the line, its reason and the web
+    research behind it inside. */
 function proposalLine(m) {
   const est = ui.data.estimate;
   const got = est && est.state === "done" && est.proposals && est.proposals[m.id];
   if (!got || !Array.isArray(got.kinds)) return null;
-  const line = node("div", "trust-line clearance-suggest",
-    `suggested: ${got.kinds.length ? got.kinds.join(", ") : "nothing"} · ${got.keep ? "keep" : "could be removed"} — ${got.why || ""}`);
+  const said = `suggested: ${got.kinds.length ? got.kinds.join(", ") : "nothing"} · ${got.keep ? "keep" : "could be removed"}`;
+  const parts = [node("span", null, said)];
   const same = got.kinds.length === m.kinds.length && got.kinds.every((k) => m.kinds.includes(k));
   if (!same) {
     const use = node("button", "clearance-use", "use this");
-    use.onclick = () => send({ type: "clearance.set", model: m.id, kinds: got.kinds });
-    line.append(" ", use);
+    use.onclick = (e) => {
+      e.preventDefault();  // a button inside <summary> would also open the fold
+      send({ type: "clearance.set", model: m.id, kinds: got.kinds });
+    };
+    parts.push(" ", use);
   }
-  return line;
+  const box = fold("trust-line clearance-suggest", `model:${m.id}`, parts);
+  if (got.why) box.append(node("p", "clearance-why", got.why));
+  const found = est.research && est.research[m.id];
+  if (found && found.ok && found.digest) {
+    box.append(node("p", "clearance-found", `On the web: ${found.digest}`));
+    const urls = [...new Set((found.claims || []).map((c) => c && c.url).filter(Boolean))];
+    const links = urls.map(sourceLink).filter(Boolean);
+    if (links.length) {
+      const where = node("p", "clearance-sources", "sources: ");
+      links.forEach((a, i) => where.append(...(i ? [", ", a] : [a])));
+      box.append(where);
+    }
+  } else if (found && !found.ok) {
+    box.append(node("p", "clearance-found", `The web research failed: ${found.error || "no reason given"}`));
+  }
+  return box;
 }
 
 function modelRow(m) {
@@ -293,8 +338,19 @@ function estimatorBar() {
 function verdictBlock() {
   const est = ui.data.estimate;
   if (!est || est.state !== "done") return null;
+  // The first sentence on the line, the rest folded: each model's own reasons sit under its row.
+  const text = String(est.verdict || "");
+  const cut = text.search(/[.!?]\s/);
+  const first = cut < 0 ? text : text.slice(0, cut + 1);
+  const rest = cut < 0 ? "" : text.slice(cut + 2).trim();
   const box = node("div", "clearance-verdict-box");
-  box.append(node("p", "clearance-fleet-verdict", est.verdict || ""));
+  if (rest) {
+    const more = fold("clearance-verdict-fold", `verdict:${est.stamp}`, [node("span", "clearance-fleet-verdict", first)]);
+    more.append(node("p", "clearance-fleet-rest", rest));
+    box.append(more);
+  } else {
+    box.append(node("p", "clearance-fleet-verdict", first));
+  }
   box.append(node("div", "trust-line", `judged by ${est.model} at ${est.finished}`));
   return box;
 }

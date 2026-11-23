@@ -2077,4 +2077,7 @@ body[data-edit] .edit-desc:not([hidden]) { display: block; }
 .clearance-remove { max-width: 100%; text-align: left; white-space: normal; }
 .clearance-remove.armed, #judge-button.armed { border-color: var(--bad); color: var(--bad); white-space: normal; text-align: left; }
 .clearance-fleet-verdict { margin: 0; overflow-wrap: anywhere; }
+.clearance-suggest summary, .clearance-verdict-fold summary { cursor: pointer; overflow-wrap: anywhere; }
+.clearance-why, .clearance-found, .clearance-sources, .clearance-fleet-rest { margin: 4px 0 0 1em; overflow-wrap: anywhere; }
+.clearance-why { color: var(--ink); }
 .clearance-note { color: var(--bad); }

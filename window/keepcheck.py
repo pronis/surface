@@ -66,10 +66,12 @@ PROBE = """<script>(() => {
   // Messages is the addon's page, absent here: a bare modal dialog stands in, which is all
   // the window needs to see (a dialog open, then Escape closing it before the cockpit).
   let chat = (path) => {
-    const d = document.createElement("dialog");
-    d.id = "chat";
-    d.addEventListener("close", () => d.remove());
-    document.body.append(d);
+    let d = document.getElementById("chat");
+    if (!d) {
+      d = document.createElement("dialog");
+      d.id = "chat";
+      document.body.append(d);
+    }
     d.showModal();
     return true;
   };

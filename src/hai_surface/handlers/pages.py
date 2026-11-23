@@ -1,4 +1,4 @@
-"""The Morning and Evening pages, mail, prospects and the journal: reads off disk and saves."""
+"""The Morning and Evening pages, mail, the calendar drawer and the journal: reads off disk and saves."""
 
 from __future__ import annotations
 
@@ -13,12 +13,11 @@ from hai_surface import (
     brief,
     calendars,
     day,
+    drawer_calendar,
     facts,
     mail_rank,
     morning,
     proposals,
-    prospects,
-    prospects_panel,
     sources,
     tailnet,
     week,
@@ -90,34 +89,13 @@ async def on_mail_rank(
         connection, "mail.ranked", lambda: rank_mail(gw, client)))
 
 
-@handles("prospects.answer", principal=COCKPIT_ONLY)
-async def on_prospects_answer(
+@handles("prospects.calendar")
+async def on_calendar_read(
     gw, connection: ServerConnection, client: _Client, message: dict
 ) -> None:
-    # The owner's yes or no to a suggested event (prospects.py): the
-    # cockpit's alone, like the mail the same page reads.
-    await gw.private(connection, "prospects.read", lambda: answer_prospect(
-        gw, client, message.get("id"), message.get("status")))
-
-
-@handles("prospects.sources", "prospects.log", "prospects.news", "prospects.calendar")
-async def on_prospects_read(
-    gw, connection: ServerConnection, client: _Client, message: dict
-) -> None:
-    kind = message.get("type")
-    # The Prospects page's reads (prospects_panel.py), answered to the asker only.
-    await gw.private(connection, kind, getattr(prospects_panel, kind[10:]))
-
-
-@handles(*prospects_panel.WRITES)
-async def on_prospects_write(
-    gw, connection: ServerConnection, client: _Client, message: dict
-) -> None:
-    kind = message.get("type")
-    # Cockpit only: an add makes the box fetch a URL (prospects_panel.change).
-    await gw.private_async(
-        connection, "prospects.sources",
-        lambda: prospects_panel.change(client.principal, kind, message))
+    # The drawer's Calendar tab (drawer_calendar.py), answered to the asker only. The kind keeps
+    # its old name: the prospects addon's Events and News tabs share the drawer and its socket.
+    await gw.private(connection, "prospects.calendar", drawer_calendar.read)
 
 
 @handles("day", principal=COCKPIT_ONLY)
@@ -256,11 +234,6 @@ def connect_mail(gw, client: _Client, message: dict) -> dict:
 
 def mark_seen(gw, client: _Client, message: dict) -> dict:
     return sources.mark_seen(gw.config, message)
-
-
-def answer_prospect(gw, client, event_id, status):
-    return prospects.answer(event_id, status,
-                            morning.find_profile(morning.THUNDERBIRD.expanduser()))
 
 
 def read_day(gw, client, when=None):

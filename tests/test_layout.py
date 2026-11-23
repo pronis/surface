@@ -250,7 +250,9 @@ def test_the_shipped_layout_is_valid_and_places_only_real_panels(name):
     assert placed, "the layout places nothing"
     real = set(re.findall(r'data-surface="([a-z0-9-]+)"', (cockpit / "index.html").read_text()))
     # A `text-<id>` box is built by layout.js, so it has no line in index.html.
-    missing = {s for s in placed if not s.startswith("text-")} - real
+    # The gate fixture also places the prospects addon's panel, which addons.js mounts from the addon's own files.
+    addon = {"prospects"} if name.endswith("layout-gate.json") else set()
+    missing = {s for s in placed if not s.startswith("text-")} - real - addon
     assert not missing, sorted(missing)
 
 

@@ -188,13 +188,13 @@ async def test_only_the_cockpit_adds_or_removes_a_calendar(monkeypatch, token, a
 
 def test_the_clash_check_and_the_drawer_see_a_kept_calendar_with_no_profile():
     """A box with no Thunderbird: the suggestion clash rule and the 14-day drawer still read it."""
-    from hai_surface import prospects, prospects_panel
+    from hai_surface import drawer_calendar, prospects
     keep()
     pending = [{"title": "Other", "date": "2026-10-08", "start": "10:45", "end": "11:30"},
                {"title": "Dentist, Rue Royale", "date": "2026-10-08", "start": "10:30"}]
     assert prospects.apply_calendar(pending, None) == [
         {**pending[0], "clash": "Dentist, Rue Royale 10:30"}]
-    drawer = prospects_panel.calendar(date(2026, 10, 7))
+    drawer = drawer_calendar.read(date(2026, 10, 7))
     assert drawer["profile"] is True
     assert [e["title"] for d in drawer["days"] for e in d["events"]] == [
         "Standup", "Dentist, Rue Royale", "Trip", "Trip"]

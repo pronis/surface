@@ -40,7 +40,7 @@ def make_box(tmp: Path, monkeypatch) -> Path:
 
 
 def add_addon(tmp: Path, aid: str, *, jobs: str | None = None, override_job: str | None = None,
-              panel: bool = True) -> Path:
+              panel: bool = True, handlers: dict[str, str] | None = None) -> Path:
     """An addon checkout in the catalogue; `enable` turns it on."""
     d = tmp / "repos" / f"hai-{aid}"
     (d / "cockpit").mkdir(parents=True)
@@ -54,6 +54,11 @@ def add_addon(tmp: Path, aid: str, *, jobs: str | None = None, override_job: str
     if jobs is not None:
         (d / "jobs.toml").write_text(jobs)
         m += '[jobs]\nfile = "jobs.toml"\n'
+    if handlers:
+        for module, source in handlers.items():
+            (d / f"{module}.py").write_text(source)
+        names = ", ".join(f'"{m}"' for m in handlers)
+        m += f'[surface]\nhandlers = [{names}]\n'
     if override_job:
         m += f'[[overrides]]\nkind = "job"\nid = "{override_job}"\n'
     (d / "hai-addon.toml").write_text(m)

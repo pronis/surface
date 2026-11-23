@@ -58,11 +58,6 @@ policy.bar
 policy.rule
 proposals.act
 proposals.list
-prospects.answer
-prospects.categories.update
-prospects.source.add
-prospects.source.remove
-prospects.source.update
 replay
 research.list
 research.read

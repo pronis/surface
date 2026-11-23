@@ -89,10 +89,10 @@
 
 import { mount as mountModelSelect } from "./model-select.js";
 import { askProposals } from "./proposals.js";
-import { openPanel } from "./overlay.js";
 import { openReader } from "./reader.js";
 import { hasCalendar, initCalendars, openEvent, pressable, renderCalendars } from "./calendars.js";
-import { initNewsDrawer } from "./prospects.js";
+import { initDrawer } from "./drawer.js";
+import { seam } from "./seam.js";
 
 const $ = (id) => document.getElementById(id);
 
@@ -1083,8 +1083,6 @@ function libraryLink(l) {
   return a;
 }
 
-// A link naming a drawer tab opens the prospecting drawer there (prospects.js).
-
 // A link naming a library file (`doc`) opens that file in the reader, where it saves (library.js).
 function docLink(l) {
   const a = node("a", "dawn-link", l.label);
@@ -1097,26 +1095,31 @@ function docLink(l) {
   return a;
 }
 
-// The Prospects panel is on no page: Sources opens it on top (overlay.js), on its Sources tab.
-function sitesLink() {
-  const a = node("a", "dawn-link", "Sources");
+// An addon's own links (seam.js), each opening what the addon put in the cockpit.
+function extraLink(l) {
+  const a = node("a", "dawn-link", l.label);
   a.href = "#";
-  a.title = "The sites and feeds the prospecting jobs read, and what they found";
+  if (l.title) a.title = l.title;
   a.onclick = (e) => {
     e.preventDefault();
-    document.querySelector('#prospects-tabs [data-tab="sources"]')?.click();
-    openPanel("prospects");
+    l.onClick();
   };
   return a;
 }
 
+let shownLinks = [];
+document.addEventListener("hai:links", () => renderLinks(shownLinks));
+// A drawer tab an addon added widens the handles' column, which the ring is sized around.
+document.addEventListener("hai:drawer-tabs", () => { if (ring.canvas) sizeRing(); });
+
 function renderLinks(links) {
+  shownLinks = links;
   const nav = $("dawn-links");
   const row = (links || []).map((l) => l.doc ? docLink(l)
     : l.library ? libraryLink(l) : link(l.href, l.label, "dawn-link"));
   // Beside Instructions (the notes steering the jobs) when that link is there, else first.
   const at = (links || []).findIndex((l) => l.library === "instructions") + 1;
-  row.splice(at, 0, sitesLink());
+  row.splice(at, 0, ...seam.links.list().map(extraLink));
   nav.replaceChildren(...row);
   nav.hidden = !nav.childElementCount;
 }
@@ -1628,7 +1631,7 @@ export function initMorning(sendFn) {
   renderNav();
   $("dawn-clock").onclick = wake;
   $("phase-flip").onclick = flipPhase;
-  initNewsDrawer(send);
+  initDrawer();
   initCalendars(send);
   $("dawn-clock").title = "Run the morning sequence again";
 

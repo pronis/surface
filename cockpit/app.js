@@ -27,7 +27,8 @@ import { initCoder, codingList, codingStarted, codingDone, codingError } from ".
 import { initJobs, jobsRead, jobsSaved } from "./jobs.js";
 import { initInbox, inboxChanged, inboxOpened, inboxRead } from "./inbox.js";
 import { calendarsListed } from "./calendars.js";
-import { initProspects, prospectsFrame, prospectsOpen } from "./prospects.js";
+import { calendarFrame } from "./drawer.js";
+import { seamFrame, seamOpened } from "./seam.js";
 import { initChat } from "./chat.js";
 import "./overlay.js";
 import "./addons.js";
@@ -120,7 +121,7 @@ useLink(createLink({
     // reconnect" treatment sessions/transcripts/layout already get above —
     // research.js holds none of this connection's state itself.
     link.send({ type: "research.list" });
-    prospectsOpen();
+    seamOpened();
     // The Talk panel's past conversations (talks.py), same treatment.
     link.send({ type: "talk.list" });
     // The coder panel's past runs, read off the disk by the gateway (coding.py).
@@ -487,8 +488,8 @@ function custom(ev) {
     calendarsListed(value);
   } else if (ev.name === "prospects.read") {
     prospectsRead(value);
-  } else if (ev.name === "prospects.sources" || ev.name === "prospects.log" || ev.name === "prospects.news" || ev.name === "prospects.calendar") {
-    prospectsFrame(ev.name, value);
+  } else if (ev.name === "prospects.calendar") {
+    calendarFrame(value);
   } else if (ev.name === "brief.read") {
     briefRead(value);
   } else if (ev.name === "mail.ranked") {
@@ -507,6 +508,8 @@ function custom(ev) {
     memoryRead(value, ev.name === "memory.archived");
   } else if (ev.name === "proposals.listed") {
     proposalsRead(value);
+  } else {
+    seamFrame(ev.name, value); // a frame an installed addon named
   }
 }
 
@@ -521,7 +524,6 @@ renderReplaySessions();
 renderHistory();
 initTalk(sendQuiet);
 initResearch(sendQuiet, a2uiNode);
-initProspects(sendQuiet);
 initCoder(sendQuiet);
 initJobs(sendQuiet);
 initInbox(sendQuiet);

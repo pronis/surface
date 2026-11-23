@@ -9,11 +9,17 @@ A failing `addons.py` raises `AddonSeamError`; callers show it. Nothing here
 swallows it into "no addons", because that would silently drop an addon's jobs
 and panels. The one exception is a tree with no `addons.py` at all (a bare
 `jobs.toml` in a test or a hand-made folder): there is no seam to ask.
+
+`load_handlers` is the one function here that is not stdlib-only in effect: it imports the
+enabled addons' hai-surface handler modules (`[surface]` in `hai-addon.toml`) and runs only
+inside the gateway process, never in the cockpit's static server.
 """
 
 from __future__ import annotations
 
+import importlib
 import json
+import logging
 import os
 import subprocess
 import sys
@@ -22,6 +28,7 @@ from pathlib import Path
 
 #: A panel poll and a Background poll arrive together; a few seconds of reuse
 #: keeps that to one subprocess, and an enable shows within the same few seconds.
+logger = logging.getLogger(__name__)
 TTL = 3.0
 TIMEOUT = 10
 _cache: dict[tuple, tuple[float, dict]] = {}
@@ -67,3 +74,42 @@ def contributions(root: str | Path) -> dict:
 
 def clear_cache() -> None:
     _cache.clear()
+
+
+def load_handlers(root: str | Path) -> list[str]:
+    """Import every enabled addon's `[surface] handlers` modules into the gateway's `HANDLERS`.
+
+    Called once at startup, after core's own handlers are registered. A module is all or nothing:
+    one that raises on import, names a kind core (or an earlier addon) already handles
+    (`handles` refuses a duplicate; there is no override, an addon cannot replace a core kind),
+    or registers a kind open to `ANY` token (an agent's token must not reach an addon's
+    handler) is logged, its kinds are taken back out of the table, and core keeps running.
+    Returns the modules that loaded. An addons seam that fails is logged and loads nothing.
+    """
+    from hai_surface.handlers import ANY, HANDLERS
+
+    try:
+        entries = contributions(root).get("surface", [])
+    except AddonSeamError as exc:
+        logger.error("addon handlers not loaded: %s", exc)
+        return []
+    loaded = []
+    for entry in entries:
+        for directory in entry["pythonpath"]:
+            if directory not in sys.path:
+                sys.path.append(directory)  # last: an addon never shadows core or the stdlib
+        for name in entry["handlers"]:
+            before = dict(HANDLERS)
+            try:
+                importlib.import_module(name)
+                bad = [k for k, h in HANDLERS.items() if k not in before and h.principal == ANY]
+                if bad:
+                    raise ValueError(f"kinds {bad} are open to every token; an addon may not do that")
+            except Exception:  # noqa: BLE001 - a broken addon must not take the gateway down
+                logger.exception("addon %r: handler module %r refused, skipped", entry["addon"], name)
+                HANDLERS.clear()
+                HANDLERS.update(before)
+                sys.modules.pop(name, None)
+            else:
+                loaded.append(name)
+    return loaded

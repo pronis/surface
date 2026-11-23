@@ -39,7 +39,7 @@ from email.utils import parsedate_to_datetime
 from html.parser import HTMLParser
 from pathlib import Path
 
-from hai_surface import agenda, calendars, mork, prospects, weather
+from hai_surface import agenda, calendars, mork, prospects, suggestions, weather
 
 log = logging.getLogger(__name__)
 
@@ -108,7 +108,7 @@ def read(engine: dict | None = None, past: date | None = None) -> dict:
     def agenda_today() -> dict:
         today = agenda.read(profile, past)
         # An accepted suggestion is on the day's agenda like a calendar event.
-        today["events"] = sorted([*today["events"], *prospects.today_events(past or date.today())],
+        today["events"] = sorted([*today["events"], *suggestions.events_on(past or date.today())],
                                  key=lambda e: (not e["all_day"], e["start"] or ""))
         return today
 
@@ -118,17 +118,11 @@ def read(engine: dict | None = None, past: date | None = None) -> dict:
         return {"date": past.isoformat(), "owner": owner, "mail": mail, "today": today,
                 "weather": None, "prospects": {"pending": [], "accepted": []}, "links": links}
 
-    def suggestions() -> dict:
-        try:
-            return prospects.read(profile=profile)
-        except prospects.ProspectsError as exc:
-            return {"error": str(exc), "pending": [], "accepted": []}
-
     return {"owner": owner, "mail": {**with_engine(mail, _ENGINE or {}),
                      # The page offers a mailbox's calendar for these domains (calendars.DOMAINS).
                      "calendar_domains": sorted(calendars.DOMAINS)},
             "today": today, "weather": _section("weather", weather.read, None),
-            "prospects": _section("prospects", suggestions,
+            "prospects": _section("prospects", lambda: suggestions.section(profile),
                                   {"pending": [], "accepted": []}),
             "links": links}
 

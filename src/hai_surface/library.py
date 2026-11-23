@@ -110,7 +110,8 @@ MANIFEST: tuple[Entry, ...] = (
     # Outside the composition root: `path_of` asks `facts.path()` for it.
     Entry("facts", "Remembered facts", "What the agent remembers — recalled into every prompt",
           "", INSTRUCTIONS, _SELF, kind="text"),
-    # The vault notes the prospecting jobs are steered by (docs/prospects.md).
+    # The vault notes the prospects addon's jobs are steered by (its docs/prospects.md). Core lists
+    # them only when they exist, so a box without the addon shows none.
     Entry("prospect-interests", "What you're into",
           "Into and Not into: every prospecting job reads it",
           "Profile/interests.md", INSTRUCTIONS, _PROSPECTING, job="prospect-event",
@@ -213,8 +214,8 @@ MANIFEST: tuple[Entry, ...] = (
           "docs/morning.md", DOCUMENTATION, _DOCS, panels=("dawn", "agenda", "day"), hub="your-day"),
     Entry("inbox", "The Inbox", "The apps and people that matter, and replies drafted for you",
           "docs/inbox.md", DOCUMENTATION, _DOCS, panels=("inbox",), hub="messaging"),
-    Entry("prospects", "Prospecting", "Events to accept, reading clipped into the vault",
-          "docs/prospects.md", DOCUMENTATION, _DOCS, panels=("prospects",), hub="your-day"),
+    Entry("calendars", "Calendars", "The links under the clock, the drawer's Calendar tab and mirroring one calendar into another",
+          "docs/calendars.md", DOCUMENTATION, _DOCS, hub="your-day"),
     Entry("local-model", "Small questions, then one answer",
           "How the local model writes from several sources: stages, then one call",
           "docs/local-model.md", DOCUMENTATION, _DOCS, hub="talk-and-models"),

@@ -1,0 +1,44 @@
+/* The drawer inside the Today panel, beside the clock's handles (drawer.js). */
+.drawer-handles {
+  position: absolute; top: 50%; left: calc(50% + var(--ring-r, 120px) * 1.5 + 8px); transform: translateY(-50%);
+  display: flex; flex-direction: column; align-items: flex-start; gap: 6px;
+}
+.news-open {
+  pointer-events: auto; padding: 3px 10px; font-size: var(--fs-1);
+  letter-spacing: var(--track); text-transform: uppercase; color: var(--dim);
+}
+.news-open[aria-expanded="true"] { color: var(--accent); border-color: rgba(var(--teal), .5); }
+.news-drawer {
+  position: absolute; z-index: 6; top: 36px; right: 0; bottom: 0; width: var(--drawer-w);
+  display: flex; flex-direction: column; gap: 6px; padding: 10px 0 10px 12px; text-align: left;
+  background: var(--panel); border-left: 1px solid var(--hair);
+  box-shadow: -12px 0 24px -12px rgba(0, 0, 0, .5);
+}
+.news-drawer[hidden] { display: none; }
+/* An open drawer takes its width from the page, so the clock and the greeting re-centre beside it. */
+#dawn { --drawer-w: min(380px, 45%); }
+#dawn.drawer-open > :not(.news-drawer):not(h2) { margin-right: var(--drawer-w); }
+.news-head { display: flex; align-items: baseline; gap: 10px; padding-right: 33px; }
+.news-head .reader-tabs { flex: 1; margin: 0; border-bottom: 0; }
+.drawer-pane { display: flex; flex-direction: column; flex: 1; min-height: 0; }
+.drawer-pane[hidden] { display: none; }
+.news-day { margin: 0 0 4px; color: var(--dim); font-size: var(--fs-1); }
+.drawer-note { margin: 0 21px 6px 0; padding: 6px 8px; color: var(--dim); font: 400 var(--fs-1)/1.4 var(--sans); border-left: 2px solid rgba(var(--red), .5); }
+.drawer-note[hidden] { display: none; }
+.drawer-none { margin: 0 0 4px 8px; color: var(--dim); font-size: var(--fs-1); }
+.drawer-time { min-width: 3.4em; }
+.news-list .suggest-yes, .news-list .suggest-no, .news-list .suggest-undo { position: static; flex: none; margin: 0; }
+.news-close { padding: 0 8px; }
+.news-list { margin: 0; padding: 0 0 0 0; list-style: none; flex: 1; min-height: 0; overflow: auto; }
+.news-item { margin: 0 21px 8px 0; padding: 6px 8px; border-left: 2px solid transparent; border-radius: var(--r-s); }
+.news-item.kept { border-left-color: rgba(var(--teal), .6); background: var(--layer-2); }
+.news-item[role="button"] { cursor: pointer; }
+.news-item[role="button"]:hover { background: var(--layer-2); }
+.news-item[role="button"]:focus-visible { outline: 1px solid rgba(var(--amber), .7); outline-offset: -1px; }
+.news-top { display: flex; align-items: baseline; gap: 8px; }
+.news-score { flex: none; font: 500 var(--fs-1) var(--sans); color: rgba(var(--violet), .95); min-width: 1.4em; }
+.news-title { flex: 1; min-width: 0; color: var(--ink); text-decoration: none; overflow-wrap: anywhere; font-size: var(--fs-2); }
+.news-title:hover { color: var(--accent); text-decoration: underline; }
+.news-feed { margin-left: calc(1.4em + 8px); color: var(--dim); font-size: var(--fs-1); }
+.news-why { margin: 2px 0 0 calc(1.4em + 8px); color: var(--dim); font: 400 var(--fs-1)/1.4 var(--sans); }
+

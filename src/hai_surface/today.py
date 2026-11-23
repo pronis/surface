@@ -20,7 +20,7 @@ import sys
 from datetime import date, timedelta
 from pathlib import Path
 
-from . import agenda, brief, calendars, morning, prospects
+from . import agenda, brief, calendars, morning, suggestions
 
 MAX_DAYS = 7
 #: One event's title or place: an invite can carry a paragraph there.
@@ -53,7 +53,7 @@ def render(days: int = 1, today: date | None = None, profile: Path | None = ...)
     try:
         by_day = agenda.days(profile, wanted)
         for day in wanted:
-            by_day[day] = sorted([*by_day[day], *prospects.today_events(day)],
+            by_day[day] = sorted([*by_day[day], *suggestions.events_on(day)],
                                  key=lambda e: (not e["all_day"], e["start"] or ""))
         unread += [f"calendar {_line(n)}: no offline copy in Thunderbird" for n in agenda.unreadable(profile)]
     except Exception as exc:  # noqa: BLE001 - any source may fail; say so, keep the rest

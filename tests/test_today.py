@@ -10,7 +10,6 @@ DAY = date(2026, 10, 7)  # a Wednesday
 
 
 def _env(monkeypatch, tmp_path):
-    monkeypatch.setenv("HAI_PROSPECT_STATE", str(tmp_path / "prospect"))
     for key in ("HAI_TASKS_FILE", "HAI_BRIEF_FILES"):
         monkeypatch.delenv(key, raising=False)
 

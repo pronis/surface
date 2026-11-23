@@ -1406,31 +1406,6 @@ async def test_a_slow_read_on_load_does_not_hold_up_the_asks_behind_it(monkeypat
     assert sorted(names[1:]) == ["research.list", "tailnet.read"]
 
 
-@pytest.mark.parametrize(("token", "allowed"), [(TOKEN, True), ("surface-secret", False)])
-async def test_only_the_cockpit_answers_a_suggested_event(tmp_path, monkeypatch, token, allowed):
-    """An agent holding the surface token must not put events on the owner's agenda."""
-    monkeypatch.setenv("HAI_PROSPECT_STATE", str(tmp_path))
-    (tmp_path / "events.json").write_text(json.dumps(
-        {"e1": {"title": "BruSec", "url": "https://b.example", "date": "2999-01-01",
-                "status": "pending"}}))
-    gateway = Gateway(Config(tokens={"cockpit": TOKEN, "surface": "surface-secret"},
-                             host="127.0.0.1", port=0))
-    async with gateway.serve() as server:
-        port = next(iter(server.sockets)).getsockname()[1]
-        async with connect(f"ws://127.0.0.1:{port}",
-                           additional_headers={"x-hai-token": token}) as ws:
-            await read_until(ws, AG.MESSAGES_SNAPSHOT)
-            await ws.send(json.dumps({"type": "prospects.answer", "id": "e1",
-                                      "status": "accepted"}))
-            answer = json.loads(await asyncio.wait_for(ws.recv(), 5))
-    assert answer["name"] == ("prospects.read" if allowed else "refused")
-    stored = json.loads((tmp_path / "events.json").read_text())["e1"]["status"]
-    if allowed:
-        assert [e["id"] for e in answer["value"]["accepted"]] == ["e1"] and stored == "accepted"
-    else:
-        assert "may not send" in answer["value"]["error"] and stored == "pending"
-
-
 async def ask_over_the_socket(message, token=TOKEN):
     gateway = Gateway(Config(tokens={"cockpit": TOKEN, "surface": "surface-secret"},
                              host="127.0.0.1", port=0))
@@ -1522,7 +1497,7 @@ GUARDED = (
     "mail.connect", "mail.rank", "mail.seen",
     "memory.archive", "memory.open", "memory.review", "model.select", "morning",
     "notification.open", "notification.seen", "packup.set", "policy.bar", "policy.rule", "proposals.act",
-    "proposals.list", "prospects.answer", "setup.apply", "setup.box_key", "setup.companions",
+    "proposals.list", "setup.apply", "setup.box_key", "setup.companions",
     "setup.messages", "setup.other", "shutdown.arm", "shutdown.cancel", "shutdown.schedule", "sharing.set", "stack.check", "stack.down",
     "stack.refresh",
     "subscription.limit", "thinking.set", "transcript.delete",

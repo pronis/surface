@@ -14,7 +14,8 @@
 <link rel="modulepreload" href="reader.js">
 <link rel="modulepreload" href="talk.js">
 <link rel="modulepreload" href="research.js">
-<link rel="modulepreload" href="prospects.js">
+<link rel="modulepreload" href="seam.js">
+<link rel="modulepreload" href="drawer.js">
 <link rel="modulepreload" href="marketplace.js">
 <link rel="modulepreload" href="companions.js">
 <link rel="modulepreload" href="coder.js">
@@ -58,7 +59,7 @@
 <link rel="stylesheet" href="morning.css">
 <link rel="stylesheet" href="proposals.css">
 <link rel="stylesheet" href="inbox.css">
-<link rel="stylesheet" href="prospects.css">
+<link rel="stylesheet" href="drawer.css">
 <script>
 // Applied before the body paints, so a reload never flashes the wrong theme.
 // localStorage is per-origin, and the avatar page (avatar/index.html) is
@@ -498,51 +499,6 @@ try {
       </div>
     </div>
   </section>
-  <!-- What the prospecting jobs looked at, and the lists that steer them
-       (prospects.js, prospects_panel.py): the source list and the reserved
-       categories, every event scored, every news item graded. -->
-  <section class="panel" data-surface="prospects" data-category="Background">
-    <h2>Prospects</h2>
-    <div class="prospects">
-      <div id="prospects-tabs" class="reader-tabs" role="tablist">
-        <button type="button" class="reader-tab on" role="tab" aria-selected="true" data-tab="sources">Sources</button>
-        <button type="button" class="reader-tab" role="tab" aria-selected="false" data-tab="events">Events</button>
-        <button type="button" class="reader-tab" role="tab" aria-selected="false" data-tab="news">News</button>
-      </div>
-      <p id="prospects-status" class="reader-note" aria-live="polite"></p>
-      <div id="prospects-sources" class="prospects-tab">
-        <details id="prospects-login" class="prospects-help" open>
-          <summary>Logging a site in (Meetup, Luma)</summary>
-          <p>A public Meetup group page or a Luma calendar page needs no login: it is read through its iCal feed.</p>
-          <p>A page you only see when signed in (your own Meetup or Luma account pages) is added with the kind <code>browser</code>, then signed in once. In a terminal, from the hai-os folder, run:</p>
-          <pre id="prospects-login-cmd" class="prospects-cmd">EvolveJarvis/.venv/bin/python background/prospect_login.py &lt;the page's address&gt;</pre>
-          <p>A Chromium window opens on a profile of its own (not your everyday browser's); sign in there and close it. Run it between the jobs, because Chromium will not start twice on one profile. The session is then reused by the headless reads. If a site logs the headless browser out, its source shows up empty in the log: sign in again.</p>
-        </details>
-        <form id="prospects-add" class="prospects-add" autocomplete="off">
-          <input id="prospects-add-url" class="prospects-input" type="text" maxlength="2000"
-                 placeholder="https:// event site or feed" aria-label="Address of the source">
-          <select id="prospects-add-for" aria-label="What it is for">
-            <option value="events">events</option><option value="news">news</option>
-          </select>
-          <select id="prospects-add-tag" aria-label="Priority">
-            <option>HIGH</option><option selected>MEDIUM</option><option>LOW</option>
-          </select>
-          <button id="prospects-add-go" type="submit">Add</button>
-        </form>
-        <div id="prospects-sources-list"><p class="empty">Reading the source list…</p></div>
-        <h3 class="prospects-sub">Reserved categories</h3>
-        <div id="prospects-categories"></div>
-        <h3 class="prospects-sub">Last event run</h3>
-        <div id="prospects-report"></div>
-      </div>
-      <div id="prospects-events" class="prospects-tab" hidden>
-        <div id="prospects-events-list"><p class="empty">Reading the events…</p></div>
-      </div>
-      <div id="prospects-news" class="prospects-tab" hidden>
-        <div id="prospects-news-list"><p class="empty">Reading the news…</p></div>
-      </div>
-    </div>
-  </section>
   <!-- A real PTY on the gateway's /terminal path. The buttons are the whole
        allowlist, announced by terminals.toml/user_terminals.toml on connect.
        The "+" types a command once and freezes it into the latter file
@@ -902,10 +858,8 @@ try {
               <path d="M8 1.5v1.6M8 12.9v1.6M1.5 8h1.6M12.9 8h1.6M3.4 3.4l1.1 1.1M11.5 11.5l1.1 1.1M3.4 12.6l1.1-1.1M11.5 4.5l1.1-1.1"/></svg>
           </button>
         </span>
-        <!-- The drawer's three tabs, beside the clock (prospects.js); the clock's own click is the morning sequence. -->
+        <!-- The drawer's handles beside the clock (drawer.js; an addon adds its own); the clock's own click is the morning sequence. -->
         <div id="drawer-handles" class="drawer-handles">
-          <button id="events-open" class="news-open" type="button" data-tab="events" aria-expanded="false" aria-controls="news-drawer" title="Events to answer and the scored log">Prospects</button>
-          <button id="news-open" class="news-open" type="button" data-tab="news" aria-expanded="false" aria-controls="news-drawer" title="Today's graded news">News</button>
           <button id="calendar-open" class="news-open" type="button" data-tab="calendar" aria-expanded="false" aria-controls="news-drawer" title="The next fortnight">Calendar</button>
         </div>
         <p id="dawn-date" class="dawn-date"></p>
@@ -939,25 +893,15 @@ try {
         <select id="direction-model" class="brief-model" title="Which model writes this; takes effect on the next write" aria-label="Model that writes this" hidden></select></p>
     </div>
     <p id="dawn-brief" class="dawn-brief" aria-live="polite"></p>
-    <!-- The prospecting drawer (prospects.js): Events to answer and the scored log, the graded News,
-         and the Calendar of the next fortnight. -->
-    <aside id="news-drawer" class="news-drawer" aria-label="Prospects" hidden>
+    <!-- The drawer (drawer.js): the Calendar of the next fortnight, and the tabs an addon adds. -->
+    <aside id="news-drawer" class="news-drawer" aria-label="Calendar" hidden>
       <div class="news-head">
         <div id="drawer-tabs" class="reader-tabs" role="tablist">
-          <button type="button" class="reader-tab on" role="tab" aria-selected="true" data-tab="events">Events</button>
-          <button type="button" class="reader-tab" role="tab" aria-selected="false" data-tab="news">News</button>
-          <button type="button" class="reader-tab" role="tab" aria-selected="false" data-tab="calendar">Calendar</button>
+          <button type="button" class="reader-tab on" role="tab" aria-selected="true" data-tab="calendar">Calendar</button>
         </div>
         <button id="news-close" type="button" class="news-close" title="Close" aria-label="Close the drawer">×</button>
       </div>
-      <div id="drawer-events" class="drawer-pane">
-        <ol id="drawer-suggest" class="news-list"><li class="empty">Reading the events…</li></ol>
-      </div>
-      <div id="drawer-news" class="drawer-pane" hidden>
-        <p id="news-day" class="news-day"></p>
-        <ol id="news-list" class="news-list"><li class="empty">Reading the news…</li></ol>
-      </div>
-      <div id="drawer-calendar" class="drawer-pane" hidden>
+      <div id="drawer-calendar" class="drawer-pane">
         <p id="drawer-unreadable" class="drawer-note" hidden></p>
         <ol id="drawer-days" class="news-list"><li class="empty">Reading the calendar…</li></ol>
       </div>
@@ -1027,8 +971,8 @@ try {
       <ul id="cal-list" class="cal-list"></ul>
     </div>
     <ol id="agenda-list" class="mail-list"><li class="empty">Reading the calendar…</li></ol>
-    <!-- Under the day: events prospect-event found, apart from the calendar, each
-         to accept or refuse; then the accepted ones still to come (prospects.py). -->
+    <!-- Under the day: events an addon suggests, apart from the calendar, each
+         to accept or refuse; then the accepted ones still to come (suggestions.py). -->
     <ol id="suggest-list" class="mail-list suggest-list" hidden></ol>
     <!-- Evening only, in the agenda's place: today's remembered facts, each
          with a suggestion, for the owner to archive or keep (facts.py). -->

@@ -20,8 +20,10 @@ import threading
 import time
 
 from hai_surface import (
+    addon_seam,
     away_mail,
     jarvis_live,
+    library,
     mailwatch,
     matrix_notify,
     models,
@@ -67,6 +69,8 @@ async def supervised(pump, *, backoff_s: float = 1.0, max_backoff_s: float = 60.
 
 
 async def run(config: Config) -> None:
+    # After core's own handlers (imported with the gateway); a broken addon is skipped, not fatal.
+    addon_seam.load_handlers(library.root())
     gateway = Gateway(
         config,
         chat=functools.partial(chat_frames, config),

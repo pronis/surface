@@ -37,6 +37,8 @@ from hai_surface import choices, models, setup, sources
 KINDS = ("code", "research", "reasoning", "human", "memory")
 #: `machine/bench/clearance_bench.py`'s own MODEL_ID. A box catalogue id has slashes (`Org/Model`).
 MODEL_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._/-]{0,127}$")
+#: A mixture of experts names its active size after its total (`Qwen3.6-35B-A3B`).
+MOE = re.compile(r"\d(?:\.\d+)?b-a(\d+(?:\.\d+)?)b(?![a-z0-9])", re.IGNORECASE)
 #: The panel's row keys: this computer's GGUF stem, or a box's catalogue id under the box's name.
 LOCAL = "local/"
 QUALIFIED = re.compile(r"^(?:local/[A-Za-z0-9][A-Za-z0-9._-]{0,127}"
@@ -175,12 +177,31 @@ async def listing(config) -> tuple[list[dict], dict[str, str]]:
     return rows, errors
 
 
+def _active_b(row: dict) -> float | None:
+    """The active size a mixture of experts names (`35B-A3B` is 3), None for a dense model."""
+    found = MOE.search(str(row.get("name") or ""))
+    return float(found.group(1)) if found else None
+
+
+def _beats(other: dict, row: dict) -> bool:
+    """Whether `other` is the stronger model, by size. A mixture of experts counts as
+    sqrt(total x active) against a dense model (a 35B-A3B as about a dense 10B), a rule of
+    thumb; a dense model never beats a mixture of experts, which answers several times faster."""
+    size, mine = other["params_b"] or 0, row["params_b"] or 0
+    theirs, own = _active_b(other), _active_b(row)
+    if (theirs is None) == (own is None):
+        return size > mine
+    if theirs is None:
+        return False
+    return (size * theirs) ** 0.5 > mine
+
+
 def outclassed(rows: dict[str, dict]) -> None:
-    """Set `outclassed` on each row: it has kinds, and for every kind it has, a model with a
-    strictly larger `params_b` has that kind too. Advice only: routing never reads it."""
+    """Set `outclassed` on each row: it has kinds, and for every kind it has, a stronger model
+    (`_beats`) has that kind too. Advice only: routing never reads it."""
     for row in rows.values():
         row["outclassed"] = row.get("chat", True) and bool(row["kinds"]) and all(
-            any(o is not row and o.get("chat", True) and (o["params_b"] or 0) > (row["params_b"] or 0) and kind in o["kinds"]
+            any(o is not row and o.get("chat", True) and _beats(o, row) and kind in o["kinds"]
                 for o in rows.values())
             for kind in row["kinds"])
 

@@ -9582,13 +9582,13 @@ def main() -> int:
                              " return d ? d.dataset.panel : null; })()")
                 del research_reads[:]
                 cdp.evaluate("document.querySelector('#talk-list .session-research').click()")
-                opened = until(lambda: cdp.evaluate(lifted_js), lambda v: v == "research", 5)
+                opened = until(lambda j=lifted_js: cdp.evaluate(j), lambda v: v == "research", 5)
                 read = until(lambda: [r.get("slug") for r in research_reads], lambda v: v == ["mine"], 5)
                 if opened != "research" or read != ["mine"]:
                     return fail(f"a research row did not open its page on top: {opened}, read {read}")
                 cdp.evaluate("window.haiPanels.close('research')")
                 cdp.evaluate("document.getElementById('talk-research').click()")
-                opened = until(lambda: cdp.evaluate(lifted_js), lambda v: v == "research", 5)
+                opened = until(lambda j=lifted_js: cdp.evaluate(j), lambda v: v == "research", 5)
                 cdp.evaluate("window.haiPanels.close('research')")
                 if opened != "research" or cdp.evaluate(lifted_js):
                     return fail(f"All research did not open the Research panel on top: {opened}")

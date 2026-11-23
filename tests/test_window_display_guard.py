@@ -1,7 +1,7 @@
 """The window checks refuse the owner's real display.
 
 They drive input with xdotool, so run outside xvfb-run they move the owner's
-own mouse and keyboard (2026-10-12: a bare cinnycheck run made Xwayland ask
+own mouse and keyboard (2026-10-12: a bare cinnycheck run, now the messages addon's, made Xwayland ask
 for remote control, and the owner granted it).
 """
 
@@ -13,7 +13,7 @@ import sys
 import pytest
 
 WINDOW = pathlib.Path(__file__).resolve().parents[1] / "window"
-CHECKS = ["selftest.py", "cinnycheck.py", "keepcheck.py", "focuscheck.py", "termcheck.py"]
+CHECKS = ["selftest.py", "keepcheck.py", "focuscheck.py", "termcheck.py"]
 
 
 @pytest.mark.parametrize("check", CHECKS)

@@ -103,8 +103,28 @@ setInterval(() => sendQuiet({ type: "shutdown" }), 5000);
 // units git_sync is restarting; the reload waits for them, since the page's own
 // server may be one, and is all it takes when none is.
 const REFRESH_WAIT_MS = 6000;
+// While it would cut work off (amber, `cuts` below), the first click only arms it and says
+// what it would cut, under the button; a second click within ARM_MS restarts. confirm()
+// would freeze WebKitGTK, so this is the cockpit's usual two clicks (jobs.js Stop).
+const ARM_MS = 6000;
+let armedUntil = 0;
+function disarm() {
+  armedUntil = 0;
+  $("head-refresh").classList.remove("armed");
+  titleRefresh();
+}
 $("head-refresh").onclick = () => {
-  $("head-refresh").disabled = true;
+  const button = $("head-refresh");
+  if (cuts.length && Date.now() > armedUntil) {
+    armedUntil = Date.now() + ARM_MS;
+    button.dataset.warn = `Click again to restart and cut off: ${cuts.join("; ")}`;
+    button.classList.add("armed");
+    setTimeout(() => { if (Date.now() >= armedUntil) disarm(); }, ARM_MS);
+    return;
+  }
+  armedUntil = 0;
+  button.classList.remove("armed");
+  button.disabled = true;
   sendQuiet({ type: "stack.refresh" });
 };
 // Called by the window each minute (hai_window.py tell_stale): this page is older

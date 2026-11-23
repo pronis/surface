@@ -1,0 +1,81 @@
+/* An enabled addon's panels, mounted into the grid beside the core ones.
+
+   hai-os's cockpit server lists them at /addons/panels.json (token-gated); each is
+   built here as a `section.panel[data-surface]` in #grid, so the add picker, the
+   layout and overlay.js see it exactly like a core panel. A box with no addon, or a
+   server that does not answer, mounts nothing and the page is unchanged. */
+
+const token = () => window.haiToken || window.haiStore?.get("hai.token") || "";
+const grid = () => document.getElementById("grid");
+
+// Tracked here because layout.js has no getter; a panel that arrives after the page
+// was placed is shown by placing that page once more.
+let current = null;
+document.addEventListener("hai:layout", (e) => { current = e.detail.current; });
+
+async function text(url) {
+  const res = await fetch(url, { cache: "no-store" });
+  if (!res.ok) throw new Error(`${res.status} ${url}`);
+  return res.text();
+}
+
+async function mount(panel) {
+  const surface = panel.id;
+  if (document.querySelector(`[data-surface="${CSS.escape(surface)}"]`)) {
+    console.warn(`addon ${panel.addon}: panel "${surface}" skipped, the page already has that surface`);
+    return null;
+  }
+  const section = document.createElement("section");
+  section.className = "panel";
+  section.dataset.surface = surface;
+  section.dataset.category = panel.category || "";
+  section.hidden = true;
+  // Trusted markup: the addon's own file, installed by the owner, which ships its own script too.
+  if (panel.html) section.innerHTML = await text(panel.html);
+  if (!section.querySelector(":scope > h2")) {
+    const h2 = document.createElement("h2");
+    h2.textContent = surface;
+    section.prepend(h2);
+  }
+  // layout.js's renderDoc already ran for the core panels; the sentence is the same lookup.
+  const sentence = window.HaiLayout.description?.(surface);
+  if (sentence) section.querySelector(":scope > h2").title = sentence;
+  grid().append(section);
+  if (panel.css) {
+    const link = document.createElement("link");
+    link.rel = "stylesheet";
+    link.href = panel.css;
+    document.head.append(link);
+  }
+  if (panel.js) {
+    const script = document.createElement("script");
+    script.type = "module";
+    script.src = panel.js;
+    document.body.append(script);
+  }
+  return surface;
+}
+
+async function load() {
+  let panels;
+  try {
+    const res = await fetch("/addons/panels.json", { cache: "no-store", headers: { "x-hai-token": token() } });
+    if (!res.ok) throw new Error(String(res.status));
+    panels = await res.json();
+  } catch (err) {
+    console.warn(`addons: no panels mounted (${err.message})`);
+    return;
+  }
+  const mounted = new Set();
+  for (const panel of panels) {
+    try {
+      const surface = await mount(panel);
+      if (surface) mounted.add(surface);
+    } catch (err) {
+      console.warn(`addon ${panel.addon}: panel "${panel.id}" not mounted (${err.message})`);
+    }
+  }
+  if (current && current.items.some((item) => mounted.has(item.surface))) window.HaiLayout.showPage(current.id);
+}
+
+load();

@@ -118,6 +118,10 @@ Add one `<section class="panel" data-surface="your-name" data-category="System">
 
 The `layout-default.json` entry is optional: a surface that exists in `index.html` but is not placed on any page in the default document simply does not ship on screen, and can still be found through the "add" picker on any page it is not already on. Leaving it out is the right choice for something the owner should choose to add rather than something every box should open with.
 
+## An addon's panel
+
+An enabled addon's panels are not in `index.html`: `cockpit/addons.js` asks `/addons/panels.json` on load and builds one `section.panel[data-surface]` per entry inside `#grid`, so the add picker, the pages and `window.haiPanels.open(surface)` treat it like a core panel. The panel's `html` file is the section's inner markup and should lead with an `<h2>` (one is made from the id when it has none), its `js` loads as a module and its `css` as a stylesheet link. A panel whose surface the page already has is skipped with a console warning, and a box with no addon, or a server that does not answer, mounts nothing; a disabled addon's panel is simply not listed, and a layout item naming it is skipped like any stale surface.
+
 ## Edit mode
 
 The pencil at the right of the header (`#head-edit`) toggles `body[data-edit]` on and off; `cockpit/edit.js` reacts to that attribute rather than the click itself. Escape also leaves edit mode, unless a picker or a `<dialog>` is open, in which case Escape closes that first.

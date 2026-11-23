@@ -1295,6 +1295,7 @@ class Handler(BaseHTTPRequestHandler):
         "/reader.js": "reader.js",
         "/research.js": "research.js",
         "/overlay.js": "overlay.js",
+        "/addons.js": "addons.js",
         "/prospects.js": "prospects.js",
         "/prospects.css": "prospects.css",
         "/talk.js": "talk.js",

@@ -14,7 +14,7 @@ import re
 from pathlib import Path
 
 COCKPIT = Path(__file__).resolve().parent.parent / "cockpit"
-IMPORT = re.compile(r"""^\s*(?:import|export)\b[^;]*?\bfrom\s+["'](\.[^"']+)["']""", re.M)
+IMPORT = re.compile(r"""^\s*(?:import|export)\b(?:[^;]*?\bfrom)?\s*["'](\.[^"']+)["']""", re.M)
 
 
 def graph(entry: str = "app.js") -> set[str]:

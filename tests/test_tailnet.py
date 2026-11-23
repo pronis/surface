@@ -1,3 +1,7 @@
+import json
+
+import pytest
+
 from hai_surface.tailnet import fold
 
 ME, OTHER, THIRD = 1, 2, 3
@@ -138,3 +142,46 @@ def test_forgejo_names_the_accounts_and_an_unanswered_one_falls_back_to_search(m
 def test_no_credential_is_sent_over_plain_http():
     from hai_surface.tailnet import forgejo_fetch
     assert forgejo_fetch("http://git.example") is None
+
+
+def test_people_json_names_accounts_by_login_in_every_spelling(tmp_path, monkeypatch):
+    from hai_surface import tailnet
+    f = tmp_path / "people.json"
+    monkeypatch.setenv("HAI_PEOPLE_FILE", str(f))
+    assert tailnet.named_people() == {}  # absent: nobody named
+    f.write_text(json.dumps({"people": {
+        "Friend@GitHub": {"forgejo": "friend", "matrix": "@friend:friend.tail-x.ts.net"},
+        "eve": {"forgejo": "", "matrix": 3, "other": "x"},
+        "bad": "not a mapping"}}))
+    assert tailnet.named_people() == {
+        "friend": {"forgejo": "friend", "matrix": "@friend:friend.tail-x.ts.net"}, "eve": {}}
+    f.write_text("{oops")
+    with pytest.raises(ValueError, match="people.json is not valid JSON"):
+        tailnet.named_people()
+
+
+async def test_read_puts_named_accounts_over_the_search(tmp_path, monkeypatch):
+    from hai_surface import tailnet
+    status = tmp_path / "status.json"
+    status.write_text(json.dumps(STATUS))
+    (tmp_path / "people.json").write_text(json.dumps({"people": {
+        "friend@github": {"forgejo": "friend-real", "matrix": "@friend:friend.tail-x.ts.net"}}}))
+    monkeypatch.setenv("HAI_PEOPLE_FILE", str(tmp_path / "people.json"))
+    monkeypatch.setattr(tailnet, "_PEOPLE", {})
+
+    async def no_commits(root, me):
+        return [], None, {}
+    asked = []
+
+    def fetch(path):
+        asked.append(path)
+        return {"data": [{"login": "eve-k"}]} if "q=eve" in path else None
+    monkeypatch.setattr(tailnet, "commits", no_commits)
+    monkeypatch.setattr(tailnet, "forgejo_base", lambda remote: "https://git.example")
+    monkeypatch.setattr(tailnet, "forgejo_fetch", lambda base: fetch)
+    rows = {r["who"]: r for r in (await tailnet.read(["cat", str(status)]))["others"]}
+    assert rows["friend"]["forgejo"] == "https://git.example/friend-real?tab=activity"
+    assert rows["friend"]["matrix"] == "@friend:friend.tail-x.ts.net"
+    assert rows["eve"]["forgejo"] == "https://git.example/eve-k?tab=activity"
+    assert "matrix" not in rows["eve"]
+    assert not [p for p in asked if "q=friend" in p]  # a named login is never searched

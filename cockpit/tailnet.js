@@ -56,7 +56,7 @@ function person(p) {
     why.hidden = true;
     try {
       if (!window.openPerson) throw new Error("Messages is not on this page.");
-      await window.openPerson(p.servers || []);
+      await window.openPerson(p.servers || [], p.matrix);
       pinned = false;
       show(false);
     } catch (err) {

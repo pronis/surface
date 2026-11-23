@@ -442,9 +442,9 @@ export function initChat() {
     openPath(path);
   };
   /** A person in the tailnet list (tailnet.js): Messages, on their DM. `servers` are their
-      machines' MagicDNS names; throws the gateway's sentence when no account is known. */
-  window.openPerson = async (servers) => {
-    const { room } = await bridgeOp("people.open", { servers });
+      machines' MagicDNS names, `matrix` the address people.json names; throws the gateway's sentence when no account is known. */
+  window.openPerson = async (servers, matrix) => {
+    const { room } = await bridgeOp("people.open", matrix ? { servers, matrix } : { servers });
     $("chat-toggle")?.click();
     openPath(`/direct/${encodeURIComponent(room)}/`);
   };

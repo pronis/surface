@@ -20,6 +20,13 @@ hash, names theirs. The credential is the one `git_sync` pushes with, so every
 box resolves with no setting; where Forgejo cannot answer (no credential, an
 account that has not enrolled the second factor, offline) the link is Forgejo's
 user search for the name instead.
+
+Neither a Forgejo account nor a Matrix address can be read off a tailnet login,
+so the owner may name them once in `people.json` (`HAI_PEOPLE_FILE`, default
+`~/.config/hai/people.json`): `{"people": {"<tailnet login>": {"forgejo":
+"<account>", "matrix": "@<name>:<server>"}}}`. A login matches with or without
+its `@provider`, in any case; a named account wins over the search, and a named
+address is what the list's Message opens.
 """
 
 from __future__ import annotations
@@ -35,6 +42,8 @@ from datetime import datetime
 from pathlib import Path
 from urllib.parse import quote, urlsplit
 
+from hai_surface import statefile
+
 #: The node the first dot tracks, by its tailscale hostname.
 SERVER_ENV = "HAI_TAILNET_SERVER"
 DEFAULT_SERVER = "hai"
@@ -45,6 +54,7 @@ ROOT = Path(__file__).resolve().parents[3]
 #: a commit. A commit's author never changes, so nothing here goes stale.
 _OWNERS: dict[str, str] = {}
 _AUTHORS: dict[tuple[str, str], str] = {}
+PEOPLE_FILE = "~/.config/hai/people.json"
 #: {(base, tailnet login name): Forgejo account}, found by `people`.
 _PEOPLE: dict[tuple[str, str], str] = {}
 
@@ -220,6 +230,20 @@ def people(fetch, base: str, whos: list[str]) -> dict:
     return found
 
 
+def named_people() -> dict[str, dict]:
+    """`people.json` as {login before its @, lowercased: {"forgejo"?, "matrix"?}},
+    string fields only; empty when the file is absent. A file that is not JSON
+    raises ValueError, so a typo shows instead of reading as nobody."""
+    path = Path(os.environ.get("HAI_PEOPLE_FILE", PEOPLE_FILE)).expanduser()
+    raw = statefile.read_json(path, {})
+    listed = raw.get("people") if isinstance(raw, dict) else None
+    if not isinstance(listed, dict):
+        return {}
+    return {login.split("@")[0].lower(): {k: v for k, v in entry.items()
+                                          if k in ("forgejo", "matrix") and isinstance(v, str) and v}
+            for login, entry in listed.items() if isinstance(login, str) and isinstance(entry, dict)}
+
+
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
     # urllib carries the Authorization header to wherever a redirect points.
     def redirect_request(self, *_args, **_kwargs):
@@ -276,14 +300,19 @@ async def read(argv: list[str] | None = None) -> dict:
     me = me.decode().strip()
     folded["commits"], folded["server"]["commit"], slugs = await commits(ROOT, me)
     base = forgejo_base(remote.decode())
+    mapped = named_people()
     owner, found, named = None, {}, {}
     if base:
         fetch = await asyncio.to_thread(forgejo_fetch, base)
         if fetch:
             owner, found = await asyncio.to_thread(accounts, fetch, base, folded["commits"], slugs)
-            named = await asyncio.to_thread(people, fetch, base, [o["who"] for o in folded["others"]])
+            named = await asyncio.to_thread(people, fetch, base, [
+                o["who"] for o in folded["others"] if "forgejo" not in mapped.get(o["who"].lower(), {})])
     for row in folded["others"]:
-        row["forgejo"] = profile(base, named.get(row["who"]), row["who"])
+        mine = mapped.get(row["who"].lower(), {})
+        row["forgejo"] = profile(base, mine.get("forgejo") or named.get(row["who"]), row["who"])
+        if mine.get("matrix"):
+            row["matrix"] = mine["matrix"]
     # The server dot is the owner's: they are the one committing there.
     folded["server"]["forgejo"] = profile(base, owner, me)
     for row in folded["commits"]:

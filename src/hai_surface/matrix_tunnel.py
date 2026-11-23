@@ -22,7 +22,7 @@ Contract (the browser side relies on exactly this):
   opened Messages since a restart.
 - A frame with `"op"` instead of `method`/`path` is a bridges operation (bridges.py):
   `bridges.list`, `bridges.install {net, options, credentials}`, `bridges.open {net, login}`;
-  `people.open {servers}` (a tailnet person's DM, opened from the blue dot's list);
+  `people.open {servers, matrix?}` (a tailnet person's DM, opened from the blue dot's list);
   the reply is `{"id","result"}` or `{"id","error"}` with a sentence for the owner.
 Settings, read when a socket opens: `HAI_MATRIX_URL` (default http://127.0.0.1:18707),
 `HAI_MATRIX_CREDENTIALS` (default ~/.config/hai/credentials: `matrix-owner-token`,
@@ -202,7 +202,7 @@ async def _bridge_op(http, base, token, user_id, req) -> dict:
                 req.get("net"), http, base, token, user_id, login=req.get("login") is True)}
         if op == "people.open":
             return {"result": await bridges.open_person(
-                req.get("servers"), http, base, token, user_id)}
+                req.get("servers"), http, base, token, user_id, req.get("matrix"))}
     except bridges.BridgeError as e:
         return {"error": str(e)}
     except httpx.HTTPError as e:

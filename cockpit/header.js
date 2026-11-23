@@ -268,9 +268,9 @@ $("head-stop").onclick = () => askConfirm(
 // ends left of them — labels but the open page's go, then that one and the model
 // name shrinks, then step 3 folds the controls that are not for every minute (theme,
 // do not disturb, shutdown, the GPU dot) behind one menu button and cuts the model
-// names to their first word, and step 4 folds the window's own controls (small orb,
-// hide, restart what changed, shut down HAI OS) behind a second, so the digits stay
-// beside the face as long as they can. Only then does the strip take a row of its own
+// names to their first word, so the digits stay beside the face as long as they can.
+// Step 4 is retired: it folded the window's controls, which now sit behind their own
+// hover menu at every width (index.html #head-win-wrap). Only then does the strip take a row of its own
 // with its names (5), then only its digits there (6); step 7 folds the pages into the
 // ⌘K button when the digits still wrap. Edit mode takes the same steps but the names'
 // own row: a page's × names its page in its hover and its second-click hint (edit.js),
@@ -284,21 +284,23 @@ const paletteBtn = $("palette-open");
 // node keeps each one's place in the row for the way back.
 const folds = [
   ["head-more", [el.headTheme, el.headDnd, el.headPower.parentElement, el.gpuDot]],
-  ["head-win", ["head-mini", "head-minimise", "head-refresh", "head-stop"].map($)],
 ].map(([id, nodes]) => ({
   wrap: $(`${id}-wrap`), btn: $(id), menu: $(`${id}-menu`),
   nodes: nodes.map((node) => ({ node, mark: document.createComment("") })),
 }));
 const moreWrap = folds[0].wrap;
+// The window's controls never fold: the hover opens their menu (style.css), a click pins it.
+const menus = [...folds, { wrap: $("head-win-wrap"), btn: $("head-win"), menu: $("head-win-menu") }];
 function setMenu(f, open) {
   f.menu.hidden = !open;
   f.btn.setAttribute("aria-expanded", String(open));
 }
-// One menu open at a time: both drop from the same spot under the controls.
-for (const f of folds) {
+// One menu open at a time: both drop from the same spot under the controls, the hover too.
+menus[1].wrap.onpointerenter = () => setMenu(folds[0], false);
+for (const f of menus) {
   f.btn.onclick = () => {
     const open = f.menu.hidden;
-    for (const g of folds) setMenu(g, g === f && open);
+    for (const g of menus) setMenu(g, g === f && open);
   };
 }
 // A model's whole name is for the wide header: beside the fold its first word is what
@@ -312,7 +314,7 @@ function cutModelNames() {
 }
 // The select's own children only, not its options' text, so cutting a name never re-fires it.
 new MutationObserver(cutModelNames).observe(el.modelSelect, { childList: true });
-// How many of the menus are folded, in order: 1 the settings, 2 the window's too.
+// How many of the menus are folded: 1 the settings.
 function foldControls(count) {
   folds.forEach((f, i) => {
     const on = i < count;
@@ -363,15 +365,15 @@ function fitHeader() {
     : modes.firstElementChild.offsetTop === paletteBtn.offsetTop && clear(header.querySelector("h1"));
   // The walk starts at step 0 with the controls out, which closes the menu: a refit that
   // lands on the same step (a theme flip, a chip appearing) must give it back open.
-  const wasOpen = folds.find((f) => !f.menu.hidden);
+  const wasOpen = menus.find((f) => !f.menu.hidden);
   let step = 0;
   for (; step <= last; step++) {
     // Step 5 gives the names back on a row of their own; edit mode keeps its digits as the
     // rest of the cockpit does there, as the owner asked, and goes on to step 6.
-    if (step === 5 && document.body.dataset.edit) continue;
+    if (step === 4 || (step === 5 && document.body.dataset.edit)) continue;
     if (step) header.dataset.tight = String(step);
     else delete header.dataset.tight;
-    foldControls(step >= 4 ? 2 : step === 3 ? 1 : 0);
+    foldControls(step >= 3 ? 1 : 0);
     if (step === last || fits(step)) break;
   }
   if (wasOpen && !wasOpen.wrap.hidden) setMenu(wasOpen, true);

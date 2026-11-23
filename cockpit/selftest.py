@@ -6146,14 +6146,14 @@ def main() -> int:
             return fail(f"the gate's font did not load, so the header fit is the box's: {gate_font}")
         # The fit step each width reaches, measured on the gate's seven pages. Edit mode has
         # more buttons beside the face and in the strip, so it gives way a step sooner at some
-        # widths; 1100 is where both pick step 1, 680 to 880 are where the settings and then
-        # the window's controls fold so the digits stay beside the face (steps 3 and 4, before
+        # widths; 1100 is where both pick step 1, 760 to 880 are where
+        # the settings fold so the digits stay beside the face (step 3, before
         # any row of their own), and 400 (under the window's 480 floor) is where the digits
-        # wrap and the pages fold in normal mode, but never in edit mode. A browser has no
-        # small-orb or hide button, so step 4 saves less here than in the window.
+        # wrap and the pages fold in normal mode, but never in edit mode. Step 4 is retired:
+        # the window's controls sit behind their own menu at every width.
         FIT = {(False, 1440): "", (False, 1100): "1", (False, 1000): "1", (False, 880): "2",
-               (False, 840): "2", (False, 800): "3", (False, 760): "3", (False, 680): "4",
-               (False, 600): "6", (False, 540): "6", (False, 450): "6", (False, 400): "7",
+               (False, 840): "2", (False, 800): "3", (False, 760): "3", (False, 680): "6",
+               (False, 600): "6", (False, 540): "6", (False, 450): "7", (False, 400): "7",
                (True, 1440): "1", (True, 1100): "1", (True, 1000): "2", (True, 880): "3",
                (True, 840): "3", (True, 800): "6", (True, 760): "6", (True, 680): "6",
                (True, 600): "6", (True, 540): "6", (True, 450): "6", (True, 400): "6"}
@@ -6172,34 +6172,51 @@ def main() -> int:
             return got if got and got["hit"] else None
 
         def window_fold_check(step):
-            """Step 4+ moves the window's controls behind #head-win; below it they sit in the
-            face. The small orb and hide are shown only inside the window, so a browser
-            grades restart and shut down; neither is clicked, both end the page."""
+            """The window's controls sit behind #head-win at every step, the small (folded)
+            header included: hovering opens the menu, leaving closes it, a click pins it and
+            a second click unpins it. The small orb and hide are shown only inside the
+            window, so a browser grades shut down; it is not clicked, it ends the page."""
             state = cdp.evaluate(
                 "(() => { const q = id => document.getElementById(id);"
                 " return {wrapHidden: q('head-win-wrap').hidden,"
-                " inMenu: ['head-mini', 'head-minimise', 'head-refresh', 'head-stop']"
-                ".map(i => q('head-win-menu').contains(q(i)))}; })()")
-            if step < 4:
-                if not state["wrapHidden"] or any(state["inMenu"]):
-                    return f"the window menu is in use at step {step}: {state!r}"
-                return None
-            if state["wrapHidden"] or not all(state["inMenu"]):
-                return f"step {step} did not fold the window's controls into their menu: {state!r}"
+                " inMenu: ['head-mini', 'head-minimise', 'head-stop']"
+                ".map(i => q('head-win-menu').contains(q(i))),"
+                " refreshIn: q('head-win-menu').contains(q('head-refresh'))}; })()")
+            if state["wrapHidden"] or not all(state["inMenu"]) or state["refreshIn"]:
+                return f"the window menu at step {step} does not hold its three controls: {state!r}"
             button = reachable("#head-win")
             if not button:
                 return f"the window menu button is missing or covered at step {step}"
+            shown = "document.getElementById('head-stop').checkVisibility()"
+            away = lambda: cdp.call("Input.dispatchMouseEvent", type="mouseMoved", x=0,
+                                    y=button["y"] + 300)
+            away()
+            if until(lambda: cdp.evaluate(shown), lambda v: v is False, 3) is not False:
+                return f"the window menu shows with the pointer away at step {step}"
+            cdp.call("Input.dispatchMouseEvent", type="mouseMoved", x=button["x"], y=button["y"])
+            if until(lambda: cdp.evaluate(shown), lambda v: v is True, 3) is not True:
+                return f"hovering the window menu button did not open its menu at step {step}"
+            # The pointer travels down across the gap into the menu, which stays open.
+            stop = cdp.evaluate("(() => { const r = document.getElementById('head-stop')"
+                                ".getBoundingClientRect(); return {x: r.x + r.width / 2,"
+                                " y: r.y + r.height / 2}; })()")
+            for k in range(1, 9):
+                cdp.call("Input.dispatchMouseEvent", type="mouseMoved",
+                         x=button["x"] + (stop["x"] - button["x"]) * k / 8,
+                         y=button["y"] + (stop["y"] - button["y"]) * k / 8)
+            if not reachable("#head-stop"):
+                return (f"#head-stop is not reachable through the hover menu at step {step}:"
+                        f" {hit_state('#head-stop')!r}")
+            away()
+            if until(lambda: cdp.evaluate(shown), lambda v: v is False, 3) is not False:
+                return f"the window menu stayed open once the pointer left at step {step}"
             cdp.click(button["x"], button["y"])
-            if until(lambda: cdp.evaluate("!document.getElementById('head-win-menu').hidden"),
-                     lambda v: v is True, 3) is not True:
-                return "the window menu button did not open its menu"
-            for selector in ("#head-refresh", "#head-stop"):
-                if not reachable(selector):
-                    return (f"{selector} is not reachable once the window menu is open at step"
-                            f" {step}: {hit_state(selector)!r}")
+            away()
+            if until(lambda: cdp.evaluate(shown), lambda v: v is True, 3) is not True:
+                return "a click on the window menu button did not keep its menu open"
             cdp.click(button["x"], button["y"])
-            if until(lambda: cdp.evaluate("document.getElementById('head-win-menu').hidden"),
-                     lambda v: v is True, 3) is not True:
+            away()
+            if until(lambda: cdp.evaluate(shown), lambda v: v is False, 3) is not False:
                 return "a second click on the window menu button did not close it"
             return None
 
@@ -10144,6 +10161,8 @@ def main() -> int:
         # the window's message handler), so the small-orb and hide buttons show, sit clear of
         # their neighbours, and post what the window expects; hiding asks first. The two are
         # hidden on the plain-browser loads graded everywhere else; the shut-down button is not.
+        # All three live in the window menu, opened by hand here as the hover would.
+        cdp.evaluate("document.getElementById('head-win').click()")
         win_ui = cdp.evaluate("""(() => {
           const w = (id) => document.getElementById(id).getBoundingClientRect().width > 0;
           return {mini: w('head-mini'), minimise: w('head-minimise'), stop: w('head-stop'),
@@ -10152,10 +10171,14 @@ def main() -> int:
         if not win_ui or not all(win_ui.values()):
             return fail(f"a header control for the window or the stack is not drawn: {win_ui}")
         overlapping = cdp.evaluate(OVERLAPPING % json.dumps(
-            "#head-mini, #head-minimise, #head-refresh, #head-stop, #head-theme, #head-edit, "
-            "#head-dnd, "
+            "#head-mini, #head-minimise, #head-stop"))
+        if not overlapping or overlapping["seen"] < 3 or overlapping["out"]:
+            return fail(f"a control in the window menu overlaps another: {overlapping!r}")
+        cdp.evaluate("document.getElementById('head-win').click()")
+        overlapping = cdp.evaluate(OVERLAPPING % json.dumps(
+            "#head-win, #head-refresh, #head-theme, #head-edit, #head-dnd, "
             "#head-power, #head-music"))
-        if not overlapping or overlapping["seen"] < 7 or overlapping["out"]:
+        if not overlapping or overlapping["seen"] < 5 or overlapping["out"]:
             return fail(f"a window control overlaps a header control: {overlapping!r}")
         DIALOG = """(() => { const d = document.getElementById('confirm');
           return {open: d.open, title: document.getElementById('confirm-title').textContent,
@@ -10177,12 +10200,18 @@ def main() -> int:
             return fail(f"the small-orb icon's ring shows {ringed!r} off and {bare!r} on")
         cdp.evaluate("document.getElementById('head-minimise').click()")
         asked = cdp.evaluate(DIALOG)
+        # The header with the window menu pinned open, graded by eye.
+        cdp.evaluate("document.getElementById('confirm').close();"
+                     " document.getElementById('head-win').click()")
         head = cdp.evaluate("(() => { const r = document.querySelector('header')"
+                            ".getBoundingClientRect(), m = document.getElementById('head-win-menu')"
                             ".getBoundingClientRect(); return {x: r.x, y: r.y, width: r.width,"
-                            " height: r.height, scale: 1}; })()")
+                            " height: Math.max(r.bottom, m.bottom) + 8 - r.y, scale: 1}; })()")
         tmp = Path(tempfile.gettempdir())
         (tmp / "cockpit-header-window.png").write_bytes(base64.b64decode(
             cdp.call("Page.captureScreenshot", format="png", clip=head)["data"]))
+        cdp.evaluate("document.getElementById('head-win').click();"
+                     " document.getElementById('head-minimise').click()")
         (tmp / "cockpit-confirm-minimise.png").write_bytes(base64.b64decode(
             cdp.call("Page.captureScreenshot", format="png")["data"]))
         sent = cdp.evaluate("window.__posted.filter((m) => m.window).map((m) => m.window)")

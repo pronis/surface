@@ -176,15 +176,6 @@ try {
       </svg>
     </button>
     </span>
-    <!-- Stops the whole interface (gateway stack.down -> haictl down), in a browser tab
-         too: the only way to end it that is not a terminal. -->
-    <button type="button" id="head-stop" class="head-btn" title="Shut down HAI OS"
-            aria-label="Shut down HAI OS">
-      <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" fill="none"
-           stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round">
-        <rect x="3" y="3" width="10" height="10" rx="1.5"/>
-      </svg>
-    </button>
     <!-- Brings the running interface up to the code on disk: the gateway asks git_sync
          which units are stale and restarts those alone (stack.refresh), then the page
          reloads, which is all a cockpit/ change needs. It forces past work in flight, turns
@@ -197,25 +188,6 @@ try {
         <path d="M13 2.5v2.5h-2.5"/>
       </svg>
     </button>
-    <!-- The window's own controls, only where the page runs inside the always-on
-         window (app.js windowHost): the small orb (a toggle) and hiding the window
-         until the tray icon, the key or the timer brings it back. docs/window-options.md. -->
-    <button type="button" id="head-mini" class="head-btn" hidden aria-pressed="false"
-            title="Small orb" aria-label="Small orb">
-      <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" fill="none"
-           stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round">
-        <circle class="orb-ring" cx="8" cy="8" r="6"/>
-        <circle cx="8" cy="8" r="2" fill="currentColor"/>
-      </svg>
-    </button>
-    <button type="button" id="head-minimise" class="head-btn" hidden
-            title="Hide the window" aria-label="Hide the window">
-      <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" fill="none"
-           stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round">
-        <rect x="2" y="3" width="12" height="10" rx="1.5"/>
-        <path d="M5 10h6"/>
-      </svg>
-    </button>
     <button type="button" id="head-theme" class="head-btn" title="Light blue mode" aria-label="Toggle light blue mode">
       <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" fill="none"
            stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round">
@@ -223,19 +195,46 @@ try {
         <circle cx="8" cy="8" r="3"/>
       </svg>
     </button>
-    <!-- The second fold (header.js fitHeader step 4): the window's own controls, the
-         small orb, hide, restart what changed and shut down HAI OS, the same way. -->
-    <span id="head-win-wrap" class="head-more" hidden>
+    <!-- The window's controls, always grouped behind one button that opens on hover (and on
+         a click, for touch and keyboard): the small orb (a toggle) and hiding the window, only
+         where the page runs inside the always-on window (app.js windowHost), and shutting the
+         whole interface down (gateway stack.down -> haictl down), in a browser tab too.
+         docs/window-options.md. -->
+    <span id="head-win-wrap" class="head-more">
       <button type="button" id="head-win" class="head-btn" aria-expanded="false"
               aria-controls="head-win-menu"
-              title="Window controls: small orb, hide, restart what changed, shut down HAI OS"
+              title="Window controls: small orb, hide, shut down HAI OS"
               aria-label="Window controls">
         <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" fill="none"
              stroke="currentColor" stroke-width="1.4" stroke-linecap="round">
           <path d="M3 4.5h10M3 8h10M3 11.5h10"/>
         </svg>
       </button>
-      <div id="head-win-menu" class="head-menu" hidden></div>
+      <div id="head-win-menu" class="head-menu" hidden>
+        <button type="button" id="head-mini" class="head-btn" hidden aria-pressed="false"
+                title="Small orb" aria-label="Small orb">
+          <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" fill="none"
+               stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round">
+            <circle class="orb-ring" cx="8" cy="8" r="6"/>
+            <circle cx="8" cy="8" r="2" fill="currentColor"/>
+          </svg>
+        </button>
+        <button type="button" id="head-minimise" class="head-btn" hidden
+                title="Hide the window" aria-label="Hide the window">
+          <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" fill="none"
+               stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="2" y="3" width="12" height="10" rx="1.5"/>
+            <path d="M5 10h6"/>
+          </svg>
+        </button>
+        <button type="button" id="head-stop" class="head-btn" title="Shut down HAI OS"
+                aria-label="Shut down HAI OS">
+          <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" fill="none"
+               stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="3" y="3" width="10" height="10" rx="1.5"/>
+          </svg>
+        </button>
+      </div>
     </span>
     <!-- The fold (header.js fitHeader step 3): in a small window the theme button, do not
          disturb, the shutdown button with its label and the GPU dot move into this menu,

@@ -280,6 +280,10 @@ header:has(.dock-say.notice) .deck-read { display: flex; }
   padding: 6px; border: 1px solid rgba(var(--teal), .3); border-radius: var(--r-s);
   background: var(--panel); box-shadow: 0 0 0 1px var(--edge), 0 8px 24px rgba(0, 0, 0, .45);
 }
+/* The window's controls open on hover as well as on a click (header.js menus); the
+   strip above the menu bridges the 4px gap, so the pointer can travel down into it. */
+#head-win-wrap:hover > .head-menu { display: flex; }
+#head-win-menu::before { content: ""; position: absolute; left: 0; right: 0; top: -6px; height: 6px; }
 .head-menu .gpu-dot { margin: 9px; }
 .head-menu .power-wrap { flex-direction: column; align-items: flex-end; gap: 4px; }
 .head-menu .head-power-label { position: static; order: 1; white-space: normal; max-width: 180px; }

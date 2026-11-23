@@ -15,6 +15,8 @@
 <link rel="modulepreload" href="talk.js">
 <link rel="modulepreload" href="research.js">
 <link rel="modulepreload" href="prospects.js">
+<link rel="modulepreload" href="marketplace.js">
+<link rel="modulepreload" href="companions.js">
 <link rel="modulepreload" href="coder.js">
 <link rel="modulepreload" href="jobs.js">
 <link rel="modulepreload" href="model-select.js">
@@ -258,6 +260,13 @@ try {
       </button>
       <div id="head-more-menu" class="head-menu" hidden></div>
     </span>
+    <button type="button" id="head-market" class="head-btn" data-open-panel="marketplace"
+            title="Marketplace: addons and companion apps" aria-label="Marketplace">
+      <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" fill="none"
+           stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M2 6l1.2-3.5h9.6L14 6M2 6h12M2 6v1a2 2 0 0 0 4 0 2 2 0 0 0 4 0 2 2 0 0 0 4 0V6M3 9.5V13.5h10V9.5"/>
+      </svg>
+    </button>
     <button type="button" id="head-edit" class="head-btn" title="Edit the layout" aria-label="Edit layout">
       <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" fill="none"
            stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round">
@@ -804,6 +813,21 @@ try {
        page itself. Any other text box is not in this file at all: layout.js
        builds one for each `text-…` surface a page places. -->
   <h2 class="band" data-surface="band-running"></h2>
+  <!-- The Marketplace: the addons a box can run (switch on and off) and the companion apps it can
+       install. Opened on top of the page from the header, the setup card and the add picker. -->
+  <section class="panel" data-surface="marketplace" data-category="System">
+    <h2>Marketplace</h2>
+    <div class="market">
+      <div id="market-tabs" class="reader-tabs" role="tablist">
+        <button type="button" class="reader-tab on" role="tab" aria-selected="true" data-tab="addons">Addons</button>
+        <button type="button" class="reader-tab" role="tab" aria-selected="false" data-tab="apps">Apps</button>
+      </div>
+      <p id="market-status" class="reader-note" aria-live="polite"></p>
+      <div id="market-addons"></div>
+      <div id="market-apps" hidden></div>
+    </div>
+  </section>
+
   <section class="panel board-panel hero" data-surface="system" data-category="System">
     <h2>System <span id="board-stamp" class="count stamp">no snapshot</span></h2>
     <div id="board-system"></div>

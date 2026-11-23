@@ -1,0 +1,44 @@
+/* The companion-app picker: one copy for the setup card and the Marketplace's Apps tab.
+
+   `step` is the `companions` step of the setup check (its `options` and the ids already
+   `chosen`); the ticks live in `model.setupCompanions`, so the card and the tab show the
+   same selection. Returns the option rows and the save button for the caller to place;
+   `onSaved` runs once the choice went out, for the caller's own "saving…" line. */
+
+import { model, node } from "./model.js";
+import { sendQuiet } from "./wire.js";
+
+export function companionPicker(step, onSaved) {
+  const picked = model.setupCompanions;
+  if (!model.setupCompanionsSeeded) {
+    picked.clear();
+    for (const id of step.chosen || []) picked.add(id);
+    model.setupCompanionsSeeded = true;
+  }
+  const box = node("div", "setup-options setup-companions");
+  box.append(node("p", "setup-note", "Companion apps — tick what to install:"));
+  for (const option of step.options.filter((o) => !o.installed)) {
+    const row = node("label", "setup-option");
+    const tick = document.createElement("input");
+    tick.type = "checkbox";
+    tick.dataset.companion = option.id;
+    tick.checked = picked.has(option.id);
+    tick.onchange = () => {
+      if (tick.checked) picked.add(option.id); else picked.delete(option.id);
+    };
+    const bits = [option.version,
+      option.needs_sudo ? "prints a sudo command" : null].filter(Boolean);
+    row.append(tick, node("b", null, option.label), node("i", null, `${bits.join(" · ")} — ${option.why}`));
+    box.append(row);
+  }
+  const save = node("button", "setup-save", "Save and install");
+  save.type = "button";
+  save.onclick = () => {
+    if (sendQuiet({ type: "setup.companions", ids: [...picked] })) {
+      save.disabled = true;
+      model.setupPickCompanions = false;
+      onSaved();
+    }
+  };
+  return [box, save];
+}

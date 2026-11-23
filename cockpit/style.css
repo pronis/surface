@@ -1271,6 +1271,18 @@ body:has(> .reader[open]) #notify-stack { visibility: visible; }
 }
 .reader-tab:hover { background: transparent; color: var(--ink); }
 .reader-tab.on { color: var(--accent); box-shadow: inset 0 -1px 0 var(--accent); }
+/* The Marketplace: one block per addon, the toggle a chip like the jobs' gate chips. */
+.market-row { padding: 10px 0; border-bottom: 1px solid var(--line); }
+.market-head { display: flex; align-items: baseline; gap: 10px; }
+.market-name { flex: 1; }
+.market-toggle { cursor: pointer; }
+.market-toggle[aria-pressed="true"] { color: var(--ok); border-color: rgba(var(--green), .3); }
+.market-toggle:disabled { opacity: .45; cursor: default; }
+.market-desc { margin: 4px 0 0; }
+.market-meta { margin: 2px 0 0; color: var(--dim); font-size: var(--fs-1); }
+.market-error { margin: 4px 0 0; color: var(--bad); font-size: var(--fs-1); }
+.market-empty { color: var(--dim); }
+#market-apps .setup-save { margin-top: 12px; }
 .reader-group {
   margin: 18px 0 6px; color: var(--dim); font-size: var(--fs-0);
   letter-spacing: var(--track); text-transform: uppercase; font-weight: normal;

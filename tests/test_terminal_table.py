@@ -128,7 +128,7 @@ def test_the_shipped_table_starts_nothing_that_takes_a_command(monkeypatch):
     # asked for omp-cloud's right after omp-hai's.
     assert list(table) == [
         "claude", "claude-hai", "omp", "omp-hai", "omp-cloud", "doctor", "status", "smoke",
-        "install", "companions", "openjarvis",
+        "install", "companions", "addons", "openjarvis",
     ]
     for key, spec in table.items():
         assert not spec["argv"][0].startswith("~"), f"{key} kept an unexpanded path"

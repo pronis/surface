@@ -3,6 +3,7 @@
 import { clip, el, model, node } from "./model.js";
 import { renderLight } from "./health.js";
 import { sendQuiet } from "./wire.js";
+import { companionPicker } from "./companions.js";
 
 // -- the setup notice --------------------------------------------------------
 /* The strip above says what is impaired right now; this says whether the box
@@ -221,41 +222,17 @@ export function renderSetup() {
   const companions = short.find((s) => s.id === "companions" && s.options?.length)
     || (pickCompanions ? companionsStep : null);
   if (companions) {
-    const picked = model.setupCompanions;
-    if (!model.setupCompanionsSeeded) {
-      picked.clear();
-      for (const id of companions.chosen || []) picked.add(id);
-      model.setupCompanionsSeeded = true;
-    }
-    const box = node("div", "setup-options setup-companions");
-    box.append(node("p", "setup-note", "Companion apps — tick what to install:"));
-    let save = null;
-    for (const option of companions.options.filter((o) => !o.installed)) {
-      const row = node("label", "setup-option");
-      const tick = document.createElement("input");
-      tick.type = "checkbox";
-      tick.dataset.companion = option.id;
-      tick.checked = picked.has(option.id);
-      tick.onchange = () => {
-        if (tick.checked) picked.add(option.id); else picked.delete(option.id);
-      };
-      const bits = [option.version,
-        option.needs_sudo ? "prints a sudo command" : null].filter(Boolean);
-      row.append(tick, node("b", null, option.label), node("i", null, `${bits.join(" · ")} — ${option.why}`));
-      box.append(row);
-    }
+    // The picker is shared with the Marketplace's Apps tab (companions.js); the button opens that tab's panel.
+    const [box, save] = companionPicker(companions, () => {
+      model.setupNote = "saving…";
+      noteLine.textContent = model.setupNote;
+    });
     el.setup.append(box);
-    save = node("button", "setup-save", "Save and install");
-    save.type = "button";
-    save.onclick = () => {
-      if (sendQuiet({ type: "setup.companions", ids: [...picked] })) {
-        save.disabled = true;
-        model.setupPickCompanions = false;
-        model.setupNote = "saving…";
-        noteLine.textContent = model.setupNote;
-      }
-    };
-    el.setup.append(save);
+    const market = node("button", "setup-again", "Marketplace");
+    market.type = "button";
+    market.dataset.openPanel = "marketplace";
+    market.title = "Open the Marketplace: addons and companion apps";
+    el.setup.append(save, market);
   }
   // A Tiiny (or any box) on the USB link: its key is the one thing that cannot be found.
   // The key goes to the gateway as typed and is never kept on the page.

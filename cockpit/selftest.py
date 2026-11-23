@@ -1296,6 +1296,8 @@ class Handler(BaseHTTPRequestHandler):
         "/research.js": "research.js",
         "/overlay.js": "overlay.js",
         "/addons.js": "addons.js",
+        "/marketplace.js": "marketplace.js",
+        "/companions.js": "companions.js",
         "/prospects.js": "prospects.js",
         "/prospects.css": "prospects.css",
         "/talk.js": "talk.js",
@@ -10419,7 +10421,7 @@ def main() -> int:
             return fail(f"a control in the window menu overlaps another: {overlapping!r}")
         cdp.evaluate("document.getElementById('head-win').click()")
         overlapping = cdp.evaluate(OVERLAPPING % json.dumps(
-            "#head-win, #head-refresh, #head-theme, #head-edit, #head-dnd, "
+            "#head-win, #head-refresh, #head-theme, #head-market, #head-edit, #head-dnd, "
             "#head-power, #head-music"))
         if not overlapping or overlapping["seen"] < 5 or overlapping["out"]:
             return fail(f"a window control overlaps a header control: {overlapping!r}")

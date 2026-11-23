@@ -31,6 +31,7 @@ import { initProspects, prospectsFrame, prospectsOpen } from "./prospects.js";
 import { initChat } from "./chat.js";
 import "./overlay.js";
 import "./addons.js";
+import { marketplaceAsk, marketplaceRead, renderApps } from "./marketplace.js";
 import { gateRead, initGate } from "./gate.js";
 import { initProposals, proposalsRead } from "./proposals.js";
 import { briefAsk, briefRead, dayRead, initMorning, journalSaved, mailConnected, mailRanked, memoryRead,
@@ -138,6 +139,8 @@ useLink(createLink({
     // Whether install.sh ever finished here — asked on open, and again from
     // the banner's own button after a run.
     link.send({ type: "setup" });
+    // The Marketplace's addon rows, for a panel placed on a page rather than opened on top.
+    marketplaceAsk();
     // Which model answers, for the header's menu.
     link.send({ type: "models" });
     link.send({ type: "tailnet" });
@@ -467,6 +470,9 @@ function custom(ev) {
   } else if (ev.name === "setup.read") {
     model.setup = value;
     renderSetup();
+    renderApps();
+  } else if (ev.name === "addons.read") {
+    marketplaceRead(value);
   } else if (ev.name === "jobs.read") {
     jobsRead(value);
   } else if (ev.name === "jobs.saved") {

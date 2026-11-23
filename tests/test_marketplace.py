@@ -85,3 +85,15 @@ def test_a_refusal_comes_back_beside_the_rows(fake):
 def test_change_is_cockpit_only_and_read_is_not():
     assert HANDLERS["addons.change"].principal == COCKPIT_ONLY
     assert HANDLERS["addons"].principal != COCKPIT_ONLY
+
+
+def test_the_cockpit_serves_and_imports_the_marketplace_modules():
+    """The selftest server is a fixed whitelist: a module missing from it 404s in the gate's browser."""
+    from pathlib import Path
+    cockpit = Path(__file__).resolve().parent.parent / "cockpit"
+    served = (cockpit / "selftest.py").read_text(encoding="utf-8")
+    app = (cockpit / "app.js").read_text(encoding="utf-8")
+    for module in ("marketplace.js", "companions.js"):
+        assert f'"/{module}": "{module}"' in served
+    assert 'from "./marketplace.js"' in app
+    assert 'data-surface="marketplace"' in (cockpit / "index.html").read_text(encoding="utf-8")

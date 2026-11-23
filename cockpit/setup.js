@@ -241,7 +241,7 @@ export function renderSetup() {
   if (newAddons) {
     const box = node("div", "setup-options setup-addons");
     box.append(node("p", "setup-note", "New addons — switch any on or off:"));
-    const lock = () => { for (const b of box.querySelectorAll("input, button")) b.disabled = true; };
+    const lock = () => { for (const b of [...box.querySelectorAll("input"), keep]) b.disabled = true; };
     for (const option of newAddons.options) {
       const row = node("label", "setup-addon");
       row.dataset.addon = option.id;
@@ -269,8 +269,8 @@ export function renderSetup() {
         noteLine.textContent = model.setupNote;
       }
     };
-    box.append(keep);
-    el.setup.append(box);
+    // Outside the list, like the companions' Save: a long list scrolls, its button stays in view.
+    el.setup.append(box, keep);
   }
   // A Tiiny (or any box) on the USB link: its key is the one thing that cannot be found.
   // The key goes to the gateway as typed and is never kept on the page.

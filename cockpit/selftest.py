@@ -7333,6 +7333,21 @@ def main() -> int:
         if rows != [["alpha", "Alpha notes", False, "Keeps short notes next to your day."],
                     ["beta", "Beta radar", True, "Watches a feed for you."]]:
             return fail(f"the new-addons step is not listed with its switches: {rows}")
+        # A list longer than the screen scrolls on its own and "Keep as is" stays clickable under it
+        # (it once sat at the bottom of the scrolled list, out of view until scrolled to).
+        keep_hit = cdp.evaluate(
+            "(() => { const list = document.querySelector('#setup .setup-addons');"
+            " for (let i = 0; i < 30; i++) { const c = list.lastElementChild.cloneNode(true);"
+            " c.classList.add('gate-filler'); list.append(c); }"
+            " const keep = document.querySelector('#setup .setup-addons + .setup-save');"
+            " const r = keep && keep.getBoundingClientRect();"
+            " const hit = r && document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2) === keep;"
+            " return [hit, list.scrollHeight > list.clientHeight]; })()")
+        shot.with_name("cockpit-setup-addons-long.png").write_bytes(
+            base64.b64decode(cdp.call("Page.captureScreenshot", format="png")["data"]))
+        cdp.evaluate("document.querySelectorAll('#setup .gate-filler').forEach(c => c.remove())")
+        if keep_hit != [True, True]:
+            return fail(f"Keep as is is not clickable under a long new-addons list (hit, scrolls): {keep_hit}")
         shot.with_name("cockpit-setup-addons.png").write_bytes(
             base64.b64decode(cdp.call("Page.captureScreenshot", format="png")["data"]))
         cdp.evaluate("document.querySelector('#setup .setup-addon[data-addon=alpha] input').click()")
@@ -7344,7 +7359,7 @@ def main() -> int:
         del addons_change_frames[:]
         until(lambda: cdp.evaluate("document.querySelector('#setup .setup-addon input').disabled"),
               lambda v: v is False, 5)
-        cdp.evaluate("document.querySelector('#setup .setup-addons .setup-save').click()")
+        cdp.evaluate("document.querySelector('#setup .setup-addons + .setup-save').click()")
         asked = until(lambda: list(addons_change_frames), bool, 5)
         if asked != [{"type": "addons.change", "action": "dismiss", "ids": ["alpha", "beta"]}]:
             return fail(f"Keep as is did not dismiss every listed addon: {asked}")

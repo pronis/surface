@@ -577,7 +577,25 @@ body:has(.panel.max) .notify-stack { z-index: 21; }
 .setup .setup-again { color: var(--dim); }
 .setup .setup-add { border-color: rgba(var(--amber), .5); color: var(--warn); }
 .setup button:disabled { opacity: .45; cursor: default; }
-.setup-options { display: flex; flex-direction: column; gap: 2px; max-height: 220px; overflow-y: auto; }
+/* The card takes the screen's height, not a fixed 220px: only the lists shrink and scroll,
+   so the head, the buttons and the note under them always stay in view. A shadow at a
+   list's top or bottom edge says there is more to scroll to. */
+/* Opaque: it floats over panels, and their text showed through the translucent layer. */
+.setup { max-height: calc(100dvh - 120px); background: var(--panel); }
+.setup:has(.setup-option, .setup-addon) { width: min(560px, 100%); }
+.setup > * { flex-shrink: 0; }
+.setup > .setup-options { flex-shrink: 1; min-height: 4.5em; }
+.setup-options {
+  display: flex; flex-direction: column; gap: 2px; overflow-y: auto;
+  background:
+    linear-gradient(var(--panel) 30%, transparent) top,
+    linear-gradient(transparent, var(--panel) 70%) bottom,
+    radial-gradient(farthest-side at 50% 0, rgba(var(--amber), .35), transparent) top,
+    radial-gradient(farthest-side at 50% 100%, rgba(var(--amber), .35), transparent) bottom;
+  background-repeat: no-repeat;
+  background-size: 100% 32px, 100% 32px, 100% 12px, 100% 12px;
+  background-attachment: local, local, scroll, scroll;
+}
 .setup-option, .setup-addon { display: flex; align-items: baseline; gap: 6px; font-size: var(--fs-2); cursor: pointer; }
 .setup-option i, .setup-addon i { color: var(--dim); font-style: normal; }
 .setup input[type="password"] {

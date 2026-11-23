@@ -228,14 +228,16 @@ function askConfirm(title, body, okLabel, ok) {
   $("confirm-cancel").focus();
 }
 
-// The window's controls (index.html #head-mini, #head-minimise). Only the always-on
+// The window's controls (index.html #head-full, #head-mini, #head-minimise). Only the always-on
 // window hosts a message handler, so a browser tab never shows them. The window answers
 // every change with haiWindowOptions, so what is drawn is what the window holds.
 const windowHost = window.webkit?.messageHandlers?.hai;
 function windowPost(msg) { windowHost?.postMessage({ window: msg }); }
-const windowState = { mini: false, summon: "", minutes: 0 };
+const windowState = { full: false, mini: false, summon: "", minutes: 0 };
 window.haiWindowOptions = (o) => {
-  Object.assign(windowState, { mini: !!o.mini, summon: o.summon || "", minutes: o.minutes || 0 });
+  Object.assign(windowState, { full: !!o.full, mini: !!o.mini, summon: o.summon || "",
+                               minutes: o.minutes || 0 });
+  $("head-full").setAttribute("aria-pressed", String(windowState.full));
   $("head-mini").setAttribute("aria-pressed", String(windowState.mini));
 };
 function minimiseText() {
@@ -246,6 +248,8 @@ function minimiseText() {
   return `The orb disappears from the screen. To bring it back, ${ways.join(", ")}${back}.`;
 }
 if (windowHost) {
+  $("head-full").hidden = false;
+  $("head-full").onclick = () => windowPost({ options: { full: !windowState.full } });
   $("head-mini").hidden = false;
   $("head-minimise").hidden = false;
   $("head-mini").onclick = () => windowPost({ options: { mini: !windowState.mini } });

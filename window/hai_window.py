@@ -646,6 +646,9 @@ def main(argv=None):
         for name in OPTION_NAMES:
             if name in new:
                 options[name] = new[name] is True
+        # F11 and the cockpit's fullscreen button both come through here.
+        if "full" in new and ui["level"] == 1:
+            placement.set_full(options["full"])
         try:
             write_window_options(options)
         except OSError as exc:
@@ -823,8 +826,7 @@ def main(argv=None):
         # consumed so the page never sees it and WebKit never hands it back.
         # Saved like the size, so the next open (a restart included) is fullscreen too.
         if event.keyval == Gdk.KEY_F11 and ui["level"] == 1:
-            placement.set_full(not ui["full"])
-            set_options({"full": ui["full"]})
+            set_options({"full": not ui["full"]})
             return True
         # Ctrl + / Ctrl - / Ctrl 0 zoom the cockpit as in a browser, over a terminal too.
         mods = event.state & (Gdk.ModifierType.CONTROL_MASK | Gdk.ModifierType.MOD1_MASK

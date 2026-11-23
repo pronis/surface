@@ -633,7 +633,12 @@ RESEARCH_DOC_VIEW = {
     "title": "Research", "max_chars": 0, "drift": False, "kind": "markdown",
     "text": "# Research\n\nA web question becomes a page of cited claims.\n",
 }
-LIBRARY_FILES = {"soul": SOUL_VIEW, "claude": CLAUDE_VIEW, "blueprint": PAGE_VIEW,
+FACTS_VIEW = {
+    "id": "facts", "editable": True, "path": "/tmp/memory_facts.jsonl", "rel": None,
+    "title": "Remembered facts", "max_chars": 0, "drift": False, "kind": "text",
+    "text": "Works from Brussels\n",
+}
+LIBRARY_FILES = {"facts": FACTS_VIEW, "soul": SOUL_VIEW, "claude": CLAUDE_VIEW, "blueprint": PAGE_VIEW,
                  "handbook": HANDBOOK_VIEW, "prospect": PROSPECT_VIEW, "dreaming": DREAMING_VIEW,
                  "research": RESEARCH_DOC_VIEW, "docs/windows.md": LINKED_VIEW}
 # Every jobs.save the background panel sent, and the view the fake answers with.
@@ -6171,6 +6176,28 @@ def main() -> int:
             lambda v: v is not None, 5)
         if opened != PROSPECT_VIEW["text"]:
             return fail(f"Edit focus did not open prospect.toml in the editor: {opened!r}")
+        cdp.evaluate("document.querySelector('#reader').close()")
+        # Home's All facts opens the store in the editor; emptying it forgets every
+        # fact, a real edit, so Save takes it, armed on the first click.
+        cdp.evaluate("document.querySelector('#memory [data-doc=\"facts\"]').click()")
+        until(lambda: cdp.evaluate("(() => { const a = document.querySelector('#reader .reader-edit');"
+                                   " return a ? a.value : null; })()"),
+              lambda v: v == FACTS_VIEW["text"], 5)
+        sent_before = len(library_frames)
+        emptied = cdp.evaluate(
+            "(() => { const a = document.querySelector('#reader .reader-edit');"
+            " const s = document.querySelector('#reader .reader-save');"
+            " a.value = ''; a.dispatchEvent(new Event('input'));"
+            " const enabled = !s.disabled; s.click();"
+            " return {enabled, armed: s.textContent}; })()")
+        if emptied != {"enabled": True, "armed": "Click again to empty it"} \
+                or len(library_frames) != sent_before:
+            return fail(f"an emptied facts store was not savable on a second click: {emptied!r}")
+        cdp.evaluate("document.querySelector('#reader .reader-save').click()")
+        sent = until(lambda: library_frames[-1] if len(library_frames) > sent_before else None,
+                     lambda f: bool(f), 5)
+        if sent != {"type": "library.save", "id": "facts", "text": "", "base": FACTS_VIEW["text"]}:
+            return fail(f"the emptied facts save did not arrive intact: {sent!r}")
         cdp.evaluate("document.querySelector('#reader').close()")
         # The Dream tick block opens its explanation in the same reader.
         cdp.evaluate("[...document.querySelectorAll('#jobs-list button')]"

@@ -335,7 +335,7 @@ function inline(text) {
    The counter is not decoration. Past `max`, the engine truncates the middle
    out of the constitution on every turn and nothing downstream can see it, so
    the number is live and the gateway refuses the save as well. */
-export function renderEditor(host, { text, max, drift, note }, onSave) {
+export function renderEditor(host, { text, max, drift, note, emptyOk }, onSave) {
   host.replaceChildren();
   // The count and Save sit in one row above the text, where readerBack puts its
   // button too, so the box below takes the rest and Save never scrolls away.
@@ -357,10 +357,21 @@ export function renderEditor(host, { text, max, drift, note }, onSave) {
     count.textContent = max ? `${area.value.length} / ${max} characters` : `${area.value.length} characters`;
     const over = max > 0 && area.value.length > max;
     count.classList.toggle("over", over);
-    save.disabled = over || !area.value.trim() || area.value === text;
+    save.disabled = over || (!emptyOk && !area.value.trim()) || area.value === text;
+    if (save.classList.contains("armed")) disarm();
   };
+  // Saving a file empty (only where `emptyOk`: the fact store) erases all of it,
+  // so it takes two clicks; the arming lapses after a few seconds.
+  const disarm = () => { clearTimeout(save._disarm); save.classList.remove("armed"); save.textContent = "Save"; };
   area.oninput = tally;
   save.onclick = () => {
+    if (!area.value.trim() && !save.classList.contains("armed")) {
+      save.classList.add("armed");
+      save.textContent = "Click again to empty it";
+      save._disarm = setTimeout(disarm, 3000);
+      return;
+    }
+    disarm();
     save.disabled = true;
     status.textContent = "Saving…";
     onSave(area.value);

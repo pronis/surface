@@ -149,7 +149,9 @@ export function libraryFile(value) {
     const edit = () => {
       fileEditor = renderEditor(
         host,
-        { text: value.text, max: value.max_chars, drift: value.drift, note: "The vault rulebook" },
+        { text: value.text, max: value.max_chars, drift: value.drift, note: "The vault rulebook",
+                 // Forgetting every fact is a real edit; every other file empty is a mistake.
+                 emptyOk: value.id === "facts" },
         // The fact store merges against `base`: the engine writes it while this is open.
         (text) => send({ type: "library.save", id: value.id, text,
                          ...(value.id === "facts" && { base: value.text }) }),

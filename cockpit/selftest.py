@@ -1294,6 +1294,7 @@ class Handler(BaseHTTPRequestHandler):
         "/avatar/mic.js": "../avatar/mic.js",
         "/reader.js": "reader.js",
         "/research.js": "research.js",
+        "/overlay.js": "overlay.js",
         "/prospects.js": "prospects.js",
         "/prospects.css": "prospects.css",
         "/talk.js": "talk.js",
@@ -6266,6 +6267,35 @@ def main() -> int:
         if not documented or "cited claims" not in documented:
             return fail(f"the research doc button did not open the research doc: {documented!r}")
         cdp.evaluate("document.querySelector('#reader').close()")
+        # A panel on top (overlay.js): any [data-open-panel] lifts that panel into a
+        # dialog of its own, Close puts it back exactly where it stood.
+        where = ("(() => { const s = document.querySelector('section[data-surface=\"research\"]');"
+                 " return {parent: s.parentElement.id || s.parentElement.tagName, hidden: s.hidden,"
+                 " cls: s.className, lifted: !!s.closest('dialog.lift[open]')}; })()")
+        placed = cdp.evaluate(where)
+        cdp.evaluate("(() => { const b = document.createElement('button'); b.id = 'lift-probe';"
+                     " b.dataset.openPanel = 'research'; document.body.append(b); b.click(); })()")
+        lifted = until(lambda: cdp.evaluate(where), lambda v: v["lifted"], 5)
+        if not lifted["lifted"]:
+            return fail(f"data-open-panel did not lift the research panel: {lifted!r}")
+        covered = cdp.evaluate(COVERED % json.dumps("dialog.lift .lift-close, dialog.lift h2 .doc-btn,"
+                                                    " dialog.lift #research-ask"))
+        if not covered or covered["seen"] < 3 or covered["out"]:
+            return fail(f"a control on the lifted research panel is covered: {covered!r}")
+        shot.with_name("cockpit-selftest-lift.png").write_bytes(
+            base64.b64decode(cdp.call("Page.captureScreenshot", format="png")["data"]))
+        close_js = ("(() => { const b = document.querySelector('dialog.lift .lift-close');"
+                    " const r = b.getBoundingClientRect(), x = r.x + r.width / 2, y = r.y + r.height / 2;"
+                    " return document.elementFromPoint(x, y) === b ? [x, y] : null; })()")
+        box = until(lambda: cdp.evaluate(close_js) and cdp.evaluate(close_js), bool, 5)
+        if not box:
+            return fail("the lifted panel's Close never came under its own centre")
+        cdp.click(*box)
+        back = until(lambda: cdp.evaluate(where), lambda v: not v["lifted"], 5)
+        if back != placed or cdp.evaluate("document.querySelectorAll('dialog.lift').length"):
+            return fail(f"closing the lifted panel did not put it back: {placed!r} -> {back!r}")
+        cdp.evaluate("document.getElementById('lift-probe').remove()")
+        print("ok lift      data-open-panel lifts a panel on top, Close puts it back", flush=True)
         # Messages (D.73): the chat button sits immediately left of #tailnet,
         # its own sibling rather than nested inside that [hidden] span, so it
         # stays visible with no tailnet partner — and its dialog carries
@@ -11012,6 +11042,13 @@ def main() -> int:
                                  return r && r.width ? [r.x + r.width / 2, r.y + r.height / 2] : null; };
           return { lines: box('#board-sessions'), button: box('#history-details') };
         })()"""
+        # Read once the button is really under its own centre: a single read right
+        # after the snapshot load could land before the panels settled.
+        under_js = """(() => { const b = document.getElementById('history-details');
+          const r = b?.getBoundingClientRect(); if (!r || !r.width) return false;
+          const e = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+          return !!e && b.contains(e); })()"""
+        until(lambda: cdp.evaluate(under_js) and cdp.evaluate(under_js), bool, 5)
         drawn = cdp.evaluate(drawn_js)
         if drawn["lines"] or not drawn["button"]:
             return fail(f"Past sessions' per-agent lines are open before 'details' is pressed: {drawn}")

@@ -1153,6 +1153,20 @@ body:has(> .reader[open]) #notify-stack { visibility: visible; }
 }
 .reader-body { height: calc(100% - 54px); overflow: auto; padding: 14px 18px 28px; }
 
+/* A panel on top of the screen (overlay.js): the reader's glass, the panel
+   filling it, and one Close in the corner left of the panel's "?". */
+.reader.lift[open] { display: flex; flex-direction: column; }
+.lift > section.panel { flex: 1; min-height: 0; border: 0; border-radius: 0; }
+.lift-close {
+  position: absolute; top: 9px; right: 38px; z-index: 1;
+  font: inherit; font-size: var(--fs-1); color: var(--ink);
+  background: var(--layer-3); border: 1px solid var(--hair); border-radius: var(--r-s);
+  padding: 3px 8px; cursor: pointer;
+}
+.lift-close:hover { border-color: rgba(var(--teal), .45); }
+/* Edit mode arranges the grid; a panel lifted out of it is not being arranged. */
+.lift :is(.edit-del, .edit-desc, .edit-text, .ui-resizable-handle) { display: none !important; }
+
 /* Messages (D.73): its own dialog (#chat), not #reader's body, because its
    root is data-surface="messages" for the library's doc button (app.js
    docButtons wants `section[data-surface] > h2`) — so it draws its own

@@ -29,6 +29,7 @@ import { initInbox, inboxChanged, inboxOpened, inboxRead } from "./inbox.js";
 import { calendarsListed } from "./calendars.js";
 import { initProspects, prospectsFrame, prospectsOpen } from "./prospects.js";
 import { initChat } from "./chat.js";
+import "./overlay.js";
 import { gateRead, initGate } from "./gate.js";
 import { initProposals, proposalsRead } from "./proposals.js";
 import { briefAsk, briefRead, dayRead, initMorning, journalSaved, mailConnected, mailRanked, memoryRead,

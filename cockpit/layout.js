@@ -276,6 +276,8 @@ window.HaiLayout = { doc: null, pages: [], showPage: () => {}, save: () => {} };
   }
 
   window.HaiLayout.showPage = showPage;
+  // overlay.js gives a panel it lifts on top of the screen the same heading-stays body.
+  window.HaiLayout.bodied = bodied;
 
   // GridStack runs only while the layout is being edited: placing a page's
   // panels through makeWidget cost 100-160ms in WebKitGTK (loadtime.py) on every

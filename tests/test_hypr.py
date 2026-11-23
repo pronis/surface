@@ -145,7 +145,27 @@ def test_the_layout_dispatches_are_guarded_on_the_state_they_ask_for():
     assert "if not w.pinned then hl.dispatch(hl.dsp.window.pin(" in code
     # The handle is re-read after each one: the window that just changed
     # layout is not the object the dispatch was handed.
-    assert code.count("find()") == 5  # the definition, then four reads
+    assert code.count("find()") == 6  # the definition, then five reads
+
+
+def test_the_placement_leaves_its_own_fullscreen_before_pinning():
+    # Hyprland pins no fullscreen window: leaving F11 re-placed the cockpit
+    # while it was still fullscreen, and it came back unpinned.
+    code = hypr._place_lua(1, 0, 0, None)
+    leave = "if w.fullscreen == 2 then hl.dispatch(hl.dsp.window.fullscreen({mode = 'fullscreen'"
+    assert leave in code
+    assert code.index(leave) < code.index("hl.dsp.window.pin(")
+
+
+def test_unpin_is_guarded_and_names_the_avatar_by_pid_and_title():
+    # Hyprland ignores a pinned window's fullscreen request: F11 did nothing on
+    # the cockpit until it was unpinned (2026-11-23). `pin` toggles, so the
+    # dispatch only runs on a pinned window.
+    run = FakeRun(stdout="ok")
+    hypr.unpin(4242, "HAI OS avatar", run=run)
+    code = run.calls[0][-1]
+    assert "c.pid == 4242 and string.sub(c.title or '', -13) == 'HAI OS avatar'" in code
+    assert "if w and w.pinned then hl.dispatch(hl.dsp.window.pin(" in code
 
 
 def test_the_blur_opt_out_is_a_rule_and_names_the_class():

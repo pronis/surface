@@ -118,6 +118,10 @@ Add one `<section class="panel" data-surface="your-name" data-category="System">
 
 The `layout-default.json` entry is optional: a surface that exists in `index.html` but is not placed on any page in the default document simply does not ship on screen, and can still be found through the "add" picker on any page it is not already on. Leaving it out is the right choice for something the owner should choose to add rather than something every box should open with.
 
+## A panel on top of the screen
+
+`cockpit/overlay.js` opens any `section[data-surface]` on top of the page: `openPanel(surface)` (or `window.haiPanels.open(surface)`) moves the section into a modal `<dialog class="reader lift">` with a Close button, and closing it (Close, Escape, a click on the backdrop) puts it back where it was with its own hidden state, classes and style. Any element carrying `data-open-panel="<surface>"` opens it on a click, with no code of its own. A jump to a surface that no page places (`hai:jump`, an Activity line, the palette) opens it on top too, so a panel can live off the grid and still be reached. `window.haiPanels.register(section)` parks a section built after load (an addon's) where the overlay can find it. Each open and close fires `hai:panel-open` / `hai:panel-close` on the section. The shipped layout uses it for Research (Talk's **All research**) and Prospects (Home's **Sources**).
+
 ## An addon's panel
 
 An enabled addon's panels are not in `index.html`: `cockpit/addons.js` asks `/addons/panels.json` on load and builds one `section.panel[data-surface]` per entry inside `#grid`, so the add picker, the pages and `window.haiPanels.open(surface)` treat it like a core panel. The panel's `html` file is the section's inner markup and should lead with an `<h2>` (one is made from the id when it has none), its `js` loads as a module and its `css` as a stylesheet link. A panel whose surface the page already has is skipped with a console warning, and a box with no addon, or a server that does not answer, mounts nothing; a disabled addon's panel is simply not listed, and a layout item naming it is skipped like any stale surface.

@@ -124,6 +124,24 @@ def test_outclassed_needs_every_kind_covered_by_a_strictly_larger_model():
     assert rows["b"]["outclassed"] is False and rows["e"]["outclassed"] is False, "equal size is not larger"
 
 
+def test_a_mixture_of_experts_is_only_weighed_against_another():
+    # The Tiiny's fleet, 2026-11-23: a 35B with 3B active is no stronger than a dense 27B
+    row = lambda name, size: {"name": name, "kinds": ["code"], "params_b": size}  # noqa: E731
+    rows = {"dense": row("Qwen/Qwen3.8-27B", 27), "moe": row("Qwen/Qwen3.6-35B-A3B", 35),
+            "small": row("Qwen3-4B", 4), "small-moe": row("Some-30B-A3B", 30)}
+    clearance.outclassed(rows)
+    assert rows["dense"]["outclassed"] is False, "a 35B-A3B counts as about 10B against a dense 27B"
+    assert rows["small"]["outclassed"] is True, "both the 27B and the 35B-A3B (about 10B) beat a 4B"
+    assert rows["small-moe"]["outclassed"] is True, "a larger MoE outclasses a smaller MoE"
+    assert rows["moe"]["outclassed"] is False, "a dense model never outclasses a faster MoE"
+    alone = {"small": row("Qwen3-4B", 4), "moe": row("Qwen/Qwen3.6-35B-A3B", 35)}
+    clearance.outclassed(alone)
+    assert alone["small"]["outclassed"] is True, "the MoE alone, at about 10B, still beats a 4B"
+    tiny = {"mid": row("Dense-12B", 12), "moe": row("Qwen/Qwen3.6-35B-A3B", 35)}
+    clearance.outclassed(tiny)
+    assert tiny["mid"]["outclassed"] is False, "about 10B does not beat a dense 12B"
+
+
 async def test_read_merges_kinds_source_and_measured_rate(stub):
     state = await clearance.read(CONFIG)
     assert state["errors"] == {}

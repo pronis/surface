@@ -1209,6 +1209,7 @@ class Gateway:
 from hai_surface.handlers import agents as agents_area  # noqa: E402,F401
 from hai_surface.handlers import clearance as clearance_area  # noqa: E402,F401
 from hai_surface.handlers import library as library_area  # noqa: E402,F401
+from hai_surface.handlers import marketplace as marketplace_area  # noqa: E402,F401
 from hai_surface.handlers import pages as pages_area  # noqa: E402,F401
 from hai_surface.handlers import policy as policy_area  # noqa: E402,F401
 from hai_surface.handlers import setup as setup_area  # noqa: E402,F401

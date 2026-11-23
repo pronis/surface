@@ -180,6 +180,10 @@ async def _json(argv: list[str], *, timeout: float = TIMEOUT_S, what: str = "set
         raise SetupError(f"{what} timed out after {timeout:.0f}s") from None
     if proc.returncode != 0:
         detail = err.decode(errors="replace").strip().splitlines()
+        if not detail:
+            # addons.py refuses on stdout ({"error": ...}, exit 2) and leaves stderr empty.
+            with contextlib.suppress(ValueError, TypeError, KeyError):
+                detail = [str(json.loads(out.decode(errors="replace"))["error"])]
         raise SetupError(detail[-1] if detail else f"{what} exited {proc.returncode}")
     try:
         parsed = json.loads(out.decode(errors="replace"))

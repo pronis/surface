@@ -1,3 +1,5 @@
+addons
+addons.change
 approval
 brief.edit
 brief.model

@@ -1,0 +1,55 @@
+"""The marketplace's Addons tab: hai-os's `machine/addons/addons.py` behind the socket.
+
+What an addon is, what enabling does and where the checkouts live is hai-os's
+(`machine/addons/README.md`); this module is only the pipe, shaped like the companions'
+(`setup.choose_companions`): the id comes off the socket, so it is matched here before it
+reaches an argv, and nothing is ever run through a shell.
+"""
+
+from __future__ import annotations
+
+import re
+
+from .setup import SetupError, _json, command
+
+#: hai-os's addon CLI, beside this repo. `HAI_ADDONS_CLI` replaces it whole (a test's stand-in).
+ADDONS_COMMAND = "../machine/addons/addons.py"
+#: Same shape as an addon id in the manifest schema, bounded; one starting `-` would be read as a flag.
+ADDON_ID = re.compile(r"[a-z][a-z-]{0,40}")
+#: How many ids each action takes. A fixed table: the action comes off the socket too.
+ACTIONS = {"enable": 1, "disable": 1, "switch": 2}
+#: Enable may clone a repo over the network; the read is as quick as the setup check.
+CHANGE_TIMEOUT_S = 120.0
+
+
+def _base() -> list[str]:
+    return command(env="HAI_ADDONS_CLI", default=ADDONS_COMMAND)
+
+
+async def read(argv: list[str] | None = None) -> dict:
+    """`{"addons": [rows]}` as the CLI prints them."""
+    return await _json(argv or _base(), what="addons check")
+
+
+async def change(action: object, ids: object, argv: list[str] | None = None) -> dict:
+    """Enable, disable or switch addons, and answer with the rows again.
+
+    A refusal (an unknown id, a missing requirement, a failed clone) still answers with the
+    rows, carrying `error`: the tab keeps showing every addon with the reason beside it. A
+    success carries `changed`, which tells the page to run the apply terminal."""
+    if action not in ACTIONS:
+        raise SetupError(f"addons.change needs one of {', '.join(ACTIONS)}")
+    if (not isinstance(ids, list) or len(ids) != ACTIONS[action]
+            or not all(isinstance(i, str) and ADDON_ID.fullmatch(i) for i in ids)):
+        raise SetupError(f"addons.change {action} needs {ACTIONS[action]} addon id(s)")
+    base = argv or _base()
+    try:
+        # Argv elements, never a shell: the ids were matched above.
+        await _json([*base, action, *ids], timeout=CHANGE_TIMEOUT_S, what="addons")
+    except SetupError as exc:
+        state = await read(argv)
+        state["error"] = str(exc)
+        return state
+    state = await read(argv)
+    state["changed"] = {"action": action, "ids": list(ids)}
+    return state

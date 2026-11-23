@@ -226,6 +226,15 @@ title = "companions.sh — install the ticked companion apps"
 argv = ["~/.local/share/hai/root/machine/install/companions.sh"]
 cwd = "~/.local/share/hai/root"
 
+# The addons just switched on or off in the Marketplace: clone what is missing, write the
+# generated files, link the units, then ask before restarting the gateway. Run in a terminal
+# for the same reason as companions.sh: the clone is slow enough to be watched and the
+# restart question needs an answer.
+[terminals.addons]
+title = "apply.sh — apply the addon change"
+argv = ["~/.local/share/hai/root/machine/addons/apply.sh"]
+cwd = "~/.local/share/hai/root"
+
 # Start the engine if it is down and open OpenJarvis's own web UI in the
 # browser (building that UI the first time, since a checkout ships without it).
 # Run in a terminal so the wait and a first build are visible while they happen.

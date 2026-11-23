@@ -88,9 +88,8 @@ TIERS_FILE = "tiers.toml"
 JobsError = dreamfile.DreamFileError
 
 
-#: What a job only this box's overlay names runs. Must match `background/trust.py`'s
-#: `OWN_JOB_KEYS`, restated for the reason `GATES` is.
-OWN_JOB_KEYS = frozenset({"command", "prompt", "timer"})
+#: What a job only this box's overlay names runs (`dreamfile.OWN_JOB_KEYS`).
+OWN_JOB_KEYS = dreamfile.OWN_JOB_KEYS
 #: A job name the panel or the command line may give a new job.
 _JOB_ID = re.compile(r"[a-z0-9][a-z0-9-]{0,39}")
 _TIMER = re.compile(r"[A-Za-z0-9@_.:\\-]{1,120}\.timer")
@@ -487,18 +486,18 @@ def _text(path: Path) -> str:
 
 
 def _manifest(path: Path) -> dict:
-    """`[jobs]` with this machine's overlay merged over it, as `runner.load_jobs`
-    reads it. An overlay entry for a job the tracked file no longer has is
-    dropped (it would be a job with no repo or entrypoint), unless it is a job
+    """`[jobs]` as `runner.load_jobs` reads it: the tracked file, the enabled addons'
+    jobs files, then this machine's overlay. An overlay entry for a job none of them
+    has is dropped (it would be a job with no repo or entrypoint), unless it is a job
     added on this box, which carries what it runs."""
-    tracked = _tracked(path)
-    merged = dreamfile.load(path).get("jobs") or {}
-    return {job_id: spec for job_id, spec in merged.items()
-            if job_id in tracked or (isinstance(spec, dict) and set(spec) & OWN_JOB_KEYS)}
+    _text(path)  # unreadable: JobsError
+    return dreamfile.load_jobs_table(path)
 
 
 def _tracked(path: Path) -> dict:
-    return tomllib.loads(_text(path)).get("jobs") or {}  # unreadable: JobsError
+    """The jobs that ship: the tracked file's and the enabled addons'."""
+    _text(path)  # unreadable: JobsError
+    return dreamfile.tracked_jobs(path)
 
 
 def _folder(spec: dict) -> str | None:

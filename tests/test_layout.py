@@ -273,3 +273,11 @@ def test_every_panel_has_a_category_the_add_picker_lists():
     category = {s: (re.search(r'data-category="([^"]+)"', tag) or [None, None])[1] for s, tag in sections.items()}
     stray = {s: c for s, c in category.items() if c not in known}
     assert not stray, stray
+
+
+def test_a_surface_no_page_defines_is_accepted_here():
+    """An addon panel placed on a page stays valid whether or not the addon is enabled:
+    hiding the disabled one is the cockpit's job (layout.js), never a validation error."""
+    document = fits()
+    document["pages"][0]["items"][1]["surface"] = "prospects-addon-panel"
+    assert layout.validate(document)["pages"][0]["items"][1]["surface"] == "prospects-addon-panel"

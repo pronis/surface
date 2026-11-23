@@ -11,7 +11,9 @@ every cockpit write goes to the local file only (D.59).
 `jobs.local.toml`, is per machine and Syncthing does not carry it.
 
 `background/trust.py`'s `load_dream` is the same merge for hai-os's own
-readers, restated rather than imported for the reason `dial.py` gives.
+readers, restated rather than imported for the reason `dial.py` gives. So is
+`load_jobs_table`, which also puts the enabled addons' jobs files between the
+two (`addon_seam.py` reads them through hai-os's `addons.py`).
 """
 
 from __future__ import annotations
@@ -21,7 +23,10 @@ import re
 import tomllib
 from pathlib import Path
 
-from hai_surface import statefile
+from hai_surface import addon_seam, statefile
+
+#: What a job only this box's overlay names runs; `background/trust.py`'s `OWN_JOB_KEYS`.
+OWN_JOB_KEYS = frozenset({"command", "prompt", "timer"})
 
 
 class DreamFileError(ValueError):
@@ -43,20 +48,67 @@ def merge(base: dict, over: dict) -> dict:
     return out
 
 
-def load(dream_toml: str | Path) -> dict:
-    """The tracked file with the local one merged over it.
+def load(dream_toml: str | Path, base: dict | None = None) -> dict:
+    """The tracked file (or `base`, already read) with the local one merged over it.
 
     The tracked file's OSError / TOMLDecodeError propagate: each caller already
     decides what an unreadable `dream.toml` means. An absent local file is the
     normal state of a box nobody has turned a knob on.
     """
     path = Path(dream_toml).expanduser()
-    base = tomllib.loads(path.read_text(encoding="utf-8"))
+    if base is None:
+        base = tomllib.loads(path.read_text(encoding="utf-8"))
     try:
         local = tomllib.loads(local_of(path).read_text(encoding="utf-8"))
     except FileNotFoundError:
         return base
     return merge(base, local)
+
+
+def with_addon_jobs(jobs: dict, jobs_toml: str | Path) -> dict:
+    """`jobs` plus each enabled addon's jobs file, as `trust._with_addon_jobs` merges them.
+
+    An addon job whose id is taken is a `DreamFileError` unless that addon declares
+    a `job` override for it. A seam that fails is an error too: dropping the addon
+    jobs quietly would show a Background panel that is missing work.
+    """
+    try:
+        found = addon_seam.contributions(addon_seam.root_of(jobs_toml))
+    except addon_seam.AddonSeamError as exc:
+        raise DreamFileError(str(exc)) from exc
+    out = dict(jobs)
+    for file in found.get("jobs_files", []):
+        owner = found["jobs_owner"][file]
+        try:
+            table = tomllib.loads(Path(file).read_text(encoding="utf-8")).get("jobs") or {}
+        except (OSError, tomllib.TOMLDecodeError) as exc:
+            raise DreamFileError(f"can't read {file}: {exc}") from exc
+        for job_id, entry in table.items():
+            if job_id in out and {"kind": "job", "id": job_id, "addon": owner} not in found["overrides"]:
+                raise DreamFileError(f"{file}: job '{job_id}' is already defined; addon '{owner}' "
+                                     f"must declare an override to replace it")
+            out[job_id] = entry
+    return out
+
+
+def tracked_jobs(jobs_toml: str | Path) -> dict:
+    """`[jobs]` of the tracked file and the addons' jobs files: every job that ships, none of this box's own."""
+    path = Path(jobs_toml).expanduser()
+    return with_addon_jobs(tomllib.loads(path.read_text(encoding="utf-8")).get("jobs") or {}, path)
+
+
+def load_jobs_table(jobs_toml: str | Path) -> dict:
+    """`[jobs]` as `trust.load_jobs_table` reads it: jobs.toml, the addons' files, then jobs.local.toml.
+
+    A job only the overlay names is kept when it carries what it runs; one the
+    tracked files dropped is ignored.
+    """
+    path = Path(jobs_toml).expanduser()
+    tracked = tomllib.loads(path.read_text(encoding="utf-8"))
+    tracked["jobs"] = known = with_addon_jobs(tracked.get("jobs") or {}, path)
+    merged = load(path, tracked).get("jobs") or {}
+    return {job_id: spec for job_id, spec in merged.items()
+            if job_id in known or (isinstance(spec, dict) and set(spec) & OWN_JOB_KEYS)}
 
 
 def write(dream_toml: str | Path, table: str, key: str, value: object) -> None:

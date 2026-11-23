@@ -63,7 +63,16 @@ PROBE = """<script>(() => {
       return real ? real(name) : false;
     },
     set: (fn) => { real = fn; } });
-  let chat = null;
+  // Messages is the addon's page, absent here: a bare modal dialog stands in, which is all
+  // the window needs to see (a dialog open, then Escape closing it before the cockpit).
+  let chat = (path) => {
+    const d = document.createElement("dialog");
+    d.id = "chat";
+    d.addEventListener("close", () => d.remove());
+    document.body.append(d);
+    d.showModal();
+    return true;
+  };
   Object.defineProperty(window, "openMessages", { configurable: true,
     get: () => (path) => {
       say("openMessages " + path + " id=" + id);

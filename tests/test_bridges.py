@@ -271,6 +271,20 @@ async def test_a_person_with_no_known_account_gets_a_sentence_and_nothing_is_mad
     assert not [x for x in world.seen if x["path"].endswith("/createRoom")]
 
 
+async def test_a_person_with_a_named_address_gets_that_dm_and_no_search(world):
+    r = await op("c" * 64, op="people.open", servers=DAN_BOXES, matrix="@friend:friend.tail-x.ts.net")
+    assert r["result"] == {"room": "!new:box"}
+    assert world.direct == {"@friend:friend.tail-x.ts.net": ["!new:box"]}
+    assert not [x for x in world.seen if x["path"].endswith("/search")]
+
+
+@pytest.mark.parametrize("matrix", ["friend", "@friend", "@friend:", "@d an:x.y", ["@friend:x.y"], 1])
+async def test_a_named_address_that_is_not_one_is_refused(world, matrix):
+    r = await op("c" * 64, op="people.open", servers=DAN_BOXES, matrix=matrix)
+    assert "not one" in r["error"]
+    assert not [x for x in world.seen if x["path"].endswith(("/createRoom", "/search"))]
+
+
 @pytest.mark.parametrize("servers", [None, [], "friend.tail-x.ts.net", ["../x"], ["a b.c"], [1]])
 async def test_people_open_refuses_anything_but_machine_names(world, servers):
     r = await op("c" * 64, op="people.open", servers=servers)

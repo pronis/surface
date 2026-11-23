@@ -435,7 +435,7 @@ TAILNET_VIEW = {
                "forgejo": "https://forge.test/owner?tab=activity"},
     "others": [{"who": "here", "host": "pc", "online": True, "last_seen": None,
                 "servers": ["pc.tail.test", "phone.tail.test"],
-                "forgejo": "https://forge.test/here?tab=activity"},
+                "forgejo": "https://forge.test/here?tab=activity", "matrix": "@here:pc.tail.test"},
                {"who": "away", "host": "lap", "online": False,
                 "last_seen": "2026-10-15T09:00:00Z", "servers": ["lap.tail.test"],
                 "forgejo": "https://forge.test/explore/users?q=away"}],
@@ -10535,8 +10535,9 @@ def main() -> int:
         cdp.evaluate("document.querySelectorAll('#tailnet-people .tailnet-act')[1].click()")
         tn_asked = until(lambda: cdp.evaluate(tn_people), lambda v: v["why"][0], 10)
         if not tn_asked or tn_asked["why"][0] != PEOPLE_ERROR \
-                or [f.get("servers") for f in people_frames] != [["pc.tail.test", "phone.tail.test"]]:
-            return fail(f"Message did not ask for that person's machines and show why: "
+                or [(f.get("servers"), f.get("matrix")) for f in people_frames] \
+                != [(["pc.tail.test", "phone.tail.test"], "@here:pc.tail.test")]:
+            return fail(f"Message did not ask for that person's machines and address and show why: "
                         f"{tn_asked!r} {people_frames!r}")
         tn_top = ("(() => { const p = document.getElementById('tailnet-people'), r = p.getBoundingClientRect();"
                   " return [[r.left + 8, r.top + 8], [r.right - 8, r.bottom - 8], [r.left + 8, r.bottom - 8]]"

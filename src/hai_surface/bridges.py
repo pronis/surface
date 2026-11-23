@@ -218,12 +218,21 @@ async def direct_room(http, base, token, user_id: str, other: str) -> str:
 SERVER_NAME = re.compile(r"^[a-z0-9-]+(\.[a-z0-9-]+)+$")
 
 
+#: A full Matrix address, as the owner writes one in `people.json`.
+MATRIX_ID = re.compile(r"^@[a-z0-9._=/+-]+:[A-Za-z0-9.-]+(:\d+)?$")
+
+
 async def open_person(servers: object, http: httpx.AsyncClient, base: str, token: str,
-                      user_id: str) -> dict:
+                      user_id: str, matrix: object = None) -> dict:
     """The owner's DM with the person whose tailnet machines are `servers` (their
     MagicDNS names, which a HAI box takes as its Matrix server name). Their account is
     the one already in `m.direct`, else the one the server's user directory knows on
-    those servers; a tailnet login names no Matrix account, so nothing is guessed."""
+    those servers; a tailnet login names no Matrix account, so nothing is guessed.
+    `matrix`, the address the owner named for them in `people.json`, skips the search."""
+    if matrix is not None:
+        if not isinstance(matrix, str) or not MATRIX_ID.match(matrix):
+            raise BridgeError("The Matrix address named for them is not one, like @name:server.")
+        return {"room": await direct_room(http, base, token, user_id, matrix)}
     if not isinstance(servers, list) or not 0 < len(servers) <= 20 or not all(
             isinstance(s, str) and SERVER_NAME.match(s) for s in servers):
         raise BridgeError("No machine of theirs was named.")
@@ -243,7 +252,8 @@ async def open_person(servers: object, http: httpx.AsyncClient, base: str, token
             f"Several Matrix accounts are known on their machines ({', '.join(users)}): "
             f"open the right one in Messages." if users else
             f"No Matrix account of theirs is known here yet. Start a chat with them once in "
-            f"Messages with their full address, @name:{first}; this button then opens it.")
+            f"Messages with their full address, @name:{first}, or name it in people.json; "
+            f"this button then opens it.")
     return {"room": await direct_room(http, base, token, user_id, users[0])}
 
 

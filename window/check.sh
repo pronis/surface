@@ -41,9 +41,8 @@ fi
 # GLX off: Xvfb segfaults in this box's EGL stack while initialising it, and
 # nothing here needs it — the page renders in software.
 sub window xvfb-run -a -n 110 -s "-screen 0 1280x900x24 -extension GLX" python3 selftest.py
-# Messages (Cinny) keeps its storage across a window restart (cinnycheck.py).
-sub cinny xvfb-run -a -n 130 -s "-screen 0 1280x900x24 -extension GLX" \
-  dbus-run-session -- env CINNYCHECK_BUS=private ../.venv/bin/python cinnycheck.py
+# Messages (Cinny) storage across a window restart is the messages addon's check, hand-run from
+# hai-texting (integration/cinnycheck.py): core's gate does not depend on an addon.
 # The cockpit page staying loaded, and seeing itself hidden, while the window is
 # closed to the orb (keepcheck.py).
 sub keep env XVFB_FROM=150 ./keepcheck.sh
@@ -58,7 +57,7 @@ sub kwintile ./kwintilecheck.sh
 sub term env XVFB_FROM=190 ./termcheck.sh
 wait
 failed=""
-for name in music window cinny keep options kwinfocus kwintile term; do
+for name in music window keep options kwinfocus kwintile term; do
   [ -f "$out/$name.log" ] || continue
   cat "$out/$name.log"
   [ "$(cat "$out/$name.rc" 2>/dev/null)" = 0 ] || failed="$failed $name"

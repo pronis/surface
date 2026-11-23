@@ -52,7 +52,7 @@ import { renderStrip, loadDoctor } from "./health.js";
 import { renderSetup } from "./setup.js";
 import { renderHistory, askHistory, transcriptList, transcriptSaved, transcriptDeleted, transcriptRead } from "./history.js";
 import { memoryOpened, libraryIndexRead, libraryFile, librarySaved, libraryAsked, noteRead } from "./library.js";
-import { renderTailnet } from "./tailnet.js";
+import { renderTailnet, initTailnet } from "./tailnet.js";
 import { initSharing, remoteStatus, sharingState } from "./sharing.js";
 import { askClearance, clearanceState, initClearance } from "./clearance.js";
 import { renderApprovals, approvalRequested, approvalResolved, heldAnswered, approvalFailed } from "./approvals.js";
@@ -528,6 +528,7 @@ initCoder(sendQuiet);
 initJobs(sendQuiet);
 initInbox(sendQuiet);
 initChat();
+initTailnet();
 // Messages opened: the gateway lets the unread dot go (matrix_notify.py).
 $("chat-toggle")?.addEventListener("click", () => sendQuiet({ type: "matrix.opened" }));
 initGate(sendQuiet);

@@ -427,10 +427,18 @@ sharing_frames: list[dict] = []
 #: hai-context restarts.
 shared_failures = [0]
 TAILNET = {"on": False}
+#: Every people.open frame the fake /matrix socket heard, and its one answer.
+people_frames: list[dict] = []
+PEOPLE_ERROR = "No Matrix account of theirs is known here yet."
 TAILNET_VIEW = {
     "server": {"name": "hai", "known": True, "online": True, "last_seen": None,
                "forgejo": "https://forge.test/owner?tab=activity"},
-    "others": [{"who": "here", "host": "pc", "online": True, "last_seen": None}],
+    "others": [{"who": "here", "host": "pc", "online": True, "last_seen": None,
+                "servers": ["pc.tail.test", "phone.tail.test"],
+                "forgejo": "https://forge.test/here?tab=activity"},
+               {"who": "away", "host": "lap", "online": False,
+                "last_seen": "2026-10-15T09:00:00Z", "servers": ["lap.tail.test"],
+                "forgejo": "https://forge.test/explore/users?q=away"}],
     "commits": [{"who": "Newest", "repo": "hai-os", "at": "2026-10-15T09:00:00+00:00",
                  "sha": "b" * 40, "subject": "newer",
                  "forgejo": "https://forge.test/newest?tab=activity"},
@@ -2181,6 +2189,10 @@ class Handler(BaseHTTPRequestHandler):
         if frame.get("op") == "bridges.list":
             send_frame(self.connection, json.dumps(
                 {"id": frame["id"], "result": BRIDGE_ROWS}).encode(), mask=False)
+        elif frame.get("op") == "people.open":
+            people_frames.append(frame)
+            send_frame(self.connection, json.dumps(
+                {"id": frame["id"], "error": PEOPLE_ERROR}).encode(), mask=False)
         else:
             send_frame(self.connection, json.dumps(
                 {"type": "matrix.off", "reason": MATRIX_OFF_REASON}).encode(), mask=False)
@@ -10470,8 +10482,9 @@ def main() -> int:
         if not bogus or bogus.get("mode") != "research" or bogus.get("stored") != "research":
             return fail(f"?mode=bogus should fall back to stored research, not cockpit: {bogus}")
 
-        # The tailnet dots link to each person's Forgejo activity: the server dot
-        # to the owner's, the other to the newest other committer's.
+        # The green dot links to the owner's Forgejo activity; the blue one opens a
+        # list of each other person once, on hover, kept open by a click, and a
+        # person's row opens their Forgejo activity and Message.
         TAILNET["on"] = True
         cdp.call("Page.navigate",
                  url=f"http://127.0.0.1:{PORT}/index.html?gw=ws://127.0.0.1:{PORT}/ws"
@@ -10482,8 +10495,56 @@ def main() -> int:
             " [a.id, a.getAttribute('href'), a.target]) : null; })()"), bool, 5)
         TAILNET["on"] = False
         if dots != [["tailnet-server", "https://forge.test/owner?tab=activity", "_blank"],
-                    ["tailnet-others", "https://forge.test/newest?tab=activity", "_blank"]]:
-            return fail(f"the tailnet dots do not link to Forgejo activity: {dots!r}")
+                    ["tailnet-others", "#", ""]]:
+            return fail(f"the green dot does not link to Forgejo, or the blue one is a link: {dots!r}")
+        tn_people = ("(() => { const p = document.getElementById('tailnet-people');"
+                  " return {hidden: p.hidden, rows: [...p.querySelectorAll('.tailnet-row')]"
+                  ".map((r) => r.textContent), menus: [...p.querySelectorAll('.tailnet-menu')]"
+                  ".map((m) => m.hidden ? null : [...m.querySelectorAll('.tailnet-act')]"
+                  ".map((a) => [a.textContent, a.getAttribute('href')])),"
+                  " why: [...p.querySelectorAll('.tailnet-why')].map((w) => w.hidden ? '' : w.textContent)}; })()")
+        tn_hover = ("(() => { const el = document.getElementById(%r);"
+                 " el.dispatchEvent(new MouseEvent(%r)); })()")
+        cdp.evaluate(tn_hover % ("tailnet-others", "mouseenter"))
+        tn_listed = until(lambda: cdp.evaluate(tn_people), lambda v: not v["hidden"], 5)
+        if not tn_listed or tn_listed["hidden"] or len(tn_listed["rows"]) != 2 \
+                or tn_listed["rows"][0] != "herepc · online" \
+                or not tn_listed["rows"][1].startswith("awaylap · last seen"):
+            return fail(f"hovering the blue dot did not list each person once: {tn_listed!r}")
+        cdp.evaluate(tn_hover % ("tailnet-others", "mouseleave"))
+        tn_left = until(lambda: cdp.evaluate(tn_people), lambda v: v["hidden"], 5)
+        if not tn_left or not tn_left["hidden"]:
+            return fail(f"the list stayed after the pointer left an unpinned dot: {tn_left!r}")
+        cdp.evaluate("document.getElementById('tailnet-others').click()")
+        cdp.evaluate(tn_hover % ("tailnet-others", "mouseleave"))
+        time.sleep(0.5)
+        tn_kept = cdp.evaluate(tn_people)
+        if tn_kept["hidden"]:
+            return fail("a click on the blue dot did not keep its list open")
+        cdp.evaluate("document.querySelectorAll('#tailnet-people .tailnet-row')[0].click()")
+        tn_menu = until(lambda: cdp.evaluate(tn_people), lambda v: v["menus"][0], 5)
+        if not tn_menu or tn_menu["menus"] != [[["Forgejo activity", "https://forge.test/here?tab=activity"],
+                                          ["Message", None]], None]:
+            return fail(f"a person's row did not open their menu alone: {tn_menu!r}")
+        people_frames.clear()
+        cdp.evaluate("document.querySelectorAll('#tailnet-people .tailnet-act')[1].click()")
+        tn_asked = until(lambda: cdp.evaluate(tn_people), lambda v: v["why"][0], 10)
+        if not tn_asked or tn_asked["why"][0] != PEOPLE_ERROR \
+                or [f.get("servers") for f in people_frames] != [["pc.tail.test", "phone.tail.test"]]:
+            return fail(f"Message did not ask for that person's machines and show why: "
+                        f"{tn_asked!r} {people_frames!r}")
+        tn_top = ("(() => { const p = document.getElementById('tailnet-people'), r = p.getBoundingClientRect();"
+                  " return [[r.left + 8, r.top + 8], [r.right - 8, r.bottom - 8], [r.left + 8, r.bottom - 8]]"
+                  ".every(([x, y]) => p.contains(document.elementFromPoint(x, y))); })()")
+        if not (cdp.evaluate(tn_top) and (time.sleep(0.3) or cdp.evaluate(tn_top))):
+            return fail("something covers the blue dot's list")
+        tn_png = "/tmp/cockpit-tailnet.png"
+        with open(tn_png, "wb") as f:
+            f.write(base64.b64decode(cdp.call("Page.captureScreenshot", format="png")["data"]))
+        cdp.evaluate("document.body.click()")
+        tn_shut = until(lambda: cdp.evaluate(tn_people), lambda v: v["hidden"], 5)
+        if not tn_shut or not tn_shut["hidden"]:
+            return fail(f"a click elsewhere did not close the pinned list: {tn_shut!r}")
 
         # The second open of the cockpit paints the layout the gateway last
         # confirmed straight from the browser's copy, before the gateway has

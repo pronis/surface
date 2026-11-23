@@ -53,6 +53,7 @@ def world(fake, tmp_path, monkeypatch):  # noqa: F811 - the imported fixture
     bridges._JOBS.clear(), bridges._FAILED.clear(), bridges._FRESH.clear()
     fake.rooms = {}  # room -> joined members
     fake.direct = {}
+    fake.directory = []
     fake.sent = []
     fake.answer = lambda m, p, b: answer(fake, m, p, b)
     fake.argv = lambda: [json.loads(x) for x in calls.read_text().splitlines()]
@@ -69,6 +70,9 @@ def answer(f, method, path, body):
             f.direct = json.loads(body)
             return 200, {}
         return (200, f.direct) if f.direct else (404, {"errcode": "M_NOT_FOUND"})
+    if path.endswith("/user_directory/search"):
+        term = json.loads(body)["search_term"]
+        return 200, {"results": [{"user_id": u} for u in f.directory if term in u]}
     if path.endswith("/createRoom"):
         f.rooms["!new:box"] = {"@owner:box", BOT}
         return 200, {"room_id": "!new:box"}
@@ -237,6 +241,40 @@ async def test_open_reinvites_into_a_dm_the_bot_never_joined_rather_than_make_an
     assert r["result"] == {"room": "!stale:box"}
     assert not [x for x in world.seen if x["path"].endswith("/createRoom")]
     assert world.direct == {BOT: ["!stale:box"]}
+
+
+DAN_BOXES = ["friend.tail-x.ts.net", "lap.tail-x.ts.net"]
+
+
+async def test_a_person_with_a_dm_gets_it_back_and_no_new_room(world):
+    world.rooms["!friend:box"] = {"@owner:box", "@friend:lap.tail-x.ts.net"}
+    world.direct = {"@friend:lap.tail-x.ts.net": ["!friend:box"], BOT: ["!bot:box"]}
+    r = await op("c" * 64, op="people.open", servers=DAN_BOXES)
+    assert r["result"] == {"room": "!friend:box"}
+    assert not [x for x in world.seen if x["path"].endswith(("/createRoom", "/search"))]
+
+
+async def test_a_person_known_only_to_the_directory_gets_a_dm_made_and_recorded(world):
+    world.directory = ["@friend:friend.tail-x.ts.net", "@friend:friend.tail-x.ts.net.evil.org",
+                       "@eve:far.tail-z.ts.net"]
+    r = await op("c" * 64, op="people.open", servers=DAN_BOXES)
+    assert r["result"] == {"room": "!new:box"}
+    assert world.direct == {"@friend:friend.tail-x.ts.net": ["!new:box"]}
+    created = [json.loads(x["body"]) for x in world.seen if x["path"].endswith("/createRoom")]
+    assert created == [{"is_direct": True, "invite": ["@friend:friend.tail-x.ts.net"],
+                        "preset": "trusted_private_chat"}]
+
+
+async def test_a_person_with_no_known_account_gets_a_sentence_and_nothing_is_made(world):
+    r = await op("c" * 64, op="people.open", servers=DAN_BOXES)
+    assert "@name:friend.tail-x.ts.net" in r["error"]
+    assert not [x for x in world.seen if x["path"].endswith("/createRoom")]
+
+
+@pytest.mark.parametrize("servers", [None, [], "friend.tail-x.ts.net", ["../x"], ["a b.c"], [1]])
+async def test_people_open_refuses_anything_but_machine_names(world, servers):
+    r = await op("c" * 64, op="people.open", servers=servers)
+    assert r["error"] == "No machine of theirs was named." and [x for x in world.seen if "whoami" not in x["path"]] == []
 
 
 async def test_a_network_that_cannot_cap_logins_gets_no_sign_in_again(world, tmp_path):

@@ -539,7 +539,7 @@ def test_a_link_reaches_only_tracked_docs_under_the_root(box, asked):
 
 
 #: Reference pages read whole by agents and people alike: listed on their own, with no hub.
-REFERENCE = {"readme", "system", "rules", "where", "decisions"}
+REFERENCE = {"readme", "system", "rules", "where", "decisions", "collaborating"}
 DOCS_DIR = Path(__file__).parents[2] / "docs"
 
 

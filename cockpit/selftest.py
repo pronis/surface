@@ -542,11 +542,11 @@ CLAUDE_VIEW = {
 }
 LIBRARY_INDEX = {"tabs": [
     {"id": "how-to", "title": "How-to", "groups": [
-        {"title": "Step by step", "entries": [
+        {"title": "Keep it running", "entries": [
             {"id": "backup", "title": "Back up and restore", "blurb": "What to save",
              "editable": True},
         ]},
-        {"title": "User guides", "entries": [
+        {"title": "Build on it", "entries": [
             {"id": "blueprint", "title": "HAI OS — Blueprint", "blurb": "The whole system",
              "editable": True, "kind": "html"},
         ]},

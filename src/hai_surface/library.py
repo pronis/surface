@@ -95,8 +95,11 @@ _AGENT = "Coding agents run on"
 _SELF = "This box runs on"
 _DOCS = "How it is put together"
 _HUBS = "By subject"
-_GUIDES = "Step by step"
-_PAGES = "User guides"
+_START = "Start here"
+_CONNECT = "Connect your accounts"
+_KEEP = "Keep it running"
+_SHARE = "Share it"
+_BUILD = "Build on it"
 _PROSPECTING = "Prospecting reads"
 
 MANIFEST: tuple[Entry, ...] = (
@@ -231,44 +234,52 @@ MANIFEST: tuple[Entry, ...] = (
                   "managed"), hub="the-box"),
     Entry("notifications", "Notifications", "Which one stays on screen, and what a click opens",
           "docs/notifications.md", DOCUMENTATION, _DOCS, panels=("activity",), hub="messaging"),
-    Entry("first-box", "Your first box", "The tutorial: from a fresh account to a working box",
-          "docs/tutorials/first-box.md", HOW_TO, _GUIDES),
-    Entry("broken", "Find out what is broken", "Status, the doctor, and the failures worth knowing",
-          "docs/how-to/find-out-what-is-broken.md", HOW_TO, _GUIDES,
-          panels=("system",)),
-    Entry("panel-text", "Give a panel text from the local model",
-          "Declare its stages, run them, keep their notes",
-          "docs/how-to/give-a-panel-text-from-the-local-model.md", HOW_TO, _GUIDES),
-    Entry("backup", "Back up and restore", "What to save, how to prove it restores, how to delete",
-          "docs/how-to/back-up-and-restore.md", HOW_TO, _GUIDES),
-    Entry("coding-agent", "Work on it with a coding agent", "What an agent loads, where it writes",
-          "docs/how-to/work-on-hai-os-with-a-coding-agent.md", HOW_TO, _GUIDES),
-    Entry("tailscale", "Share it over Tailscale", "The repos on a private git server",
-          "docs/how-to/share-hai-os-over-tailscale.md", HOW_TO, _GUIDES),
-    Entry("pool-laptops", "Pool several laptops into one model",
-          "When it pays, keeping the worker private, the two drop-ins",
-          "docs/how-to/pool-laptops.md", HOW_TO, _GUIDES),
-    Entry("clear-model", "Clear a new model for coding",
-          "What clearance is, benching a model, the capabilities.json line",
-          "docs/how-to/clear-a-new-model.md", HOW_TO, _GUIDES),
-    Entry("connect-apps", "Connect your messaging apps",
-          "What a bridge risks, connecting one, and enabling them by setup",
-          "docs/how-to/how-to-connect-your-messaging-apps.md", HOW_TO, _GUIDES,
-          panels=("messages",)),
-    Entry("connect-google", "Connect your Google account",
-          "The owner's Google app or your own, signing in, the 7-day limit",
-          "docs/how-to/connect-google.md", HOW_TO, _GUIDES),
+    # Last: how people work on HAI OS together, read once the parts above are known.
+    Entry("collaborating", "COLLABORATING.md", "The current state for anyone building on it or running their own box",
+          "COLLABORATING.md", DOCUMENTATION, _DOCS),
+    # The How-to tab in the order a newcomer needs them: what it is and a running box, then
+    # their accounts, keeping it alive, sharing it, and last building on it.
     Entry("handbook", "HAI OS — Documentation",
           "What HAI OS is and why: the introduction, rendered",
-          "docs/HAI-OS.html", HOW_TO, _PAGES, kind="html"),
-    Entry("blueprint", "HAI OS — Blueprint", "The whole system on one page",
-          "docs/hai-os-blueprint.html", HOW_TO, _PAGES, kind="html"),
+          "docs/HAI-OS.html", HOW_TO, _START, kind="html"),
+    Entry("first-box", "Your first box", "The tutorial: from a fresh account to a working box",
+          "docs/tutorials/first-box.md", HOW_TO, _START),
+    Entry("vm", "Run it in a virtual machine",
+          "A Linux guest on any host, Mac included, with the cockpit in the host's browser",
+          "docs/how-to/run-hai-os-in-a-vm.md", HOW_TO, _START),
+    Entry("connect-google", "Connect your Google account",
+          "The owner's Google app or your own, signing in, the 7-day limit",
+          "docs/how-to/connect-google.md", HOW_TO, _CONNECT),
+    Entry("connect-apps", "Connect your messaging apps",
+          "What a bridge risks, connecting one, and enabling them by setup",
+          "docs/how-to/how-to-connect-your-messaging-apps.md", HOW_TO, _CONNECT,
+          panels=("messages",)),
+    Entry("broken", "Find out what is broken", "Status, the doctor, and the failures worth knowing",
+          "docs/how-to/find-out-what-is-broken.md", HOW_TO, _KEEP,
+          panels=("system",)),
+    Entry("backup", "Back up and restore", "What to save, how to prove it restores, how to delete",
+          "docs/how-to/back-up-and-restore.md", HOW_TO, _KEEP),
     Entry("borrowed-ai", "Borrowed AI, explained",
           "Lending the model to friends and NGO staff, for readers who are not technical",
-          "docs/borrowed-ai.html", HOW_TO, _PAGES, kind="html"),
+          "docs/borrowed-ai.html", HOW_TO, _SHARE, kind="html"),
     Entry("guest-guide", "Borrowed AI setup guide",
           "The page a guest follows: Tailscale, the app, the first chat, in English and French",
-          "docs/guest-guide.html", HOW_TO, _PAGES, kind="html"),
+          "docs/guest-guide.html", HOW_TO, _SHARE, kind="html"),
+    Entry("tailscale", "Share it over Tailscale", "The repos on a private git server",
+          "docs/how-to/share-hai-os-over-tailscale.md", HOW_TO, _SHARE),
+    Entry("pool-laptops", "Pool several laptops into one model",
+          "When it pays, keeping the worker private, the two drop-ins",
+          "docs/how-to/pool-laptops.md", HOW_TO, _SHARE),
+    Entry("blueprint", "HAI OS — Blueprint", "The whole system on one page",
+          "docs/hai-os-blueprint.html", HOW_TO, _BUILD, kind="html"),
+    Entry("coding-agent", "Work on it with a coding agent", "What an agent loads, where it writes",
+          "docs/how-to/work-on-hai-os-with-a-coding-agent.md", HOW_TO, _BUILD),
+    Entry("panel-text", "Give a panel text from the local model",
+          "Declare its stages, run them, keep their notes",
+          "docs/how-to/give-a-panel-text-from-the-local-model.md", HOW_TO, _BUILD),
+    Entry("clear-model", "Clear a new model for coding",
+          "What clearance is, benching a model, the capabilities.json line",
+          "docs/how-to/clear-a-new-model.md", HOW_TO, _BUILD),
 )
 
 BY_ID = {entry.id: entry for entry in MANIFEST}

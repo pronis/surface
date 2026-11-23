@@ -16,8 +16,9 @@ from .setup import SetupError, _json, command
 ADDONS_COMMAND = "../machine/addons/addons.py"
 #: Same shape as an addon id in the manifest schema, bounded; one starting `-` would be read as a flag.
 ADDON_ID = re.compile(r"[a-z][a-z-]{0,40}")
-#: How many ids each action takes. A fixed table: the action comes off the socket too.
-ACTIONS = {"enable": 1, "disable": 1, "switch": 2}
+#: How many ids each action takes (fewest, most). A fixed table: the action comes off the socket too.
+#: `dismiss` marks addons as looked at without changing what runs (the setup card's "Keep as is").
+ACTIONS = {"enable": (1, 1), "disable": (1, 1), "switch": (2, 2), "dismiss": (1, 16)}
 #: Enable may clone a repo over the network; the read is as quick as the setup check.
 CHANGE_TIMEOUT_S = 120.0
 
@@ -32,16 +33,18 @@ async def read(argv: list[str] | None = None) -> dict:
 
 
 async def change(action: object, ids: object, argv: list[str] | None = None) -> dict:
-    """Enable, disable or switch addons, and answer with the rows again.
+    """Enable, disable, switch or dismiss addons, and answer with the rows again.
 
     A refusal (an unknown id, a missing requirement, a failed clone) still answers with the
     rows, carrying `error`: the tab keeps showing every addon with the reason beside it. A
-    success carries `changed`, which tells the page to run the apply terminal."""
+    success carries `changed`, which tells the page to run the apply terminal; a dismiss changes
+    nothing that runs, so it carries `dismissed` instead and starts no terminal."""
     if action not in ACTIONS:
         raise SetupError(f"addons.change needs one of {', '.join(ACTIONS)}")
-    if (not isinstance(ids, list) or len(ids) != ACTIONS[action]
+    low, high = ACTIONS[action]
+    if (not isinstance(ids, list) or not low <= len(ids) <= high
             or not all(isinstance(i, str) and ADDON_ID.fullmatch(i) for i in ids)):
-        raise SetupError(f"addons.change {action} needs {ACTIONS[action]} addon id(s)")
+        raise SetupError(f"addons.change {action} needs {low if low == high else f'{low} to {high}'} addon id(s)")
     base = argv or _base()
     try:
         # Argv elements, never a shell: the ids were matched above.
@@ -51,5 +54,6 @@ async def change(action: object, ids: object, argv: list[str] | None = None) -> 
         state["error"] = str(exc)
         return state
     state = await read(argv)
-    state["changed"] = {"action": action, "ids": list(ids)}
+    state["dismissed" if action == "dismiss" else "changed"] = (
+        list(ids) if action == "dismiss" else {"action": action, "ids": list(ids)})
     return state

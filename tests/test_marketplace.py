@@ -59,6 +59,7 @@ def test_read_is_the_cli_s_rows(fake):
 @pytest.mark.parametrize("action, ids", [
     ("enable", ["--help"]), ("enable", ["Prospects"]), ("enable", ["a b"]), ("enable", ["x" * 42]),
     ("enable", []), ("enable", ["a", "b"]), ("switch", ["a"]), ("disable", "a"), ("disable", [3]),
+    ("dismiss", []), ("dismiss", ["a"] * 17), ("dismiss", ["--help"]), ("dismiss", "a"),
     ("contributions", []), ("apply", []), ("clone", []), ("enable; rm", ["a"]), (None, ["a"]),
 ])
 def test_a_bad_action_or_id_is_refused_before_any_subprocess(fake, action, ids):
@@ -74,6 +75,13 @@ def test_a_change_passes_the_ids_as_argv_and_answers_with_the_rows(fake, action,
     assert fake()[0] == [action, *ids]
     assert state["addons"] == ROWS["addons"] and state["changed"] == {"action": action, "ids": ids}
     assert "error" not in state
+
+
+def test_a_dismiss_passes_every_id_and_changes_nothing_that_runs(fake):
+    state = asyncio.run(marketplace.change("dismiss", ["prospects", "research"]))
+    assert fake()[0] == ["dismiss", "prospects", "research"]
+    assert state["addons"] == ROWS["addons"] and state["dismissed"] == ["prospects", "research"]
+    assert "changed" not in state and "error" not in state, "a dismiss must not start the apply terminal"
 
 
 def test_a_refusal_comes_back_beside_the_rows(fake):

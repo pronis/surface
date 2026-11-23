@@ -234,6 +234,44 @@ export function renderSetup() {
     market.title = "Open the Marketplace: addons and companion apps";
     el.setup.append(save, market);
   }
+  // New addons: the catalogue addons this box never addressed, each with its switch (the
+  // enabled state pre-set). A flip sends the Marketplace's own addons.change, which marks it
+  // addressed; "Keep as is" marks the rest addressed without changing anything.
+  const newAddons = short.find((s) => s.id === "addons" && s.options?.length);
+  if (newAddons) {
+    const box = node("div", "setup-options setup-addons");
+    box.append(node("p", "setup-note", "New addons — switch any on or off:"));
+    const lock = () => { for (const b of box.querySelectorAll("input, button")) b.disabled = true; };
+    for (const option of newAddons.options) {
+      const row = node("label", "setup-addon");
+      row.dataset.addon = option.id;
+      const tick = document.createElement("input");
+      tick.type = "checkbox";
+      tick.role = "switch";
+      tick.checked = option.enabled;
+      tick.onchange = () => {
+        if (sendQuiet({ type: "addons.change", action: tick.checked ? "enable" : "disable", ids: [option.id] })) {
+          lock();
+          model.setupNote = tick.checked ? (option.installed ? "turning on…" : "downloading and turning on…") : "turning off…";
+          noteLine.textContent = model.setupNote;
+        } else tick.checked = !tick.checked;
+      };
+      row.append(tick, node("b", null, option.name), node("i", null, option.description || ""));
+      box.append(row);
+    }
+    const keep = node("button", "setup-save", "Keep as is");
+    keep.type = "button";
+    keep.title = "Leaves every listed addon as it is now and stops listing it here";
+    keep.onclick = () => {
+      if (sendQuiet({ type: "addons.change", action: "dismiss", ids: newAddons.options.map((o) => o.id) })) {
+        lock();
+        model.setupNote = "saving…";
+        noteLine.textContent = model.setupNote;
+      }
+    };
+    box.append(keep);
+    el.setup.append(box);
+  }
   // A Tiiny (or any box) on the USB link: its key is the one thing that cannot be found.
   // The key goes to the gateway as typed and is never kept on the page.
   if (state.box_error) model.setupNote = `not saved: ${state.box_error}`;

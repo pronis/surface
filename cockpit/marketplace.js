@@ -24,7 +24,13 @@ function row(addon, failure) {
   const li = node("div", "market-row");
   li.dataset.addon = addon.id;
   const head = node("div", "market-head");
-  head.append(node("b", "market-name", addon.name), node("span", "chip" + (addon.tier === "supported" ? " ok" : ""), addon.tier || "unknown"));
+  head.append(node("b", "market-name", addon.name));
+  if (addon.new) {
+    const mark = node("span", "chip warn market-new", "new");
+    mark.title = "You have not looked at this addon yet: switching it, or Keep as is on the setup card, clears this";
+    head.append(mark);
+  }
+  head.append(node("span", "chip" + (addon.tier === "supported" ? " ok" : ""), addon.tier || "unknown"));
   // Disabling is not destructive: it never deletes the checkout, so a single press is enough.
   const toggle = node("button", "chip market-toggle", addon.enabled ? "On" : "Off");
   toggle.type = "button";
@@ -80,6 +86,12 @@ export function renderApps() {
 /** An `addons.read` frame: the rows, or the rows after a change. */
 export function marketplaceRead(value) {
   rows = value;
+  // The setup card lists the same addons: a switch or dismiss from either place re-grades it
+  // (and a refusal is said there), the way the companions answer re-reads the check.
+  if (value.changed || value.dismissed || value.error) {
+    if (value.error) model.setupNote = value.error;
+    sendQuiet({ type: "setup" });
+  }
   if (value.changed) {
     note = "applying in a terminal tab";
     window.startTerminal?.("addons");

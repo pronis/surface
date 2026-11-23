@@ -305,6 +305,31 @@ posted: list[str] = []
 # answers with — the engine's GET /v1/policy shape (gate.js), mutated by a bar
 # write so the page can only move its lit position on the answer.
 policy_frames: list[dict] = []
+# Every {type:"addons.change"} the page sends: a switch on the setup card's new-addons step, or its dismiss.
+addons_change_frames: list[dict] = []
+#: addons.py's row shape (machine/addons/addons.py rows()): two the box never addressed, one it did.
+ADDON_ROWS = [
+    {"id": "alpha", "name": "Alpha notes", "description": "Keeps short notes next to your day.",
+     "default": False, "enabled": False, "new": True, "installed": True, "slots": ["knowledge"],
+     "tier": "supported", "error": None},
+    {"id": "beta", "name": "Beta radar", "description": "Watches a feed for you.",
+     "default": True, "enabled": True, "new": True, "installed": True, "slots": ["background"],
+     "tier": "community", "error": None},
+    {"id": "gamma", "name": "Gamma desk", "description": None,
+     "default": False, "enabled": False, "new": False, "installed": True, "slots": ["surface"],
+     "tier": "supported", "error": None},
+]
+
+#: Mirrors setup_state._new_addons: only the rows this box never addressed. Added to the card
+#: inside its own check, not in SETUP_VIEW: the card sits absolute under the header, and with this
+#: step open from the start it grew past the viewport and scrolled the header away from every
+#: earlier header check.
+ADDONS_STEP = {"id": "addons", "label": "new addons", "ok": False, "missing": ["Alpha notes", "Beta radar"],
+               "detail": "2 not looked at yet: switch any on or off, or keep them as they are",
+               "blocking": False, "fix": None,
+               "options": [{k: r[k] for k in ("id", "name", "description", "enabled", "installed")}
+                           for r in ADDON_ROWS if r["new"]]}
+
 # Every {type:"setup.apply"} the page sends: the keys the owner ticked.
 setup_apply_frames: list[dict] = []
 # Every {type:"setup.messages"} the page sends: the owner's Messages answer.
@@ -1739,6 +1764,20 @@ class Handler(BaseHTTPRequestHandler):
                 setup_messages_frames.append(message)
                 reply = {"type": "CUSTOM", "name": "setup.read",
                          "value": {**SETUP_VIEW, "chosen": message.get("choice")}}
+                send_frame(self.connection, json.dumps(reply).encode(), mask=False)
+                continue
+            if message.get("type") == "addons":
+                reply = {"type": "CUSTOM", "name": "addons.read", "value": {"addons": ADDON_ROWS}}
+                send_frame(self.connection, json.dumps(reply).encode(), mask=False)
+                continue
+            if message.get("type") == "addons.change":
+                addons_change_frames.append(message)
+                # A dismiss succeeds; a switch is refused, so the card's refusal line is exercised
+                # without the apply terminal a real success starts.
+                value = ({"addons": ADDON_ROWS, "dismissed": message.get("ids")}
+                         if message.get("action") == "dismiss"
+                         else {"addons": ADDON_ROWS, "error": "alpha: no hai-addon.toml in /box/hai-alpha"})
+                reply = {"type": "CUSTOM", "name": "addons.read", "value": value}
                 send_frame(self.connection, json.dumps(reply).encode(), mask=False)
                 continue
             if message.get("type") == "setup.companions":
@@ -7283,6 +7322,45 @@ def main() -> int:
                         ".some(i => i.checked)"):
             return fail("a key that was added is still drawn ticked")
         print("ok setup     a ticked engine key sent alone, and the card said so", flush=True)
+        # New addons: the step lists only the unaddressed ones with their switch pre-set, a flip sends
+        # the Marketplace's own change, a refusal is said on the card, and "Keep as is" dismisses both.
+        SETUP_VIEW["steps"].insert(-1, ADDONS_STEP)
+        cdp.evaluate("document.querySelector('#setup .setup-again').click()")
+        until(lambda: cdp.evaluate("document.querySelectorAll('#setup .setup-addon').length"), bool, 5)
+        rows = cdp.evaluate("[...document.querySelectorAll('#setup .setup-addon')].map(r => "
+                            "[r.dataset.addon, r.querySelector('b').textContent, r.querySelector('input').checked,"
+                            " r.querySelector('i').textContent])")
+        if rows != [["alpha", "Alpha notes", False, "Keeps short notes next to your day."],
+                    ["beta", "Beta radar", True, "Watches a feed for you."]]:
+            return fail(f"the new-addons step is not listed with its switches: {rows}")
+        shot.with_name("cockpit-setup-addons.png").write_bytes(
+            base64.b64decode(cdp.call("Page.captureScreenshot", format="png")["data"]))
+        cdp.evaluate("document.querySelector('#setup .setup-addon[data-addon=alpha] input').click()")
+        said = until(lambda: cdp.evaluate(
+            "[...document.querySelectorAll('#setup .setup-note')].map(p => p.textContent)"),
+            lambda v: isinstance(v, list) and any("no hai-addon.toml" in t for t in v), 5)
+        if addons_change_frames != [{"type": "addons.change", "action": "enable", "ids": ["alpha"]}] or not said:
+            return fail(f"a switch on the new-addons step went wrong: {addons_change_frames} {said}")
+        del addons_change_frames[:]
+        until(lambda: cdp.evaluate("document.querySelector('#setup .setup-addon input').disabled"),
+              lambda v: v is False, 5)
+        cdp.evaluate("document.querySelector('#setup .setup-addons .setup-save').click()")
+        asked = until(lambda: list(addons_change_frames), bool, 5)
+        if asked != [{"type": "addons.change", "action": "dismiss", "ids": ["alpha", "beta"]}]:
+            return fail(f"Keep as is did not dismiss every listed addon: {asked}")
+        print("ok setup     new addons listed with their switches, a switch and Keep as is sent", flush=True)
+        # The Marketplace's Addons tab marks the unaddressed rows and only those.
+        cdp.evaluate("window.haiPanels.open('marketplace')")
+        marks = until(lambda: cdp.evaluate(
+            "[...document.querySelectorAll('#market-addons .market-row')].map(r => "
+            "[r.dataset.addon, !!r.querySelector('.market-new')])"),
+            lambda v: isinstance(v, list) and len(v) == 3, 5)
+        if marks != [["alpha", True], ["beta", True], ["gamma", False]]:
+            return fail(f"the Marketplace did not mark the new addons: {marks}")
+        shot.with_name("cockpit-market-new.png").write_bytes(
+            base64.b64decode(cdp.call("Page.captureScreenshot", format="png")["data"]))
+        cdp.evaluate("window.haiPanels.close('marketplace')")
+        print("ok market    the unaddressed addons wear a new mark, the addressed one none", flush=True)
         # Messages (D.76): one button per answer, and a press sends exactly that
         # answer. Off, not own: own starts the installer's terminal tab.
         picks = cdp.evaluate(

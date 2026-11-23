@@ -578,8 +578,8 @@ body:has(.panel.max) .notify-stack { z-index: 21; }
 .setup .setup-add { border-color: rgba(var(--amber), .5); color: var(--warn); }
 .setup button:disabled { opacity: .45; cursor: default; }
 .setup-options { display: flex; flex-direction: column; gap: 2px; max-height: 220px; overflow-y: auto; }
-.setup-option { display: flex; align-items: baseline; gap: 6px; font-size: var(--fs-2); cursor: pointer; }
-.setup-option i { color: var(--dim); font-style: normal; }
+.setup-option, .setup-addon { display: flex; align-items: baseline; gap: 6px; font-size: var(--fs-2); cursor: pointer; }
+.setup-option i, .setup-addon i { color: var(--dim); font-style: normal; }
 .setup input[type="password"] {
   padding: 2px 6px; border: 1px solid var(--hair); border-radius: var(--r-s);
   font-size: var(--fs-2); background: var(--layer-2); color: var(--ink);

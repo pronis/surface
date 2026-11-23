@@ -196,28 +196,35 @@ def _own_option(entry: dict, remote: str, ident: str) -> dict:
     else:
         label = str(lent.get("label") or "its own model")
         hint = f"the model on your {remote}'s own card"
-    doing, said = _doing(entry.get("hai_load"))
+        box = remote
+    doing, said = _doing(entry.get("hai_load"), box)
     return {"id": ident, "label": label + doing, "kind": "box", "group": remote,
             "hint": hint + said, "modes": list(chat_modes(ident))}
 
 
-def _doing(raw: object, now: datetime | None = None) -> tuple[str, str]:
+def _doing(raw: object, where: str, now: datetime | None = None) -> tuple[str, str]:
     """What another of the owner's boxes says this model is doing, for its menu row: the
-    label gains only what calls for attention (people waiting, a declared busy-until still
-    ahead, in this box's local time); the hover hint says it whole, "nobody waiting" too.
-    Nothing when the box sent no `hai_load` (an older door)."""
+    label gains only what calls for attention (the box in use, or a declared busy-until still
+    ahead, in this box's local time); the hover hint says it whole. `where` names what answers
+    one request at a time: a box such as the Tiiny serves all its models through one gate, so
+    one request in flight shows on every one of its rows. Nothing when the box sent no
+    `hai_load` (an older door)."""
     word = _load_word(raw)
     if "waiting" not in word:
         return "", ""
-    waiting = word["waiting"]
-    label = f" · {waiting} waiting" if waiting else ""
-    said = f"; {waiting} waiting" if waiting else "; nobody waiting"
+    waiting = word["waiting"]  # everyone at the box's gate, the request answering now included
+    label = f" · {where} in use" if waiting else ""
+    said = (f"; the {where} answers one request at a time for all its models:"
+            f" {waiting} ahead of yours, the one answering now included" if waiting
+            else f"; nothing ahead of yours on the {where}")
     if "busy_until" in word:
         end = datetime.fromisoformat(word["busy_until"].replace("Z", "+00:00"))
         if end > (now or datetime.now(UTC)):
             clock = end.astimezone().strftime("%H:%M")
-            label += f" · busy until {clock}"
-            said += f"; a long job declared it busy until {clock}"
+            label = f" · busy until {clock}"
+            said += (f"; a long job is using it until about {clock}. You can still pick it:"
+                     " your request is queued with the job's calls, so expect it to take"
+                     " longer than usual")
     return label, said
 
 

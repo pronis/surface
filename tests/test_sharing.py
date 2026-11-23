@@ -666,12 +666,17 @@ def test_another_own_box_says_who_waits_and_a_declared_busy_until_on_its_row():
                                            "busy_until": "2020-01-01T00:00:00Z"}}
     rows = {o["id"]: o for o in choices.shared_options([busy, idle, stale])}
     assert rows["shared/hai/box/tiiny/Ornith"]["label"] == \
-        f"Ornith ✓ · 2 waiting · busy until {clock}"  # fmt: skip
+        f"Ornith ✓ · busy until {clock}"  # fmt: skip
     assert rows["shared/hai/box/tiiny/Ornith"]["hint"] == (
-        f"running on the tiiny plugged into your hai; 2 waiting;"
-        f" a long job declared it busy until {clock}")
+        f"running on the tiiny plugged into your hai; the tiiny answers one request at a time"
+        f" for all its models: 2 ahead of yours, the one answering now included; a long job is"
+        f" using it until about {clock}. You can still pick it: your request is queued with the"
+        f" job's calls, so expect it to take longer than usual")
     assert rows[OWN_TIINY]["label"] == "Qwen3-8B"
-    assert rows[OWN_TIINY]["hint"].endswith("; nobody waiting")
+    assert rows[OWN_TIINY]["hint"].endswith("; nothing ahead of yours on the tiiny")
+    inuse = {**OWN_LISTED[1], "hai_load": {"loaded": False, "waiting": 1}}
+    row = {o["id"]: o for o in choices.shared_options([inuse])}[OWN_TIINY]
+    assert row["label"] == "Qwen3-8B · tiiny in use"  # the box, not the model: one gate for all
     assert rows["shared/hai/local"]["label"] == "model-a"  # a past end is no longer said
 
 

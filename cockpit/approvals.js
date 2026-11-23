@@ -79,12 +79,20 @@ function renderApprovalNotices() {
   el.approvalNotices.replaceChildren(
     ...waiting.slice(0, NOTICE_APPROVALS_MAX).map(([id, value]) => approvalCard(id, value)));
   if (waiting.length > NOTICE_APPROVALS_MAX) {
-    el.approvalNotices.append(node("p", "more", `${waiting.length - NOTICE_APPROVALS_MAX} more waiting`));
+    // The whole list is the Approvals panel, on top of the page (overlay.js).
+    const more = node("button", "more", `${waiting.length - NOTICE_APPROVALS_MAX} more waiting`);
+    more.type = "button";
+    more.dataset.openPanel = "approvals";
+    more.title = "Every approval waiting, in the Approvals panel";
+    el.approvalNotices.append(more);
   }
 }
 
-// layout.js announces every page it shows, which is when the panel comes and goes.
-document.addEventListener("hai:layout", renderApprovalNotices);
+// layout.js announces every page it shows, and overlay.js the panel coming up on top and
+// going back: each is when the panel comes or goes.
+for (const name of ["hai:layout", "hai:panel-open", "hai:panel-close"]) {
+  document.addEventListener(name, renderApprovalNotices);
+}
 
 /** The answer is not an AG-UI event: the gateway POSTs it to
     /v1/approvals/{id}/approve|deny — the same REST every approvals UI uses —

@@ -127,28 +127,21 @@
           "h": 24
         },
         {
-          "surface": "approvals",
+          "surface": "vault",
           "x": 9,
           "y": 0,
           "w": 3,
           "h": 12
         },
         {
-          "surface": "vault",
+          "surface": "memory",
           "x": 9,
           "y": 12,
           "w": 3,
-          "h": 6
-        },
-        {
-          "surface": "memory",
-          "x": 9,
-          "y": 18,
-          "w": 3,
-          "h": 6
+          "h": 12
         }
       ],
-      "description": "Talking to hai and the approvals its tools wait on. Your own research sits in Talk's list, All research opens every page on top; the vault and the memory writes waiting for you are on the right."
+      "description": "Talking to hai; an approval its tools wait on floats under the header. Your own research sits in Talk's list, All research opens every page on top; the vault and the memory writes waiting for you are on the right."
     }
   ],
   "descriptions": {

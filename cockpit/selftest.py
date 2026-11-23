@@ -4775,8 +4775,9 @@ def main() -> int:
         by_head = dict(groups)
         if ["Past sessions", None] not in by_head["Coding agents"]:
             return fail(f"history is not under Coding agents: {groups}")
-        if by_head["Not on any page"][:-1] != [["Managed agents", "Trust and spend"]]:
-            return fail(f"the panel on no page is not alone in the last group, with its category: {groups}")
+        # The Marketplace is on no page by design: it opens on top from the header and the setup card.
+        if by_head["Not on any page"][:-1] != [["Managed agents", "Trust and spend"], ["Marketplace", "System"]]:
+            return fail(f"the panels on no page are not alone in the last group, with their category: {groups}")
         if by_head["Not on any page"][-1] != ["Text box", None]:
             return fail(f"the Text box is not the picker's last entry: {groups}")
         category = cdp.evaluate(PANEL_CATEGORIES)
@@ -10421,7 +10422,7 @@ def main() -> int:
             return fail(f"a control in the window menu overlaps another: {overlapping!r}")
         cdp.evaluate("document.getElementById('head-win').click()")
         overlapping = cdp.evaluate(OVERLAPPING % json.dumps(
-            "#head-win, #head-refresh, #head-theme, #head-market, #head-edit, #head-dnd, "
+            "#head-win, #head-refresh, #head-theme, #head-edit, #head-dnd, "
             "#head-power, #head-music"))
         if not overlapping or overlapping["seen"] < 5 or overlapping["out"]:
             return fail(f"a window control overlaps a header control: {overlapping!r}")

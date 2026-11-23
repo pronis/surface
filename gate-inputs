@@ -63,6 +63,7 @@ window avatar/state.js
 window terminal.tmux.conf
 window tests/tui_fixture.py
 window src/hai_surface/__init__.py
+window src/hai_surface/addon_seam.py
 window src/hai_surface/agent_spend.py
 window src/hai_surface/caps.py
 window src/hai_surface/choices.py

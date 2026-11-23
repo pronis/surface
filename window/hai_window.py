@@ -502,6 +502,8 @@ def main(argv=None):
     # `anchor()` above is built around.
 
     win.connect("configure-event", placement.on_configure)
+    # A lock screen takes the focus: what the compositor does to the window after is not a drag.
+    win.connect("focus-out-event", lambda *_: ui.update(resizing=False) or False)
 
     # Click transitions the small chromeless avatar into the full cockpit
     # dashboard: grow the window first, then show the cockpit's view (loading it
@@ -738,6 +740,7 @@ def main(argv=None):
             # grip's own message (below), never by where the press landed.
             press.update(x=event.x_root, y=event.y_root, armed=True,
                          drag=on_orb(event), resize=False)
+            ui["resizing"] = False
             # Pinned again after the grip's gesture left it unpinned, before
             # anything else (KWin's own Meta+drag included) can move it.
             placement.pin(ui["size"])
@@ -768,6 +771,7 @@ def main(argv=None):
         press["armed"] = False
         if press["resize"]:
             press["resize"] = False
+            ui["resizing"] = True
             placement.unpin()
             # SOUTH_WEST: the grip sits at the bottom-left, and the corner
             # this window is anchored from — the top-right — must not move

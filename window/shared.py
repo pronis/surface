@@ -683,6 +683,8 @@ class WindowState:
             "size": self.args.size,
             "inset": (self.args.margin, self.args.margin),
             "dragged": False,
+            # The grip's resize is under way: from its handover to the next press or focus loss.
+            "resizing": False,
             # F11 on the cockpit: the screen filled, the page zoomed to match.
             "full": False,
         }

@@ -304,10 +304,13 @@ class Placement:
         # holds the cockpit fullscreen.
         if self.ui["level"] == 1 and not self.ui["full"]:
             self.ui["size"] = (event.width, event.height)
-            # The next open grows to what was dragged, not to the startup size.
-            self.args.dashboard_size = self.ui["size"]
-            self.args.dashboard_scale = self.css_scale()
-            self.persist_size_soon(self.ui["size"])
+            # The next open grows to what was dragged, not to the startup size. Only the
+            # grip's drag is the owner's: Hyprland shrank the open cockpit to its floor
+            # across a lid close and lock, and that size came back on every open.
+            if self.ui.get("resizing"):
+                self.args.dashboard_size = self.ui["size"]
+                self.args.dashboard_scale = self.css_scale()
+                self.persist_size_soon(self.ui["size"])
             self.zoom(event.width)
         # The cards are anchored to the orb, not to the screen: dragging the
         # orb across the desktop carries whatever is waiting beside it, rather

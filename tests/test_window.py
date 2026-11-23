@@ -437,6 +437,35 @@ def test_zoom_reads_the_window_width_in_css_pixels(monkeypatch):
     assert levels == [0.9, 0.9]
 
 
+def test_only_the_grips_drag_is_remembered_as_the_cockpit_size(monkeypatch):
+    """Hyprland shrank the open cockpit to its floor across a lid close and lock, and
+    every open after that, a reboot included, came back at 480x320."""
+    import types
+    if importlib.util.find_spec("gi") is None:
+        repository = types.ModuleType("gi.repository")
+        repository.Gdk = repository.GLib = None
+        gi = types.ModuleType("gi")
+        gi.repository = repository
+        monkeypatch.setitem(sys.modules, "gi", gi)
+        monkeypatch.setitem(sys.modules, "gi.repository", repository)
+    monkeypatch.delitem(sys.modules, "placement", raising=False)
+    Placement = importlib.import_module("placement").Placement
+
+    saved = []
+    fake = types.SimpleNamespace(
+        ui={"level": 1, "full": False, "size": (1886, 1064), "resizing": False},
+        args=types.SimpleNamespace(dashboard_size=(1886, 1064), dashboard_scale=1.0),
+        css_scale=lambda: 1.0, persist_size_soon=saved.append, zoom=lambda _w: None,
+    )
+    Placement.on_configure(fake, None, types.SimpleNamespace(width=480, height=320))
+    assert fake.ui["size"] == (480, 320)  # the window's real size is still followed
+    assert fake.args.dashboard_size == (1886, 1064) and saved == []
+
+    fake.ui["resizing"] = True
+    Placement.on_configure(fake, None, types.SimpleNamespace(width=1400, height=900))
+    assert fake.args.dashboard_size == (1400, 900) and saved == [(1400, 900)]
+
+
 def test_zoom_steps_like_a_browser_and_stops_at_the_ends():
     step = shared.step_zoom
     assert step(1.0, 1) == 1.1 and step(1.0, -1) == 0.9

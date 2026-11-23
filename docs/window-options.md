@@ -22,7 +22,7 @@ Small orb is saved per box in `~/.local/state/hai/window.json` under `options`, 
 
 ## Moving the window
 
-Drag the orb, or the cockpit's header, to move the window. Dropped against a screen edge or corner on KDE, it stays the size it was: it never snaps into half or a quarter of the screen, and never fills the screen when dropped at the top. Only the cockpit's resize grip, in edit mode, changes its size.
+Drag the orb, or the cockpit's header, to move the window. Dropped against a screen edge or corner on KDE, it stays the size it was: it never snaps into half or a quarter of the screen, and never fills the screen when dropped at the top. Only the cockpit's resize grip, in edit mode, changes its size. The size it is left at is the one the cockpit reopens at; anything else that resizes the window (Hyprland across a lid close or the lock screen, say) lasts only until the cockpit next opens.
 
 ## Getting a hidden window back
 

@@ -518,12 +518,11 @@ def main():
             f"window painted the cockpit, not a blank frame: {dashboard_shot} {dsize}B",
         )
 
-        # Only the grip's drag is remembered (test_window.py drives that path; no
-        # headless display can drive its pointer grab). Opening at a size the
-        # window chose itself is not the owner's: Hyprland's shrink across a lid
-        # close was saved this way and came back on every open.
+        # Only the grip's drag is saved, which no headless display can drive:
+        # opening the cockpit saves nothing (`test_window.py` covers the drag).
+        time.sleep(1)  # past the save debounce, which must not have fired
         saved = hai_window.read_window_size(state_file)
-        check(saved is None, f"opening the cockpit did not save its size: {saved}")
+        check(saved is None, f"opening the cockpit saved no size: {saved}")
 
         # F11 fills the screen with the cockpit and F11 gives the window back,
         # without the screen's size being saved as the dashboard's.

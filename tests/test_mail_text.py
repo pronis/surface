@@ -72,7 +72,7 @@ def test_open_by_ref_gives_the_sender_address_and_the_body(inbox):
 def test_no_profile_says_so(tmp_path, monkeypatch):
     monkeypatch.setattr(morning, "THUNDERBIRD", tmp_path / "none")
     monkeypatch.delenv(morning.PROFILE_ENV, raising=False)
-    assert mail_text.render() == "No Thunderbird profile on this box, so no mail can be read."
+    assert mail_text.render() == mail_text.NO_MAIL
 
 
 def test_a_list_parses_no_body_and_an_open_only_its_own_inbox(inbox, monkeypatch):
@@ -88,3 +88,35 @@ def test_a_list_parses_no_body_and_an_open_only_its_own_inbox(inbox, monkeypatch
     assert "Standup moved" in mail_text.open_message(cy)
     assert len(parsed) == 1, "only the work inbox's one message was parsed"
     assert mail_text.open_message("9" + cy[1:]).startswith("No message with ref")
+
+
+def _engine(reached: bool = True) -> dict:
+    """`/v1/mail/recent`'s shape, as the engine's `mail` tool hands it over on stdin."""
+    return {"fetched": NOW.isoformat(), "accounts": [{
+        "connector": "imap", "account": "me@example.com", "reached": reached,
+        "messages": [{"headers": {"from": "Dee <dee@y.org>", "subject": "Invoice 12",
+                                  "date": "Tue, 06 Oct 2026 08:50:00 +0000"},
+                      "read": False, "body": "Please pay.", "uid": "7", "uidvalidity": "1"}]
+        if reached else []}]}
+
+
+def test_engine_accounts_come_first_and_replace_thunderbirds_copy(inbox):
+    """Owner, 2026-11-23: a box with IMAP connected to the engine and no Thunderbird found no mail."""
+    out = mail_text.render(now=NOW, engine=_engine()).splitlines()
+    assert out[0].startswith("2 messages found, newest first, connected accounts read live from the mail server, the others as")
+    dee, cy = out[1:3]
+    assert dee.endswith("Tue 06 Oct 08:50, unread, from Dee to me@example.com: Invoice 12")
+    assert dee[1] == "0" and cy[1] == "2", "engine account at place 0, Thunderbird's after it"
+    assert "Bank" not in "\n".join(out), "the engine holds me@, so Thunderbird's copy is skipped"
+    assert mail_text.open_message(dee[1:7], engine=_engine()).splitlines()[-1] == "Please pay."
+    assert "Standup moved" in mail_text.open_message(cy[1:7], engine=_engine())
+
+
+def test_engine_accounts_read_without_a_thunderbird_profile(tmp_path, monkeypatch):
+    monkeypatch.setattr(morning, "THUNDERBIRD", tmp_path / "none")
+    monkeypatch.delenv(morning.PROFILE_ENV, raising=False)
+    out = mail_text.render(now=NOW, engine=_engine())
+    assert out.startswith("1 message found") and "read live from the mail server" in out
+    assert "Invoice 12" in out
+    refused = mail_text.render(now=NOW, engine=_engine(reached=False)).splitlines()
+    assert refused[-1] == "No account could be read. Not read (its mail server refused the login or did not answer): me@example.com."

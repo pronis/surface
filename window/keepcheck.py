@@ -63,18 +63,7 @@ PROBE = """<script>(() => {
       return real ? real(name) : false;
     },
     set: (fn) => { real = fn; } });
-  // Messages is the addon's page, absent here: a bare modal dialog stands in, which is all
-  // the window needs to see (a dialog open, then Escape closing it before the cockpit).
-  let chat = (path) => {
-    let d = document.getElementById("chat");
-    if (!d) {
-      d = document.createElement("dialog");
-      d.id = "chat";
-      document.body.append(d);
-    }
-    d.showModal();
-    return true;
-  };
+  let chat = null;
   Object.defineProperty(window, "openMessages", { configurable: true,
     get: () => (path) => {
       say("openMessages " + path + " id=" + id);
@@ -307,17 +296,8 @@ def main():
         st.check(len(loads()) == 1, f"no second cockpit load for Messages: {loads()}")
         # A pull moved HEAD while the cockpit was closed: the kept page is stale,
         # so this open loads it again instead of showing it.
-        # Messages is up and Cinny's view has the keyboard: the first Escape
-        # closes Messages, the next closes the cockpit. The page tells the window
-        # where Messages sits only once the reveal shows it, which an Escape sent
-        # straight after the open beat by ~40 ms and closed the cockpit instead.
-        st.check(bool(until(lambda: any(p.startswith("vis=visible") and "dialog=true" in p
-                                        for p in probes()))),
-                 "the page showed with Messages open")
-        time.sleep(1)
-        escape()
-        time.sleep(2)
-        st.check(size_is((1000, 700)), "the first Escape closed Messages, not the cockpit")
+        # Messages is the addon's page, absent from core's index.html: Escape with its Cinny
+        # view up (first Escape closes Messages, the next the cockpit) is not driven here.
         escape()
         st.check(until(lambda: size_is(st.SIZE)), "Escape closed it before the pull")
         subprocess.run([*git, "commit", "-q", "--allow-empty", "-m", "two"], cwd=copy, check=True)

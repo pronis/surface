@@ -5440,8 +5440,8 @@ def main() -> int:
             return fail(f"the proposals under the model rows are wrong: {est['lines']}")
         if est["uses"] != 1:  # two proposals equal the kinds already set: nothing to apply
             return fail(f"'use this' is not offered exactly where a proposal differs: {est['uses']}")
-        if est["options"][0] != ["reason", "DeepSeek V4 Pro (cloud)"] or est["options"][1][0] != "cheap" or (
-                est["options"][-1] != ["local", "this computer's model"]) or est["selected"] != "reason":
+        if est["options"][0] != ["cheap", "DeepSeek V4.1 Flash (cloud)"] or est["options"][1][0] != "reason" or (
+                est["options"][-1] != ["local", "this computer's model"]) or est["selected"] != "cheap":
             return fail(f"the picker beside the button is wrong: {est['options']}")
         # Picking a box model that is not running would load it and evict the one in use.
         if [v for v, _ in est["options"] if v.startswith("box/")] != ["box/tiiny/Qwen/Qwen3.6-35B-A3B"]:
@@ -5510,12 +5510,12 @@ def main() -> int:
         armed_text = until(lambda: cdp.evaluate("document.querySelector('#judge-button').textContent"),
                            lambda v: v.startswith("press again"), 5)
         if armed_text != "press again: 7 calls, up to $0.42 (cloud), about 9 min" or clearance_frames != [
-                {"type": "clearance.estimate.cost", "model": "reason"}]:
+                {"type": "clearance.estimate.cost", "model": "cheap"}]:
             return fail(f"the first press did not ask the cost and arm: {armed_text} {clearance_frames}")
         CLEARANCE_ESTIMATE.update(state="running", step="researching Qwen3.8-27B (2 of 5)")
         cdp.evaluate("document.querySelector('#judge-button').click()")
         until(lambda: len(clearance_frames) == 2, bool, 5)
-        if clearance_frames[1] != {"type": "clearance.estimate.start", "model": "reason"}:
+        if clearance_frames[1] != {"type": "clearance.estimate.start", "model": "cheap"}:
             return fail(f"the second press did not start the judgement: {clearance_frames}")
         running_text = until(lambda: cdp.evaluate("document.querySelector('#judge-button').textContent"),
                              lambda v: v.startswith("judging"), 5)

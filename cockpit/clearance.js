@@ -1,20 +1,30 @@
-/* Clearance: which kinds of work each model may be given, the coding rate measured for it, and
-   the benches queued to measure more. Owns the DOM inside #board-clearance, in the Local model
-   panel. The rules live in hai-os (capabilities.py, clearance.py, clearance_bench.py); the
-   gateway spawns them (src/hai_surface/clearance.py), so this file only asks and shows.
+/* Clearance: the models this computer and the boxes plugged in here hold, which kinds of work
+   each may be given, the coding rate measured for it, the benches queued to measure more, a
+   model's verdict on the whole fleet, and removing a model. Owns the DOM inside #board-clearance,
+   in the Local model panel. The rules live in hai-os (capabilities.py, clearance.py,
+   clearance_bench.py, estimate.py); the gateway spawns them and lists the models itself
+   (src/hai_surface/clearance.py), so this file only asks and shows. A row's id is qualified:
+   local/<gguf stem> or box/<box>/<catalogue id>.
 
-     -> {"type":"clearance", models:[id]}
-     -> {"type":"clearance.set", model, kinds:[kind], models}     one switch
-     -> {"type":"clearance.reset", model, models}                 back to the default
-     -> {"type":"clearance.cost", bench:[catalogue id], tasks, models}
-     -> {"type":"clearance.queue", bench, at, box, tasks, models}
-     -> {"type":"clearance.cancel", stamp, models}
-     <- CUSTOM clearance.state {kinds, models:{id:{kinds, source, measured:{setups, verdict, suggested}|null}},
-                                runs:[{stamp, state, start, box, models, tasks}], errors:{runs, kinds, rates},
-                                error?, done?, models_costed?} (every write answers with the state read back)
+     -> {"type":"clearance"}
+     -> {"type":"clearance.set", model, kinds:[kind]}              one switch (or "use this")
+     -> {"type":"clearance.reset", model}                         back to the default
+     -> {"type":"clearance.cost", bench:[catalogue id], tasks}    what a benchmark costs
+     -> {"type":"clearance.queue", bench, at, box, tasks}
+     -> {"type":"clearance.cancel", stamp}
+     -> {"type":"clearance.remove", model}                        delete it: the second press only
+     -> {"type":"clearance.estimate.cost", model}                 model: reason | cheap | local | box/<box>/<id>
+     -> {"type":"clearance.estimate.start", model}
+     <- CUSTOM clearance.state {kinds,
+          models:{id:{name, label, where, loaded, size_bytes, chat, kinds, source, params_b, outclassed,
+                      measured:{setups, verdict, suggested}|null}},
+          runs:[{stamp, state, start, box, models, tasks}],
+          estimate:{state:none}|{state:running|done|failed, stamp, model, finished, step, verdict,
+                                 proposals:{id:{kinds, keep, why}}, error}|null,
+          errors:{runs, kinds, rates, boxes, estimate}, error?, done?, models_costed?, judged?, started?}
+        (every write answers with the state read back)
 
-   The model ids come from the model picker's own lists (app.js hands both over), so asking
-   never wakes a model. Every value is untrusted: textContent only, never innerHTML. */
+   Every value is untrusted: textContent only, never innerHTML. */
 
 import { $ } from "./model.js";
 import { link, sendQuiet } from "./wire.js";
@@ -23,7 +33,7 @@ const NEEDED_RUNS = 20;
 const SOURCE_WORDS = {
   yours: "set by you",
   table: "built-in table",
-  size: "by size (24B or more codes)",
+  size: "by its size (each kind needs a smallest size)",
   default: "default: everything but code",
 };
 const KIND_HINTS = {
@@ -41,57 +51,68 @@ const node = (tag, cls, text) => {
   return el;
 };
 
-const ui = { local: [], box: [], data: null, ticked: new Set(), at: "", tasks: 20, estimate: null, note: "" };
+const ui = {
+  data: null, ticked: new Set(), at: "", tasks: 20, bench: null, note: "",
+  judge: "reason", judgeCost: null, judgeAsk: false, starting: null, armed: null,
+};
+const ARM_REMOVE_MS = 5000;
+const ARM_JUDGE_MS = 8000;
+const timers = { remove: 0, judge: 0 };
 
-/** A GGUF's key in hai-context's table: the file name without its extension. */
-const stem = (path) => path.split("/").pop().replace(/\.gguf$/i, "");
-
-/** The Local model picker's own lists: this computer's files, and the owner's model boxes. */
-export function clearanceFeed(name, value) {
-  const before = JSON.stringify([ui.local, ui.box]);
-  if (name === "models") {
-    const options = (value.choices && value.choices.header && value.choices.header.options) || [];
-    ui.local = options.filter((o) => o.kind === "local" && /^local:/.test(o.id))
-      .map((o) => ({ id: stem(o.id.slice(6)), label: o.label || stem(o.id.slice(6)) }));
-  } else if (name === "shared" && !value.error) {
-    ui.box = (value.options || []).filter((o) => o.kind === "box" && /^box\/[^/]+\/.+/.test(o.id))
-      .map((o) => {
-        const [, box, ...rest] = o.id.split("/");
-        return { id: rest.join("/"), label: o.label || rest.join("/"), box };
-      });
-  } else {
-    return;
-  }
-  if (JSON.stringify([ui.local, ui.box]) !== before) ask();
-}
-
-const listed = () => [...new Set([...ui.local, ...ui.box].map((m) => m.id))];
-const ask = () => sendQuiet({ type: "clearance", models: listed() });
+const ask = () => sendQuiet({ type: "clearance" });
+/** Asked on every (re)connect: the page holds none of this connection's state. */
+export const askClearance = ask;
+const bareId = (id) => id.split("/").slice(2).join("/");
+const rows = () => (ui.data ? Object.entries(ui.data.models).map(([id, row]) => ({ ...row, id })) : []);
+const boxRows = () => rows().filter((m) => m.where !== "this computer" && m.chat !== false);
 
 function send(message) {
   if (!link.isOpen()) {
     ui.note = "the gateway is not connected";
     return render();
   }
-  link.send({ ...message, models: listed() });
+  link.send(message);
 }
 
 export function clearanceState(value) {
   ui.note = value.error ? value.error : "";
   if (value.models) ui.data = value;
+  ui.armed = null;
+  clearTimeout(timers.remove);
   if (value.models_costed && value.done && !value.error) {
-    ui.estimate = { key: estimateKey(value.models_costed, ui.tasks), ...value.done };
+    ui.bench = { key: benchKey(value.models_costed, ui.tasks), ...value.done };
+  } else if (value.judged && value.done && !value.error) {
+    ui.judgeCost = { model: value.judged, ...value.done };
+    ui.judgeAsk = false;
+    clearTimeout(timers.judge);
+    timers.judge = setTimeout(disarmJudge, ARM_JUDGE_MS);
+  } else if (value.started && value.done && !value.error) {
+    ui.starting = value.done.stamp;
   } else if (value.done && value.done.stamp && !value.error) {
     ui.note = `queued: run ${value.done.stamp}`;
-    ui.estimate = null;
+    ui.bench = null;
     ui.ticked.clear();
+  } else if (value.done && value.done.removed && !value.error) {
+    ui.ticked.delete(value.done.removed);
+    ui.note = `removed ${value.done.removed}`;
+  }
+  if (value.error) {
+    ui.judgeAsk = false;
+    if (value.judged || value.started) disarmJudge(true);
   }
   render();
 }
 
-const estimateKey = (ids, tasks) => `${[...ids].sort().join("|")}#${tasks}`;
-const tickedBench = () => ui.box.filter((m) => ui.ticked.has(m.id));
-const currentKey = () => estimateKey(tickedBench().map((m) => m.id), ui.tasks);
+function disarmJudge(quiet) {
+  ui.judgeCost = null;
+  ui.judgeAsk = false;
+  clearTimeout(timers.judge);
+  if (!quiet) render();
+}
+
+const benchKey = (ids, tasks) => `${[...ids].sort().join("|")}#${tasks}`;
+const tickedBench = () => boxRows().filter((m) => ui.ticked.has(m.id));
+const currentKey = () => benchKey(tickedBench().map((m) => bareId(m.id)), ui.tasks);
 
 /** "agent/told: 8/11 (73%), needs 20 runs to judge" for one setup and kind. */
 export function rateLine(setup, kind, cell) {
@@ -100,77 +121,192 @@ export function rateLine(setup, kind, cell) {
   return cell.runs >= NEEDED_RUNS ? base : `${base}, needs ${NEEDED_RUNS} runs to judge`;
 }
 
-function modelRow(m) {
-  const row = ui.data.models[m.id];
-  const box = node("div", "clearance-model");
-  const head = node("div", "clearance-head");
-  head.append(node("strong", "clearance-name", m.label));
-  box.append(head);
-  if (!row) {
-    box.append(node("div", "trust-line", "no answer for this model yet"));
-    return box;
+const gb = (bytes) => (typeof bytes === "number" ? `${(bytes / 1e9).toFixed(1)} GB` : "size unknown");
+const placeOf = (m) => (m.where === "this computer" ? "this computer" : `the ${m.where}`);
+
+/** What the second press of a model's remove button will do, said before it does it. */
+export function armedText(m) {
+  const base = `press again to delete ${m.label} (${gb(m.size_bytes)}) from ${placeOf(m)}`;
+  return m.loaded ? `${base}; it is running, so this will be refused` : base;
+}
+
+function removeButton(m) {
+  const armed = ui.armed === m.id;
+  const button = node("button", `clearance-remove${armed ? " armed" : ""}`, armed ? armedText(m) : "remove");
+  button.dataset.remove = m.id;
+  button.onclick = () => {
+    if (ui.armed === m.id) {
+      clearTimeout(timers.remove);
+      send({ type: "clearance.remove", model: m.id });
+      return;
+    }
+    ui.armed = m.id;
+    clearTimeout(timers.remove);
+    timers.remove = setTimeout(() => { ui.armed = null; render(); }, ARM_REMOVE_MS);
+    render();
+  };
+  return button;
+}
+
+function benchTick(m) {
+  const label = node("label", "clearance-kind clearance-bench-tick", "");
+  const tick = document.createElement("input");
+  tick.type = "checkbox";
+  tick.dataset.bench = m.id;
+  const onBox = m.where !== "this computer";
+  tick.checked = onBox && ui.ticked.has(m.id);
+  tick.disabled = !onBox;
+  label.title = onBox ? "include this model in the benchmark"
+    : "the benchmark runs on a model box; this model is on this computer";
+  tick.onchange = () => {
+    if (tick.checked) ui.ticked.add(m.id);
+    else ui.ticked.delete(m.id);
+    render();
+  };
+  label.append(tick, node("span", null, "benchmark"));
+  return label;
+}
+
+function proposalLine(m) {
+  const est = ui.data.estimate;
+  const got = est && est.state === "done" && est.proposals && est.proposals[m.id];
+  if (!got || !Array.isArray(got.kinds)) return null;
+  const line = node("div", "trust-line clearance-suggest",
+    `suggested: ${got.kinds.length ? got.kinds.join(", ") : "nothing"} · ${got.keep ? "keep" : "could be removed"} — ${got.why || ""}`);
+  const same = got.kinds.length === m.kinds.length && got.kinds.every((k) => m.kinds.includes(k));
+  if (!same) {
+    const use = node("button", "clearance-use", "use this");
+    use.onclick = () => send({ type: "clearance.set", model: m.id, kinds: got.kinds });
+    line.append(" ", use);
   }
+  return line;
+}
+
+function modelRow(m) {
+  const box = node("div", "clearance-model");
+  box.dataset.model = m.id;
+  const head = node("div", "clearance-head");
+  const name = node("strong", "clearance-name", m.label);
+  name.title = m.name;
+  head.append(name, node("span", "trust-line clearance-where",
+    `${m.where}${m.loaded ? ", running" : ""}${m.params_b ? `, ${m.params_b}B` : ""}${m.chat === false ? ", not a chat model" : ""}`),
+    (() => { const c = node("span", "clearance-controls"); c.append(...(m.chat === false ? [] : [benchTick(m)]), removeButton(m)); return c; })());
+  box.append(head);
+  if (m.chat === false) return box;  // speech, image, music: status and remove only, no kinds of work
   const switches = node("div", "clearance-kinds");
   for (const kind of ui.data.kinds) {
     const label = node("label", "clearance-kind");
     label.title = KIND_HINTS[kind] || kind;
     const on = document.createElement("input");
     on.type = "checkbox";
-    on.checked = row.kinds.includes(kind);
+    on.checked = m.kinds.includes(kind);
     on.dataset.kind = kind;
     on.onchange = () => {
-      const next = ui.data.kinds.filter((k) => (k === kind ? on.checked : row.kinds.includes(k)));
+      const next = ui.data.kinds.filter((k) => (k === kind ? on.checked : m.kinds.includes(k)));
       send({ type: "clearance.set", model: m.id, kinds: next });
     };
     label.append(on, node("span", null, kind));
     switches.append(label);
   }
   box.append(switches);
-  const source = node("div", "trust-line clearance-source", SOURCE_WORDS[row.source] || String(row.source));
-  source.dataset.source = row.source;
-  if (row.source === "yours") {
+  const source = node("div", "trust-line clearance-source", SOURCE_WORDS[m.source] || String(m.source));
+  source.dataset.source = m.source;
+  if (m.source === "yours") {
     const reset = node("button", "clearance-reset", "reset to default");
     reset.onclick = () => send({ type: "clearance.reset", model: m.id });
     source.append(" ", reset);
   }
   box.append(source);
-  if (row.measured) {
-    for (const [setup, kinds] of Object.entries(row.measured.setups)) {
+  if (!m.kinds.length) {
+    box.append(node("div", "trust-line clearance-nojob", "cleared for nothing: it has no job here"));
+  } else if (m.outclassed) {
+    box.append(node("div", "trust-line clearance-outclassed",
+      "a bigger model you have does all of this; it is only a fallback"));
+  }
+  if (m.measured) {
+    for (const [setup, kinds] of Object.entries(m.measured.setups)) {
       for (const [kind, cell] of Object.entries(kinds)) {
         box.append(node("div", "trust-line clearance-rate", rateLine(setup, kind, cell)));
       }
     }
-    if (row.measured.verdict) box.append(node("div", "trust-line clearance-verdict", row.measured.verdict));
+    if (m.measured.verdict) box.append(node("div", "trust-line clearance-verdict", m.measured.verdict));
   }
+  const proposal = proposalLine(m);
+  if (proposal) box.append(proposal);
   return box;
 }
 
-function benchSection() {
-  const sec = node("div", "clearance-bench");
-  sec.append(node("h3", null, "Benchmark coding"));
-  sec.append(node("div", "trust-line",
-    "A model is cleared for code by its size until you measure it. The benchmark gives a model a "
-    + "fixed set of coding tasks and counts how many it passes. It runs only at the start time you "
-    + "choose, and only when the box is idle. While it runs it pushes other people's work out of the "
-    + "box's cache, so pick a quiet hour. A 35B model takes about 5 hours."));
-  if (!ui.box.length) {
-    sec.append(node("div", "trust-line", "no model box is plugged in, so there is nothing to benchmark"));
+const JUDGE_TITLE = "a model researches each of your models on the web, then says which kinds of work each fits "
+  + "and what your hardware and models can and cannot do; nothing changes until you apply it";
+
+function judgeCostWords(c) {
+  const money = c.cloud && c.reserve_usd != null ? `, up to $${c.reserve_usd} (cloud)` : "";
+  return `press again: ${c.calls} calls${money}, about ${c.minutes} min`;
+}
+
+function estimatorBar() {
+  const est = ui.data.estimate;
+  const bar = node("div", "clearance-bar clearance-judge");
+  const running = (est && est.state === "running") || (ui.starting && !(est && est.stamp === ui.starting));
+  const pick = document.createElement("select");
+  pick.id = "judge-model";
+  pick.title = "the model that judges";
+  const options = [["reason", "DeepSeek V4 Pro (cloud)"], ["cheap", "DeepSeek V4.1 Flash (cloud)"],
+    // Only a box model already running: picking another would load it and evict the one in use.
+    ...boxRows().filter((m) => m.loaded).map((m) => [m.id, `${m.label} (on ${m.where})`]),
+    ["local", "this computer's model"]];
+  for (const [value, text] of options) {
+    const o = node("option", null, text);
+    o.value = value;
+    pick.append(o);
   }
-  for (const m of ui.box) {
-    const label = node("label", "clearance-kind");
-    const tick = document.createElement("input");
-    tick.type = "checkbox";
-    tick.checked = ui.ticked.has(m.id);
-    tick.dataset.bench = m.id;
-    tick.onchange = () => {
-      if (tick.checked) ui.ticked.add(m.id);
-      else ui.ticked.delete(m.id);
+  pick.value = options.some(([v]) => v === ui.judge) ? ui.judge : "reason";
+  pick.onchange = () => { ui.judge = pick.value; disarmJudge(); };
+  pick.disabled = running;
+  const button = document.createElement("button");
+  button.id = "judge-button";
+  button.title = JUDGE_TITLE;
+  const armed = ui.judgeCost && ui.judgeCost.model === ui.judge;
+  button.disabled = running || ui.judgeAsk;
+  button.classList.toggle("armed", Boolean(armed));
+  if (running) button.textContent = `judging: ${(est && est.step) || "starting"}`;
+  else if (ui.judgeAsk) button.textContent = "asking the cost…";
+  else button.textContent = armed ? judgeCostWords(ui.judgeCost) : "Judge my models";
+  button.onclick = () => {
+    if (armed) {
+      const model = ui.judge;
+      disarmJudge(true);
+      send({ type: "clearance.estimate.start", model });
+    } else {
+      ui.judgeAsk = true;
+      send({ type: "clearance.estimate.cost", model: ui.judge });
       render();
-    };
-    label.append(tick, node("span", null, `${m.label} (on ${m.box})`));
-    sec.append(label);
+    }
+  };
+  bar.append(button, pick);
+  if (est && est.state === "failed") {
+    bar.append(node("div", "trust-line clearance-note", `the judgement failed: ${est.error || "no reason given"}`));
   }
-  const form = node("div", "clearance-form");
+  return bar;
+}
+
+function verdictBlock() {
+  const est = ui.data.estimate;
+  if (!est || est.state !== "done") return null;
+  const box = node("div", "clearance-verdict-box");
+  box.append(node("p", "clearance-fleet-verdict", est.verdict || ""));
+  box.append(node("div", "trust-line", `judged by ${est.model} at ${est.finished}`));
+  return box;
+}
+
+const BENCH_TITLE = "A model is cleared for code by its size until you measure it. The benchmark gives a model a "
+  + "fixed set of coding tasks and counts how many it passes. It runs only at the start time you choose, "
+  + "and only when the box is idle. While it runs it pushes other people's work out of the box's cache, "
+  + "so pick a quiet hour. A 35B model takes about 5 hours.";
+
+function benchBar() {
+  const sec = node("div", "clearance-bar clearance-bench");
+  sec.title = BENCH_TITLE;
   const at = document.createElement("input");
   at.type = "text";
   at.id = "clearance-at";
@@ -185,36 +321,36 @@ function benchSection() {
   tasks.value = String(ui.tasks);
   tasks.title = "tasks per model";
   tasks.onchange = () => { ui.tasks = Number(tasks.value) || 20; render(); };
-  const estimate = node("button", null, "Estimate");
-  estimate.id = "clearance-estimate";
+  const cost = node("button", null, "Cost");
+  cost.id = "clearance-cost";
+  cost.title = "what this benchmark would take; Queue unlocks after you have seen it";
   const picked = tickedBench();
-  const boxes = new Set(picked.map((m) => m.box));
-  estimate.disabled = !picked.length || boxes.size > 1;
-  estimate.onclick = () => send({ type: "clearance.cost", bench: picked.map((m) => m.id), tasks: ui.tasks });
+  const boxes = new Set(picked.map((m) => m.where));
+  cost.disabled = !picked.length || boxes.size > 1;
+  cost.onclick = () => send({ type: "clearance.cost", bench: picked.map((m) => bareId(m.id)), tasks: ui.tasks });
   const queue = node("button", null, "Queue");
   queue.id = "clearance-queue";
   queue.onclick = () => send({
-    type: "clearance.queue", bench: picked.map((m) => m.id), at: ui.at, box: picked[0].box, tasks: ui.tasks,
+    type: "clearance.queue", bench: picked.map((m) => bareId(m.id)), at: ui.at, box: picked[0].where, tasks: ui.tasks,
   });
-  form.append(at, tasks, estimate, queue);
-  sec.append(form);
+  sec.append(at, tasks, cost, queue);
+  if (!boxRows().length) sec.append(node("div", "trust-line", "no model box is plugged in, so there is nothing to benchmark"));
   if (boxes.size > 1) sec.append(node("div", "trust-line", "tick models from one box at a time"));
-  sec.append(node("div", "trust-line clearance-estimate", estimateText()));
-  sec.dataset.queueButton = "clearance-queue";
+  sec.append(node("div", "trust-line clearance-cost", costText()));
   ui.queueButton = queue;
   syncQueue();
   return sec;
 }
 
-const fresh = () => ui.estimate && ui.estimate.key === currentKey();
+const fresh = () => ui.bench && ui.bench.key === currentKey();
 
 function syncQueue() {
   if (ui.queueButton) ui.queueButton.disabled = !(fresh() && ui.at);
 }
 
-function estimateText() {
-  if (!fresh()) return "Press Estimate first: Queue unlocks once you have seen what this bench costs.";
-  const e = ui.estimate;
+function costText() {
+  if (!fresh()) return "Press Cost first: Queue unlocks once you have seen what this benchmark costs.";
+  const e = ui.bench;
   const parts = [`${e.tasks} tasks x ${e.repeats} repeats = ${e.cells} runs, about ${e.hours} hours`];
   if (e.tasks_requested > e.tasks) parts.push(`(you asked for ${e.tasks_requested}, only ${e.tasks_available} exist)`);
   const absent = (e.absent || []).join("; ");
@@ -244,28 +380,34 @@ function render() {
   if (!root) return;
   root.replaceChildren();
   root.append(node("h3", null, "What each model may do"));
-  root.append(node("div", "trust-line",
-    "A switch decides which kinds of work this model is given. Until you set one yourself, a rule "
-    + "decides, and the line under each model says which."));
   if (ui.note) root.append(node("div", "trust-line clearance-note", ui.note));
   if (!ui.data) {
     root.append(node("div", "trust-line", "reading the model rules…"));
     return;
   }
+  root.append(estimatorBar());
+  const verdict = verdictBlock();
+  if (verdict) root.append(verdict);
+  root.append(benchBar());
   for (const [what, text] of Object.entries(ui.data.errors || {})) {
     root.append(node("div", "trust-line clearance-note", `${what} could not be read: ${text}`));
   }
-  for (const m of [...ui.local, ...ui.box.filter((b) => !ui.local.some((l) => l.id === b.id))]) {
-    root.append(modelRow(m));
-  }
-  root.append(benchSection(), runsSection());
+  root.append(node("div", "trust-line",
+    "A switch decides which kinds of work this model is given. Until you set one yourself, a rule "
+    + "decides, and the line under each model says which."));
+  for (const m of rows()) root.append(modelRow(m));
+  root.append(runsSection());
 }
 
 export function initClearance() {
   render();
-  // Runs move on their own; asked again each minute unless a field here has the focus.
+  // Runs move on their own; asked again each minute (every 15 s while a judgement runs), unless a
+  // field here has the focus.
+  let tick = 0;
   setInterval(() => {
     const root = $("board-clearance");
-    if (root && !root.contains(document.activeElement)) ask();
-  }, 60000);
+    const est = ui.data && ui.data.estimate;
+    tick += 1;
+    if (root && !root.contains(document.activeElement) && ((est && est.state === "running") || tick % 4 === 0)) ask();
+  }, 15000);
 }

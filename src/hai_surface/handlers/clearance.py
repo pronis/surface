@@ -3,7 +3,9 @@ coding rate measured for it, and the benches queued to measure more (hai_surface
 
 Every kind is the cockpit's alone: a switch changes where hai-context routes work, and a queue
 starts a run on a model box, so a terminal's child holding the surface token must not send one.
-Each answers `clearance.state`, the whole state read back after the act.
+Each answers `clearance.state`, the whole state read back after the act. The page names no
+model list: the gateway lists the models itself (clearance.listing). `clearance.remove` deletes a
+GGUF or a box's model, and `clearance.estimate.*` has a model judge the fleet.
 """
 
 from __future__ import annotations
@@ -21,11 +23,6 @@ if TYPE_CHECKING:
 NAME = "clearance.state"
 
 
-def _listed(message: dict) -> list[str]:
-    """The models the page lists (its model picker's), validated before any tool sees one."""
-    return clearance.model_ids(message.get("models") or [])
-
-
 async def _answer(gw, connection: ServerConnection, produce) -> None:
     gw._background(gw.private_async(connection, NAME, produce))
 
@@ -33,14 +30,14 @@ async def _answer(gw, connection: ServerConnection, produce) -> None:
 @handles("clearance", principal=COCKPIT_ONLY)
 async def on_clearance(gw, connection: ServerConnection, client: _Client, message: dict) -> None:
     async def read() -> dict:
-        return await clearance.answer(_listed(message))
+        return await clearance.answer(gw.config)
     await _answer(gw, connection, read)
 
 
 @handles("clearance.set", principal=COCKPIT_ONLY)
 async def on_clearance_set(gw, connection: ServerConnection, client: _Client, message: dict) -> None:
     async def write() -> dict:
-        return await clearance.set_kinds(_listed(message), clearance.model_id(message.get("model")),
+        return await clearance.set_kinds(gw.config, message.get("model"),
                                          clearance.kinds_of(message.get("kinds")))
     await _answer(gw, connection, write)
 
@@ -48,21 +45,21 @@ async def on_clearance_set(gw, connection: ServerConnection, client: _Client, me
 @handles("clearance.reset", principal=COCKPIT_ONLY)
 async def on_clearance_reset(gw, connection: ServerConnection, client: _Client, message: dict) -> None:
     async def write() -> dict:
-        return await clearance.reset(_listed(message), clearance.model_id(message.get("model")))
+        return await clearance.reset(gw.config, message.get("model"))
     await _answer(gw, connection, write)
 
 
 @handles("clearance.cost", principal=COCKPIT_ONLY)
 async def on_clearance_cost(gw, connection: ServerConnection, client: _Client, message: dict) -> None:
     async def read() -> dict:
-        return await clearance.cost(_listed(message), message.get("bench"), message.get("tasks"))
+        return await clearance.cost(gw.config, message.get("bench"), message.get("tasks"))
     await _answer(gw, connection, read)
 
 
 @handles("clearance.queue", principal=COCKPIT_ONLY)
 async def on_clearance_queue(gw, connection: ServerConnection, client: _Client, message: dict) -> None:
     async def write() -> dict:
-        return await clearance.queue(_listed(message), message.get("bench"), message.get("at"),
+        return await clearance.queue(gw.config, message.get("bench"), message.get("at"),
                                      message.get("box"), message.get("tasks"))
     await _answer(gw, connection, write)
 
@@ -70,5 +67,26 @@ async def on_clearance_queue(gw, connection: ServerConnection, client: _Client, 
 @handles("clearance.cancel", principal=COCKPIT_ONLY)
 async def on_clearance_cancel(gw, connection: ServerConnection, client: _Client, message: dict) -> None:
     async def write() -> dict:
-        return await clearance.cancel(_listed(message), clearance.stamp_of(message.get("stamp")))
+        return await clearance.cancel(gw.config, clearance.stamp_of(message.get("stamp")))
+    await _answer(gw, connection, write)
+
+
+@handles("clearance.remove", principal=COCKPIT_ONLY)
+async def on_clearance_remove(gw, connection: ServerConnection, client: _Client, message: dict) -> None:
+    async def write() -> dict:
+        return await clearance.remove(gw.config, message.get("model"))
+    await _answer(gw, connection, write)
+
+
+@handles("clearance.estimate.cost", principal=COCKPIT_ONLY)
+async def on_clearance_estimate_cost(gw, connection: ServerConnection, client: _Client, message: dict) -> None:
+    async def read() -> dict:
+        return await clearance.estimate_cost(gw.config, message.get("model"))
+    await _answer(gw, connection, read)
+
+
+@handles("clearance.estimate.start", principal=COCKPIT_ONLY)
+async def on_clearance_estimate_start(gw, connection: ServerConnection, client: _Client, message: dict) -> None:
+    async def write() -> dict:
+        return await clearance.estimate_start(gw.config, message.get("model"))
     await _answer(gw, connection, write)

@@ -604,7 +604,8 @@ async def cloud_options(
 
 
 async def shared_models(
-    config: Config, *, boxes: bool = False, transport: httpx.BaseTransport | None = None
+    config: Config, *, boxes: bool = False, installed: bool = False,
+    transport: httpx.BaseTransport | None = None
 ) -> list[dict]:
     """What the friends' boxes lend and the owner's own boxes hold, off hai-context's
     `/v1/models?shared=only`, which leaves out the local list: asking llama-server for it
@@ -615,10 +616,12 @@ async def shared_models(
     now, with the reason. Read when a model menu opens, never on a poll: hai-context asks
     every box for its list to answer. `boxes` asks only the boxes plugged in here
     (`?shared=boxes`), which may be polled: the GPU dot does, and a box pick checks it.
+    `installed` asks the same boxes for every installed model, speech and image ones too, each
+    `hai_box.chat` saying whether it chats: the model panel lists and removes them.
     """
     headers = {"Authorization": f"Bearer {token_for(config.tokens, SURFACE)}"}
     async with httpx.AsyncClient(timeout=15.0, transport=transport) as client:
-        response = await client.get(f"{CONTEXT_URL}/v1/models", params={"shared": "boxes" if boxes else "only"},
+        response = await client.get(f"{CONTEXT_URL}/v1/models", params={"shared": "installed" if installed else "boxes" if boxes else "only"},
                                     headers=headers)
         response.raise_for_status()
         listed = response.json().get("data") or []
@@ -675,6 +678,23 @@ async def _load(config: Config, kind: str, name: str, wanted: str,
                                      json={"model": wanted}, headers=headers)
     if response.is_error:
         raise ValueError(f"{name} did not load {wanted}: {_said(response)}")
+
+
+async def box_remove(
+    config: Config, box: str, model: str, *, transport: httpx.BaseTransport | None = None
+) -> dict:
+    """Delete one installed model from a model box, through hai-context's
+    `DELETE /v1/boxes/<box>/models/<model>` as `surface`. Answers {removed, box, freed_bytes};
+    a refusal (box busy, model running, box away) raises ValueError with hai-context's sentence."""
+    headers = {"Authorization": f"Bearer {token_for(config.tokens, SURFACE)}"}
+    async with httpx.AsyncClient(timeout=httpx.Timeout(120.0, connect=5.0),
+                                 transport=transport) as client:
+        response = await client.delete(
+            f"{CONTEXT_URL}/v1/boxes/{quote(box, safe='')}/models/{quote(model, safe='/')}",
+            headers=headers)
+    if response.is_error:
+        raise ValueError(f"{box} did not remove {model}: {_said(response)}")
+    return response.json()
 
 
 async def guest_usage(

@@ -21,8 +21,11 @@ if tool == "capabilities":
     ids = [a for a in args[1:]]
     sources = {"nvidia-nemotron-3-nano-4b-ud-q4_k_xl": "table", "qwen3.6-35b-a3b": "size", "mystery": "default"}
     if verb == "list":
+        sizes = {"qwen3.6-35b-a3b": 35.0, "qwen3-0.6b-q8_0": 0.6,
+                 "nvidia-nemotron-3-nano-4b-ud-q4_k_xl": 4.0}
         out = [{"id": m, "kinds": ["research", "reasoning", "human", "memory"],
-                "source": sources.get(m.lower().rsplit("/", 1)[-1], "yours")} for m in ids]
+                "source": sources.get(m.lower().rsplit("/", 1)[-1], "yours"),
+                "params_b": sizes.get(m.lower().rsplit("/", 1)[-1])} for m in ids]
     else:
         out = {"id": ids[0], "kinds": ids[1:], "source": "yours"}
     print(json.dumps(out))
@@ -31,6 +34,14 @@ elif tool == "clearance":
         "kinds": ["code", "research"], "source": "size",
         "setups": {"agent/told": {"code": {"runs": 11, "passes": 8}}},
         "verdict": "not enough runs to clear for code (need 20)", "suggested": None}}}))
+elif tool == "estimate":
+    if verb == "show":
+        print(json.dumps(json.loads(os.environ.get("STUB_ESTIMATE", '{"state": "none"}'))))
+    elif verb == "cost":
+        print(json.dumps({"model": args[2], "cloud": True, "models": len(args) - 3, "calls": 7,
+                          "reserve_usd": 0.42, "minutes": 9}))
+    else:
+        print(json.dumps({"stamp": "20261123-100000", "unit": "hai-estimate"}))
 elif tool == "bench":
     if verb == "list":
         print(json.dumps({"runs": [

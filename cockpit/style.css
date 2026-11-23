@@ -2038,7 +2038,16 @@ body[data-edit] .edit-desc:not([hidden]) { display: block; }
 .clearance-model { display: flex; flex-direction: column; gap: 2px; padding: 4px 0; border-top: 1px solid var(--line); }
 .clearance-kinds { display: flex; flex-wrap: wrap; gap: 2px 12px; }
 .clearance-kind { display: inline-flex; align-items: center; gap: 4px; }
-.clearance-form { display: flex; flex-wrap: wrap; gap: 4px; }
-.clearance-form input[type=text] { flex: 1; min-width: 9em; }
-.clearance-form input[type=number] { width: 5em; }
+.clearance-bar { display: flex; flex-wrap: wrap; gap: 4px; padding: 4px 0; align-items: center; }
+.clearance-bar > .trust-line { flex-basis: 100%; }
+.clearance-bar input[type=text] { flex: 1; min-width: 7em; }
+.clearance-bar input[type=number] { width: 4em; }
+.clearance-bar select { flex: 1; min-width: 7em; max-width: 100%; }
+.clearance-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; }
+.clearance-name { overflow-wrap: anywhere; }
+.clearance-where { flex: 1 1 auto; }
+.clearance-controls { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 4px 10px; flex: 1 1 100%; }
+.clearance-remove { max-width: 100%; text-align: left; white-space: normal; }
+.clearance-remove.armed, #judge-button.armed { border-color: var(--bad); color: var(--bad); white-space: normal; text-align: left; }
+.clearance-fleet-verdict { margin: 0; overflow-wrap: anywhere; }
 .clearance-note { color: var(--bad); }

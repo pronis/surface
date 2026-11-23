@@ -97,6 +97,19 @@ def resolve_local(choice: str) -> Path:
     raise ValueError(f"no such local model: {choice!r} (looked in {MODELS_DIR})")
 
 
+def remove_local(choice: str, active: str | None = None) -> int:
+    """Delete the GGUF a `local:` choice names and return the bytes freed, or ValueError.
+
+    Only through `resolve_local`, so a path off the page never reaches `unlink`; the model the
+    server runs (`active`, the unit's path) is refused."""
+    path = resolve_local(choice)
+    if active is not None and str(path) == active:
+        raise ValueError("it is the model this computer is running; load another first")
+    size = path.stat().st_size
+    path.unlink()
+    return size
+
+
 async def select_none() -> None:
     """Stop the endpoint and the backend; picking any local model afterwards opens it."""
     await _systemctl("stop", SOCKET, PROXY, UNIT)

@@ -349,22 +349,56 @@ SHARED_VIEW = {"options": [
 #: print for the made-up models above, changed by clearance.set/reset the way capabilities.py would.
 clearance_frames: list[dict] = []
 _NO_CODE = ["research", "reasoning", "human", "memory"]
+_ALL = ["code", "research", "reasoning", "human", "memory"]
+_HERE = "this computer"
 CLEARANCE_ROWS = {
-    "Nemotron-4B": {"kinds": list(_NO_CODE), "source": "table", "measured": None},
-    "Qwen3-0.6B-Q8_0": {"kinds": ["human"], "source": "yours", "measured": None},
-    "Qwen/Qwen3-8B": {"kinds": ["code", "research"], "source": "size", "measured": {
-        "setups": {"agent/told": {"code": {"runs": 11, "passes": 8}}},
-        "verdict": "not enough runs to clear for code (need 20)", "suggested": None}},
+    "local/Lucy-Q8_0": {"name": "Lucy-Q8_0", "label": "Lucy", "where": _HERE, "loaded": False,
+                        "size_bytes": 1_800_000_000, "kinds": ["research"], "source": "yours",
+                        "params_b": 1.7, "outclassed": False, "measured": None},
+    "local/NVIDIA-Nemotron-3-Nano-4B-UD-Q4_K_XL": {
+        "name": "NVIDIA-Nemotron-3-Nano-4B-UD-Q4_K_XL", "label": "Nemotron 3 Nano 4B", "where": _HERE,
+        "loaded": True, "size_bytes": 2_900_000_000, "kinds": ["human", "memory"], "source": "table",
+        "params_b": 4.0, "outclassed": True, "measured": None},
+    "local/Qwen3-0.6B-Q8_0": {"name": "Qwen3-0.6B-Q8_0", "label": "Qwen3 0.6B", "where": _HERE,
+                              "loaded": False, "size_bytes": 640_000_000, "kinds": [], "source": "size",
+                              "params_b": 0.6, "outclassed": False, "measured": None},
+    "box/tiiny/Qwen/Qwen3.6-35B-A3B": {
+        "name": "Qwen/Qwen3.6-35B-A3B", "label": "Qwen3.6-35B-A3B", "where": "tiiny", "loaded": True,
+        "size_bytes": None, "kinds": list(_ALL), "source": "size", "params_b": 35.0, "outclassed": False,
+        "measured": {"setups": {"agent/told": {"code": {"runs": 11, "passes": 8}}},
+                     "verdict": "not enough runs to clear for code (need 20)", "suggested": None}},
+    "box/tiiny/Qwen/Qwen3.8-27B": {
+        "name": "Qwen/Qwen3.8-27B", "label": "Qwen3.8-27B", "where": "tiiny", "loaded": False,
+        "size_bytes": 17_000_000_000, "kinds": list(_ALL), "source": "size", "params_b": 27.0,
+        "outclassed": True, "measured": None},
+    "box/tiiny/ornith-ai/Ornith-1.5-35B-A3B-Turbo": {
+        "name": "ornith-ai/Ornith-1.5-35B-A3B-Turbo", "label": "Ornith-1.5-35B-A3B-Turbo",
+        "where": "tiiny", "loaded": False, "size_bytes": None, "kinds": ["code", "reasoning"],
+        "source": "size", "params_b": 35.0, "outclassed": False, "measured": None},
+    "box/tiiny/hexgrad/Kokoro-82M": {
+        "name": "hexgrad/Kokoro-82M", "label": "Kokoro-82M", "where": "tiiny", "loaded": False,
+        "size_bytes": None, "chat": False, "kinds": [], "source": None, "params_b": None,
+        "outclassed": False, "measured": None},
 }
 CLEARANCE_RUN = {"stamp": "20261122-190000", "state": "queued", "start": "2026-11-23T02:00:00+01:00",
-                 "box": "tiiny", "models": ["Qwen/Qwen3-8B"], "tasks": 12}
+                 "box": "tiiny", "models": ["Qwen/Qwen3.6-35B-A3B"], "tasks": 12}
+#: estimate.py's `show`: what the fake answers every read with, the verdict and a proposal per model.
+CLEARANCE_ESTIMATE = {"state": "done", "stamp": "20261123-100000", "model": "DeepSeek V4 Pro",
+                      "finished": "2026-11-23 10:42",
+                      "verdict": "Your laptop's 4B is a good talker and rememberer and nothing more; the Tiiny's "
+                                 "35B and 27B models do every kind of work, so the 27B is a fallback only.",
+                      "proposals": {
+                          "local/Lucy-Q8_0": {"kinds": ["research"], "keep": True, "why": "small, built for look-ups"},
+                          "local/Qwen3-0.6B-Q8_0": {"kinds": [], "keep": False,
+                                                    "why": "too small for any job here"},
+                          "box/tiiny/Qwen/Qwen3.8-27B": {"kinds": ["research", "reasoning"], "keep": True,
+                                                          "why": "the 35B does all of this; kept as a fallback"}}}
 
 
 def clearance_state(message: dict, **extra) -> dict:
-    asked = message.get("models") or []
-    return {"kinds": ["code", "research", "reasoning", "human", "memory"],
-            "models": {m: json.loads(json.dumps(CLEARANCE_ROWS[m])) for m in asked if m in CLEARANCE_ROWS},
-            "runs": [CLEARANCE_RUN], "errors": {}, **extra}
+    return {"kinds": list(_ALL), "models": json.loads(json.dumps(CLEARANCE_ROWS)),
+            "runs": [CLEARANCE_RUN], "estimate": json.loads(json.dumps(CLEARANCE_ESTIMATE)),
+            "errors": {}, **extra}
 
 
 sharing_frames: list[dict] = []
@@ -1701,6 +1735,15 @@ class Handler(BaseHTTPRequestHandler):
                     CLEARANCE_ROWS[message["model"]].update(kinds=message["kinds"], source="yours")
                 elif kind == "clearance.reset":
                     CLEARANCE_ROWS[message["model"]].update(kinds=list(_NO_CODE), source="default")
+                elif kind == "clearance.remove":
+                    gone = CLEARANCE_ROWS.pop(message["model"])
+                    extra = {"done": {"removed": message["model"], "freed_bytes": gone["size_bytes"]}}
+                elif kind == "clearance.estimate.cost":
+                    extra = {"judged": message["model"], "done": {
+                        "model": message["model"], "cloud": True, "models": 6, "calls": 7,
+                        "reserve_usd": 0.42, "minutes": 9}}
+                elif kind == "clearance.estimate.start":
+                    extra = {"started": message["model"], "done": {"stamp": "20261123-110000", "unit": "u"}}
                 elif kind == "clearance.cost":
                     extra = {"models_costed": message["bench"], "done": {
                         "tasks": 12, "tasks_requested": 20, "tasks_available": 12, "repeats": 2,
@@ -5310,55 +5353,171 @@ def main() -> int:
         if box_group != ["local", [["Qwen3-8B ✓", "box/tiiny/Qwen/Qwen3-8B",
                                     "running on your tiiny"]]]:
             return fail(f"the Tiiny's group is not below the local models as sent: {box_group}")
-        # Clearance: the Local model panel lists each model with a switch per kind and says
-        # which rule decided; Queue stays locked until an estimate of the ticked bench exists.
+        # Clearance: the Local model panel lists every model of this computer and the Tiiny the
+        # moment the page connects (no menu opened), the estimator bar then the benchmark bar come
+        # first, each row has a switch per kind and a benchmark tick, and Queue stays locked until
+        # a cost of the ticked benchmark exists.
         clr_js = ("(() => { const r = document.querySelector('#board-clearance');"
                   " const q = (sel) => r.querySelector(sel);"
                   " return {kinds: r.querySelectorAll('input[data-kind]').length,"
+                  " rows: r.querySelectorAll('.clearance-model').length,"
+                  " first: [...r.children].map(e => e.className).filter(c => /clearance-(judge|bench)/.test(c)),"
+                  " ticks: [...r.querySelectorAll('input[data-bench]')].map(e => [e.disabled, e.parentNode.title]),"
                   " sources: [...r.querySelectorAll('.clearance-source')].map(e => e.firstChild.textContent),"
                   " rate: [...r.querySelectorAll('.clearance-rate')].map(e => e.textContent),"
+                  " words: [...r.querySelectorAll('.clearance-nojob,.clearance-outclassed')].map(e => e.textContent),"
                   " queue: q('#clearance-queue') && q('#clearance-queue').disabled,"
-                  " estimate: q('.clearance-estimate') && q('.clearance-estimate').textContent}; })()")
+                  " benchtitle: q('.clearance-bench') && q('.clearance-bench').title,"
+                  " cost: q('.clearance-cost') && q('.clearance-cost').textContent}; })()")
         cdp.evaluate("document.querySelector('#clearance-at').value = '02:00';"
                      "document.querySelector('#clearance-at')"
                      ".dispatchEvent(new Event('input'))")
-        clr = until(lambda: cdp.evaluate(clr_js), lambda v: bool(v and v["kinds"] >= 15), 5)
-        if not clr or clr["kinds"] != 15:
+        clr = until(lambda: cdp.evaluate(clr_js), lambda v: bool(v and v["kinds"] >= 30), 5)
+        if not clr or clr["kinds"] != 30 or clr["rows"] != 7:
             return fail(f"the clearance panel did not draw a switch per kind per model: {clr}")
-        if sorted(clr["sources"]) != ["built-in table", "by size (24B or more codes)", "set by you"]:
+        if clr["first"] != ["clearance-bar clearance-judge", "clearance-bar clearance-bench"]:
+            return fail(f"the estimator bar and the benchmark bar are not first, in that order: {clr['first']}")
+        if [t[0] for t in clr["ticks"]] != [True, True, True, False, False, False] or not all(
+                "runs on a model box; this model is on this computer" in t[1] for t in clr["ticks"][:3]):
+            return fail(f"a model off the boxes has its benchmark tick enabled, or says no reason: {clr['ticks']}")
+        if sorted(set(clr["sources"])) != ["built-in table", "by its size (each kind needs a smallest size)",
+                                           "set by you"]:
             return fail(f"the clearance sources are not said in plain words: {clr['sources']}")
         if clr["rate"] != ["agent/told, code: 8/11 (73%), needs 20 runs to judge"]:
             return fail(f"the measured rate line is wrong: {clr['rate']}")
-        if clr["queue"] is not True or not clr["estimate"].startswith("Press Estimate first"):
-            return fail(f"Queue is not locked before an estimate: {clr}")
-        cdp.evaluate("document.querySelector('#board-clearance input[data-bench]').click()")
-        until(lambda: cdp.evaluate("document.querySelector('#clearance-estimate').disabled"),
+        if clr["words"] != [
+                "a bigger model you have does all of this; it is only a fallback",
+                "cleared for nothing: it has no job here",
+                "a bigger model you have does all of this; it is only a fallback"]:
+            return fail(f"the outclassed and no-job lines are wrong: {clr['words']}")
+        if "35B model takes about 5 hours" not in clr["benchtitle"] or "only when the box is idle" not in clr[
+                "benchtitle"]:
+            return fail(f"the benchmark's explanation is not in the bar's hover: {clr['benchtitle']}")
+        if clr["queue"] is not True or not clr["cost"].startswith("Press Cost first"):
+            return fail(f"Queue is not locked before a cost: {clr}")
+        cdp.evaluate("document.querySelector('#board-clearance input[data-bench]:not(:disabled)').click()")
+        until(lambda: cdp.evaluate("document.querySelector('#clearance-cost').disabled"),
               lambda v: v is False, 5)
         clearance_frames.clear()
-        cdp.evaluate("document.querySelector('#clearance-estimate').click()")
+        cdp.evaluate("document.querySelector('#clearance-cost').click()")
         until(lambda: cdp.evaluate("document.querySelector('#clearance-queue').disabled"),
               lambda v: v is False, 5)
-        if clearance_frames != [{"type": "clearance.cost", "bench": ["Qwen/Qwen3-8B"], "tasks": 20,
-                                 "models": ["Qwen3-0.6B-Q8_0", "Nemotron-4B", "Qwen/Qwen3-8B"]}]:
-            return fail(f"the estimate sent {clearance_frames}")
-        said = cdp.evaluate("document.querySelector('.clearance-estimate').textContent")
+        if clearance_frames != [{"type": "clearance.cost", "bench": ["Qwen/Qwen3.6-35B-A3B"], "tasks": 20}]:
+            return fail(f"the cost sent {clearance_frames}")
+        said = cdp.evaluate("document.querySelector('.clearance-cost').textContent")
         if "24 runs, about 4 hours" not in said or "load_seconds_per_model" not in said:
-            return fail(f"the estimate does not say its cost and what is unmeasured: {said}")
+            return fail(f"the cost does not say its numbers and what is unmeasured: {said}")
         clearance_frames.clear()
         cdp.evaluate("document.querySelector('#board-clearance input[data-kind=code]').click()")
         until(lambda: clearance_frames, bool, 5)
         if (clearance_frames[0]["type"], clearance_frames[0]["model"], clearance_frames[0]["kinds"]) != (
-                "clearance.set", "Qwen3-0.6B-Q8_0", ["code", "human"]):
+                "clearance.set", "local/Lucy-Q8_0", ["code", "research"]):
             return fail(f"a switch sent {clearance_frames}")
+        cdp.evaluate("document.querySelector('#board-clearance input[data-kind=code]').click()")
+        until(lambda: len(clearance_frames) == 2, bool, 5)  # the switch back: the fake keeps "research"
+        time.sleep(0.5)
+        # The estimator: a done estimate shows its verdict and a proposal per model.
+        est_js = ("(() => { const r = document.querySelector('#board-clearance');"
+                  " return {verdict: (r.querySelector('.clearance-fleet-verdict') || {}).textContent,"
+                  " by: [...r.querySelectorAll('.clearance-verdict-box .trust-line')].map(e => e.textContent),"
+                  " lines: [...r.querySelectorAll('.clearance-suggest')].map(e => e.firstChild.textContent),"
+                  " uses: r.querySelectorAll('.clearance-use').length,"
+                  " button: r.querySelector('#judge-button').textContent,"
+                  " options: [...r.querySelectorAll('#judge-model option')].map(o => [o.value, o.textContent]),"
+                  " selected: r.querySelector('#judge-model').value,"
+                  " title: r.querySelector('#judge-button').title}; })()")
+        est = cdp.evaluate(est_js)
+        if est["by"] != ["judged by DeepSeek V4 Pro at 2026-11-23 10:42"] or "fallback only" not in est["verdict"]:
+            return fail(f"the verdict is not drawn under the bar: {est}")
+        if est["lines"] != ["suggested: research · keep — small, built for look-ups",
+                            "suggested: nothing · could be removed — too small for any job here",
+                            "suggested: research, reasoning · keep — the 35B does all of this; kept as a fallback"]:
+            return fail(f"the proposals under the model rows are wrong: {est['lines']}")
+        if est["uses"] != 1:  # two proposals equal the kinds already set: nothing to apply
+            return fail(f"'use this' is not offered exactly where a proposal differs: {est['uses']}")
+        if est["options"][0] != ["reason", "DeepSeek V4 Pro (cloud)"] or est["options"][1][0] != "cheap" or (
+                est["options"][-1] != ["local", "this computer's model"]) or est["selected"] != "reason":
+            return fail(f"the picker beside the button is wrong: {est['options']}")
+        # Picking a box model that is not running would load it and evict the one in use.
+        if [v for v, _ in est["options"] if v.startswith("box/")] != ["box/tiiny/Qwen/Qwen3.6-35B-A3B"]:
+            return fail(f"the picker offers a box model that is not running: {est['options']}")
+        if "nothing changes until you apply it" not in est["title"] or est["button"] != "Judge my models":
+            return fail(f"the estimator button or its hover is wrong: {est}")
+        clearance_frames.clear()
+        cdp.evaluate("document.querySelector('.clearance-use').click()")
+        until(lambda: clearance_frames, bool, 5)
+        if clearance_frames != [{"type": "clearance.set", "model": "box/tiiny/Qwen/Qwen3.8-27B",
+                                 "kinds": ["research", "reasoning"]}]:
+            return fail(f"'use this' sent {clearance_frames}")
+        CLEARANCE_ROWS["box/tiiny/Qwen/Qwen3.8-27B"].update(kinds=list(_ALL), source="size")
         # The Board is not the page on screen and its model panel is two rows tall and scrolls:
-        # lift the panel out for the picture, then put it back where it was.
-        cdp.evaluate("(() => { const p = document.querySelector('[data-surface=model]');"
-                     " window.__home = [p.parentNode, p.nextSibling]; document.body.append(p);"
-                     " p.style.cssText = 'position:fixed;top:70px;left:30px;width:760px;"
-                     "height:800px;z-index:99;display:flex;flex-direction:column;background:var(--panel)'; })()")
+        # lift the panel out for the picture, then put it back where it was. The picture is
+        # narrow on purpose (the panel is about 3 of 12 grid columns wide).
+        lift = ("(() => { const p = document.querySelector('[data-surface=model]');"
+                " window.__home = [p.parentNode, p.nextSibling]; document.body.append(p);"
+                " p.style.cssText = 'position:fixed;top:20px;left:30px;width:430px;"
+                "height:1900px;z-index:99;display:flex;flex-direction:column;background:var(--panel)'; })()")
+        cdp.evaluate(lift)
+        time.sleep(0.3)
+        cdp.call("Emulation.setDeviceMetricsOverride", width=520, height=1960, deviceScaleFactor=1,
+                 mobile=False)
         time.sleep(0.3)
         shot.with_name("cockpit-clearance.png").write_bytes(
             base64.b64decode(cdp.call("Page.captureScreenshot", format="png")["data"]))
+        # Remove: the first press only arms (it says what will go and how big it is), the second
+        # press sends; a running model's armed text says it will be refused.
+        rm_js = ("(m) => { const b = document.querySelector(`#board-clearance [data-remove=\"${m}\"]`);"
+                 " return b && [b.textContent, b.classList.contains('armed')]; }")
+        target = "box/tiiny/Qwen/Qwen3.8-27B"
+        clearance_frames.clear()
+        cdp.evaluate(f"document.querySelector('#board-clearance [data-remove=\"{target}\"]').click()")
+        armed = until(lambda: cdp.evaluate(f"({rm_js})({json.dumps(target)})"), lambda v: bool(v and v[1]), 5)
+        if clearance_frames or armed != [
+                "press again to delete Qwen3.8-27B (17.0 GB) from the tiiny", True]:
+            return fail(f"the first press did not only arm: {armed} {clearance_frames}")
+        shot.with_name("cockpit-clearance-armed.png").write_bytes(
+            base64.b64decode(cdp.call("Page.captureScreenshot", format="png")["data"]))
+        running = "box/tiiny/Qwen/Qwen3.6-35B-A3B"
+        cdp.evaluate(f"document.querySelector('#board-clearance [data-remove=\"{running}\"]').click()")
+        said = until(lambda: cdp.evaluate(f"({rm_js})({json.dumps(running)})"), lambda v: bool(v and v[1]), 5)
+        if "it is running, so this will be refused" not in said[0] or clearance_frames:
+            return fail(f"a running model's armed button does not say it will be refused: {said}")
+        cdp.evaluate(f"document.querySelector('#board-clearance [data-remove=\"{target}\"]').click()")
+        until(lambda: cdp.evaluate(f"({rm_js})({json.dumps(target)})"), lambda v: bool(v and v[1]), 5)
+        cdp.evaluate(f"document.querySelector('#board-clearance [data-remove=\"{target}\"]').click()")
+        until(lambda: clearance_frames, bool, 5)
+        if clearance_frames != [{"type": "clearance.remove", "model": target}]:
+            return fail(f"the second press did not send exactly one remove: {clearance_frames}")
+        gone = until(lambda: cdp.evaluate(f"({rm_js})({json.dumps(target)})"), lambda v: v is None, 5)
+        if gone is not None:
+            return fail("the removed model's row is still drawn")
+        # The arm falls back by itself after a few seconds.
+        survivor = "box/tiiny/ornith-ai/Ornith-1.5-35B-A3B-Turbo"
+        cdp.evaluate(f"document.querySelector('#board-clearance [data-remove=\"{survivor}\"]').click()")
+        until(lambda: cdp.evaluate(f"({rm_js})({json.dumps(survivor)})"), lambda v: bool(v and v[1]), 5)
+        back = until(lambda: cdp.evaluate(f"({rm_js})({json.dumps(survivor)})"),
+                     lambda v: bool(v and not v[1]), 8)
+        if back != ["remove", False]:
+            return fail(f"an armed remove did not fall back to 'remove': {back}")
+        # Judge my models: the first press asks the cost and arms, the second starts.
+        clearance_frames.clear()
+        cdp.evaluate("document.querySelector('#judge-button').click()")
+        armed_text = until(lambda: cdp.evaluate("document.querySelector('#judge-button').textContent"),
+                           lambda v: v.startswith("press again"), 5)
+        if armed_text != "press again: 7 calls, up to $0.42 (cloud), about 9 min" or clearance_frames != [
+                {"type": "clearance.estimate.cost", "model": "reason"}]:
+            return fail(f"the first press did not ask the cost and arm: {armed_text} {clearance_frames}")
+        CLEARANCE_ESTIMATE.update(state="running", step="researching Qwen3.8-27B (2 of 5)")
+        cdp.evaluate("document.querySelector('#judge-button').click()")
+        until(lambda: len(clearance_frames) == 2, bool, 5)
+        if clearance_frames[1] != {"type": "clearance.estimate.start", "model": "reason"}:
+            return fail(f"the second press did not start the judgement: {clearance_frames}")
+        running_text = until(lambda: cdp.evaluate("document.querySelector('#judge-button').textContent"),
+                             lambda v: v.startswith("judging"), 5)
+        if running_text != "judging: researching Qwen3.8-27B (2 of 5)":
+            return fail(f"the running button does not say the step: {running_text}")
+        CLEARANCE_ESTIMATE.update(state="done")
+        cdp.call("Emulation.clearDeviceMetricsOverride")
         cdp.evaluate("(() => { const p = document.querySelector('[data-surface=model]');"
                      " p.style.cssText = ''; window.__home[0].insertBefore(p, window.__home[1]); })()")
         key_field = until(lambda: cdp.evaluate(

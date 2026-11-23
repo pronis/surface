@@ -40,16 +40,41 @@ class KdeError(RuntimeError):
     """kglobalaccel refused, or the key is someone else's."""
 
 
-def _call(run, method: str, *args: str) -> str:
-    argv = [GDBUS, "call", "--session", "--dest", SERVICE, "--object-path", PATH,
-            "--method", f"{IFACE}.{method}", *args]
+def _call(run, method: str, *args: str, dest=(SERVICE, PATH, IFACE)) -> str:
+    service, path, iface = dest
+    argv = [GDBUS, "call", "--session", "--dest", service, "--object-path", path,
+            "--method", f"{iface}.{method}", *args]
     try:
         done = run(argv, capture_output=True, text=True, timeout=TIMEOUT_S)
     except (OSError, subprocess.TimeoutExpired) as exc:
-        raise KdeError(f"kglobalaccel {method}: {exc}") from exc
+        raise KdeError(f"{service} {method}: {exc}") from exc
     if done.returncode != 0:
-        raise KdeError(f"kglobalaccel {method}: {done.stderr.strip()}")
+        raise KdeError(f"{service} {method}: {done.stderr.strip()}")
     return done.stdout.strip()
+
+
+KEYBOARD = ("org.kde.KWin", "/VirtualKeyboard", "org.kde.kwin.VirtualKeyboard")
+
+
+def show_keyboard(run=None) -> bool:
+    """Open KWin's on-screen keyboard for the focused field; True when asked to.
+
+    The window runs under XWayland on Plasma, and an X11 client has no
+    text-input protocol, so KWin never opens the keyboard for it by itself.
+    `forceActivate` opens it anyway, and KWin types what it commits into the
+    window as key presses (inputmethod.cpp, `commitString`). It is asked only
+    when `willShowOnActive` is true — the keyboard is enabled and the last input
+    was a touch or a pen — which is KWin's own rule for a native window, so a
+    mouse click never opens it. False off Plasma or when KWin says no.
+    """
+    run = run or DEFAULT_RUN
+    try:
+        if _call(run, "willShowOnActive", dest=KEYBOARD) != "(true,)":
+            return False
+        _call(run, "forceActivate", dest=KEYBOARD)
+    except KdeError:
+        return False
+    return True
 
 
 def active(run=None) -> bool:

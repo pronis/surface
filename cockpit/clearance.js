@@ -55,6 +55,7 @@ const node = (tag, cls, text) => {
 const ui = {
   data: null, ticked: new Set(), at: "", tasks: 20, bench: null, note: "",
   judge: "cheap", judgeCost: null, judgeAsk: false, starting: null, armed: null,
+  removing: null, refused: null,  // the remove sent and awaiting its answer; {id, text} of the last refused one
   open: new Set(),  // the judge's folds the owner opened, kept across the re-render each answer causes
 };
 const ARM_REMOVE_MS = 5000;
@@ -81,6 +82,10 @@ export function clearanceState(value) {
   if (value.models) ui.data = value;
   ui.armed = null;
   clearTimeout(timers.remove);
+  if (ui.removing && (value.error || value.done)) {
+    ui.refused = value.error ? { id: ui.removing, text: value.error } : null;
+    ui.removing = null;
+  }
   if (value.models_costed && value.done && !value.error) {
     ui.bench = { key: benchKey(value.models_costed, ui.tasks), ...value.done };
   } else if (value.judged && value.done && !value.error) {
@@ -139,6 +144,7 @@ function removeButton(m) {
   button.onclick = () => {
     if (ui.armed === m.id) {
       clearTimeout(timers.remove);
+      ui.removing = m.id;
       send({ type: "clearance.remove", model: m.id });
       return;
     }
@@ -237,6 +243,7 @@ function modelRow(m) {
     `${m.where}${m.loaded ? ", running" : ""}${m.params_b ? `, ${m.params_b}B` : ""}${m.chat === false ? ", not a chat model" : ""}`),
     (() => { const c = node("span", "clearance-controls"); c.append(...(m.chat === false ? [] : [benchTick(m)]), removeButton(m)); return c; })());
   box.append(head);
+  if (ui.refused && ui.refused.id === m.id) box.append(node("p", "trust-line clearance-refused", ui.refused.text));
   if (m.chat === false) return box;  // speech, image, music: status and remove only, no kinds of work
   const switches = node("div", "clearance-kinds");
   for (const kind of ui.data.kinds) {

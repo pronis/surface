@@ -1831,6 +1831,8 @@ class Handler(BaseHTTPRequestHandler):
                     CLEARANCE_ROWS[message["model"]].update(kinds=message["kinds"], source="yours")
                 elif kind == "clearance.reset":
                     CLEARANCE_ROWS[message["model"]].update(kinds=list(_NO_CODE), source="default")
+                elif kind == "clearance.remove" and CLEARANCE_ROWS[message["model"]]["loaded"]:
+                    extra = {"error": f"tiiny did not remove {message['model']}: it is running"}
                 elif kind == "clearance.remove":
                     gone = CLEARANCE_ROWS.pop(message["model"])
                     extra = {"done": {"removed": message["model"], "freed_bytes": gone["size_bytes"]}}
@@ -5611,6 +5613,14 @@ def main() -> int:
         said = until(lambda: cdp.evaluate(f"({rm_js})({json.dumps(running)})"), lambda v: bool(v and v[1]), 5)
         if "it is running, so this will be refused" not in said[0] or clearance_frames:
             return fail(f"a running model's armed button does not say it will be refused: {said}")
+        # A refused remove says why on the model's own row, where the owner pressed, not only atop the panel.
+        cdp.evaluate(f"document.querySelector('#board-clearance [data-remove=\"{running}\"]').click()")
+        refused_js = (f"document.querySelector('#board-clearance [data-model=\"{running}\"] "
+                      ".clearance-refused')?.textContent")
+        refused = until(lambda: cdp.evaluate(refused_js), bool, 5)
+        if refused != f"tiiny did not remove {running}: it is running":
+            return fail(f"a refused remove does not say why on its row: {refused!r}")
+        clearance_frames.clear()
         cdp.evaluate(f"document.querySelector('#board-clearance [data-remove=\"{target}\"]').click()")
         until(lambda: cdp.evaluate(f"({rm_js})({json.dumps(target)})"), lambda v: bool(v and v[1]), 5)
         cdp.evaluate(f"document.querySelector('#board-clearance [data-remove=\"{target}\"]').click()")

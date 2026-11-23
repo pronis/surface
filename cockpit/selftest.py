@@ -2617,7 +2617,8 @@ SUMMARY = """(() => {
       [...tr.children].map(td => td.textContent)),
     totals: [document.getElementById('total-tokens').textContent,
              document.getElementById('total-cost').textContent],
-    approvals: [...document.querySelectorAll('.approval')].map(a => a.dataset.approval),
+    // One per approval waiting: a card can be both in the Approvals panel and floated.
+    approvals: [...new Set([...document.querySelectorAll('.approval')].map(a => a.dataset.approval))],
     approvalTitles: [...document.querySelectorAll('.approval h3')].map(h => h.textContent),
     approvalMessages: [...document.querySelectorAll('.approval .message')].map(m => m.textContent),
     // The last column is the clock at arrival: graded for its shape only.
@@ -3064,7 +3065,8 @@ TERM_FOCUS = """(() => {
 })()"""
 
 BUTTON = """(() => {
-  const b = document.querySelector('.approval button.approve');
+  // The one on screen: the Approvals panel may sit on no page, its cards floated instead.
+  const b = [...document.querySelectorAll('.approval button.approve')].find((x) => x.checkVisibility());
   if (!b) return null;
   const r = b.getBoundingClientRect();
   return {x: r.x + r.width / 2, y: r.y + r.height / 2, label: b.textContent};

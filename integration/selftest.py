@@ -232,7 +232,14 @@ class Engine(BaseHTTPRequestHandler):
 
 
 SUMMARY = cockpit.SUMMARY
-BUTTON = cockpit.BUTTON
+# a-1's Approve wherever it is on screen: the panel lists oldest first, the floated cards newest first.
+BUTTON = """(() => {
+  const b = [...document.querySelectorAll('.approval[data-approval="a-1"] button.approve')]
+    .find((x) => x.checkVisibility());
+  if (!b) return null;
+  const r = b.getBoundingClientRect();
+  return {x: r.x + r.width / 2, y: r.y + r.height / 2, label: b.textContent};
+})()"""
 
 # The face is driven by the same live events, through the cockpit's own bridge;
 # window.setAvatarState is looked up per call, so wrapping it records the whole

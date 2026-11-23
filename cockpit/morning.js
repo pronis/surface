@@ -89,6 +89,7 @@
 
 import { mount as mountModelSelect } from "./model-select.js";
 import { askProposals } from "./proposals.js";
+import { openPanel } from "./overlay.js";
 import { openReader } from "./reader.js";
 import { hasCalendar, initCalendars, openEvent, pressable, renderCalendars } from "./calendars.js";
 import { initNewsDrawer } from "./prospects.js";
@@ -1096,15 +1097,15 @@ function docLink(l) {
   return a;
 }
 
-// The Prospects panel sits below on this page: Sources scrolls to it, on its Sources tab.
+// The Prospects panel is on no page: Sources opens it on top (overlay.js), on its Sources tab.
 function sitesLink() {
   const a = node("a", "dawn-link", "Sources");
   a.href = "#";
-  a.title = "The sites and feeds the prospecting jobs read, and what they found, below";
+  a.title = "The sites and feeds the prospecting jobs read, and what they found";
   a.onclick = (e) => {
     e.preventDefault();
     document.querySelector('#prospects-tabs [data-tab="sources"]')?.click();
-    document.dispatchEvent(new CustomEvent("hai:jump", { detail: { surface: "prospects" } }));
+    openPanel("prospects");
   };
   return a;
 }

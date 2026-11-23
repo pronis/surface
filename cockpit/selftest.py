@@ -6297,7 +6297,22 @@ def main() -> int:
         if back != placed or cdp.evaluate("document.querySelectorAll('dialog.lift').length"):
             return fail(f"closing the lifted panel did not put it back: {placed!r} -> {back!r}")
         cdp.evaluate("document.getElementById('lift-probe').remove()")
-        print("ok lift      data-open-panel lifts a panel on top, Close puts it back", flush=True)
+        # A surface on no page (Research, Prospects in the owner's layout): a jump to it, an
+        # Activity notice's or the palette's, lifts it instead of doing nothing.
+        cdp.evaluate("(() => { const s = document.createElement('section'); s.className = 'panel';"
+                     " s.dataset.surface = 'lift-orphan'; s.innerHTML = '<h2>orphan</h2>';"
+                     " document.body.append(s); window.haiPanels.register(s);"
+                     " document.dispatchEvent(new CustomEvent('hai:jump',"
+                     " {detail: {surface: 'lift-orphan'}})); })()")
+        orphan = until(lambda: cdp.evaluate(
+            "document.querySelector('dialog.lift[open]')?.dataset.panel ?? null"),
+            lambda v: v == "lift-orphan", 5)
+        cdp.evaluate("window.haiPanels.close('lift-orphan');"
+                     " document.querySelector('[data-surface=\"lift-orphan\"]')?.remove()")
+        if orphan != "lift-orphan":
+            return fail(f"a jump to a surface on no page did not lift it: {orphan}")
+        print("ok lift      data-open-panel lifts a panel on top, Close puts it back, "
+              "a jump to a surface on no page lifts it", flush=True)
         # Messages (D.73): the chat button sits immediately left of #tailnet,
         # its own sibling rather than nested inside that [hidden] span, so it
         # stays visible with no tailnet partner — and its dialog carries
@@ -7845,17 +7860,18 @@ def main() -> int:
         cdp.evaluate(CLOSE_READER)
         if not sources["open"] or sources["tab"] != "Instructions":
             return fail(f"Instructions did not open the library on Instructions: {sources}")
-        # Sources, beside it, goes to the Prospects panel on its Sources tab, then back.
+        # Sources, beside it, opens the Prospects panel on top on its Sources tab; Home stays.
         cdp.evaluate("document.querySelector('#prospects-tabs [data-tab=\"news\"]').click();"
                      " [...document.querySelectorAll('#dawn-links a')]"
                      ".find((a) => a.textContent === 'Sources').click()")
         sites = until(lambda: cdp.evaluate(
             "[document.body.dataset.mode, !document.getElementById('prospects-sources').hidden,"
-            " document.querySelector('[data-surface=\"prospects\"]').checkVisibility()]"),
-            lambda v: v[1] and v[2], 5)
-        cdp.evaluate("document.dispatchEvent(new CustomEvent('hai:jump', {detail: {surface: 'dawn'}}))")
-        if not sites[1] or not sites[2]:
-            return fail(f"Sources did not show the Prospects panel on Sources: {sites}")
+            " document.querySelector('[data-surface=\"prospects\"]').checkVisibility(),"
+            " document.querySelector('dialog.lift[open]')?.dataset.panel ?? null]"),
+            lambda v: v[1] and v[2] and v[3] == "prospects", 5)
+        cdp.evaluate("window.haiPanels.close('prospects')")
+        if sites != ["morning", True, True, "prospects"]:
+            return fail(f"Sources did not open the Prospects panel on top on Sources: {sites}")
         if dawn["weather"] != "18° drizzle, 15–23°, rain 100%":
             return fail(f"the weather line is wrong: {dawn['weather']!r}")
         if not re.fullmatch(r"\d\d:\d\d", dawn["clock"]) or dawn["ring"] < 100:

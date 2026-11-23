@@ -342,9 +342,11 @@ try {
         </svg>
       </button>
       <!-- Tailscale, asked by the gateway (tailnet.py): the server node, then
-           anyone else on the tailnet. The tooltip names who; a click opens that
-           person's activity on Forgejo in the default browser. -->
-      <span id="tailnet" class="tailnet" hidden><a id="tailnet-server" target="_blank" rel="noopener"></a><a id="tailnet-others" target="_blank" rel="noopener"></a></span>
+           anyone else on the tailnet. The green dot's tooltip names the server and
+           a click opens the owner's Forgejo activity; the blue dot opens
+           #tailnet-people (tailnet.js): one row per person, each with a menu. -->
+      <span id="tailnet" class="tailnet" hidden><a id="tailnet-server" target="_blank" rel="noopener"></a><a id="tailnet-others" href="#" role="button" aria-label="Who is on the tailnet" aria-haspopup="true" aria-expanded="false" aria-controls="tailnet-people"></a></span>
+      <div id="tailnet-people" class="tailnet-people" hidden></div>
     </div>
   </div>
   <!-- Two lines under the strip, and they answer different questions: what the

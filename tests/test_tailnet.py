@@ -1,33 +1,57 @@
 from hai_surface.tailnet import fold
 
-ME, OTHER = 1, 2
+ME, OTHER, THIRD = 1, 2, 3
 STATUS = {
     "Self": {"HostName": "box", "UserID": ME, "Online": True},
     "Peer": {
         "a": {"HostName": "hai", "UserID": ME, "Online": True},
         "b": {"HostName": "phone", "UserID": ME, "Online": True},
+        "f": {"HostName": "far", "UserID": THIRD, "Online": False,
+              "LastSeen": "2026-09-20T08:00:00Z", "DNSName": "far.tail-x.ts.net."},
         "c": {"HostName": "friend", "UserID": OTHER, "Online": True,
-              "LastSeen": "0001-01-01T00:00:00Z"},
+              "LastSeen": "0001-01-01T00:00:00Z", "DNSName": "friend.tail-x.ts.net."},
         "d": {"HostName": "lap", "UserID": OTHER, "Online": False,
-              "LastSeen": "2026-09-27T21:49:38.1Z"},
+              "LastSeen": "2026-09-27T21:49:38.1Z", "DNSName": "lap.tail-x.ts.net."},
         "e": {"HostName": "old", "UserID": OTHER, "Online": False,
-              "LastSeen": "2026-09-01T08:00:00Z"},
+              "LastSeen": "2026-09-01T08:00:00Z", "DNSName": "Old.tail-x.ts.net."},
     },
-    "User": {"2": {"LoginName": "friend@github"}},
+    "User": {"2": {"LoginName": "friend@github"}, "3": {"LoginName": "eve@example.org"}},
 }
 
 
-def test_server_online_and_only_other_logins_listed_online_then_latest_seen():
+def test_server_online_and_each_other_login_once_by_its_most_recent_machine():
     assert fold(STATUS, "HAI") == {
         "server": {"name": "HAI", "known": True, "online": True, "last_seen": None},
         "others": [
-            {"who": "friend", "host": "friend", "online": True, "last_seen": None},
-            {"who": "friend", "host": "lap", "online": False,
-             "last_seen": "2026-09-27T21:49:38.1Z"},
-            {"who": "friend", "host": "old", "online": False,
-             "last_seen": "2026-09-01T08:00:00Z"},
+            {"who": "friend", "host": "friend", "online": True, "last_seen": None,
+             "servers": ["friend.tail-x.ts.net", "lap.tail-x.ts.net", "old.tail-x.ts.net"]},
+            {"who": "eve", "host": "far", "online": False,
+             "last_seen": "2026-09-20T08:00:00Z", "servers": ["far.tail-x.ts.net"]},
         ],
     }
+
+
+def test_an_offline_login_is_named_by_its_latest_seen_machine_whatever_the_order():
+    peers = {"x": {**STATUS["Peer"]["e"]}, "y": {**STATUS["Peer"]["d"]}}
+    row = fold({**STATUS, "Peer": peers}, "hai")["others"][0]
+    assert (row["host"], row["online"]) == ("lap", False)
+    assert row["servers"] == ["old.tail-x.ts.net", "lap.tail-x.ts.net"]
+
+
+def test_people_names_only_an_unambiguous_forgejo_account():
+    from hai_surface import tailnet
+    tailnet._PEOPLE.clear()
+    answers = {"friend": [{"login": "Friend"}, {"login": "friend-login"}], "eve": [{"login": "eve-k"}],
+               "many": [{"login": "a"}, {"login": "b"}], "none": []}
+    asked = []
+
+    def fetch(path):
+        asked.append(path)
+        return {"data": answers[path.split("q=")[1].split("&")[0]]}
+    assert tailnet.people(fetch, "B", ["friend", "eve", "many", "none"]) == {
+        "friend": "Friend", "eve": "eve-k"}
+    tailnet.people(fetch, "B", ["friend"])
+    assert len(asked) == 4  # a found account is never asked again
 
 
 def test_offline_or_unknown_server():

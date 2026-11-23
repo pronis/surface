@@ -180,6 +180,73 @@ async def _joined(http, base, token, room: str) -> set[str]:
     return set(j.get("joined", {})) if s == 200 else set()
 
 
+async def _direct(http, base, token, user_id: str) -> dict:
+    uid = quote(user_id, safe="")
+    _, direct = await _mx(http, base, token, "GET", f"/user/{uid}/account_data/m.direct")
+    return direct if isinstance(direct, dict) and "errcode" not in direct else {}
+
+
+async def direct_room(http, base, token, user_id: str, other: str) -> str:
+    """The owner's DM with `other`, reused from `m.direct` when one exists, else
+    created and recorded there."""
+    direct = await _direct(http, base, token, user_id)
+    rooms = [r for r in direct.get(other, []) if isinstance(r, str)]
+    room = stale = ""
+    for r in rooms:
+        joined = await _joined(http, base, token, r)
+        if {other, user_id} <= joined:
+            return r
+        if user_id in joined and not stale:
+            stale = r
+    if stale:
+        # an earlier press made it while the other side was unreachable: invite again,
+        # never a room per press
+        await _mx(http, base, token, "POST", f"/rooms/{quote(stale, safe='')}/invite",
+                  {"user_id": other})
+        return stale
+    s, j = await _mx(http, base, token, "POST", "/createRoom",
+                     {"is_direct": True, "invite": [other], "preset": "trusted_private_chat"})
+    if s != 200:
+        raise BridgeError(f"the Messages server would not create the chat ({s})")
+    room = j["room_id"]
+    direct[other] = [*rooms, room]
+    await _mx(http, base, token, "PUT",
+              f"/user/{quote(user_id, safe='')}/account_data/m.direct", direct)
+    return room
+
+
+SERVER_NAME = re.compile(r"^[a-z0-9-]+(\.[a-z0-9-]+)+$")
+
+
+async def open_person(servers: object, http: httpx.AsyncClient, base: str, token: str,
+                      user_id: str) -> dict:
+    """The owner's DM with the person whose tailnet machines are `servers` (their
+    MagicDNS names, which a HAI box takes as its Matrix server name). Their account is
+    the one already in `m.direct`, else the one the server's user directory knows on
+    those servers; a tailnet login names no Matrix account, so nothing is guessed."""
+    if not isinstance(servers, list) or not 0 < len(servers) <= 20 or not all(
+            isinstance(s, str) and SERVER_NAME.match(s) for s in servers):
+        raise BridgeError("No machine of theirs was named.")
+    def on(u: object) -> bool:
+        return isinstance(u, str) and u.startswith("@") and u.rpartition(":")[2] in servers
+    users = [u for u in await _direct(http, base, token, user_id) if on(u)]
+    if not users:
+        for server in servers:
+            s, j = await _mx(http, base, token, "POST", "/user_directory/search",
+                             {"search_term": server, "limit": 10})
+            users += [r.get("user_id") for r in (j.get("results") or []) if s == 200
+                      and isinstance(r, dict) and on(r.get("user_id"))]
+    users = list(dict.fromkeys(users))
+    if len(users) != 1:
+        first = servers[0]
+        raise BridgeError(
+            f"Several Matrix accounts are known on their machines ({', '.join(users)}): "
+            f"open the right one in Messages." if users else
+            f"No Matrix account of theirs is known here yet. Start a chat with them once in "
+            f"Messages with their full address, @name:{first}; this button then opens it.")
+    return {"room": await direct_room(http, base, token, user_id, users[0])}
+
+
 async def open_dm(net: object, http: httpx.AsyncClient, base: str, token: str, user_id: str,
                   login: bool = False, wait_s: float = 30.0) -> dict:
     row = await _row(net, enabled=True)
@@ -189,32 +256,7 @@ async def open_dm(net: object, http: httpx.AsyncClient, base: str, token: str, u
     if row.get("broken"):
         raise BridgeError(f"{row['name']} is not running: {row['broken']}.")
     bot = row["bot"]
-    uid = quote(user_id, safe="")
-    _, direct = await _mx(http, base, token, "GET", f"/user/{uid}/account_data/m.direct")
-    if not isinstance(direct, dict) or "errcode" in direct:
-        direct = {}
-    rooms = [r for r in direct.get(bot, []) if isinstance(r, str)]
-    room = stale = ""
-    for r in rooms:
-        joined = await _joined(http, base, token, r)
-        if {bot, user_id} <= joined:
-            room = r
-            break
-        if user_id in joined and not stale:
-            stale = r
-    if not room and stale:
-        # an earlier Open made it while the bridge was stuck: invite again, never a room per press
-        room = stale
-        await _mx(http, base, token, "POST", f"/rooms/{quote(room, safe='')}/invite",
-                  {"user_id": bot})
-    if not room:
-        s, j = await _mx(http, base, token, "POST", "/createRoom",
-                         {"is_direct": True, "invite": [bot], "preset": "trusted_private_chat"})
-        if s != 200:
-            raise BridgeError(f"the Messages server would not create the chat ({s})")
-        room = j["room_id"]
-        direct[bot] = [*rooms, room]
-        await _mx(http, base, token, "PUT", f"/user/{uid}/account_data/m.direct", direct)
+    room = await direct_room(http, base, token, user_id, bot)
     end = asyncio.get_running_loop().time() + wait_s
     while bot not in await _joined(http, base, token, room):
         if asyncio.get_running_loop().time() > end:

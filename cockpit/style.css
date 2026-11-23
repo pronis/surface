@@ -392,6 +392,41 @@ header:has(.strip:not(:empty)) .dock-lines {
 .tailnet a[href]:hover { box-shadow: 0 0 0 1.5px var(--ink); }
 .tailnet a.on#tailnet-server { background: var(--ok); }
 .tailnet a.on#tailnet-others { background: var(--note); }
+/* The blue dot's list: under the face, growing leftward from the dock's right edge. */
+.dock-face .tailnet-people[hidden] { display: none; }
+.dock-face .tailnet-people {
+  position: absolute; top: 56px; right: 0; z-index: 30; width: 260px; max-height: 60vh; overflow-y: auto;
+  padding: 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel);
+  box-shadow: 0 6px 24px rgba(0, 0, 0, .35); font-size: var(--fs-1); color: var(--ink);
+}
+/* .dock-face span makes every span a pill; the list's own spans are plain text. */
+.dock-face .tailnet-people span {
+  padding: 0; border: 0; border-radius: 0; background: none; color: inherit;
+  text-transform: none; font-size: inherit; letter-spacing: normal; white-space: normal;
+}
+.tailnet-people h3 { margin: 2px 4px 6px; font-size: var(--fs-1); font-weight: 600; color: var(--dim); }
+.tailnet-people ul { list-style: none; margin: 0 0 6px; padding: 0; }
+.tailnet-row {
+  display: grid; grid-template-columns: 8px 1fr; column-gap: 8px; align-items: center; width: 100%;
+  padding: 5px 4px; border: 0; border-radius: 5px; background: none; color: inherit; font: inherit;
+  text-align: left; cursor: pointer;
+}
+.tailnet-row:hover, .tailnet-row:focus-visible, .tailnet-row[aria-expanded="true"] { background: var(--layer-3); }
+.dock-face .tailnet-people .tailnet-mark { grid-row: span 2; width: 7px; height: 7px; border-radius: 50%; background: var(--line); }
+.dock-face .tailnet-people .tailnet-mark.on { background: var(--note); }
+.dock-face .tailnet-people .tailnet-where { grid-column: 2; color: var(--dim); }
+.tailnet-menu[hidden] { display: none; }
+.tailnet-menu { display: flex; flex-wrap: wrap; gap: 6px; padding: 4px 4px 6px 20px; }
+.tailnet-act {
+  padding: 3px 9px; border: 1px solid var(--line); border-radius: 5px; background: var(--layer-2);
+  color: var(--ink); font: inherit; text-decoration: none; cursor: pointer;
+}
+.tailnet-act:hover, .tailnet-act:focus-visible { border-color: var(--note); }
+a.tailnet-act:not([href]) { opacity: .5; cursor: default; }
+.tailnet-why { flex-basis: 100%; margin: 2px 0 0; color: var(--warn, var(--dim)); }
+.tailnet-none { padding: 4px; color: var(--dim); }
+.tailnet-commits a { display: block; padding: 3px 4px; color: var(--dim); text-decoration: none; }
+.tailnet-commits a[href]:hover { color: var(--ink); }
 /* Messages (D.73): immediately left of the tailnet dots, same row — but its
    own sibling, not nested inside that [hidden] span, so it stays visible with
    no tailnet partner around. head-btn's hover/focus states, scaled to the

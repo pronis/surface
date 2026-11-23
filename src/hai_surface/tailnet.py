@@ -1,8 +1,8 @@
 """Who is on the tailnet — the two dots under the cockpit's face.
 
 One question asked of `tailscale status --json` and folded to what the header
-draws: whether the server node is online, and every node owned by someone
-other than this box's own login, with when tailscale last saw each one.
+draws: whether the server node is online, and each login other than this
+box's own, by its most recent node, with when tailscale last saw it.
 Read-only; tailscale answers from its local daemon, so a down network is
 `online: false`, not a hang.
 
@@ -14,7 +14,7 @@ EvolveJarvis is left out, its other authors are upstream.
 
 The owner and each other author also carry `forgejo`: their activity on the
 composition's Forgejo (the root's `forgejo` remote), which is where a click on a
-dot goes. A git author name is not a Forgejo account, so Forgejo is asked:
+dot goes; each tailnet login carries one too, from Forgejo's user search. A git author name is not a Forgejo account, so Forgejo is asked:
 `/api/v1/user` names the owner's, and each author's newest commit, looked up by
 hash, names theirs. The credential is the one `git_sync` pushes with, so every
 box resolves with no setting; where Forgejo cannot answer (no credential, an
@@ -45,6 +45,8 @@ ROOT = Path(__file__).resolve().parents[3]
 #: a commit. A commit's author never changes, so nothing here goes stale.
 _OWNERS: dict[str, str] = {}
 _AUTHORS: dict[tuple[str, str], str] = {}
+#: {(base, tailnet login name): Forgejo account}, found by `people`.
+_PEOPLE: dict[tuple[str, str], str] = {}
 
 
 def _seen(node: dict) -> str | None:
@@ -57,19 +59,29 @@ def _seen(node: dict) -> str | None:
 def fold(status: dict, server: str) -> dict:
     """`tailscale status --json` down to `{server: {...}, others: [...]}`.
 
-    `others` is every node owned by another login, online first, then the most
-    recently seen, each with the ISO time tailscale last saw it."""
+    `others` is one row per other login, named by its most recent node (an
+    online one, else the latest seen), and ordered the same way. `servers` names every node of that login by its MagicDNS
+    name, which is also the Matrix server name a HAI box on it takes."""
     me = status.get("Self") or {}
     users = status.get("User") or {}
     nodes = [me, *(status.get("Peer") or {}).values()]
     host = next((n for n in nodes if (n.get("HostName") or "").lower() == server.lower()), None)
-    others = [
-        {"who": (users.get(str(n.get("UserID")), {}).get("LoginName") or "?").split("@")[0],
-         "host": n.get("HostName") or "?",
-         "online": bool(n.get("Online")),
-         "last_seen": _seen(n)}
-        for n in nodes[1:] if n.get("UserID") != me.get("UserID")
-    ]
+    by_login: dict = {}
+    for n in nodes[1:]:
+        if n.get("UserID") == me.get("UserID"):
+            continue
+        row = {"who": (users.get(str(n.get("UserID")), {}).get("LoginName") or "?").split("@")[0],
+               "host": n.get("HostName") or "?",
+               "online": bool(n.get("Online")),
+               "last_seen": _seen(n),
+               "servers": []}
+        best = by_login.setdefault(n.get("UserID"), row)
+        if (row["online"], row["last_seen"] or "") > (best["online"], best["last_seen"] or ""):
+            best = by_login[n.get("UserID")] = {**row, "servers": best["servers"]}
+        dns = (n.get("DNSName") or "").rstrip(".").lower()
+        if dns:
+            best["servers"].append(dns)
+    others = list(by_login.values())
     others.sort(key=lambda o: o["last_seen"] or "", reverse=True)
     others.sort(key=lambda o: not o["online"])
     # Self's own `Online` is the daemon's link to the coordination server.
@@ -190,6 +202,24 @@ def accounts(fetch, base: str, rows: list[dict], slugs: dict) -> tuple[str | Non
     return _OWNERS.get(base), found
 
 
+def people(fetch, base: str, whos: list[str]) -> dict:
+    """{tailnet login name: Forgejo account} for the logins Forgejo's user search
+    names unambiguously: an exact login match, else its only result. A tailnet
+    login is not a Forgejo account, so anything else is left to the search page."""
+    found = {}
+    for who in whos:
+        if (base, who) not in _PEOPLE:
+            data = (fetch(f"/api/v1/users/search?q={quote(who)}&limit=5") or {}).get("data") or []
+            logins = [u.get("login") for u in data if u.get("login")]
+            exact = [x for x in logins if x.lower() == who.lower()]
+            login = exact[0] if exact else logins[0] if len(logins) == 1 else None
+            if not login:
+                continue
+            _PEOPLE[(base, who)] = login
+        found[who] = _PEOPLE[(base, who)]
+    return found
+
+
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
     # urllib carries the Authorization header to wherever a redirect points.
     def redirect_request(self, *_args, **_kwargs):
@@ -246,11 +276,14 @@ async def read(argv: list[str] | None = None) -> dict:
     me = me.decode().strip()
     folded["commits"], folded["server"]["commit"], slugs = await commits(ROOT, me)
     base = forgejo_base(remote.decode())
-    owner, found = None, {}
+    owner, found, named = None, {}, {}
     if base:
         fetch = await asyncio.to_thread(forgejo_fetch, base)
         if fetch:
             owner, found = await asyncio.to_thread(accounts, fetch, base, folded["commits"], slugs)
+            named = await asyncio.to_thread(people, fetch, base, [o["who"] for o in folded["others"]])
+    for row in folded["others"]:
+        row["forgejo"] = profile(base, named.get(row["who"]), row["who"])
     # The server dot is the owner's: they are the one committing there.
     folded["server"]["forgejo"] = profile(base, owner, me)
     for row in folded["commits"]:

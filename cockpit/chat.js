@@ -441,5 +441,12 @@ export function initChat() {
     $("chat-toggle")?.click();
     openPath(path);
   };
+  /** A person in the tailnet list (tailnet.js): Messages, on their DM. `servers` are their
+      machines' MagicDNS names; throws the gateway's sentence when no account is known. */
+  window.openPerson = async (servers) => {
+    const { room } = await bridgeOp("people.open", { servers });
+    $("chat-toggle")?.click();
+    openPath(`/direct/${encodeURIComponent(room)}/`);
+  };
   if (qs.get("messages")) window.openMessages(qs.get("messages"));
 }

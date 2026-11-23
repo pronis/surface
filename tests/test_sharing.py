@@ -7,6 +7,7 @@ import dataclasses
 import json
 import os
 import stat
+from datetime import UTC, datetime, timedelta
 
 import httpx
 import pytest
@@ -651,6 +652,27 @@ def test_another_own_box_is_a_group_of_its_own_beside_the_friends():
          "group": "hai", "hint": "running on the tiiny plugged into your hai", "modes": both},
         {"id": "shared/friend/model-b", "label": "friend: model-b", "kind": "shared",
          "group": "shared", "hint": "answers on a friend's box", "modes": both}]
+
+
+def test_another_own_box_says_who_waits_and_a_declared_busy_until_on_its_row():
+    """Omarchy's menu row for a model on the owner's other box: the label gains only what calls
+    for attention, the hover hint says it whole; a box with no `hai_load` reads as before."""
+    end = datetime.now(UTC) + timedelta(hours=3)
+    iso = end.isoformat(timespec="seconds").replace("+00:00", "Z")
+    clock = end.replace(microsecond=0).astimezone().strftime("%H:%M")
+    busy = {**OWN_LISTED[2], "hai_load": {"loaded": True, "waiting": 2, "busy_until": iso}}
+    idle = {**OWN_LISTED[1], "hai_load": {"loaded": False, "waiting": 0}}
+    stale = {**OWN_LISTED[0], "hai_load": {"loaded": True, "waiting": 0,
+                                           "busy_until": "2020-01-01T00:00:00Z"}}
+    rows = {o["id"]: o for o in choices.shared_options([busy, idle, stale])}
+    assert rows["shared/hai/box/tiiny/Ornith"]["label"] == \
+        f"Ornith ✓ · 2 waiting · busy until {clock}"  # fmt: skip
+    assert rows["shared/hai/box/tiiny/Ornith"]["hint"] == (
+        f"running on the tiiny plugged into your hai; 2 waiting;"
+        f" a long job declared it busy until {clock}")
+    assert rows[OWN_TIINY]["label"] == "Qwen3-8B"
+    assert rows[OWN_TIINY]["hint"].endswith("; nobody waiting")
+    assert rows["shared/hai/local"]["label"] == "model-a"  # a past end is no longer said
 
 
 async def test_picking_a_model_on_the_other_boxs_tiiny_loads_it_there(monkeypatch):

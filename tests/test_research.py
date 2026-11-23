@@ -375,7 +375,7 @@ async def test_the_asker_chooses_how_many_sources_the_run_reads(running, tmp_pat
         await ws.send(json.dumps({"type": "research.run", "question": "why?", "sources": 7}))
         done = await next_named(ws, "research.done")
         assert done["value"]["argv"] == [
-            "ask", "--max-sources", "7", "--", "why?"]
+            "ask", "--max-sources", "7", "--asked-by", "owner", "--", "why?"]
 
 
 async def test_deep_research_reaches_the_cli_and_the_started_frame(running, tmp_path, monkeypatch):
@@ -392,7 +392,7 @@ async def test_deep_research_reaches_the_cli_and_the_started_frame(running, tmp_
         assert started["value"]["depth"] == "extended"
         done = await next_named(ws, "research.done")
         assert done["value"]["argv"] == [
-            "ask", "--max-sources", "3", "--depth", "extended", "--", "why?"]
+            "ask", "--max-sources", "3", "--depth", "extended", "--asked-by", "owner", "--", "why?"]
 
 
 async def test_a_second_run_is_refused_while_one_is_in_flight(running, tmp_path, monkeypatch):
@@ -488,6 +488,19 @@ async def test_the_vault_is_searched_for_the_cockpit_and_the_engine(
         await ws.send(json.dumps({"type": "research.run", "question": "q", "where": ["vault"]}))
         assert (await next_named(ws, "research.started"))["value"]["where"] == ["vault"]
         await next_named(ws, "research.done")
+
+
+@pytest.mark.parametrize(("principal", "mark"), [("cockpit", ["--asked-by", "owner"]), ("gateway", [])])
+async def test_only_the_cockpit_marks_a_run_as_the_owners(multi, tmp_path, monkeypatch, principal, mark):
+    # Talk's list shows the research the owner started himself; the engine's tool is an agent.
+    script = tmp_path / "ask.py"
+    script.write_text("import sys, json\nprint(json.dumps({'argv': sys.argv[1:]}))\n")
+    monkeypatch.setenv("HAI_RESEARCH_CLI", f"{sys.executable} {script}")
+    async with connect(multi, additional_headers={"x-hai-token": TOKENS[principal]}) as ws:
+        await drain_snapshot(ws)
+        await ws.send(json.dumps({"type": "research.run", "question": "why?"}))
+        done = await next_named(ws, "research.done")
+        assert done["value"]["argv"] == ["ask", "--max-sources", "3", *mark, "--", "why?"]
 
 
 async def test_a_vault_run_spreads_no_text_beyond_the_cockpit(multi, tmp_path, monkeypatch):

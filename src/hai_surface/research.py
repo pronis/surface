@@ -197,6 +197,7 @@ async def run(
     depth: str | None = None,
     model: str | None = None,
     on_progress: Callable[[str], Awaitable[None]] | None = None,
+    asked_by: str = "",
 ) -> dict:
     """Ask a new question and write its answer into the wiki — `hai-research ask`.
 
@@ -225,6 +226,8 @@ async def run(
         tail += ["--selection", selection]
     if depth:
         tail += ["--depth", depth]
+    if asked_by:  # "owner": the page goes in his Talk list
+        tail += ["--asked-by", asked_by]
     # `--` ends the options, so a question that starts with a dash is still the question.
     tail += ["--", question]
     extra = {MODEL_ENV: model} if model else {}

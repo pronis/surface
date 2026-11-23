@@ -213,7 +213,8 @@ async def research_run(
     # The tool's answer ends the turn as the run begins, so the end has to reach the talk itself.
     talk = gw._talk_id if gw._research_turn is not None else None
     gw._research_task = asyncio.create_task(
-        _run_research(gw, question, sources, where, selection, depth, talk)
+        _run_research(gw, question, sources, where, selection, depth, talk,
+                      asked_by="owner" if client.principal == COCKPIT else "")
     )
     await gw.emit(
         gw.translator.research(True)
@@ -233,7 +234,7 @@ async def on_research_stop(
 
 async def _run_research(
     gw, question: str, sources: int, where: list[str] | None, selection: str | None = None,
-    depth: str | None = None, talk: str | None = None,
+    depth: str | None = None, talk: str | None = None, asked_by: str = "",
 ) -> None:
     """The run itself, off the message handler so the socket stays live for it.
 
@@ -261,7 +262,7 @@ async def _run_research(
         result = await research.run(
             question, sources=sources, where=where, selection=selection, depth=depth,
             model=pick if pick.startswith((choices.BOX, choices.SHARED)) else None,
-            on_progress=step,
+            on_progress=step, asked_by=asked_by,
         )
     except asyncio.CancelledError:
         await gw.emit(gw.translator.research(False) + [event(

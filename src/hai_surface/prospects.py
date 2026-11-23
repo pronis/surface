@@ -177,4 +177,3 @@ def links() -> list[dict]:
         if label.strip() and SAFE_LINK.match(href.strip()):
             out.append({"label": label.strip()[:40], "href": href.strip()})
     return out
-

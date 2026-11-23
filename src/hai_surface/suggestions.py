@@ -33,6 +33,15 @@ def clear() -> None:
     _sections.clear()
 
 
+def snapshot() -> tuple[list, list]:
+    return list(_events), list(_sections)
+
+
+def restore(saved: tuple[list, list]) -> None:
+    """Back to a `snapshot`: `addon_seam.load_handlers` taking back a refused module's providers."""
+    _events[:], _sections[:] = saved
+
+
 def events_on(day: date) -> list[dict]:
     return [e for provider in _events for e in provider(day)]
 

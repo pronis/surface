@@ -24,6 +24,9 @@ COLLIDES = ('from hai_surface.handlers import OWNER, handles\n\n'
             '@handles("zz.first", principal=OWNER)\nasync def first(gw, connection, client, message):\n    pass\n\n'
             f'@handles("{CORE_KIND}", principal=OWNER)\nasync def second(gw, connection, client, message):\n    pass\n')
 
+REGISTERS_THEN_COLLIDES = ('from hai_surface import suggestions\n'
+                           'suggestions.register(events_on=lambda day: [{"title": "x"}])\n' + COLLIDES)
+
 
 @pytest.fixture
 def box(tmp_path, monkeypatch):
@@ -83,3 +86,14 @@ def test_a_kind_open_to_every_token_is_refused(box):
     tmp, root = box
     assert load(tmp, root, alpha={"zz_open": ANY_KIND}) == []
     assert "zz.open" not in HANDLERS
+
+
+def test_a_refused_module_takes_its_suggestion_providers_back_with_it(box):
+    from datetime import date
+
+    from hai_surface import suggestions
+    tmp, root = box
+    before = suggestions.snapshot()
+    assert load(tmp, root, alpha={"zz_reg": REGISTERS_THEN_COLLIDES}) == []
+    assert suggestions.snapshot() == before
+    assert suggestions.events_on(date.today()) == [e for p in before[0] for e in p(date.today())]

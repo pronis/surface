@@ -86,6 +86,7 @@ def load_handlers(root: str | Path) -> list[str]:
     handler) is logged, its kinds are taken back out of the table, and core keeps running.
     Returns the modules that loaded. An addons seam that fails is logged and loads nothing.
     """
+    from hai_surface import suggestions
     from hai_surface.handlers import ANY, HANDLERS
 
     try:
@@ -99,7 +100,7 @@ def load_handlers(root: str | Path) -> list[str]:
             if directory not in sys.path:
                 sys.path.append(directory)  # last: an addon never shadows core or the stdlib
         for name in entry["handlers"]:
-            before = dict(HANDLERS)
+            before, providers = dict(HANDLERS), suggestions.snapshot()
             try:
                 importlib.import_module(name)
                 bad = [k for k, h in HANDLERS.items() if k not in before and h.principal == ANY]
@@ -109,6 +110,7 @@ def load_handlers(root: str | Path) -> list[str]:
                 logger.exception("addon %r: handler module %r refused, skipped", entry["addon"], name)
                 HANDLERS.clear()
                 HANDLERS.update(before)
+                suggestions.restore(providers)  # a refused module's providers go with its kinds
                 sys.modules.pop(name, None)
             else:
                 loaded.append(name)

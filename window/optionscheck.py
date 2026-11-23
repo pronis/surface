@@ -63,12 +63,16 @@ RELAY = """<script>(() => {
 # while the cockpit is on screen.
 PRESSED: list = []
 CLICKS: list = []
-REPORT = """<script>setInterval(async () => {
+# A click waits until header.js has wired its button: opening the cockpit can reload
+# the page, and a click before its modules run goes to a button with no handler.
+REPORT = """<script>let pending = null;
+setInterval(async () => {
   const b = document.getElementById("head-mini");
   if (b) fetch("/__mini?" + b.getAttribute("aria-pressed")).catch(() => {});
   try {
-    const id = await (await fetch("/__click")).json();
-    if (id) document.getElementById(id).click();
+    pending = pending || await (await fetch("/__click")).json();
+    const target = pending && document.getElementById(pending);
+    if (target && target.onclick) { pending = null; target.click(); }
   } catch (_) { /* the server is gone */ }
 }, 200);</script>"""
 

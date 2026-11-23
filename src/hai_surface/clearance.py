@@ -11,9 +11,9 @@ Each is spawned as an argv list through `setup._json` (timeout, process group ki
 read), the way `setup.py` spawns `engine_config.py`; a tool that fails shows as an `errors` entry,
 never a dead panel.
 
-The gateway lists the models itself (`listing`): this computer's chat GGUFs and the boxes' chat
-models (`sources.shared_models(boxes=True)`), so the panel needs no menu opened first. A row is keyed
-by a qualified id, `local/<gguf stem>` or `box/<box>/<catalogue id>`; the capabilities tool and the
+The gateway lists the models itself (`listing`): this computer's chat GGUFs and every model of
+the boxes (`sources.shared_models(installed=True)`, which says which ones chat), so the panel needs
+no menu opened first. A row is keyed by a qualified id, `local/<gguf stem>` or `box/<box>/<catalogue id>`; the capabilities tool and the
 bench still get the bare id (stem, catalogue id).
 
 Every id comes off the socket: it is matched here before it reaches an argv, and a model id never
@@ -41,9 +41,6 @@ MODEL_ID = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._/-]{0,127}$")
 LOCAL = "local/"
 QUALIFIED = re.compile(r"^(?:local/[A-Za-z0-9][A-Za-z0-9._-]{0,127}"
                        r"|box/[A-Za-z0-9_-]{1,32}/[A-Za-z0-9][A-Za-z0-9._/-]{0,127})$")
-#: What a box's catalogue `type` may say for a model that chats; any other type (tts, asr, image,
-#: embedding, music) is listed for its status and removal only, never given kinds of work.
-CHAT_TYPES = ("chat", "llm", "text", "vision", "completion")
 #: Who writes the estimate: a cloud tier, this computer's model, or one installed on a box.
 JUDGE = re.compile(r"^(?:reason|cheap|local|box/[A-Za-z0-9_-]{1,32}/[A-Za-z0-9][A-Za-z0-9._/-]{0,127})$")
 STAMP = re.compile(r"^\d{8}-\d{6}$")
@@ -138,8 +135,8 @@ def _key(model: str) -> str:
 
 
 async def listing(config) -> tuple[list[dict], dict[str, str]]:
-    """What the panel lists: this computer's chat GGUFs, then every chat model of the boxes
-    plugged in here, each {id, name, label, where, loaded, size_bytes}; a box that cannot be
+    """What the panel lists: this computer's chat GGUFs, then every model of the boxes
+    plugged in here (`chat` false for a speech, image or music one), each {id, name, label, where, loaded, size_bytes}; a box that cannot be
     asked is an `errors.boxes` entry. Embedding GGUFs are left out as the header leaves them."""
     errors: dict[str, str] = {}
     rows: list[dict] = []
@@ -157,7 +154,7 @@ async def listing(config) -> tuple[list[dict], dict[str, str]]:
                      "where": "this computer", "loaded": bool(m["active"]), "size_bytes": size,
                      "chat": True})
     try:
-        listed = await sources.shared_models(config, boxes=True)
+        listed = await sources.shared_models(config, installed=True)
     except (httpx.HTTPError, ValueError) as exc:
         errors["boxes"] = f"the model boxes could not be asked: {exc}"
         listed = []
@@ -169,11 +166,12 @@ async def listing(config) -> tuple[list[dict], dict[str, str]]:
                 and parts[0] == "box" and QUALIFIED.fullmatch(ident)):
             continue
         size = lent.get("size_bytes")
-        kind = lent.get("type")
         rows.append({"id": ident, "name": parts[2], "label": parts[2].rsplit("/", 1)[-1],
                      "where": parts[1], "loaded": bool(lent.get("loaded")),
                      "size_bytes": size if type(size) is int else None,
-                     "chat": not isinstance(kind, str) or kind.lower() in CHAT_TYPES})
+                     # hai-context's word (the catalogue's type); a bare server's rows carry
+                     # none, and all such a box serves is chat
+                     "chat": lent.get("chat") is not False})
     return rows, errors
 
 

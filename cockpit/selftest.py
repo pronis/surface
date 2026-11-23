@@ -5438,6 +5438,9 @@ def main() -> int:
         if est["options"][0] != ["reason", "DeepSeek V4 Pro (cloud)"] or est["options"][1][0] != "cheap" or (
                 est["options"][-1] != ["local", "this computer's model"]) or est["selected"] != "reason":
             return fail(f"the picker beside the button is wrong: {est['options']}")
+        # Picking a box model that is not running would load it and evict the one in use.
+        if [v for v, _ in est["options"] if v.startswith("box/")] != ["box/tiiny/Qwen/Qwen3.6-35B-A3B"]:
+            return fail(f"the picker offers a box model that is not running: {est['options']}")
         if "nothing changes until you apply it" not in est["title"] or est["button"] != "Judge my models":
             return fail(f"the estimator button or its hover is wrong: {est}")
         clearance_frames.clear()

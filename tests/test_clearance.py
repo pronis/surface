@@ -37,8 +37,8 @@ def fleet(monkeypatch, tmp_path):
     async def loaded():
         return running["path"]
 
-    async def shared(config, *, boxes=False, transport=None):
-        assert boxes, "the pollable ?shared=boxes, never the friends' list"
+    async def shared(config, *, boxes=False, installed=False, transport=None):
+        assert installed, "the boxes' installed list, never the friends' list"
         return [{"id": BIG, "hai_box": {"box": "tiiny", "available": True, "loaded": True}},
                 {"id": "box/tiiny/Qwen/Qwen3.8-27B", "hai_box": {"box": "tiiny", "available": True, "loaded": False}},
                 {"id": "box/spare", "hai_box": {"box": "spare", "available": False, "reason": "no key"}}]
@@ -81,11 +81,13 @@ async def test_a_read_with_no_menu_ever_opened_lists_the_boxes_models(stub):
 
 
 async def test_a_box_model_that_does_not_chat_has_no_kinds_and_is_never_judged(stub, monkeypatch):
-    """The catalogue `type` decides: a tts/image/music model is not sized into kinds of work."""
-    async def shared(config, *, boxes=False, transport=None):
-        return [{"id": BIG, "hai_box": {"box": "tiiny", "available": True, "loaded": True, "type": "chat"}},
+    """hai-context's `chat` decides: a tts/image/music model is not sized into kinds of work."""
+    async def shared(config, *, boxes=False, installed=False, transport=None):
+        return [{"id": BIG, "hai_box": {"box": "tiiny", "available": True, "loaded": True,
+                                        "chat": True, "type": "main"}},
                 {"id": "box/tiiny/hexgrad/Kokoro-82M",
-                 "hai_box": {"box": "tiiny", "available": True, "loaded": False, "type": "tts"}}]
+                 "hai_box": {"box": "tiiny", "available": True, "loaded": False, "chat": False,
+                             "type": "tts"}}]
 
     monkeypatch.setattr(sources, "shared_models", shared)
     rows = (await clearance.read(CONFIG))["models"]

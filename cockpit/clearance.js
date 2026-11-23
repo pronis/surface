@@ -252,7 +252,9 @@ function estimatorBar() {
   pick.id = "judge-model";
   pick.title = "the model that judges";
   const options = [["reason", "DeepSeek V4 Pro (cloud)"], ["cheap", "DeepSeek V4.1 Flash (cloud)"],
-    ...boxRows().map((m) => [m.id, `${m.label} (on ${m.where})`]), ["local", "this computer's model"]];
+    // Only a box model already running: picking another would load it and evict the one in use.
+    ...boxRows().filter((m) => m.loaded).map((m) => [m.id, `${m.label} (on ${m.where})`]),
+    ["local", "this computer's model"]];
   for (const [value, text] of options) {
     const o = node("option", null, text);
     o.value = value;

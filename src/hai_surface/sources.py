@@ -604,7 +604,8 @@ async def cloud_options(
 
 
 async def shared_models(
-    config: Config, *, boxes: bool = False, transport: httpx.BaseTransport | None = None
+    config: Config, *, boxes: bool = False, installed: bool = False,
+    transport: httpx.BaseTransport | None = None
 ) -> list[dict]:
     """What the friends' boxes lend and the owner's own boxes hold, off hai-context's
     `/v1/models?shared=only`, which leaves out the local list: asking llama-server for it
@@ -615,10 +616,12 @@ async def shared_models(
     now, with the reason. Read when a model menu opens, never on a poll: hai-context asks
     every box for its list to answer. `boxes` asks only the boxes plugged in here
     (`?shared=boxes`), which may be polled: the GPU dot does, and a box pick checks it.
+    `installed` asks the same boxes for every installed model, speech and image ones too, each
+    `hai_box.chat` saying whether it chats: the model panel lists and removes them.
     """
     headers = {"Authorization": f"Bearer {token_for(config.tokens, SURFACE)}"}
     async with httpx.AsyncClient(timeout=15.0, transport=transport) as client:
-        response = await client.get(f"{CONTEXT_URL}/v1/models", params={"shared": "boxes" if boxes else "only"},
+        response = await client.get(f"{CONTEXT_URL}/v1/models", params={"shared": "installed" if installed else "boxes" if boxes else "only"},
                                     headers=headers)
         response.raise_for_status()
         listed = response.json().get("data") or []

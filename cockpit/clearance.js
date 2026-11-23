@@ -53,7 +53,7 @@ const node = (tag, cls, text) => {
 
 const ui = {
   data: null, ticked: new Set(), at: "", tasks: 20, bench: null, note: "",
-  judge: "reason", judgeCost: null, judgeAsk: false, starting: null, armed: null,
+  judge: "cheap", judgeCost: null, judgeAsk: false, starting: null, armed: null,
 };
 const ARM_REMOVE_MS = 5000;
 const ARM_JUDGE_MS = 8000;
@@ -251,7 +251,7 @@ function estimatorBar() {
   const pick = document.createElement("select");
   pick.id = "judge-model";
   pick.title = "the model that judges";
-  const options = [["reason", "DeepSeek V4 Pro (cloud)"], ["cheap", "DeepSeek V4.1 Flash (cloud)"],
+  const options = [["cheap", "DeepSeek V4.1 Flash (cloud)"], ["reason", "DeepSeek V4 Pro (cloud)"],
     // Only a box model already running: picking another would load it and evict the one in use.
     ...boxRows().filter((m) => m.loaded).map((m) => [m.id, `${m.label} (on ${m.where})`]),
     ["local", "this computer's model"]];
@@ -260,7 +260,7 @@ function estimatorBar() {
     o.value = value;
     pick.append(o);
   }
-  pick.value = options.some(([v]) => v === ui.judge) ? ui.judge : "reason";
+  pick.value = options.some(([v]) => v === ui.judge) ? ui.judge : "cheap";
   pick.onchange = () => { ui.judge = pick.value; disarmJudge(); };
   pick.disabled = running;
   const button = document.createElement("button");

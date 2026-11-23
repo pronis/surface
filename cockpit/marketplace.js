@@ -86,6 +86,9 @@ export function renderApps() {
 /** An `addons.read` frame: the rows, or the rows after a change. */
 export function marketplaceRead(value) {
   rows = value;
+  // "hey jarvis" belongs to the Voice addon: its composer choice shows only while that addon is on.
+  const wake = $("compose-wake");
+  if (wake && value.addons) wake.hidden = !value.addons.some((a) => a.id === "voice" && a.enabled);
   // The setup card lists the same addons: a switch or dismiss from either place re-grades it
   // (and a refusal is said there), the way the companions answer re-reads the check.
   if (value.changed || value.dismissed || value.error) {

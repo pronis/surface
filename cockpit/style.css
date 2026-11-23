@@ -1006,6 +1006,7 @@ button[disabled] { cursor: default; opacity: .5; }
 }
 .chat-mode[aria-pressed="true"] { border-color: rgba(var(--teal), .6); color: var(--ink); }
 .chat-mode:disabled { opacity: .55; cursor: default; }
+select.chat-mode[hidden] { display: none; }
 /* The "hey jarvis" control is a select dressed as its neighbours, with its own small chevron
    (the native arrow differs per engine); teal while it listens. */
 select.chat-mode {

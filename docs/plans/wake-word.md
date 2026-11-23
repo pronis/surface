@@ -2,6 +2,8 @@
 
 Decision: hai-os `DECISIONS.md` D.135 (spotted in the page, on the device). Engine choice: D.3.
 
+Since 2026-11-23 the wake word is the Voice addon (hai-os D.152): the cockpit's `hey jarvis` choice is hidden until the `addons.read` rows say `voice` is enabled (`cockpit/marketplace.js`), while Talk's microphone and speak stay core.
+
 ## What the person sees
 
 With the setting on, saying "hey jarvis" presses that device's microphone button: it lights as a press lights it, the recording runs through the same path, and it stops by itself once the person has been quiet for the set number of seconds (4 by default), then sends as a second press would. A press still works as before; a recording started by a press is never stopped by silence.

@@ -5380,6 +5380,27 @@ def main() -> int:
         # "hey jarvis" fills the box while Talk's page is hidden: shown again, its line is whole.
         cdp.evaluate("document.dispatchEvent(new CustomEvent('hai:jump', {detail: {surface: 'talk'}}))")
         until(lambda: cdp.evaluate("!!document.querySelector('#compose-input').offsetParent"), bool, 5)
+        # "hey jarvis" is the Voice addon's: the composer choice is hidden until an addons.read says voice is on.
+        wake_shown = "(() => { const w = document.querySelector('#compose-wake');" \
+                     " return !!w.offsetParent && !w.hidden; })()"
+        if cdp.evaluate(wake_shown):
+            return fail("the hey jarvis choice shows with the Voice addon off")
+        shot.with_name("cockpit-wake-off.png").write_bytes(
+            base64.b64decode(cdp.call("Page.captureScreenshot", format="png")["data"]))
+        voice_row = {"id": "voice", "name": "Voice", "description": "Wake word.", "default": False,
+                     "enabled": True, "new": False, "installed": True, "slots": ["voice"],
+                     "tier": "supported", "error": None}
+        send_frame(PAGE_SOCKET[0], json.dumps({"type": "CUSTOM", "name": "addons.read",
+                   "value": {"addons": ADDON_ROWS + [voice_row]}}).encode(), mask=False)
+        if not until(lambda: cdp.evaluate(wake_shown), bool, 5):
+            return fail("the hey jarvis choice does not appear when the Voice addon is on")
+        shot.with_name("cockpit-wake-on.png").write_bytes(
+            base64.b64decode(cdp.call("Page.captureScreenshot", format="png")["data"]))
+        send_frame(PAGE_SOCKET[0], json.dumps({"type": "CUSTOM", "name": "addons.read",
+                   "value": {"addons": ADDON_ROWS + [{**voice_row, "enabled": False}]}}).encode(), mask=False)
+        if until(lambda: cdp.evaluate(wake_shown), lambda v: v is False, 5) is not False:
+            return fail("the hey jarvis choice stays after the Voice addon is switched off")
+        print("ok wake      hey jarvis choice follows the Voice addon row (off, on, off again)", flush=True)
         cdp.evaluate("(() => { const i = document.querySelector('#compose-input');"
                      " i.closest('.panel').style.display = 'none';"
                      " i.value = 'hello'; i.dispatchEvent(new Event('input')); })()")

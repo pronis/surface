@@ -507,7 +507,8 @@ body:has(.panel.max) .notify-stack { z-index: 21; }
   width: min(360px, 100%); background: var(--layer-1);
   box-shadow: 0 6px 20px rgba(0, 0, 0, .35);
 }
-.approval-notices .more { margin: 0; color: var(--dim); font-size: var(--fs-2); }
+.approval-notices .more { margin: 0; padding: 2px 6px; font: inherit; font-size: var(--fs-2); color: var(--dim); background: none; border: 0; cursor: pointer; }
+.approval-notices .more:hover { color: var(--ink); text-decoration: underline; }
 .approval-notices .approval .message { max-height: 4.5em; overflow: auto; }
 /* A notice floated here on a page without the Activity panel (stream.js toastNotice),
    drawn like the toast beside the orb: the app, the summary, two lines of body. */

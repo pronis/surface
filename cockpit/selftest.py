@@ -10920,8 +10920,35 @@ def main() -> int:
         cdp.click(shrink["mx"], shrink["my"])
         if not covered or "approve" not in (covered.get("cls") or ""):
             return fail(f"the maximised terminal covers the floated Approve: {covered}")
+        # More than three waiting: "N more waiting" opens the Approvals panel on top
+        # with every one, the floated cards give way to it, and come back when it closes.
+        def approval_frames(name, ids, **extra):
+            for i in ids:
+                frame = {"type": "CUSTOM", "name": name, "timestamp": time.time(),
+                         "value": {"id": i, "description": f"probe asks {i}", **extra}}
+                send_frame(PAGE_SOCKET[0], json.dumps(frame).encode(), mask=False)
+        extra_ids = ["m-1", "m-2", "m-3"]
+        approval_frames("approval.requested", extra_ids)
+        more_js = ("(() => { const b = document.querySelector('#approval-notices .more');"
+                   " return b ? b.textContent : null; })()")
+        more = until(lambda: cdp.evaluate(more_js), lambda v: v == "1 more waiting", 5)
+        cdp.evaluate("document.querySelector('#approval-notices .more').click()")
+        lifted = until(lambda: cdp.evaluate(
+            "[document.querySelector('dialog.lift[open]')?.dataset.panel ?? null,"
+            " document.querySelectorAll('dialog.lift [data-surface=\"approvals\"] .approval').length,"
+            " document.querySelectorAll('#approval-notices .approval').length]"),
+            lambda v: v == ["approvals", 4, 0], 5)
+        cdp.evaluate("window.haiPanels.close('approvals')")
+        back = until(lambda: cdp.evaluate(NOTICES), lambda n: len(n.get("ids", [])) == 3, 5)
+        approval_frames("approval.resolved", extra_ids, decision="denied")
+        settled = until(lambda: cdp.evaluate(NOTICES), lambda n: n.get("ids") == ["a-1"], 5)
+        if more != "1 more waiting" or lifted != ["approvals", 4, 0] \
+                or len(back.get("ids", [])) != 3 or settled.get("ids") != ["a-1"]:
+            return fail(f"N more waiting did not open every approval on top: more {more!r}, "
+                        f"lifted {lifted}, after close {back.get('ids')}, settled {settled.get('ids')}")
         notice_line = (f"coding floated a-2, a-1; Approve -> POST {posted[-1]}, a-1 left, "
-                       "the terminal kept the keyboard, and up close the card stays on top")
+                       "the terminal kept the keyboard, up close the card stays on top, "
+                       "and N more waiting opens all of them on top")
 
         # A notice reaches the owner on a page without the Activity panel as a card
         # under the header (stream.js toastNotice), as the orb's toast would: none on

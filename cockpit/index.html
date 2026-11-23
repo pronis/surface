@@ -371,10 +371,10 @@ try {
     <h2>Talk
       <!-- How the chat runs, beside the panel's name so the box below keeps one line for Talk and Send. -->
       <span class="chat-switches">
-        <!-- Research mode (compose.js): Send hands the question to the Research panel's own form;
+        <!-- Research mode (compose.js): Send hands the question to the Research panel's own form (that panel opens on top from All research);
              while it is on, deep and think (that form's two boxes) stand where agent and think were. -->
         <button id="compose-research" type="button" class="chat-mode" aria-pressed="false"
-                title="Send research questions instead of chat; the page lands in the Research panel below">research</button>
+                title="Send research questions instead of chat; the page joins the list on the left when it is written">research</button>
         <button id="compose-deep" type="button" class="chat-mode" aria-pressed="false" hidden
                 title="Deep research: split the question into a few angles and read the web once for each. Several times slower.">deep</button>
         <button id="compose-rthink" type="button" class="chat-mode" aria-pressed="false" hidden
@@ -399,6 +399,10 @@ try {
     <div class="talk-body">
       <div class="talk-side">
         <button id="talk-new" type="button">New talk</button>
+        <!-- Every research page, whoever started it, on top of the screen (overlay.js); this
+             list below shows only the ones the owner asked for himself. -->
+        <button id="talk-research" type="button" data-open-panel="research"
+                title="Every research page, the ones hai started itself included">All research</button>
         <!-- Under the button whose press it repeats: the heading clips its last switches
              in a narrow panel. The gateway does the switch (chat.py fresh_once). -->
         <select id="talk-fresh" class="chat-mode" aria-label="Start a new talk after this long with nothing said"

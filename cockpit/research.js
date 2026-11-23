@@ -65,6 +65,8 @@ function setBusy(busy) {
 
 function renderList() {
   const e = elements();
+  // Talk's list (talk.js) shows the owner's own pages from this same listing.
+  document.dispatchEvent(new CustomEvent("hai:research-pages", { detail: pages }));
   e.list.replaceChildren();
   if (!pages.length) {
     e.list.append(node("p", "empty",
@@ -81,15 +83,19 @@ function renderList() {
       node("span", "session-when", page.updated ? shortWhen(page.updated) : ""),
     );
     row.append(meta);
-    row.onclick = () => {
-      e.panel.replaceChildren(node("p", "empty", "Reading…"));
-      e.readFull.hidden = true;
-      if (!send({ type: "research.read", slug: page.slug })) {
-        e.panel.replaceChildren(node("p", "empty",
-          "The gateway is not connected, so this cannot be read here yet."));
-      }
-    };
+    row.onclick = () => showResearch(page.slug);
     e.list.append(row);
+  }
+}
+
+/** Read one page into this panel: a row here, a research row in Talk's list. */
+export function showResearch(slug) {
+  const e = elements();
+  e.panel.replaceChildren(node("p", "empty", "Reading…"));
+  e.readFull.hidden = true;
+  if (!send({ type: "research.read", slug })) {
+    e.panel.replaceChildren(node("p", "empty",
+      "The gateway is not connected, so this cannot be read here yet."));
   }
 }
 
@@ -191,7 +197,8 @@ export function researchDone(value) {
     // thing twice updates one page on disk. Dropping the old row first keeps
     // the list a view of the wiki rather than a log of runs.
     pages = pages.filter((p) => p.slug !== value.slug);
-    pages.unshift({ slug: value.slug, title: value.title, updated: value.updated });
+    pages.unshift({ slug: value.slug, title: value.title, updated: value.updated,
+                    asked_by: value.asked_by || "", modified: value.modified || "" });
     renderList();
   }
   showPage(value);

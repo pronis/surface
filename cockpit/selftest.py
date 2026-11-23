@@ -6292,7 +6292,8 @@ def main() -> int:
         if not box:
             return fail("the lifted panel's Close never came under its own centre")
         cdp.click(*box)
-        back = until(lambda: cdp.evaluate(where), lambda v: not v["lifted"], 5)
+        # `open` drops before the dialog's close event puts the panel back: wait for the panel.
+        back = until(lambda: cdp.evaluate(where), lambda v: v == placed, 5)
         if back != placed or cdp.evaluate("document.querySelectorAll('dialog.lift').length"):
             return fail(f"closing the lifted panel did not put it back: {placed!r} -> {back!r}")
         cdp.evaluate("document.getElementById('lift-probe').remove()")
@@ -9542,6 +9543,41 @@ def main() -> int:
                 print("ok talk      past talks listed, New talk and a row click sent, "
                       "the opened one marked current, the cross armed then deleted",
                       flush=True)
+                # Research the owner asked for himself joins Talk's list by time; an
+                # agent's does not. Its row opens the Research panel on top, on that page,
+                # and All research opens the same panel.
+                mixed = {"pages": [
+                    {"slug": "mine", "title": "my own question", "updated": "2026-10-09",
+                     "modified": "2026-10-09T10:00:00", "asked_by": "owner"},
+                    {"slug": "theirs", "title": "an agent's question", "updated": "2026-10-10",
+                     "modified": "2026-10-10T10:00:00", "asked_by": ""}]}
+                send_frame(PAGE_SOCKET[0], json.dumps({"type": "CUSTOM", "name": "research.list",
+                                                       "value": mixed}).encode(), mask=False)
+                listed = until(lambda: cdp.evaluate(
+                    "[...document.querySelectorAll('#talk-list .session')].map(r =>"
+                    " [r.querySelector('.session-title').textContent,"
+                    " r.classList.contains('session-research')])"),
+                    lambda v: v == [["my own question", True], ["why is the orb grey", False]], 5)
+                if listed != [["my own question", True], ["why is the orb grey", False]]:
+                    return fail(f"Talk's list did not show only the owner's research by time: {listed}")
+                lifted_js = ("(() => { const d = document.querySelector('dialog.lift[open]');"
+                             " return d ? d.dataset.panel : null; })()")
+                del research_reads[:]
+                cdp.evaluate("document.querySelector('#talk-list .session-research').click()")
+                opened = until(lambda: cdp.evaluate(lifted_js), lambda v: v == "research", 5)
+                read = until(lambda: [r.get("slug") for r in research_reads], lambda v: v == ["mine"], 5)
+                if opened != "research" or read != ["mine"]:
+                    return fail(f"a research row did not open its page on top: {opened}, read {read}")
+                cdp.evaluate("window.haiPanels.close('research')")
+                cdp.evaluate("document.getElementById('talk-research').click()")
+                opened = until(lambda: cdp.evaluate(lifted_js), lambda v: v == "research", 5)
+                cdp.evaluate("window.haiPanels.close('research')")
+                if opened != "research" or cdp.evaluate(lifted_js):
+                    return fail(f"All research did not open the Research panel on top: {opened}")
+                send_frame(PAGE_SOCKET[0], json.dumps({"type": "CUSTOM", "name": "research.list",
+                                                       "value": RESEARCH_LIST}).encode(), mask=False)
+                print("ok talk res  only the owner's research joins Talk's list, its row and "
+                      "All research open the Research panel on top", flush=True)
                 # Subagents stay folded under their session, behind its own
                 # caret: a click on the row reads the session and nothing more.
                 rows = until(lambda: cdp.evaluate(HISTORY_ROWS),

@@ -328,7 +328,7 @@ el.composeForm.onsubmit = (e) => {
     }
     document.getElementById("research-question").value = text;
     document.getElementById("research-form").requestSubmit();
-    noteAdded(`Researching "${text}". The page will open in the Research panel below when it is written.`);
+    noteAdded(`Researching "${text}". When it is written it joins the list on the left.`);
     el.composeInput.value = "";
     fitInput();
     return;

@@ -20,7 +20,9 @@
 
 import { drawThread } from "./compose.js";
 import { el, model } from "./model.js";
+import { openPanel } from "./overlay.js";
 import { shortWhen } from "./reader.js";
+import { showResearch } from "./research.js";
 
 const $ = (id) => document.getElementById(id);
 
@@ -35,6 +37,13 @@ let send = null;
 let shown = null; // the last listing
 let leaving = false; // the answer ended and the talk on screen was asked to become live
 let turning = false; // the last chat_turn seen
+let mine = []; // research pages the owner asked for himself (asked_by "owner")
+
+// research.js's listing: only his own pages join this list; the rest are behind All research.
+document.addEventListener("hai:research-pages", (e) => {
+  mine = (e.detail || []).filter((p) => p.asked_by === "owner");
+  drawList();
+});
 
 function ask(message) {
   $("talk-status").textContent = send(message) ? "" : "The gateway is not connected.";
@@ -101,11 +110,17 @@ function drawList() {
     ? "Reading. The answer goes on; this talk takes over when it ends." : "";
   const talks = (value && value.talks) || [];
   list.replaceChildren();
-  if (!talks.length) {
+  if (!talks.length && !mine.length) {
     list.append(node("p", "empty", "No past talks yet. New talk keeps this one here."));
     return;
   }
-  for (const talk of talks) {
+  // Newest first, talks and his research together; a talk with no time yet is the new one, on top.
+  const when = (iso) => (iso ? Date.parse(iso) || 0 : Infinity);
+  const rows = [...talks.map((talk) => ({ talk, at: when(talk.updated) })),
+                ...mine.map((page) => ({ page, at: when(page.modified || page.updated) }))]
+    .sort((a, b) => b.at - a.at);
+  for (const { talk, page } of rows) {
+    if (page) { list.append(researchRow(page)); continue; }
     const row = node("button", "session");
     row.type = "button";
     row.setAttribute("aria-current", String(talk.id === onScreen));
@@ -157,4 +172,20 @@ function drawList() {
     group.append(row, del);
     list.append(group);
   }
+}
+
+/** A research page he asked for: opens the Research panel on top, on that page. */
+function researchRow(page) {
+  const row = node("button", "session session-research");
+  row.type = "button";
+  row.append(node("span", "session-title", page.title || page.slug));
+  row.title = `Research: ${page.title || page.slug}`;
+  const meta = node("span", "session-meta");
+  meta.append(node("span", "session-source", "research"),
+              node("span", "session-when", shortWhen(page.modified || page.updated || "")));
+  row.append(meta);
+  row.onclick = () => { openPanel("research"); showResearch(page.slug); };
+  const group = node("div", "session-group");
+  group.append(row);
+  return group;
 }

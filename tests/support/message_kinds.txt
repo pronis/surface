@@ -108,3 +108,6 @@ clearance.reset
 clearance.cost
 clearance.queue
 clearance.cancel
+clearance.remove
+clearance.estimate.cost
+clearance.estimate.start

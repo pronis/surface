@@ -50,6 +50,10 @@ _ANY_LOCAL = re.compile(r"^(hai/)?any-local$")
 _EMBEDDER = re.compile(r"embed", re.I)
 
 
+def is_embedder(name: str) -> bool:
+    return bool(_EMBEDDER.search(name))
+
+
 class ChoiceError(ValueError):
     """A pick that is not one of the options, or a state file that cannot be read."""
 
@@ -316,7 +320,7 @@ def model_options(consumer: str, *, local: list[dict], cloud: dict, tiers: list[
                         "transcribes when the box is away"})
         options += [{"id": m["id"], "label": m.get("label") or short_model(m["name"]),
                      "kind": "local", "hint": "loads this model", "modes": list(chat_modes(""))}
-                    for m in local if not _EMBEDDER.search(m["name"])]
+                    for m in local if not is_embedder(m["name"])]
     elif consumer == "morning":
         options.append({"id": local_tier(tiers) or LOCAL, "label": loaded or "local model",
                         "kind": "local", "hint": "the model loaded in the header"})

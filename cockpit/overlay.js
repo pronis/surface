@@ -45,9 +45,10 @@ function find(surface) {
   return document.querySelector(`section[data-surface="${CSS.escape(surface)}"]`);
 }
 
-function close(surface) {
+function close(surface, dialog) {
   const held = lifted.get(surface);
-  if (!held) return;
+  // A dialog's close event arrives a task late: by then the panel may be on top again in a new one.
+  if (!held || held.dialog !== dialog) return;
   lifted.delete(surface);
   const section = held.dialog.querySelector(":scope > section");
   if (section) {
@@ -95,7 +96,7 @@ export function openPanel(surface) {
   dialog.append(shut);
   // The backdrop is the dialog itself, so a click there missed the panel.
   dialog.addEventListener("click", (e) => { if (e.target === dialog) dialog.close(); });
-  dialog.addEventListener("close", () => close(surface));
+  dialog.addEventListener("close", () => close(surface, dialog));
   held.dialog = dialog;
   lifted.set(surface, held);
   document.body.append(dialog);
@@ -106,7 +107,10 @@ export function openPanel(surface) {
 
 /** Close `surface` if it is on top of the screen. */
 export function closePanel(surface) {
-  lifted.get(surface)?.dialog.close();
+  const held = lifted.get(surface);
+  if (!held) return;
+  held.dialog.close();
+  close(surface, held.dialog); // now, so an open right after finds the panel back in place
 }
 
 /** Whether `surface` is open on top of the screen. */

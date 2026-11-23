@@ -6314,8 +6314,16 @@ def main() -> int:
                      " document.querySelector('[data-surface=\"lift-orphan\"]')?.remove()")
         if orphan != "lift-orphan":
             return fail(f"a jump to a surface on no page did not lift it: {orphan}")
+        # Closed and opened again in one go (a row clicked right after Close): it stays open.
+        again = cdp.evaluate("new Promise((r) => { const p = window.haiPanels; p.open('research');"
+                             " p.close('research'); p.open('research');"
+                             " setTimeout(() => r(document.querySelector('dialog.lift[open]')"
+                             "?.dataset.panel ?? null), 200); })")
+        cdp.evaluate("window.haiPanels.close('research')")
+        if again != "research":
+            return fail(f"a panel closed then opened at once did not stay open: {again}")
         print("ok lift      data-open-panel lifts a panel on top, Close puts it back, "
-              "a jump to a surface on no page lifts it", flush=True)
+              "a jump to a surface on no page lifts it, a close then open stays open", flush=True)
         # Messages (D.73): the chat button sits immediately left of #tailnet,
         # its own sibling rather than nested inside that [hidden] span, so it
         # stays visible with no tailnet partner — and its dialog carries

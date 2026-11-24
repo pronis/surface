@@ -466,6 +466,39 @@ def test_only_the_grips_drag_is_remembered_as_the_cockpit_size(monkeypatch):
     assert fake.args.dashboard_size == (1400, 900) and saved == [(1400, 900)]
 
 
+def test_the_closed_orb_follows_the_screen_it_closes_on(monkeypatch):
+    """Started with the TV alone (1920 window pixels wide) the orb was 150 and stayed 150
+    back on the 2880 laptop panel, about half its size there (2026-11-24): the size is
+    now the screen's at every close, unless the owner gave `--size`."""
+    import types
+    if importlib.util.find_spec("gi") is None:
+        repository = types.ModuleType("gi.repository")
+        repository.Gdk = repository.GLib = None
+        gi = types.ModuleType("gi")
+        gi.repository = repository
+        monkeypatch.setitem(sys.modules, "gi", gi)
+        monkeypatch.setitem(sys.modules, "gi.repository", repository)
+    monkeypatch.delitem(sys.modules, "placement", raising=False)
+    Placement = importlib.import_module("placement").Placement
+
+    screen = {"width": 1920}
+    monitor = types.SimpleNamespace(
+        get_geometry=lambda: types.SimpleNamespace(width=screen["width"]))
+    mini = {"on": False}
+    fake = types.SimpleNamespace(
+        normal_size=None, css_scale=lambda: 1.875, anchor_monitor=lambda: monitor,
+        state=types.SimpleNamespace(small=lambda: mini["on"]),
+    )
+    assert Placement.closed_size(fake) == shared.idle_size(1920)
+    screen["width"] = 2880
+    assert Placement.closed_size(fake) == shared.idle_size(2880) != shared.idle_size(1920)
+    mini["on"] = True
+    assert Placement.closed_size(fake) == shared.mini_size(1.875)
+    mini["on"] = False
+    fake.normal_size = (200, 180)  # the owner's own --size is never overridden
+    assert Placement.closed_size(fake) == (200, 180)
+
+
 def test_zoom_steps_like_a_browser_and_stops_at_the_ends():
     step = shared.step_zoom
     assert step(1.0, 1) == 1.1 and step(1.0, -1) == 0.9

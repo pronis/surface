@@ -27,6 +27,7 @@ from shared import (
     comfortable_zoom,
     dock_height,
     fitted_size,
+    idle_size,
     level_with,
     mini_size,
     read_window_zoom,
@@ -58,11 +59,14 @@ class Placement:
         self.pinned = None  # the size `pin` last published, None while unpinned
         self.set_zoom = read_window_zoom()  # Ctrl +/-'s level, None for the default
 
-    def workarea_x11(self):
+    def anchor_monitor(self):
+        """The monitor the window anchors to: `--monitor`, else the primary one."""
         display = Gdk.Display.get_default()
         monitor = display.get_monitor(self.args.monitor) if self.args.monitor >= 0 else None
-        monitor = monitor or display.get_primary_monitor() or display.get_monitor(0)
-        area = monitor.get_workarea()
+        return monitor or display.get_primary_monitor() or display.get_monitor(0)
+
+    def workarea_x11(self):
+        area = self.anchor_monitor().get_workarea()
         return area.x, area.y, area.width, area.height
 
     def adopt_drag(self):
@@ -413,10 +417,20 @@ class Placement:
             if self.on_hyprland:
                 self.anchor_hyprland(self.ui["size"])  # floats and pins it again
 
+    def closed_size(self):
+        """The closed window's size for the screen as it is now, read at every close: a
+        TV plugged in or out since startup changes the monitor and the dpi under the
+        window. `normal_size` None means no `--size` was given, so the orb follows the monitor."""
+        if self.state.small():
+            return mini_size(self.css_scale())
+        if self.normal_size is not None:
+            return self.normal_size
+        return idle_size(self.anchor_monitor().get_geometry().width)
+
     def fit_orb(self, was):
         """The closed window takes the small or the normal size after `small()` changed."""
         if self.state.small() != was:
-            self.args.size = mini_size(self.css_scale()) if self.state.small() else self.normal_size
+            self.args.size = self.closed_size()
             if self.ui["level"] == 0:
                 self.ui["orb"] = self.state.orb_edge()
                 self.resize_to(self.args.size)

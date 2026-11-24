@@ -308,7 +308,8 @@ def main(argv=None):
         )
         return 2
 
-    if args.size is None:
+    auto_size = args.size is None
+    if auto_size:
         display = Gdk.Display.get_default()
         monitor = display.get_monitor(args.monitor) if args.monitor >= 0 else None
         monitor = monitor or display.get_primary_monitor() or display.get_monitor(0)
@@ -352,10 +353,10 @@ def main(argv=None):
             return max(1.0, Gtk.Settings.get_default().props.gtk_xft_dpi / 1024 / 96)
         return 1.0
 
-    # The closed window's size is `args.size` from here on; `normal_size` is what the owner's
-    # `--size` (or the monitor) asked for, which the mini orb replaces while it is on.
+    # The closed window's size is `args.size` from here on; `normal_size` is the owner's
+    # `--size`, or None when the orb follows the monitor (`Placement.closed_size`).
     options = read_window_options()
-    normal_size = args.size
+    normal_size = None if auto_size else args.size
     if options["mini"]:
         args.size = mini_size(css_scale())
         win.set_size_request(*args.size)
@@ -574,8 +575,7 @@ def main(argv=None):
             name_project("")  # the orb shows no terminal
             ui["orb"] = wstate.orb_edge()
             stale = head_moved(checkout_head(), loaded_at["orb"])
-            if wstate.small():  # at this screen's dpi, not the one the window started on
-                args.size = mini_size(css_scale())
+            args.size = placement.closed_size()  # this screen's, not the one the window started on
             placement.resize_to(args.size, SWAP_BLANK_MS if stale else REVEAL_MS)
             holder.set_visible_child(orb_view)
             # The cockpit stays loaded, so its load never takes Messages away:

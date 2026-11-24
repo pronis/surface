@@ -30,7 +30,7 @@ from pathlib import Path
 
 import httpx
 
-from hai_surface import choices, models, setup, sources
+from hai_surface import choices, jobs, models, setup, sources
 
 #: The five kinds of work hai-context routes by (`hai_context.identity.KINDS`). Copied, not imported:
 #: a lane's code stays out of the others' imports (RULES.md). The tool refuses a sixth too.
@@ -344,14 +344,16 @@ async def estimate_start(config, judge: object) -> dict:
     return await change(config, "estimate", "start", "--model", judge, *ids, started=judge)
 
 
-async def _bench_busy(box: str) -> str | None:
-    """A queued or running benchmark on `box`; a bench list that cannot be read refuses too."""
+async def _bench_busy(box: str, model: str) -> str | None:
+    """A queued or running benchmark on `box` that runs `model`; a bench list that cannot be
+    read refuses too."""
     try:
         runs = (await _tool("bench", "list")).get("runs") or []
     except setup.SetupError as exc:
         return f"it cannot be told whether a benchmark is queued on {box}: {exc}"
-    if any(r.get("box") == box and r.get("state") in ("queued", "running") for r in runs):
-        return f"a benchmark is queued or running on {box}; cancel it first"
+    if any(r.get("box") == box and r.get("state") in ("queued", "running")
+           and model in (r.get("models") or []) for r in runs):
+        return f"a benchmark queued or running on {box} runs {model}; cancel it first"
     return None
 
 
@@ -366,9 +368,12 @@ async def remove(config, model: object) -> dict:
             freed = models.remove_local(choice, await models.loaded_model())
         else:
             box = qid.split("/", 2)[1]
-            if busy := await _bench_busy(box):
+            if busy := await _bench_busy(box, bare(qid)):
                 raise ValueError(busy)
+            if needed := jobs.needing(config.jobs_toml, qid):
+                raise ValueError(f"{bare(qid)} is needed by {', '.join(needed)}; point them at "
+                                 "another model first")
             freed = (await sources.box_remove(config, box, bare(qid))).get("freed_bytes")
-    except (ValueError, httpx.HTTPError) as exc:
+    except (ValueError, httpx.HTTPError, jobs.JobsError) as exc:
         return await answer(config, error=str(exc))
     return await answer(config, done={"removed": qid, "freed_bytes": freed})

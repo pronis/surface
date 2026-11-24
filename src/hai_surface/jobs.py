@@ -473,6 +473,31 @@ def _tiers(jobs_path: Path) -> list[str]:
             if isinstance(spec, dict) and not spec.get("blocked")]
 
 
+def needing(jobs_toml: str, model: str) -> list[str]:
+    """What would break without the box model `model` (`box/<name>/<id>`): each tier of
+    `tiers.toml` that names it, and each enabled job that runs on it, by its `model` (the
+    model itself, or one of those tiers) or by a variable set to it (`LLM_MODEL`)."""
+    jobs_path = Path(jobs_toml).expanduser()
+    try:
+        raw = tomllib.loads(jobs_path.with_name(TIERS_FILE).read_text(encoding="utf-8"))
+    except (OSError, tomllib.TOMLDecodeError) as exc:
+        raise JobsError(f"can't read {TIERS_FILE}: {exc}") from exc
+    tiers = [name for name, spec in (raw.get("tiers") or {}).items()
+             if isinstance(spec, dict) and spec.get("model") == f"hai/{model}"]
+    names = {model, f"hai/{model}", *tiers}
+    try:
+        manifest = _manifest(jobs_path)
+    except (dreamfile.DreamFileError, tomllib.TOMLDecodeError) as exc:
+        raise JobsError(f"can't read the jobs: {exc}") from exc
+    jobs = []
+    for job_id, spec in manifest.items():
+        env = spec.get("env") if isinstance(spec.get("env"), dict) else {}
+        if spec.get("enabled", True) is not False and (
+                spec.get("model") in names or any(v in names for v in env.values())):
+            jobs.append(job_id)
+    return [*(f"tier {t}" for t in tiers), *(f"job {j}" for j in jobs)]
+
+
 def _gates_table(doc: dict) -> dict:
     gates = doc.get("operator", {}).get("gates", {})
     return gates if isinstance(gates, dict) else {}

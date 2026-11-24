@@ -63,8 +63,9 @@ const ARM_JUDGE_MS = 8000;
 const timers = { remove: 0, judge: 0 };
 
 const ask = () => sendQuiet({ type: "clearance" });
-/** Asked on every (re)connect: the page holds none of this connection's state. */
-export const askClearance = ask;
+/** Asked on every (re)connect: the page holds none of this connection's state, and a remove
+    sent on the dropped one gets no answer here. */
+export const askClearance = () => { ui.removing = null; ask(); };
 const bareId = (id) => id.split("/").slice(2).join("/");
 const rows = () => (ui.data ? Object.entries(ui.data.models).map(([id, row]) => ({ ...row, id })) : []);
 const boxRows = () => rows().filter((m) => m.where !== "this computer" && m.chat !== false);
@@ -139,13 +140,18 @@ export function armedText(m) {
 
 function removeButton(m) {
   const armed = ui.armed === m.id;
-  const button = node("button", `clearance-remove${armed ? " armed" : ""}`, armed ? armedText(m) : "remove");
+  const removing = ui.removing === m.id;
+  const button = node("button", `clearance-remove${armed ? " armed" : ""}`,
+    removing ? "removing… (it waits for the request the box is answering)" : armed ? armedText(m) : "remove");
   button.dataset.remove = m.id;
+  button.disabled = removing;
   button.onclick = () => {
     if (ui.armed === m.id) {
       clearTimeout(timers.remove);
       ui.removing = m.id;
+      ui.armed = null;
       send({ type: "clearance.remove", model: m.id });
+      render();
       return;
     }
     ui.armed = m.id;

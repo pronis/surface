@@ -685,9 +685,10 @@ async def box_remove(
 ) -> dict:
     """Delete one installed model from a model box, through hai-context's
     `DELETE /v1/boxes/<box>/models/<model>` as `surface`. Answers {removed, box, freed_bytes};
-    a refusal (box busy, model running, box away) raises ValueError with hai-context's sentence."""
+    a refusal (a job needs it, model running, box away) raises ValueError with hai-context's
+    sentence. It waits behind the request on the box and that request's rest, minutes at worst."""
     headers = {"Authorization": f"Bearer {token_for(config.tokens, SURFACE)}"}
-    async with httpx.AsyncClient(timeout=httpx.Timeout(120.0, connect=5.0),
+    async with httpx.AsyncClient(timeout=httpx.Timeout(600.0, connect=5.0),
                                  transport=transport) as client:
         response = await client.delete(
             f"{CONTEXT_URL}/v1/boxes/{quote(box, safe='')}/models/{quote(model, safe='/')}",

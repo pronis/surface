@@ -27,6 +27,9 @@ COLLIDES = ('from hai_surface.handlers import OWNER, handles\n\n'
 REGISTERS_THEN_COLLIDES = ('from hai_surface import suggestions\n'
                            'suggestions.register(events_on=lambda day: [{"title": "x"}])\n' + COLLIDES)
 
+REGISTERS_PICKS_THEN_COLLIDES = ('from hai_surface import mail_picks\n'
+                                 'mail_picks.register(important=lambda shown=None: {"at": "x"})\n' + COLLIDES)
+
 
 @pytest.fixture
 def box(tmp_path, monkeypatch):
@@ -97,3 +100,11 @@ def test_a_refused_module_takes_its_suggestion_providers_back_with_it(box):
     assert load(tmp, root, alpha={"zz_reg": REGISTERS_THEN_COLLIDES}) == []
     assert suggestions.snapshot() == before
     assert suggestions.events_on(date.today()) == [e for p in before[0] for e in p(date.today())]
+
+
+def test_a_refused_module_takes_its_mail_provider_back_with_it(box):
+    from hai_surface import mail_picks
+    tmp, root = box
+    before = mail_picks.snapshot()
+    assert load(tmp, root, alpha={"zz_picks": REGISTERS_PICKS_THEN_COLLIDES}) == []
+    assert mail_picks.snapshot() == before

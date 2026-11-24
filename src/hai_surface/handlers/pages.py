@@ -15,7 +15,7 @@ from hai_surface import (
     day,
     drawer_calendar,
     facts,
-    mail_rank,
+    mail_picks,
     morning,
     proposals,
     sources,
@@ -84,7 +84,7 @@ async def on_mail_seen(
 async def on_mail_rank(
     gw, connection: ServerConnection, client: _Client, message: dict
 ) -> None:
-    # The mail the morning job rated Important and is still unread (mail_rank.important).
+    # The mail the morning addon's job rated Important and is still unread (mail_picks.important).
     gw._background(gw.private(
         connection, "mail.ranked", lambda: rank_mail(gw, client)))
 
@@ -315,7 +315,7 @@ def read_work(gw, client, when=None):
 def rank_mail(gw, client):
     # Mail is the owner's and strangers' text: the cockpit alone.
     # Every pick: the page shows ten mails, or grouped by person, ten senders.
-    return mail_rank.important(shown=None)
+    return mail_picks.important(shown=None)
 
 
 def save_journal(gw, client, text, base="", section=None, date=None):

@@ -30,6 +30,9 @@ packages = ["src/hai_surface"]
 [tool.ruff]
 line-length = 100
 
+[tool.ruff.lint.isort]
+known-first-party = ["hai_surface", "hai_morning"]
+
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B"]
 # Line length is not checked: wrapping for a column count costs more than it reads.
@@ -37,3 +40,5 @@ ignore = ["E501"]
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
+# The morning addon's package sits beside its manifest, as it does on a box (its `pythonpath`).
+pythonpath = ["addons/morning"]

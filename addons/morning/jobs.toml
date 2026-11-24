@@ -1,0 +1,20 @@
+# The Morning page's Important mail and its dawn text (hai-surface `addons/morning/morning_brief.py`, the morning addon):
+# rates the unread mail not rated yet against the owner's note `Profile/mail.md`, then writes
+# the dawn text once a day, so the page reads both and never wakes a model on a refresh.
+# Runs from `start` every `min_interval`, so mail arriving during the day is rated within
+# half an hour; most runs rate nothing new and ask the model nothing. Gate: `battery` only,
+# not `afk`: on the inference box the model costs this laptop nothing, and new mail should not
+# wait for him to step away. `count` names the variable the panel's count sets: how many of
+# the newest unread messages of each inbox it rates (30 when unset); a few hundred, then Run now, rates a backlog
+# once. `model` (`HAI_JOB_MODEL`) is `ctx-any-local`: the inference box's model first.
+[jobs.morning-brief]
+description = "Rates the unread mail for the Morning page's Important list with the model, against your note What mail matters, and writes the morning text before you open the page, ranking your tasks by WHY.md."
+enabled = true
+repo = "~/.local/share/hai/root/hai-surface"
+entrypoint = "addons/morning/morning_brief.py"
+trigger = "idle"
+gates = ["battery"]
+start = "06:00"
+min_interval = "30m"
+model = "ctx-any-local"
+count = "HAI_MAIL_ROWS"

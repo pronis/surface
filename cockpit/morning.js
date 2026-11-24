@@ -71,7 +71,7 @@
    the journal note's reflection is theirs:
      -> {"type":"brief.edit", part, text}
      <- CUSTOM brief.read {part, date, text, quote?} | {error}
-   and reads the mail the morning job rated Important (mail_rank.py):
+   and reads the mail the morning job rated Important (addons/morning/hai_morning/mail_rank.py):
      -> {"type":"work"}  (after a day.read whose commit count moved)
      <- CUSTOM work.read {date, repos:{"<repo>": text}, overall, error?}
      -> {"type":"mail.rank"}

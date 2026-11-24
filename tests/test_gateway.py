@@ -21,7 +21,7 @@ from hai_surface import (
     dbus_daemon,
     dial,
     facts,
-    mail_rank,
+    mail_picks,
     morning,
     research,
     runs,
@@ -1330,7 +1330,7 @@ async def test_only_the_cockpit_edits_the_brief(monkeypatch, token, allowed):
 async def test_only_the_cockpit_ranks_the_mail(monkeypatch, token, allowed):
     """The ranking holds the owner's inbox: no coding agent may read it."""
     asked = []
-    monkeypatch.setattr(mail_rank, "important", lambda **kw: asked.append(kw) or {"keys": []})
+    monkeypatch.setattr(mail_picks, "_providers", [lambda **kw: asked.append(kw) or {"keys": []}])
     gateway = Gateway(Config(tokens={"cockpit": TOKEN, "surface": "surface-secret"},
                              host="127.0.0.1", port=0))
     async with gateway.serve() as server:

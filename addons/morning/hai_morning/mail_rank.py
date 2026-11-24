@@ -1,6 +1,6 @@
 """Which unread mail the Morning page shows under Important.
 
-The `morning-brief` background job grades it (`grade`, `scripts/morning_brief.py`); the page
+The `morning-brief` background job grades it (`grade`, `addons/morning/morning_brief.py`); the page
 only reads the result (`important`), so a refresh never wakes a model. The mail is the engine's
 IMAP accounts (`/v1/mail/recent?unseen=true`, `sources.engine_mail`), read on the server, and
 Thunderbird's offline inboxes for any address the engine has not connected, the same rule the

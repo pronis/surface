@@ -527,6 +527,8 @@ def test_the_mail_stage_reads_only_unread_mail_of_the_last_day(box, monkeypatch)
             {"date": "2026-10-01T06:00+02:00", "from": "Old", "subject": "stale", "read": False}]
     monkeypatch.setattr(brief.morning, "read",
                         lambda: {"mail": {"accounts": [{"name": "work", "messages": mail}]}})
+    # The morning addon is on and its job has not rated anything yet.
+    monkeypatch.setattr(brief.mail_picks, "_providers", [lambda shown: {"at": None}])
     brief.read("tok", "dawn", now=NOW)
     [call] = box.of(brief.MAIL_SYSTEM)
     assert "Ana | contract (work)" in call["user"]
@@ -650,12 +652,12 @@ def test_the_morning_mail_is_what_the_job_rated_important(box, monkeypatch):
                "read": False}]
     monkeypatch.setattr(brief.morning, "read",
                         lambda: {"mail": {"accounts": [{"name": "work", "messages": unread}]}})
-    from hai_surface import mail_rank
-    monkeypatch.setattr(mail_rank, "important", lambda shown: shown is None and {"at": "x", "picks": [
+    from hai_surface import mail_picks
+    monkeypatch.setattr(mail_picks, "_providers", [lambda shown: shown is None and {"at": "x", "picks": [
         {"date": "2026-10-07T06:00+02:00", "from": "Ana", "subject": "contract",
          "account": "work"},
         {"date": "2026-09-20T06:00+02:00", "from": "Kept", "subject": "deep pick",
-         "account": "work"}]})
+         "account": "work"}]}])
     brief.read("tok", "dawn", now=NOW)
     # Already rated: no second judgement drops what the job kept.
     assert box.of(brief.MAIL_SYSTEM) == []

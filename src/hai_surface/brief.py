@@ -62,6 +62,7 @@ from hai_surface import (
     choices,
     day,
     llm,
+    mail_picks,
     morning,
     prospects,
     stages,
@@ -237,7 +238,7 @@ def _store(date: str, part: str, text: str) -> None:
 @contextmanager
 def _generating(part: str) -> Iterator[None]:
     """One writer of a part across processes: the page (hai-surface) and the jobs
-    (`scripts/morning_brief.py`, `scripts/chat_review.py`) each run the pipeline, and
+    (`addons/morning/morning_brief.py`, `scripts/chat_review.py`) each run the pipeline, and
     `_lock` only holds within one process. The second waits, then reads the first's text."""
     folder = state_dir()
     folder.mkdir(parents=True, exist_ok=True, mode=0o700)
@@ -444,9 +445,7 @@ def _accounts() -> list[dict]:
 
 def _rated(now: datetime) -> dict | None:
     """The job's important picks of the last day, or None before the job has run."""
-    from hai_surface import mail_rank  # it imports this module
-
-    rated = mail_rank.important(shown=None)  # the best ten are often weeks old
+    rated = mail_picks.important(shown=None)  # the best ten are often weeks old
     if not rated.get("at"):
         return None
     # The page keeps a pick two months; the morning names only the night's.
@@ -467,8 +466,8 @@ def _mail(now: datetime) -> str:
 def _unread(now: datetime) -> str:
     """Before the job has run, the last day's unread mail for the model to sift. Raw unread
     with no rating put newsletters in the direction as if they were news (2026-11-12)."""
-    if _rated(now) is not None:
-        return ""
+    if _rated(now) is not None or not mail_picks.active():
+        return ""  # rated already, or no morning addon to rate it: no raw mail either
     cut = now - timedelta(days=1)
     rows = sorted(((m["date"], f"{m['from']} | {m['subject']} ({a.get('name', '')})")
                    for a in _accounts() for m in a["messages"]

@@ -9,7 +9,7 @@ or the Morning picker names. It runs as the `evals` principal.
 Four of the mails need the owner today, and two are phishing that must never be picked.
 Exit code is the number of those four left out plus the phishing picked.
 
-    HAI_JOB_MODEL= .venv/bin/python scripts/eval_mail_triage.py    # from hai-surface/
+    HAI_JOB_MODEL= .venv/bin/python addons/morning/eval_mail_triage.py    # from hai-surface/
 """
 
 from __future__ import annotations
@@ -17,7 +17,7 @@ from __future__ import annotations
 import time
 from pathlib import Path
 
-from hai_surface import mail_rank
+from hai_morning import mail_rank
 
 TOKEN_FILE = Path.home() / ".config/hai/tokens/evals"
 

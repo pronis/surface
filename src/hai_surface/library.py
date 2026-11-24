@@ -41,7 +41,7 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import facts, prospects, soul, statefile
+from . import facts, mail_picks, prospects, soul, statefile
 
 #: `[system_prompt] user_max_chars` in `~/.openjarvis/config.toml`, restated
 #: for the same reason `soul.MAX_CHARS` is: past it the engine cuts the middle
@@ -132,7 +132,7 @@ MANIFEST: tuple[Entry, ...] = (
           "Profile/news.md", INSTRUCTIONS, _PROSPECTING, prospect=True),
     Entry("prospect-ranking", "How each feed scores", "Rewritten by prospect-news after every run",
           "Feeds.md", INSTRUCTIONS, _PROSPECTING, prospect=True),
-    # Beside the profile notes, though it steers the Morning page's mail (mail_rank.py).
+    # Beside the profile notes, though it steers the Morning page's mail (addons/morning/hai_morning/mail_rank.py).
     Entry("mail-criteria", "What mail matters", "What the morning job rates as Important mail",
           "Profile/mail.md", INSTRUCTIONS, _PROSPECTING, job="morning-brief", prospect=True),
     Entry("claude", "CLAUDE.md", "The composition — true in every repo here",
@@ -312,6 +312,8 @@ def index() -> dict:
         for entry in MANIFEST:
             if entry.tab != tab or not path_of(entry).is_file():
                 continue
+            if entry.id == "mail-criteria" and not mail_picks.active():
+                continue  # the note outlives the morning addon; it steers nothing while the addon is off
             if not groups or groups[-1]["title"] != entry.group:
                 groups.append({"title": entry.group, "entries": []})
             groups[-1]["entries"].append({

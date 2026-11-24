@@ -12,7 +12,8 @@ from __future__ import annotations
 
 import sys
 
-from hai_surface import brief, mail_rank, runs
+from hai_morning import mail_rank
+from hai_surface import brief, runs
 from hai_surface.config import SURFACE, Config, token_for
 
 

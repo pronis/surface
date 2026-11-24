@@ -15,11 +15,11 @@ one installing, one waiting, one failed), so the pictures show fixture state onl
 
 The page runs on cockpit/selftest.py's fake gateway, never a real one, and on a
 virtual display only (never the desktop): xdotool moves the virtual pointer for
-the hover picture. Writes PNGs to OUT_DIR, light and dark, at 1440x900 and
+the hover picture. Writes PNGs to OUT_DIR, in every theme, at 1440x900 and
 390x844: each tab, an addon's and a companion's details, a keyboard-focused
 card, a hovered card, an installing companion mid-download and an outdated one,
 and a failed install. Prints the empty space above each grid (pane top to first
-card) so a regression there shows as a number.
+card) and every element that scrolls, so a regression there shows as a number.
 """
 import base64
 import json
@@ -114,7 +114,10 @@ GAP = """(() => { const p = [...document.querySelectorAll('.market-pane')].find(
   const r = (e) => e.getBoundingClientRect();
   return {pane: p.id, tabsBottomToCard: Math.round(r(c).top - r(t).bottom), paneTopToCard: Math.round(r(c).top - r(p).top),
     status: [document.getElementById('market-status').offsetHeight, getComputedStyle(document.getElementById('market-status')).marginBottom],
-    run: document.getElementById('market-run').hidden ? 'hidden' : document.getElementById('market-run').offsetHeight}; })()"""
+    run: document.getElementById('market-run').hidden ? 'hidden' : document.getElementById('market-run').offsetHeight,
+    scrollers: [...document.querySelectorAll('dialog[open], dialog[open] *')].filter((e) => e.offsetParent !== null || e.tagName === 'DIALOG')
+      .filter((e) => /auto|scroll/.test(getComputedStyle(e).overflowY) && e.scrollHeight > e.clientHeight + 1)
+      .map((e) => `${e.tagName.toLowerCase()}#${e.id}.${[...e.classList].join('.')}:${e.scrollHeight}/${e.clientHeight}`)}; })()"""
 
 
 def tab(name):
@@ -125,14 +128,19 @@ def card_of(pane, nth):
     return f"document.querySelectorAll('#market-{pane} .market-card')[{nth}]"
 
 
+HELD = list(selftest.APP_RUN["queue"])
+
+
 def fail():
-    # The next poll finds the run failed on the app it was installing.
-    selftest.APP_RUN.update(state="failed", error="companions.sh exited 1")
+    # The next poll finds the run ended, the app it was downloading recorded failed with companions.sh's reason.
+    head = HELD[0][0]
+    selftest.APP_RUN.update(state="failed", error=f"companions.sh --only {head} exited 1", queue=[],
+                            failed={head: f"download failed: https://example.invalid/{head}.tar.gz"})
 
 
 def resume():
     # Running again, seen by the page at its next opening (each theme and size reopens it).
-    selftest.APP_RUN.update(state="running", error=None)
+    selftest.APP_RUN.update(state="running", error=None, queue=list(HELD), failed={})
 
 
 # (javascript run first, milliseconds to wait, picture name or None, pointer target or None)
@@ -157,7 +165,7 @@ STEPS = [
 ]
 
 state = {"i": 0, "theme": 0, "size": 0}
-THEMES = ["dark", "light-blue"]
+THEMES = selftest.THEME_IDS  # every theme the header steps through (model.js), dark last
 SIZES = [(1440, 900), (390, 844)]
 
 
@@ -233,7 +241,7 @@ def step():
 
     def after():
         if name:
-            if name in ("addons", "companions"):
+            if name in ("addons", "companions", "companions-failed"):
                 js(GAP, lambda t: print(f"gap {name} {THEMES[state['theme']]} {SIZES[state['size']][0]}: {t}", flush=True))
             snap(name)
         else:

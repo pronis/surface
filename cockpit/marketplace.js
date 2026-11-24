@@ -14,8 +14,8 @@
    (`outdated`), or a quiet Installed. A press sends `companions.install` (one id, never a list);
    the gateway queues it on the companions run, and while that app is the run's `current` its
    card shows a progress bar (the bytes while downloading, the step in words otherwise), "Waiting"
-   while it is in the `queue`, and the reason with a Log link if the run failed on it. The setup
-   card keeps its own ticks and "Save and install" (companions.js).
+   while it is in the `queue`, and, from the run's `failed` record, the reason in plain words with a
+   Log link. The setup card keeps its own ticks and "Save and install" (companions.js).
    Blueprint: docs/hai-os-blueprint.html framed the way the reader frames it, its Ask an AI
    still reaching the Terminal panel (library.js).
    Ways in: openMarketplace(tab) (the header's "+"), any `data-open-panel`, and
@@ -47,8 +47,7 @@ let armedUntil = 0;
 const switched = new Set();  // addons whose switch, pressed here, finished: a stale gateway matters only for these
 let pollTimer = null;
 const asked = new Set();     // companion ids pressed here whose install has not finished: "Starting" until the run names them
-let lastApp = null;          // the companion the run last named `current`: a failure belongs to its card
-const ran = new Set();       // every companion this run named `current`
+const ran = new Set();       // every companion this run named `current`: the ones to show Finishing at its end
 const settling = new Set();  // installed by a run that just ended, until the re-read setup check says so (or SETTLE_MS)
 const SETTLE_MS = 8000;
 const POLL_MS = 1500;
@@ -234,8 +233,9 @@ function appRun(id) {
     if ((run.queue || []).includes(id)) return { kind: "waiting" };
     if (asked.has(id)) return { kind: "starting" };
   }
+  // A failure is the gateway's per-app record (`failed`), never inferred from which app ran last.
+  if (run?.failed?.[id] !== undefined) return { kind: "failed", error: run.failed[id] };
   if (settling.has(id)) return { kind: "current", phase: "done" };
-  if (run?.state === "failed" && (run.current?.id || lastApp) === id) return { kind: "failed", error: run.error };
   return null;
 }
 
@@ -280,7 +280,6 @@ function appAction(option) {
     go.onclick = () => {
       if (!sendQuiet({ type: "companions.install", id: option.id, update: !!option.outdated })) return;
       asked.add(option.id);
-      lastApp = null;
       beginRun("companions");
       renderApps();
     };
@@ -294,6 +293,14 @@ function appAction(option) {
   return parts;
 }
 
+/** A failure in the person's words: an exit code alone (a script's name) says nothing, so only the sentence
+ *  stays and the Log has the rest; a real reason is kept, its URL left to the Log and the tooltip. */
+export function failureWords(error) {
+  const why = (error || "").replace(/\s*https?:\/\/\S+/g, "").trim().replace(/[\s:.]+$/, "");
+  if (!why || /\b(exit(ed)?|status|code)\b[^a-z]*\d+$/i.test(why)) return "The install did not finish.";
+  return `The install did not finish: ${why}.`;
+}
+
 /** The failure under the action: the run's reason and its Log, the same output the run line shows. */
 function appProblem(option) {
   const at = appRun(option.id);
@@ -303,7 +310,8 @@ function appProblem(option) {
   log.type = "button";
   log.title = "Show the output of that install";
   log.onclick = () => askLog("companions");
-  line.append(node("span", null, `Not installed: ${at.error || "the install stopped"}.`), log);
+  line.title = at.error || "";
+  line.append(node("span", null, failureWords(at.error)), log);
   return line;
 }
 
@@ -458,16 +466,14 @@ export function marketplaceRun(value) {
   const kind = ranKind;
   runs = value.run || runs;
   const apps = runs.companions;
-  if (apps?.current?.id) { lastApp = apps.current.id; ran.add(lastApp); }
+  if (apps?.current?.id) ran.add(apps.current.id);
   for (const id of [apps?.current?.id, ...(apps?.queue || [])]) asked.delete(id);
   // An idle answer in the first seconds after a press is the run not begun yet, not its end.
   const begun = !(apps?.state === "idle" && kind === "companions" && Date.now() - waitStart < 5000);
   if (apps && apps.state !== "running" && begun) {
-    // Between the run's end and the re-read check, a finished card says Finishing, not Install again.
-    if (apps.state === "done") {
-      for (const id of ran) settling.add(id);
-      setTimeout(() => { settling.clear(); renderApps(); }, SETTLE_MS);
-    }
+    // Between the run's end and the re-read check, a card that ran and did not fail says Finishing, not Install again.
+    for (const id of ran) if (apps.failed?.[id] === undefined) settling.add(id);
+    if (settling.size) setTimeout(() => { settling.clear(); renderApps(); }, SETTLE_MS);
     asked.clear();
     ran.clear();
   }
@@ -501,7 +507,7 @@ function renderRun() {
   for (const kind of ["addons", "companions"]) {
     const run = runs[kind];
     // A companion's install shows on its own card: the line speaks only for a failure no card claims.
-    if (!run || run.state === "idle" || (kind === "companions" && (run.state !== "failed" || run.current?.id || lastApp))) continue;
+    if (!run || run.state === "idle" || (kind === "companions" && (run.state !== "failed" || Object.keys(run.failed || {}).length))) continue;
     const what = kind === "addons" ? "Addons" : "Companions";
     const line = node("p", "market-runline " + run.state);
     line.append(node("span", null, run.state === "running" ? `${what}: installing…`

@@ -1337,11 +1337,19 @@ body:has(> .reader:not(.lift)[open]) > .reader.lift { visibility: hidden; }
    colour a chosen card is drawn in: the accent on the dark ground, a deeper teal on the light one,
    where the bright teal would not hold 3:1 against white. */
 .reader.lift:has(.market) { width: min(1180px, 94vw); height: min(860px, 90vh); }
+/* One scroll bar while the Marketplace is up: WebKitGTK paints the overlay bars of scrollers under
+   the dialog (the setup card's lists, the page) over it, and the setup card redraws behind it after
+   each install. The page keeps its scroll positions; only the bars go. */
+body:has(> .reader.lift[open] .market) > :not(dialog), body:has(> .reader.lift[open] .market) > :not(dialog) * { scrollbar-width: none; }
+body:has(> .reader.lift[open] .market) > :not(dialog)::-webkit-scrollbar,
+body:has(> .reader.lift[open] .market) > :not(dialog) *::-webkit-scrollbar { display: none; }
 .market {
   --sel: var(--accent); --sel-rgb: var(--teal); --sel-ink: var(--accent);
+  /* An app icon's plate: light in every theme, since many icons are drawn dark for a light dock. */
+  --plate: #e6ebf0;
   display: flex; flex-direction: column; height: 100%; min-height: 0;
 }
-html[data-theme="light-blue"] .market { --sel: #0b8576; --sel-rgb: 11, 133, 118; --sel-ink: #0a6b60; }
+html[data-theme="light-blue"] .market { --sel: #0b8576; --sel-rgb: 11, 133, 118; --sel-ink: #0a6b60; --plate: #f7fafd; }
 /* The grid starts 12px under the tabs' rule: the empty status line and the hidden run line used to
    add 18px of nothing above it (a blank paragraph's margin, and a [hidden] box its own display rule kept). */
 .market-pane { flex: 1; min-height: 0; overflow: auto; padding: 12px 4px 16px; }
@@ -1475,7 +1483,8 @@ html[data-theme="light-blue"] .market { --sel: #0b8576; --sel-rgb: 11, 133, 118;
 .market-back { flex: none; }
 .market-top { display: flex; align-items: flex-end; justify-content: space-between; gap: 6px 16px; flex-wrap: wrap; border-bottom: 1px solid var(--line); }
 .market-top .reader-tabs { border-bottom: 0; margin-bottom: 0; }
-.market-top .reader-tab:focus-visible { outline: 0; color: var(--ink); box-shadow: inset 0 -2px 0 var(--sel); }
+/* A ring, never an underline: the underline is the open tab's mark, and focus may sit on another tab. */
+.market-top .reader-tab:focus-visible { outline: 1px solid var(--sel); outline-offset: 2px; border-radius: var(--r-s); color: var(--ink); }
 .market-restart-slot { display: flex; align-items: center; gap: 8px; padding-bottom: 6px; color: var(--dim); font-size: var(--fs-1); }
 .market-restart-slot[hidden] { display: none; }
 .market-run { display: flex; flex-direction: column; gap: 6px; padding: 10px 2px 0; }
@@ -1497,6 +1506,7 @@ html[data-theme="light-blue"] .market { --sel: #0b8576; --sel-rgb: 11, 133, 118;
   border-radius: 9px; background: var(--bg);
 }
 .market-card.app .market-shot img, .market-detail.app .market-shot img { object-fit: contain; object-position: center; }
+.market-card.app .market-shot:not(.none), .market-detail.app .market-shot:not(.none) { background: var(--plate); border-color: transparent; }
 .market-card.app .market-shot.none, .market-detail.app .market-shot.none { padding: 0; border-color: transparent; background: rgba(var(--teal), .1); }
 .market-card.app .market-letter, .market-detail.app .market-letter { font-size: 18px; }
 .market-card.app .market-body { padding: 12px 14px 0 10px; }

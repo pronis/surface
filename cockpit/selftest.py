@@ -373,8 +373,11 @@ APP_ROWS: list[dict] = []
 APP_INSTALLS: list[dict] = []
 #: The companions run (marketplace.py `_RUNS["companions"]`, plan 9e-A): `queue` holds (id, update) in
 #: order, the head being installed; each `addons.run` poll moves it one step through STEPS, and past the
-#: last the app is installed and current. `hold` freezes it where it stands (window/marketshot.py's pictures).
-APP_RUN = {"queue": [], "step": 0, "state": "idle", "error": None, "hold": False}
+#: last the app is installed and current, or, when APP_FAILS names it, recorded in `failed` (id: reason) and
+#: the queue goes on. `hold` freezes it where it stands (window/marketshot.py's pictures).
+APP_RUN = {"queue": [], "step": 0, "state": "idle", "error": None, "hold": False, "failed": {}}
+#: id: reason for the apps whose next install fails (marketplace.py records companions.sh's FAIL line).
+APP_FAILS: dict[str, str] = {}
 APP_STEPS = [("download", 0.0), ("download", 0.45), ("download", 0.9), ("unpack", None), ("setup", None)]
 APP_TOTAL = 87_500_000
 
@@ -389,7 +392,7 @@ def app_run_value() -> dict:
                    "bytes": int(APP_TOTAL * part) if part is not None else None,
                    "total": APP_TOTAL if phase == "download" else None}
     return {"state": APP_RUN["state"], "error": APP_RUN["error"], "current": current,
-            "queue": [a for a, _ in APP_RUN["queue"][1:]]}
+            "queue": [a for a, _ in APP_RUN["queue"][1:]], "failed": dict(APP_RUN["failed"])}
 
 
 def app_poll() -> None:
@@ -400,12 +403,15 @@ def app_poll() -> None:
         APP_RUN["step"] += 1
         return
     app, _ = APP_RUN["queue"].pop(0)
+    if app in APP_FAILS:
+        APP_RUN["failed"][app] = APP_FAILS.pop(app)
+        APP_RUN["error"] = APP_RUN["error"] or f"companions.sh --only {app} exited 1"
     for row in APP_ROWS:
-        if row["id"] == app:
+        if row["id"] == app and app not in APP_RUN["failed"]:
             row.update(installed=True, outdated=False)
     APP_RUN["step"] = 0
     if not APP_RUN["queue"]:
-        APP_RUN["state"] = "done"
+        APP_RUN["state"] = "failed" if APP_RUN["error"] else "done"
 
 
 def apps_step() -> dict:
@@ -1950,9 +1956,11 @@ class Handler(BaseHTTPRequestHandler):
                 # marketplace.py's install: a known id only, queued on the companions run, answered with the runs.
                 APP_INSTALLS.append(message)
                 if any(r["id"] == message.get("id") for r in APP_ROWS):
+                    APP_RUN["failed"].pop(message["id"], None)
                     if APP_RUN["state"] != "running":
                         APP_RUN.update(state="running", error=None, step=0, queue=[])
-                    APP_RUN["queue"].append((message["id"], message.get("update") is True))
+                    if all(a != message["id"] for a, _ in APP_RUN["queue"]):
+                        APP_RUN["queue"].append((message["id"], message.get("update") is True))
                 reply = {"type": "CUSTOM", "name": "addons.run",
                          "value": {"run": {"addons": {"state": "idle", "error": None}, "companions": app_run_value()}}}
                 send_frame(self.connection, json.dumps(reply).encode(), mask=False)
@@ -7748,7 +7756,8 @@ def main() -> int:
              "installed": False, "outdated": False, "needs_sudo": False, "image": "/companion-images/obsidian.png"},
             {"id": "omp", "label": "oh-my-pi", "version": "18.18.1", "why": "The coding agent", "chosen": True,
              "installed": True, "outdated": True, "needs_sudo": False, "image": None}]
-        APP_RUN.update(queue=[], step=0, state="idle", error=None, hold=False)
+        APP_RUN.update(queue=[], step=0, state="idle", error=None, hold=False, failed={})
+        APP_FAILS.clear()
         del APP_INSTALLS[:]
         companions = {**SETUP_VIEW, "steps": [*SETUP_VIEW["steps"], apps_step()]}
         send_frame(PAGE_SOCKET[0], json.dumps({"type": "CUSTOM", "name": "setup.read",
@@ -7805,8 +7814,27 @@ def main() -> int:
             lambda v: v == "Installed", 20)
         if APP_INSTALLS[1:] != [{"type": "companions.install", "id": "omp", "update": True}] or updated != "Installed":
             return fail(f"Update did not send update: true or did not end Installed: {APP_INSTALLS} {updated!r}")
+        # Two queued, the first fails and the second succeeds: the failure lands on the first card only (the
+        # gateway's `failed` record, not the app that ran last), in plain words, its Log on the same line.
+        APP_ROWS[0].update(installed=False)
+        APP_ROWS[1].update(outdated=True)
+        APP_FAILS["obsidian"] = "download failed: https://example.invalid/obsidian.AppImage"
+        send_frame(PAGE_SOCKET[0], json.dumps({"type": "CUSTOM", "name": "setup.read",
+                   "value": {**SETUP_VIEW, "steps": [*SETUP_VIEW["steps"], apps_step()]}}).encode(), mask=False)
+        until(lambda: cdp.evaluate("!!document.querySelector('#market-companions [data-card=omp] .market-install')"), bool, 5)
+        cdp.evaluate("document.querySelector('#market-companions [data-card=obsidian] .market-install').click()")
+        cdp.evaluate("document.querySelector('#market-companions [data-card=omp] .market-install').click()")
+        cards = "(() => { const c = (id) => document.querySelector(`#market-companions [data-card=${id}]`);" \
+                " const e = c('obsidian').querySelector('.market-error'), l = e?.querySelector('.market-log');" \
+                " return {obsidian: e?.querySelector('span')?.textContent, log: !!l && Math.abs(l.getBoundingClientRect().top" \
+                " - [...e.querySelector('span').getClientRects()].pop().top) < 8, again: c('obsidian').querySelector('.market-install')?.textContent," \
+                " omp: c('omp').querySelector('.market-installed')?.textContent || '', ompError: !!c('omp').querySelector('.market-error')}; })()"
+        ended = until(lambda: cdp.evaluate(cards), lambda v: bool(v.get("obsidian")) and v.get("omp") == "Installed", 30)
+        if ended != {"obsidian": "The install did not finish: download failed.", "log": True, "again": "Try again",
+                     "omp": "Installed", "ompError": False}:
+            return fail(f"a failed install did not land on its own card in plain words: {ended} {APP_RUN}")
         APP_ROWS[:] = []
-        APP_RUN.update(queue=[], step=0, state="idle", error=None)
+        APP_RUN.update(queue=[], step=0, state="idle", error=None, failed={})
         # Details and the switch: pressing a card opens its details (and not a switch), the details carry the
         # description, what it adds, what it needs, the default and the addon's own page read in place (asked for
         # once, never opening the reader); flipping the switch keeps the Marketplace open, the card says installing then done, and the

@@ -15,7 +15,14 @@ live window's numbers. PROBE names the variants (default: all). Found on
 2026-11-16 that the body's two live radial gradients, repainted under the
 translucent panel each frame, cost about a fifth of the frames (cockpit/bench.py);
 the jobs rows' controls and text cost nothing measurable.
+
+PROBE_PAGE=market scrolls the Marketplace's Addons grid instead, filled with each
+addon's real card picture (from the checkouts beside this repo) repeated, to price
+the pictures and the overlay's blur. Found on 2026-11-24: neither the pictures nor
+the blur cost frames; the lifted panel's own layer and inset line over the dialog
+took a third of them (p50 34 ms to 21 ms per frame).
 """
+import base64
 import json
 import os
 import pathlib
@@ -49,6 +56,24 @@ from gi.repository import GLib, Gtk, WebKit2  # noqa: E402
 HZ = os.sysconf("SC_CLK_TCK")
 SECONDS = 6
 
+PAGE = os.environ.get("PROBE_PAGE", "jobs")
+TARGET = "#market-addons" if PAGE == "market" else "#jobs-list"
+
+
+def market_rows() -> list[dict]:
+    """Each addon's card picture beside this repo (hai-os/hai-*/docs), inlined, three times over."""
+    root = COCKPIT.parent.parent
+    pics = sorted(root.glob("hai-*/docs/marketplace-card.png")) + sorted(root.glob("hai-surface/addons/*/docs/marketplace-card.png"))
+    assert pics, f"no card pictures under {root}"
+    rows = []
+    for n in range(3):
+        for i, pic in enumerate(pics):
+            rows.append({"id": f"a{n}-{i}", "name": pic.parent.parent.name, "tier": "supported", "enabled": True,
+                         "installed": True, "default": True, "description": "word " * 40,
+                         "image": "data:image/png;base64," + base64.b64encode(pic.read_bytes()).decode()})
+    return rows
+
+
 # Each is CSS laid over the page, or JS run in it when it starts with "JS:".
 VARIANTS = {
     "base": "",
@@ -58,6 +83,17 @@ VARIANTS = {
                    " transparent 60%),radial-gradient(80% 60% at 100% 100%, rgba(var(--violet), .06),"
                    " transparent 60%),var(--bg)!important}",
     "flat-body": "body{background:var(--bg)!important}",
+    "no-blur": ".reader,.reader::backdrop{backdrop-filter:none!important}",
+    "no-images": ".market-shot img{visibility:hidden!important}",
+    "no-radius": "*,*::before,*::after{border-radius:0!important}",
+    "no-shadow": "*,*::before,*::after{box-shadow:none!important;text-shadow:none!important}",
+    "no-bg": "*,*::before,*::after{background:none!important}html,body{background:#0b1114!important}",
+    "lift-plain": ".reader.lift>.panel{background:none!important;box-shadow:none!important}",
+    "lift-noshadow": ".reader.lift>.panel{box-shadow:none!important}",
+    "lift-nogradient": ".reader.lift>.panel{background:var(--layer-1)!important}",
+    "cards-plain": ".market-card{background:none!important}",
+    "reader-solid": ".reader{background:#11181c!important;backdrop-filter:none!important}",
+    "no-filter": "*,*::before,*::after{backdrop-filter:none!important;filter:none!important}",
     "no-controls": ".jobs select,.jobs input,.jobs button,.jobs .chip{visibility:hidden!important}",
     "flat": "*,*::before,*::after{background:none!important;box-shadow:none!important;"
             "backdrop-filter:none!important;filter:none!important;text-shadow:none!important;"
@@ -69,10 +105,10 @@ VARIANTS = {
 }
 
 SETUP = """(() => {
-  let b = document.querySelector('#jobs-list');
+  let b = document.querySelector('%s');
   while (b && !(b.scrollHeight > b.clientHeight && /auto|scroll/.test(getComputedStyle(b).overflowY)))
     b = b.parentElement;
-  if (!b) { document.title = 'NOSCROLL'; return; }
+  if (!b) { const t = document.querySelector('%s'); document.title = 'NOSCROLL ' + (t ? t.querySelectorAll('img').length + ' imgs, ' + t.scrollHeight + 'px' : 'absent'); return; }
   window.__box = b; b.scrollTop = 0;
   let s = document.getElementById('probe-style');
   if (!s) { s = document.createElement('style'); s.id = 'probe-style'; document.head.append(s); }
@@ -122,7 +158,7 @@ def step():
     if state["i"] >= len(plan):
         Gtk.main_quit()
         return False
-    js(SETUP % json.dumps(plan[state["i"]][1]))
+    js(SETUP % (TARGET, TARGET, json.dumps(plan[state["i"]][1])))
 
     def go():
         pid = state["pid"]
@@ -136,8 +172,8 @@ def step():
 
 def on_title(v, _):
     t = v.get_title() or ""
-    if t == "NOSCROLL":
-        print("the jobs panel has nothing to scroll", flush=True)
+    if t.startswith("NOSCROLL"):
+        print(f"{TARGET} has nothing to scroll: {t[9:]}", flush=True)
         Gtk.main_quit()
     elif t.startswith("R "):
         took = time.monotonic() - state["t"]
@@ -151,6 +187,12 @@ def on_title(v, _):
 
 
 view.connect("notify::title", on_title)
+if PAGE == "market":
+    # Opened the way the header's + opens it, then handed the rows the gateway would send.
+    # The rows land after the fake gateway's own answer to the opening's ask, which would replace them.
+    GLib.timeout_add(6000, lambda: (js("window.haiPanels.open('marketplace')"), False)[1])
+    GLib.timeout_add(8000, lambda: (js(f"import('./marketplace.js').then(m => m.marketplaceRead("
+                                       f"{{addons: {json.dumps(market_rows())}}}))"), False)[1])
 GLib.timeout_add(9000, step)  # the page loads and lays out first
 GLib.timeout_add(300000, lambda: (Gtk.main_quit(), False)[1])
 Gtk.main()

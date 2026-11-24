@@ -7632,6 +7632,15 @@ def main() -> int:
             return fail(f"a card's picture or its initial-letter placeholder is wrong: {pictures}")
         market_shot = shot.with_name("cockpit-market-addons.png")
         market_shot.write_bytes(base64.b64decode(cdp.call("Page.captureScreenshot", format="png")["data"]))
+        # A long description stops at five lines on its card (a throwaway copy, so the real card is untouched).
+        lines = cdp.evaluate(
+            "(() => { const d = document.querySelector('#market-addons [data-card=beta] .market-desc').cloneNode(true);"
+            " document.querySelector('#market-addons [data-card=beta] .market-body').append(d);"
+            " d.textContent = 'x'; const one = d.clientHeight;"
+            " d.textContent = 'word '.repeat(400); const many = d.clientHeight; d.remove();"
+            " return one ? Math.round(many / one) : 0; })()")
+        if lines != 5:
+            return fail(f"a long card description shows {lines} lines, not five")
         cdp.call("Emulation.setDeviceMetricsOverride", width=390, height=844, deviceScaleFactor=1, mobile=False)
         until(lambda: cdp.evaluate(
             "(() => { const g = document.querySelector('#market-addons .market-grid');"
@@ -7655,9 +7664,11 @@ def main() -> int:
         cdp.evaluate("document.querySelector('#market-tabs [data-tab=companions]').click()")
         companion = until(lambda: cdp.evaluate(
             "(() => { const c = document.querySelector('#market-companions [data-card=obsidian]');"
-            " return c ? {w: c.querySelector('img')?.naturalWidth, tick: !!c.querySelector('input[data-companion=obsidian]')} : null; })()"),
+            " return c ? {w: c.querySelector('img')?.naturalWidth, tick: !!c.querySelector('input[data-companion=obsidian]'),"
+            " icon: Math.round(c.querySelector('.market-shot').getBoundingClientRect().width)} : null; })()"),
             lambda v: bool(v) and v.get("w", 0) > 0, 5)
-        if companion != {"w": 64, "tick": True}:
+        # An app's picture is its icon, drawn at icon size, not as a card-wide banner.
+        if companion != {"w": 64, "tick": True, "icon": 40}:
             return fail(f"the Companions tab did not draw the app's card: {companion}")
         shot.with_name("cockpit-market-companions.png").write_bytes(
             base64.b64decode(cdp.call("Page.captureScreenshot", format="png")["data"]))

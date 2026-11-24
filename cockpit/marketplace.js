@@ -235,7 +235,9 @@ function companionDetails(option, picked) {
     docs.rel = "noopener noreferrer";
     control.push(docs);
   }
-  return detailShell(option.label, option.image, chips, option.why, facts, control, null, null);
+  const box = detailShell(option.label, option.image, chips, option.why, facts, control, null, null);
+  box.classList.add("app");
+  return box;
 }
 
 function openDetail(kind, id) {
@@ -289,8 +291,11 @@ function companionCard(option, picked) {
     label.append(tick, node("span", null, "Install"));
     control = [node("span", "market-state", "Not installed"), label];
   }
-  return card(option.id, option.label, option.image, option.why, chips, control, null,
+  // An app's picture is its icon: shown at icon size, so many more fit on a screen than addons do.
+  const li = card(option.id, option.label, option.image, option.why, chips, control, null,
     () => openDetail("companion", option.id));
+  li.classList.add("app");
+  return li;
 }
 
 /** The Companions tab: the setup check's companion step, one card per app. */

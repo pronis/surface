@@ -1214,10 +1214,14 @@ body:has(> .reader:not(.lift)[open]) > .reader.lift { visibility: hidden; }
 }
 .reader-body { height: calc(100% - 54px); overflow: auto; padding: 14px 18px 28px; }
 
-/* A panel on top of the screen (overlay.js): the reader's glass, the panel
+/* A panel on top of the screen (overlay.js): the reader's frame, the panel
    filling it, and one Close in the corner left of the panel's "?". */
 .reader.lift[open] { display: flex; flex-direction: column; }
-.lift > section.panel { flex: 1; min-height: 0; border: 0; border-radius: 0; }
+/* Solid, not glass: the notifications stay painted beside a lifted panel, and its glass let them show through. */
+.reader.lift { background: var(--panel); backdrop-filter: none; }
+/* The dialog is already the glass: the panel's own layer, top light and inset line, painted over it on every
+   scrolled frame, took a third of the frames (Marketplace grid, WebKitGTK under Xvfb, window/scrollprobe.py). */
+.lift > section.panel { flex: 1; min-height: 0; border: 0; border-radius: 0; background: none; box-shadow: none; }
 .lift-close {
   position: absolute; top: 9px; right: 38px; z-index: 1;
   font: inherit; font-size: var(--fs-1); color: var(--ink);
@@ -1319,6 +1323,8 @@ body:has(> .reader:not(.lift)[open]) > .reader.lift { visibility: hidden; }
 .market-empty { color: var(--dim); }
 .market-save { margin-top: 14px; }
 .market-card { cursor: pointer; }
+/* A card shows five lines of its description at most; the details view has the rest. */
+.market-card .market-desc { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 5; line-clamp: 5; overflow: hidden; }
 .market-open { background: none; border: 0; padding: 0; color: inherit; font: inherit; text-align: left; cursor: pointer; }
 .market-open:hover, .market-open:focus-visible { text-decoration: underline; }
 .market-detail { display: flex; flex-direction: column; gap: 12px; }
@@ -1353,6 +1359,20 @@ body:has(> .reader:not(.lift)[open]) > .reader.lift { visibility: hidden; }
 .market-logtext { margin: 0; max-height: 200px; overflow: auto; padding: 8px; background: var(--bg); border: 1px solid var(--line); border-radius: 8px; font-size: var(--fs-1); white-space: pre-wrap; overflow-wrap: anywhere; }
 @media (max-width: 600px) { .market-fact { grid-template-columns: 1fr; gap: 0; } }
 @media (max-width: 600px) { .market-grid { grid-template-columns: 1fr; } }
+/* Companions: the icon at icon size beside the name, two lines of why, the control under them. */
+#market-companions .market-grid { grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 10px; }
+.market-card.app { display: grid; grid-template-columns: 56px minmax(0, 1fr); grid-template-rows: 1fr auto; }
+.market-card.app .market-shot, .market-detail.app .market-shot {
+  width: 40px; height: 40px; aspect-ratio: 1; margin: 12px 0 0 12px; border: 0; border-radius: 8px; background: transparent;
+}
+.market-card.app .market-shot img, .market-detail.app .market-shot img { object-fit: contain; object-position: center; }
+.market-card.app .market-shot.none, .market-detail.app .market-shot.none { background: rgba(var(--teal), .1); }
+.market-card.app .market-letter, .market-detail.app .market-letter { font-size: 20px; }
+.market-card.app .market-body { padding: 10px 12px 2px 4px; }
+.market-card.app .market-desc { -webkit-line-clamp: 2; line-clamp: 2; font-size: var(--fs-1); color: var(--dim); }
+.market-card.app .market-rating { display: none; }
+.market-card.app .market-foot { grid-column: 1 / -1; padding: 6px 12px 8px; }
+.market-detail.app .market-shot { width: 64px; height: 64px; margin: 0; }
 .reader-group {
   margin: 18px 0 6px; color: var(--dim); font-size: var(--fs-0);
   letter-spacing: var(--track); text-transform: uppercase; font-weight: normal;

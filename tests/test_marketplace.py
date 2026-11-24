@@ -47,6 +47,7 @@ def fake(tmp_path, monkeypatch):
         monkeypatch.setitem(marketplace._RUNS, kind, {"state": "idle", "error": None, "again": False})
     monkeypatch.setitem(marketplace._RUNS["companions"], "queue", [])
     monkeypatch.setitem(marketplace._RUNS["companions"], "current", None)
+    monkeypatch.setitem(marketplace._RUNS["companions"], "failed", {})
     return lambda: [json.loads(line) for line in log.read_text().splitlines()] if log.exists() else []
 
 
@@ -59,7 +60,7 @@ def test_default_command_points_at_hai_os_beside_this_repo(monkeypatch):
 def test_read_is_the_cli_s_rows(fake):
     state = asyncio.run(marketplace.read())
     idle = {"state": "idle", "error": None}
-    assert state == {**ROWS, "run": {"addons": idle, "companions": {**idle, "current": None, "queue": []}}} and fake() == [[]]
+    assert state == {**ROWS, "run": {"addons": idle, "companions": {**idle, "current": None, "queue": [], "failed": {}}}} and fake() == [[]]
 
 
 @pytest.mark.parametrize("action, ids", [
@@ -287,7 +288,8 @@ def test_install_ticks_the_app_then_queues_it_and_answers_like_run(companions):
     assert [c[:2] for c in cli_calls()] == [["read"], ["add", "obsidian"]]
     assert set(answer) == {"run"} and answer["run"]["companions"]["state"] == "running"
     assert ran()[0].startswith("start --only obsidian") and "--update" not in ran()[0]
-    assert marketplace.run_state("companions") == {"state": "done", "error": None, "current": None, "queue": []}
+    assert marketplace.run_state("companions") == {"state": "done", "error": None, "current": None, "queue": [],
+                                                   "failed": {}}
 
 
 def test_update_does_not_tick_and_passes_update(companions):
@@ -341,7 +343,7 @@ def test_two_installs_back_to_back_both_run_in_order_never_together(companions):
 
 def test_a_failed_install_does_not_stop_the_queue_and_the_error_is_kept(companions, tmp_path, monkeypatch):
     sh = tmp_path / "companions.sh"
-    sh.write_text(f"#!/bin/bash\necho \"$*\" >> {tmp_path}/sh-calls\n[ \"$2\" = obsidian ] && exit 3\nexit 0\n")
+    sh.write_text(f"#!/bin/bash\necho \"$*\" >> {tmp_path}/sh-calls\n[ \"$2\" = obsidian ] && {{ echo \"hai-companions: FAIL — obsidian: download failed: https://example.invalid/o.AppImage\" >&2; exit 3; }}\nexit 0\n")
 
     async def go():
         marketplace.queue_install("obsidian", False)  # both queued before the first can finish
@@ -353,6 +355,21 @@ def test_a_failed_install_does_not_stop_the_queue_and_the_error_is_kept(companio
     assert companions[1]() == ["--only obsidian", "--only signal-desktop"]
     state = marketplace.run_state("companions")
     assert state["state"] == "failed" and "exited 3" in state["error"]
+    # Each failure stays on its own app, with the installer's reason: the later success clears nothing.
+    assert state["failed"] == {"obsidian": "download failed: https://example.invalid/o.AppImage"}
+
+    asyncio.run(_requeue("obsidian"))
+    assert set(marketplace.run_state("companions")["failed"]) == {"obsidian"}  # failed again, its own card
+
+
+async def _requeue(app):
+    marketplace.queue_install(app, False)
+    assert app not in marketplace.run_state("companions")["failed"]  # a retry clears it at once
+    for _ in range(200):  # 10 s; a run that never ends fails here, not by hanging the suite
+        if marketplace.run_state("companions")["state"] != "running":
+            return
+        await asyncio.sleep(0.05)
+    raise AssertionError("the companions run never ended")
 
 
 def test_the_whole_run_waits_behind_queued_installs(companions):

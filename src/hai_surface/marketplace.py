@@ -35,7 +35,7 @@ COMPANIONS_SCRIPT = "../machine/install/companions.sh"
 #: while one runs sets `again`, so the run that follows sees the newest choice. The companions run also
 #: keeps `queue` of (id, update) entries (id None = the whole-run of every ticked app) and the `current` one.
 _RUNS: dict[str, dict] = {k: {"state": "idle", "error": None, "again": False} for k in ("addons", "companions")}
-_RUNS["companions"].update(queue=[], current=None)
+_RUNS["companions"].update(queue=[], current=None, failed={})
 _tasks: set[asyncio.Task] = set()
 
 
@@ -52,7 +52,8 @@ def run_state(kind: str, *, log: bool = False) -> dict:
     """One run as the page shows it; with `log`, the tail of its output too."""
     out = {"state": _RUNS[kind]["state"], "error": _RUNS[kind]["error"]}
     if kind == "companions":
-        out.update(current=_current(), queue=[i for i, _ in _RUNS[kind].get("queue", []) if i])
+        out.update(current=_current(), queue=[i for i, _ in _RUNS[kind].get("queue", []) if i],
+                   failed=dict(_RUNS[kind]["failed"]))
     if log:
         try:
             with log_path(kind).open("rb") as handle:
@@ -148,6 +149,8 @@ async def _run(kind: str) -> None:
             error = f"could not run: {exc}"
         fresh = False
         first_error = first_error or error
+        if queued and item[0] and error:
+            run["failed"][item[0]] = _reason(item[0]) or error
         if run["again"] and not error:
             run["again"] = False
             continue
@@ -182,9 +185,21 @@ def _spawn(kind: str) -> None:
     task.add_done_callback(_tasks.discard)
 
 
+def _reason(app: str) -> str | None:
+    """companions.sh's own words for why `app` failed (its last `FAIL — <id>: ...` line in the log), or None."""
+    prefix = f"hai-companions: FAIL — {app}: "
+    try:
+        lines = log_path("companions").read_text(encoding="utf-8", errors="replace").splitlines()
+    except OSError:
+        return None
+    return next((line[len(prefix):].strip() for line in reversed(lines) if line.startswith(prefix)), None)
+
+
 def queue_install(app: str, update: bool) -> None:
-    """Queue one companion install; the one running, or one already waiting, is not queued twice."""
+    """Queue one companion install; the one running, or one already waiting, is not queued twice.
+    Its failure from an earlier try is cleared, so its card shows the new attempt."""
     run = _RUNS["companions"]
+    run["failed"].pop(app, None)
     if (run["current"] or {}).get("id") == app or any(i == app for i, _ in run["queue"]):
         return
     run["queue"].append((app, update))

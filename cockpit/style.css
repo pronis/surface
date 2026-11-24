@@ -263,7 +263,18 @@ header:has(.dock-say.notice) .deck-read { display: flex; }
 }
 .deck-genre:hover, .deck-genre:focus-visible { color: var(--ink); outline: 0; border-color: var(--accent); }
 .deck-genre option { background: var(--layer-2); color: var(--ink); }
-.deck-volume { width: 72px; height: 12px; margin: 0; accent-color: rgb(var(--teal)); }
+/* Drawn here: WebKitGTK paints a bare range as the GTK scale, a ~24px knob that
+   crowded the track title and the tailnet dots. */
+.deck-volume {
+  -webkit-appearance: none; appearance: none; width: 56px; height: 12px; margin: 0;
+  background: transparent; cursor: pointer;
+}
+.deck-volume::-webkit-slider-runnable-track { height: 3px; border-radius: 2px; background: var(--line); }
+.deck-volume::-webkit-slider-thumb {
+  -webkit-appearance: none; width: 10px; height: 10px; margin-top: -3.5px; border-radius: 50%;
+  border: 0; background: rgb(var(--teal));
+}
+.deck-volume:focus-visible { outline: 1px solid var(--accent); outline-offset: 2px; }
 /* The browser held the music back until a click: the button says so. */
 .head-controls:has(.head-deck.ask) .head-btn.music { animation: ask 1.6s ease-in-out infinite; }
 @keyframes ask { 50% { box-shadow: 0 0 0 4px rgba(var(--teal), .15), 0 0 14px var(--glow); } }
@@ -380,15 +391,15 @@ html[data-theme] #head-theme { color: var(--note); border-color: rgba(var(--blue
   /* The music deck hangs over this row's right end (absolute, under the head
      controls): the lines stop short of its widest — head-controls' offset, the
      deck's 36px inset, the notice's 16px × and gap, its 200px track, gap and
-     72px slider, plus 12px air, less the header's own 16px padding — so the
+     56px slider, plus 12px air, less the header's own 16px padding — so the
      ellipsis cuts before it. Capped at 60% of the row: past a phone's width the padding itself
      pushed the page sideways (the Marketplace's phone check). */
-  padding-right: min(calc(77px + 36px + 16px + 8px + 200px + 8px + 72px + 12px - 16px), 60%);
+  padding-right: min(calc(77px + 36px + 16px + 8px + 200px + 8px + 56px + 12px - 16px), 60%);
 }
 /* The impaired strip rides the deck's line too (left of the track): the lines
    stop short of its widest as well while it shows. */
 header:has(.strip:not(:empty)) .dock-lines {
-  padding-right: min(calc(77px + 36px + 360px + 8px + 16px + 8px + 200px + 8px + 72px + 12px - 16px), 60%);
+  padding-right: min(calc(77px + 36px + 360px + 8px + 16px + 8px + 200px + 8px + 56px + 12px - 16px), 60%);
 }
 /* The face's own width, whatever the label under it says: a column as wide as
    "WORKING" moved the face left, and the tailnet dots with it onto the volume

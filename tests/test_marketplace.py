@@ -372,6 +372,25 @@ async def _requeue(app):
     raise AssertionError("the companions run never ended")
 
 
+def test_an_unexpected_error_inside_a_run_ends_it_failed_never_running(companions, monkeypatch):
+    def broken(kind, item):
+        raise RuntimeError("bug in a step builder")
+    monkeypatch.setattr(marketplace, "_steps", broken)
+
+    async def go():
+        marketplace.queue_install("obsidian", False)
+        for _ in range(100):
+            await asyncio.sleep(0.02)
+            if marketplace.run_state("companions")["state"] != "running":
+                break
+
+    asyncio.run(go())
+    state = marketplace.run_state("companions")
+    assert state["state"] == "failed" and state["current"] is None
+    assert state["error"] == "the run stopped unexpectedly: bug in a step builder"
+    assert state["failed"] == {"obsidian": "the run stopped unexpectedly: bug in a step builder"}
+
+
 def test_the_whole_run_waits_behind_queued_installs(companions):
     async def go():
         await marketplace.install_companion("obsidian", False)

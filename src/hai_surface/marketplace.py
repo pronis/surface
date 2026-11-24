@@ -126,6 +126,20 @@ async def _step(label: str, argv: list[str], log, env: dict | None = None) -> st
 
 async def _run(kind: str) -> None:
     run = _RUNS[kind]
+    try:
+        await _drain(kind)
+    except BaseException as exc:  # a bug or a cancel must never leave the card on "running" for good; re-raised
+        error = f"the run stopped unexpectedly: {exc}"
+        if kind == "companions":
+            if app := (run["current"] or {}).get("id"):
+                run["failed"][app] = error
+            run["current"] = None
+        run.update(state="failed", error=run["error"] or error)
+        raise
+
+
+async def _drain(kind: str) -> None:
+    run = _RUNS[kind]
     # companions: every queued entry runs here, one at a time; one that fails does not stop the rest.
     queued = kind == "companions"
     env = {**os.environ, "HAI_COMPANIONS_PROGRESS": str(progress_path())} if queued else None

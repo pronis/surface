@@ -2,17 +2,18 @@
 """Price typing into the Home journal box in real WebKitGTK, one CSS or JS variant
 at a time: the web process's CPU (its main thread, and all its threads) idle and while
 typing 10 keys a second, each key's input-to-frame latency (p50/p90/max ms), and the
-ring's frames in the idle leg.
+day line's frames in the idle leg.
 
     cd hai-surface && GDK_BACKEND=x11 WEBKIT_DISABLE_DMABUF_RENDERER=1 \
-      PROBE=base,no-ring xvfb-run -a -s "-screen 0 2880x1800x24 -extension GLX" \
+      PROBE=base,no-line xvfb-run -a -s "-screen 0 2880x1800x24 -extension GLX" \
       sh -c "PYTHONPATH=src:$(ls -d .venv/lib/python3*/site-packages) \\
              python3 window/typeprobe.py cockpit 2880 1800"
 
 Runs on a virtual display only (never the desktop), serving the page with
 cockpit/selftest.py's fake gateway. Xvfb renders without the GPU, so read the
 numbers against each other, not as the live window's. PROBE names the variants
-(default: all). Found on 2026-10-22 that the ring's canvas, not the box, cost the lag.
+(default: all). Found on 2026-10-22 that the ring's canvas (since replaced by the day line),
+not the box, cost the lag.
 """
 import json
 import os
@@ -47,13 +48,13 @@ TEXT = ("Today I worked on the cockpit and the journal box. " * 60)[:3000]
 # Each is CSS laid over the page, or JS run in it when it starts with "JS:".
 VARIANTS = {
     "base": "",
-    "no-ring": "#dawn-ring{display:none!important}",
+    "no-line": "#day-line{display:none!important}",
     "no-clock-shadow": ".dawn-clock{text-shadow:none!important}",
     "no-dawn-bg": ".dawn,body[data-phase] .dawn{background:var(--layer-1)!important}",
     "bg-scroll": "main{background-attachment:scroll!important}",
     "no-radius": "body{border-radius:0!important;overflow:visible!important}",
-    # The focused journal freezes the ring (morning.js typing()); RING: variants blur it so
-    # the idle leg prices the ring's frames, with the CSS after the prefix laid over the page.
+    # The focused journal freezes the day line (morning.js typing()); RING: variants blur it so
+    # the idle leg prices the line's frames, with the CSS after the prefix laid over the page.
     "ring": "RING:",
     "ring-flat": "RING:*,*::before,*::after{background:none!important;box-shadow:none!important;"
                  "backdrop-filter:none!important;filter:none!important;text-shadow:none!important}"
@@ -65,15 +66,6 @@ VARIANTS = {
                   "body{background:#090c10!important}.dawn-clock{text-shadow:none!important}"
                   ".dawn,.dawn.playing,body[data-phase] .dawn{background:#11161c!important;"
                   "box-shadow:none!important}",
-    "ring-quiet-square": "RING:main{background-image:none!important}"
-                         "body{background:#090c10!important}.dawn-clock{text-shadow:none!important}"
-                         ".dawn,.dawn.playing,body[data-phase] .dawn{background:#11161c!important;"
-                         "box-shadow:none!important}.dawn-stage canvas{left:calc(var(--ring-x)"
-                         " - var(--ring-d) / 2)!important;width:var(--ring-d)!important;"
-                         "height:var(--ring-d)!important}",
-    "ring-square": "RING:.dawn-stage canvas{left:calc(var(--ring-x) - var(--ring-d) / 2)!important;"
-                   "width:var(--ring-d)!important;height:var(--ring-d)!important}",
-    "small-canvas": "JS:const c=document.getElementById('dawn-ring');c.width=300;c.height=300;",
 }
 
 SETUP = """(() => {
@@ -87,10 +79,10 @@ SETUP = """(() => {
   if (v.startsWith('JS:')) { (new Function(v.slice(3)))(); s.textContent = ''; }
   else if (v.startsWith('RING:')) { document.activeElement.blur(); s.textContent = v.slice(5); }
   else s.textContent = v;
-  if (!window.__counted) {  // count the ring's frames: each starts with a clearRect
+  if (!window.__counted) {  // count the day line's frames: each starts with a clearRect
     window.__counted = true; const c = CanvasRenderingContext2D.prototype, o = c.clearRect;
     c.clearRect = function (...a) {
-      if (this.canvas.id === 'dawn-ring') window.__draws++; return o.apply(this, a);
+      if (this.canvas.id === 'day-line') window.__draws++; return o.apply(this, a);
     };
   }
   window.__lat = []; window.__draws = 0; clearInterval(window.__typer);

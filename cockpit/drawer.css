@@ -1,6 +1,6 @@
 /* The drawer inside the Today panel, beside the clock's handles (drawer.js). */
 .drawer-handles {
-  position: absolute; top: 50%; left: calc(50% + var(--ring-r, 120px) * 1.5 + 8px); transform: translateY(-50%);
+  grid-column: 3; grid-row: 1; justify-self: start;
   display: flex; flex-direction: column; align-items: flex-start; gap: 6px;
 }
 .news-open {

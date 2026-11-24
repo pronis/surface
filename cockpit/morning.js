@@ -1,5 +1,5 @@
-/* The Morning page: the dawn panel — the clock inside a ring that draws the
-   music, the greeting, one line about the night's mail — and
+/* The Morning page: the dawn panel — the time over a line of the day that the
+   music rises from, the greeting, one line about the night's mail — and
    the mail and agenda panels beside it. This module owns the DOM inside
    `[data-surface="dawn"]`, `[data-surface="mail"]` and
    `[data-surface="agenda"]`; app.js holds the socket and hands in `send`.
@@ -31,13 +31,13 @@
    this account's calendar"; once connected, the page sends calendars.add {name, account}.
 
    The first time the dawn panel is on screen each day it runs the wake
-   sequence — the ring sweeps in, the greeting types itself, the mail lands
+   sequence — the day line sweeps in, the greeting types itself, the mail lands
    line by line and the music fades up. `hai.dawn` holds the day it last ran;
    modes.js reads the same key to open the page on Morning the first time the
    cockpit is opened before noon. The music follows the page: Coding and
    Research each have their own playlist (TRACKS), started at a random track.
 
-   From 17:00 the same page turns to the evening (`phase()`): the ring goes
+   From 17:00 the same page turns to the evening (`phase()`): sunset on the line goes
    violet, the mail panel shows what the day held, and a journal box saves
    into the owner's Daily Journal through the gateway (src/hai_surface/day.py):
      -> {"type":"day"}                 <- CUSTOM day.read {commits, activity, runs,
@@ -160,9 +160,6 @@ const MAIL_FOLD_KEY = "hai.mail-folded";
 // Commits listed per repository in the evening; the rest are counted.
 const DAY_COMMITS = 6;
 const BARS = 128;
-const TEAL = [0, 229, 204];
-const AMBER = [245, 158, 11];
-const VIOLET = [139, 92, 246];
 const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 let send = null;
@@ -339,8 +336,8 @@ function volume() {
   return Number.isFinite(v) && stored(VOLUME_KEY) !== null ? Math.min(1, Math.max(0, v)) : 1;
 }
 
-// The element feeds an analyser (the ring) and then a gain (the volume and
-// every fade), so the ring keeps drawing the music at any volume. Built on
+// The element feeds an analyser (the day line) and then a gain (the volume and
+// every fade), so the line keeps drawing the music at any volume. Built on
 // the first play: an AudioContext made before a gesture starts suspended.
 function ensureGraph() {
   if (graph !== null) return graph || null;
@@ -498,7 +495,7 @@ function typeGreeting() {
 }
 
 // The wake sequence. Everything it animates is CSS keyed on body.dawn-boot,
-// except the ring's sweep (drawn below from `bootAt`) and the typing.
+// except the day line's sweep (drawn below from `bootAt`) and the typing.
 function wake() {
   store(DAWN_KEY, today());
   bootAt = performance.now();
@@ -525,150 +522,191 @@ function askJournal() {
   if (visible($("dawn"))) readJournal();
 }
 
-// -- the ring ------------------------------------------------------------------
+// -- the day line --------------------------------------------------------------
 
-const ring = { canvas: null, ctx: null, shown: false, w: 0, h: 0, r: 0, cx: 0, levels: new Float32Array(BARS) };
+// The day under the clock: the hours from 06:00 (earlier when an event starts
+// earlier) to midnight, the day's timed events as blocks over it, sunset, and the
+// part already gone lit up to now. While music plays its spectrum rises from the
+// line. It replaced a ring of bars round the clock (2026-11-24: the owner found it
+// overwhelming), keeping the ring's two jobs, the time and the music, and adding
+// the shape of the day.
+const line = {
+  canvas: null, ctx: null, shown: false, w: 0, h: 0, levels: new Float32Array(BARS),
+  events: [], sunset: null, colours: null, drawn: "", resized: false,
+};
+const DAY_END = 24 * 60;
 
-const drawerOpen = () => $("dawn").classList.contains("drawer-open");
+// "HH:MM" from morning.read, as minutes since midnight.
+const minutes = (hm) => { const [h, m] = String(hm).split(":").map(Number); return h * 60 + m; };
 
-// The ring's outer arcs reach 1.46r. Sized from the room the stage is offered: tall
-// enough for the arcs plus 8px, and narrow enough to leave the handles their column
-// (8px off the ring, 12px off the edge) and, with the drawer shut, the quote 30% of
-// the width on the left. The stage then keeps only the height the ring needs, so the
-// greeting sits right under it and the panel centres the lot; an open drawer hides the
-// quote and the ring and handles centre together in what is left.
-const RING_R_MAX = 120;
-function sizeRing() {
-  const c = ring.canvas;
-  const stage = c.parentElement;
-  stage.style.maxHeight = ""; // the whole room is offered again, or it could never grow back
-  const box = stage.getBoundingClientRect();
-  const hw = $("drawer-handles").offsetWidth;
-  const open = drawerOpen();
-  // Capped: a ring filling a tall panel drowned the greeting and the journal under it.
-  const r = Math.max(40, Math.min(RING_R_MAX, (box.height - 16) / 2.92,
-    (open ? box.width - 32 - hw : 0.7 * box.width - 44 - hw) / 3));
-  const need = r * 2.92 + 16;
-  stage.style.maxHeight = `${Math.ceil(need)}px`;
-  const dpr = window.devicePixelRatio || 1;
-  ring.r = r;
-  ring.w = box.width;
-  ring.h = Math.min(box.height, need);
-  // A capped ring stays under the greeting, which is centred on the panel.
-  ring.cx = open ? (box.width - 8 - hw) / 2 : Math.min(box.width - 20 - hw - 1.5 * r, box.width / 2);
-  c.width = Math.max(1, Math.round(ring.w * dpr));
-  c.height = Math.max(1, Math.round(ring.h * dpr));
-  ring.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  // The clock sits inside the ring, sized from the same radius and centred on it.
-  stage.style.setProperty("--ring-r", `${r}px`);
-  stage.style.setProperty("--ring-d", `${ring.h}px`);
-  stage.style.setProperty("--ring-x", `${ring.cx}px`);
-  ring.resized = true;
+// The theme's own colours, read on a resize or a theme switch, never per frame.
+function lineColours() {
+  const cs = getComputedStyle(document.documentElement);
+  const v = (name) => cs.getPropertyValue(name).trim();
+  line.colours = {
+    teal: v("--teal"), amber: v("--amber"), violet: v("--violet"),
+    line: v("--line"), dim: v("--dim"), ink: v("--ink"), mono: v("--mono"),
+  };
 }
 
-const mix = (a, b, t) => a.map((v, i) => Math.round(v + (b[i] - v) * t));
+function sizeLine() {
+  const c = line.canvas;
+  const box = c.getBoundingClientRect();
+  const dpr = window.devicePixelRatio || 1;
+  line.w = box.width;
+  line.h = box.height;
+  c.width = Math.max(1, Math.round(box.width * dpr));
+  c.height = Math.max(1, Math.round(box.height * dpr));
+  line.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  lineColours();
+  line.resized = true;
+}
+
+// Timed events only: an all-day one has no start (agenda.py) and no place on the line,
+// and a suggestion is not on the calendar yet. One ending past midnight stops at the line's end.
+function lineEvents(events) {
+  line.events = (events || []).filter((e) => !e.suggested && e.start && e.end)
+    .map((e) => { const from = minutes(e.start), to = minutes(e.end); return { from, to: to > from ? to : DAY_END }; });
+  line.resized = true;
+}
+
+// What the line was handed, for the checks (selftest.py).
+export const dayLineState = () => ({ events: line.events, sunset: line.sunset, playing });
+
 const ease = (t) => 1 - Math.pow(1 - Math.min(1, Math.max(0, t)), 3);
 
-// With no music the ring only turns slowly and ticks the second: 20 frames a second
-// carry that, the orb's own idle rate (avatar/body.js IDLE_TICK_MS), and under XWayland
-// every presented frame costs a copy of the whole window whatever it draws (CLAUDE.md).
-// Music and the wake sweep draw every frame.
-const IDLE_FRAME_MS = 48;
-let drawnAt = 0;
-
-// A text field with the focus freezes the ring, music or not: a canvas frame costs
+// A text field with the focus freezes the line, music or not: a canvas frame costs
 // WebKitGTK's main thread far more than a keystroke's (2026-10-22: the journal's input
 // lag went from ~200 ms to ~11 ms), and the keys queue behind it. The volume slider
 // is an input too, and the spectrum keeps moving while it is dragged. Edit mode freezes
-// it too: dragging and resizing panels repaints the page, and the ring's frames queue
+// it too: dragging and resizing panels repaints the page, and the line's frames queue
 // ahead of the pointer's.
 const typing = () => document.activeElement?.matches(
   "textarea, [contenteditable], input:not([type=range], [type=checkbox], [type=radio], [type=button], [type=submit])",
 ) ?? false;
 
 // A scroll freezes it as well, the page's or any panel's: without compositing each
-// scrolled frame repaints the scroller on the CPU, and the ring's frames queued ahead
+// scrolled frame repaints the scroller on the CPU, and the line's frames queued ahead
 // of the wheel's, so Home scrolled unevenly.
 const SCROLL_HOLD_MS = 250;
 let scrolledAt = -Infinity;
 document.addEventListener("scroll", () => { scrolledAt = performance.now(); }, { capture: true, passive: true });
 
-// A resize clears the canvas and moves the clock, so it gets one frame even while
-// frozen (a journal box resized with the focus left the old ring stretched behind it);
-// still at the idle rate, so a panel dragged in edit mode costs 20 frames a second at most.
+// At rest the line changes once a minute, so it is drawn once a minute: under
+// XWayland every presented frame copies the whole window (CLAUDE.md). Music and the
+// wake sweep draw every frame. A resize clears the canvas, so it gets one frame even
+// while frozen.
 function draw(now) {
   requestAnimationFrame(draw);
-  if (!ring.ctx || !ring.shown || document.hidden) return;
-  if (!ring.resized && (typing() || document.body.dataset.edit
+  if (!line.ctx || !line.shown || document.hidden) return;
+  if (!line.resized && (typing() || document.body.dataset.edit
       || now - scrolledAt < SCROLL_HOLD_MS)) return;
   const sweeping = bootAt && now - bootAt < 1400;
-  if (!playing && !sweeping && now - drawnAt < IDLE_FRAME_MS) return;
-  ring.resized = false;
-  drawnAt = now;
-  const { ctx, w, h, levels, r, cx } = ring;
-  const cy = h / 2;
+  // What a still frame shows: the minute, the half of the day, whether music plays.
+  const drawn = `${Math.floor(Date.now() / 60000)} ${document.body.dataset.phase} ${playing}`;
+  if (!playing && !sweeping && !line.resized && drawn === line.drawn) return;
+  line.resized = false;
+  line.drawn = drawn;
+  const { ctx, w, h, levels, colours: k } = line;
+  const pad = 14;
+  const start = Math.min(6 * 60, ...line.events.map((e) => e.from));
+  const x = (m) => pad + (w - 2 * pad) * (m - start) / (DAY_END - start);
+  const base = Math.round(h * 0.55) + 0.5;
   const sweep = reduced || !bootAt ? 1 : ease((now - bootAt) / 1400);
+  const warm = document.body.dataset.phase === "dusk" ? k.violet : k.amber;
+  const clock = new Date();
+  // An earlier day on screen is gone whole and has no now.
+  const nowMin = viewDate ? null : clock.getHours() * 60 + clock.getMinutes();
+  const gone = nowMin === null ? DAY_END : Math.max(start, nowMin);
   ctx.clearRect(0, 0, w, h);
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(0, 0, pad + (w - 2 * pad) * sweep, h);
+  ctx.clip();
 
-  // Music in: the low two thirds of the spectrum, where a lofi track lives,
-  // mirrored so the ring is symmetric about the vertical. Silence: a slow
-  // breath, so a quiet ring still reads as alive rather than broken.
-  const half = BARS / 2;
+  // Music: the low two thirds of the spectrum, rising from the line across the day.
   const bins = !playing ? null : host ? hostBands : graph && graph.bins;
   if (bins && !host) graph.analyser.getByteFrequencyData(bins);
   const scale = host ? 1 : 255;
-  for (let i = 0; i < half; i++) {
-    const target = bins
-      ? bins[Math.floor(Math.pow(i / half, 1.6) * bins.length * 0.66)] / scale
-      : 0.06 + 0.04 * Math.sin(now / 1400 + i / 5);
-    levels[i] += (target - levels[i]) * 0.25;
-  }
-
-  ctx.lineCap = "round";
   for (let i = 0; i < BARS; i++) {
-    const k = i < half ? i : BARS - 1 - i;
-    const a = (i / BARS) * Math.PI * 2 - Math.PI / 2;
-    if (i / BARS > sweep) break;
-    const len = 4 + levels[k] * r * 0.42;
-    // Teal at the top, warming to amber at the bottom: sunrise under the clock.
-    const [R, G, B] = mix(TEAL, document.body.dataset.phase === "dusk" ? VIOLET : AMBER, (1 - Math.cos(a + Math.PI / 2)) / 2);
-    ctx.strokeStyle = `rgba(${R},${G},${B},${0.35 + levels[k] * 0.65})`;
-    ctx.lineWidth = Math.max(1.5, (Math.PI * 2 * r) / BARS * 0.42);
-    ctx.beginPath();
-    ctx.moveTo(cx + Math.cos(a) * (r + 6), cy + Math.sin(a) * (r + 6));
-    ctx.lineTo(cx + Math.cos(a) * (r + 6 + len), cy + Math.sin(a) * (r + 6 + len));
-    ctx.stroke();
+    levels[i] = bins
+      ? levels[i] + (bins[Math.floor(Math.pow(i / BARS, 1.6) * bins.length * 0.66)] / scale - levels[i]) * 0.25
+      : 0;
+  }
+  if (bins) {
+    const step = (w - 2 * pad) / BARS;
+    ctx.fillStyle = `rgba(${k.teal}, .22)`;
+    for (let i = 0; i < BARS; i++) {
+      const bar = levels[i] * (base - 4);
+      ctx.fillRect(pad + i * step + step * 0.2, base - bar, step * 0.6, bar);
+    }
   }
 
-  // The minute dial inside the bars, the current second lit.
-  const sec = new Date().getSeconds();
-  for (let i = 0; i < 60; i++) {
-    if (i / 60 > sweep) break;
-    const a = (i / 60) * Math.PI * 2 - Math.PI / 2;
-    const major = i % 5 === 0;
-    const lit = i === sec;
-    ctx.strokeStyle = lit ? "rgba(0,229,204,.95)" : `rgba(217,225,232,${major ? 0.32 : 0.12})`;
-    ctx.lineWidth = lit ? 2.5 : 1;
-    const inner = r - (major ? 10 : 6);
+  // The hours: a tick each, a label every three.
+  ctx.font = `10px ${k.mono}`;
+  ctx.textAlign = "center";
+  ctx.textBaseline = "top";
+  ctx.lineWidth = 1;
+  for (let hour = Math.ceil(start / 60); hour <= 24; hour++) {
+    const hx = Math.round(x(hour * 60)) + 0.5;
+    const major = hour % 3 === 0;
+    ctx.strokeStyle = major ? k.dim : k.line;
     ctx.beginPath();
-    ctx.moveTo(cx + Math.cos(a) * inner, cy + Math.sin(a) * inner);
-    ctx.lineTo(cx + Math.cos(a) * (r - 2), cy + Math.sin(a) * (r - 2));
+    ctx.moveTo(hx, base);
+    ctx.lineTo(hx, base + (major ? 6 : 3));
     ctx.stroke();
+    if (major && hour < 24) {
+      ctx.fillStyle = k.dim;
+      ctx.fillText(String(hour).padStart(2, "0"), hx, base + 9);
+    }
   }
 
-  // Two slow arcs outside everything: the instrument turning over.
-  const spin = reduced ? 0 : now / 9000;
-  ctx.lineWidth = 1.5;
-  ctx.strokeStyle = "rgba(0,229,204,.35)";
-  for (const offset of [0, Math.PI]) {
-    ctx.beginPath();
-    ctx.arc(cx, cy, r * 1.46, spin + offset, spin + offset + 0.7 * sweep);
-    ctx.stroke();
-  }
-  ctx.strokeStyle = document.body.dataset.phase === "dusk" ? "rgba(139,92,246,.3)" : "rgba(245,158,11,.25)";
+  // The line: the part of the day gone, lit; what is left, quiet.
+  ctx.lineWidth = 2;
+  ctx.strokeStyle = `rgba(${k.teal}, .75)`;
   ctx.beginPath();
-  ctx.arc(cx, cy, r * 0.9, -spin * 1.6, -spin * 1.6 + 1.1 * sweep);
+  ctx.moveTo(pad, base);
+  ctx.lineTo(x(gone), base);
   ctx.stroke();
+  ctx.strokeStyle = k.line;
+  ctx.beginPath();
+  ctx.moveTo(x(gone), base);
+  ctx.lineTo(w - pad, base);
+  ctx.stroke();
+
+  // shortcut: overlapping events draw over each other; give them lanes if a day often has them.
+  ctx.lineWidth = 1;
+  for (const e of line.events) {
+    const x0 = Math.round(x(e.from)) + 0.5;
+    const x1 = Math.max(x0 + 6, Math.round(x(e.to)) + 0.5);
+    const past = e.to <= gone;
+    // Standing on the line, so a block reads as time taken out of it.
+    ctx.fillStyle = `rgba(${k.teal}, ${past ? 0.16 : 0.38})`;
+    ctx.strokeStyle = `rgba(${k.teal}, ${past ? 0.35 : 0.9})`;
+    ctx.fillRect(x0, base - 11, x1 - x0, 10);
+    ctx.strokeRect(x0, base - 11, x1 - x0, 10);
+  }
+
+  // Sunset: a half sun on the line.
+  if (line.sunset !== null) {
+    ctx.strokeStyle = `rgba(${warm}, .9)`;
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.arc(x(line.sunset), base - 1, 5, Math.PI, 0);
+    ctx.stroke();
+  }
+
+  // Now: a bright tick through the line.
+  if (nowMin !== null && nowMin >= start) {
+    const nx = Math.round(x(nowMin)) + 0.5;
+    ctx.strokeStyle = k.ink;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(nx, base - 9);
+    ctx.lineTo(nx, base + 5);
+    ctx.stroke();
+  }
+  ctx.restore();
 }
 
 // -- mail ------------------------------------------------------------------
@@ -962,6 +1000,8 @@ function openMail(m, li) {
 function renderWeather(w) {
   const el = $("dawn-weather");
   el.hidden = !w;
+  line.sunset = w?.sunset ? minutes(w.sunset) : null;
+  line.resized = true;
   if (w) el.textContent = `${w.temp}° ${w.sky}, ${w.low}–${w.high}°`
     + (w.rain >= 30 ? `, rain ${w.rain}%` : "");
 }
@@ -981,6 +1021,7 @@ function renderAgenda(today) {
   };
   const events = today?.events || [];
   const tasks = today?.tasks || [];
+  lineEvents(events);
   for (const e of events) {
     const when = e.all_day ? "all day" : `${e.start}–${e.end}`;
     row(e.title, when, e.suggested ? " suggested" : "",
@@ -1113,7 +1154,6 @@ function extraLink(l) {
 let shownLinks = [];
 document.addEventListener("hai:links", () => renderLinks(shownLinks));
 // A drawer tab an addon added widens the handles' column, which the ring is sized around.
-document.addEventListener("hai:drawer-tabs", () => { if (ring.canvas) sizeRing(); });
 
 function renderLinks(links) {
   shownLinks = links;
@@ -1573,13 +1613,16 @@ function shiftDay(by) {
 
 export function initMorning(sendFn) {
   send = sendFn;
-  ring.canvas = $("dawn-ring");
-  ring.ctx = ring.canvas.getContext("2d");
-  new ResizeObserver(sizeRing).observe(ring.canvas.parentElement);
-  sizeRing();
-  // Told when the ring shows or hides, never asked each frame: checkVisibility() there
+  line.canvas = $("day-line");
+  line.ctx = line.canvas.getContext("2d");
+  new ResizeObserver(sizeLine).observe(line.canvas);
+  sizeLine();
+  // A theme switch repaints it in the new theme's colours.
+  new MutationObserver(() => { lineColours(); line.resized = true; })
+    .observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+  // Told when the line shows or hides, never asked each frame: checkVisibility() there
   // forced a style and layout pass every frame on every page (Lighthouse, 2026-11-07).
-  new IntersectionObserver(([e]) => { ring.shown = e.isIntersecting; }).observe(ring.canvas);
+  new IntersectionObserver(([e]) => { line.shown = e.isIntersecting; }).observe(line.canvas);
   requestAnimationFrame(draw);
   // The Inbox's own answers keep "Waiting on you" current; once one has come,
   // morning.read's copy (cached for its refresh) never paints over it.

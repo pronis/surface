@@ -866,14 +866,18 @@ try {
     <h2>Audit</h2>
     <div id="board-security"></div>
   </section>
-  <!-- The Morning page (morning.js): the clock inside a ring that draws the
-       music, the greeting, one line about the night's mail. -->
+  <!-- The Morning page (morning.js): the time over a line of the day (its events,
+       sunset and the music), the greeting, one line about the night's mail. -->
   <section id="dawn" class="panel dawn" data-surface="dawn" data-category="Your day">
     <h2>Today</h2>
     <div class="dawn-stage">
-      <canvas id="dawn-ring" aria-hidden="true"></canvas>
+      <!-- The day's quote (morning.js, brief.py), left of the time; an open drawer takes its room. -->
+      <figure id="direction-quote" class="brief-quote" hidden>
+        <blockquote id="quote-text"></blockquote>
+        <figcaption id="quote-by"></figcaption>
+      </figure>
       <div class="dawn-core">
-        <!-- The moon on the clock turns the page to the evening review, the sun back
+        <!-- The moon beside the time turns the page to the evening review, the sun back
              to the morning, until the time reaches that half itself (morning.js flipPhase). -->
         <span class="clock-wrap">
           <button id="dawn-clock" class="dawn-clock" type="button">--:--</button>
@@ -885,18 +889,14 @@ try {
               <path d="M8 1.5v1.6M8 12.9v1.6M1.5 8h1.6M12.9 8h1.6M3.4 3.4l1.1 1.1M11.5 11.5l1.1 1.1M3.4 12.6l1.1-1.1M11.5 4.5l1.1-1.1"/></svg>
           </button>
         </span>
-        <!-- The drawer's handles beside the clock (drawer.js; an addon adds its own); the clock's own click is the morning sequence. -->
-        <div id="drawer-handles" class="drawer-handles">
-          <button id="calendar-open" class="news-open" type="button" data-tab="calendar" aria-expanded="false" aria-controls="news-drawer" title="The next fortnight">Calendar</button>
-        </div>
         <p id="dawn-date" class="dawn-date"></p>
         <p id="dawn-weather" class="dawn-weather" hidden></p>
       </div>
-      <!-- The day's quote (morning.js, brief.py), left of the ring; an open drawer takes its room. -->
-      <figure id="direction-quote" class="brief-quote" hidden>
-        <blockquote id="quote-text"></blockquote>
-        <figcaption id="quote-by"></figcaption>
-      </figure>
+      <!-- The drawer's handles right of the time (drawer.js; an addon adds its own); the clock's own click is the morning sequence. -->
+      <div id="drawer-handles" class="drawer-handles">
+        <button id="calendar-open" class="news-open" type="button" data-tab="calendar" aria-expanded="false" aria-controls="news-drawer" title="The next fortnight">Calendar</button>
+      </div>
+      <canvas id="day-line" class="day-line" aria-hidden="true"></canvas>
     </div>
     <!-- Earlier mornings (morning.js): a past day shows only what was stored for it. -->
     <nav class="day-nav" aria-label="Day">

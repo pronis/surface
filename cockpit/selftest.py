@@ -3508,16 +3508,15 @@ MODE_IDS = ["strip", "transcript", "stream", "page", "approvals", "senses-body",
 # names the layout item, and the pages that carry that surface are what
 # 'visible' is checked against. Visible means it has a box: hidden panels
 # keep their content and their id but no layout.
-#: How the Today panel's ring sits (morning.js sizeRing): `r` the radius, `tall` the
-#: ring filling its stage, `capped` the stage no taller than the ring's own height
-#: (2.92r + 16, the outer arcs plus 8px: no void under it), `centred` the block under
-#: the heading centred to within 24px (the stage's top gap against the last shown
-#: row's bottom gap), `clear` the handles outside the arcs and inside the stage with
-#: the quote stopping left of the arcs.
+#: How the Today panel's stage sits: `line` the day line spanning the stage and drawn at
+#: its own size (no stretched canvas), `centred` the block under the heading centred to
+#: within 24px (the stage's top gap against the last shown row's bottom gap), `clear`
+#: the time centred in the stage and above the line, the handles right of it and inside
+#: the stage, a shown quote left of it.
 DAWN_FIT = """(() => { const st = document.querySelector('.dawn-stage'),
-  b = st.getBoundingClientRect(), css = getComputedStyle(st),
-  r = parseFloat(css.getPropertyValue('--ring-r')),
-  x = parseFloat(css.getPropertyValue('--ring-x')),
+  b = st.getBoundingClientRect(),
+  c = document.getElementById('day-line'), cb = c.getBoundingClientRect(),
+  core = st.querySelector('.dawn-core').getBoundingClientRect(),
   hd = document.getElementById('drawer-handles').getBoundingClientRect(),
   q = document.getElementById('direction-quote').getBoundingClientRect(),
   body = st.parentElement.getBoundingClientRect(),
@@ -3525,10 +3524,12 @@ DAWN_FIT = """(() => { const st = document.querySelector('.dawn-stage'),
     && getComputedStyle(c).position !== 'absolute'),
   last = shown[shown.length - 1].getBoundingClientRect(),
   above = b.top - body.top, below = body.bottom - last.bottom;
-  return {r, h: b.height, w: b.width, above, below, tall: r * 2.92 >= b.height * 0.5,
-   capped: b.height <= r * 2.92 + 17, centred: Math.abs(above - below) <= 24,
-   clear: hd.left - b.left >= x + r * 1.46 && hd.right <= b.right + 1
-    && q.right - b.left <= x - r * 1.46}; })()"""
+  return {w: cb.width, canvas: c.width, above, below,
+   line: cb.width >= b.width - 26 && Math.abs(c.width - cb.width * devicePixelRatio) <= 1,
+   centred: Math.abs(above - below) <= 24,
+   clear: Math.abs((core.left + core.right) / 2 - (b.left + b.right) / 2) <= 2
+    && core.bottom <= cb.top && hd.left >= core.right && hd.right <= b.right + 1
+    && (!q.width || q.right <= core.left)}; })()"""
 
 
 MODE_TABLE = """(() => {
@@ -8080,18 +8081,16 @@ def main() -> int:
             " quote_shown: (() => { const q = document.getElementById('direction-quote')"
             "  .getBoundingClientRect(), p = document.getElementById('dawn')"
             "  .getBoundingClientRect(); return q.height > 0 && q.bottom <= p.bottom; })(),"
-            " ring: document.getElementById('dawn-ring').width,"
-            # The ring fills its stage and the stage is no taller than the ring (no void
-            # under it), the block under the heading sits centred, the handles stand
-            # clear of the outer arcs (1.46r) and inside the stage, and the quote stops
-            # short of them.
+            " line: document.getElementById('day-line').width,"
+            # The day line spans the stage at its own size, the block under the heading
+            # sits centred, the time is centred over the line and nothing overlaps it.
             " fit: " + DAWN_FIT + ","
             " head_music: document.getElementById('head-music').title,"
             " head_wired: typeof document.getElementById('head-music').onclick === 'function'"
             "  && document.getElementById('head-music').closest('#head-controls') !== null"
             "  && !document.querySelector('#dawn #deck'),"
             " track: document.getElementById('deck-title').textContent}))()"),
-            lambda d: len(d["rows"]) == 3 and d["ring"] >= 100 and d["quote"]
+            lambda d: len(d["rows"]) == 3 and d["line"] >= 100 and d["quote"]
             and d["sections"][:1] == ["Important"], 5)
         want_rows = [["Linus", False], ["Grace", True], ["<b>Mallory</b>", True]]
         if dawn["rows"] != want_rows or dawn["sections"] != ["Important", "Since last night"]:
@@ -8171,64 +8170,80 @@ def main() -> int:
             return fail(f"grouped, mail just under the bar did not fill the free senders: {filled}")
         if {"about 6", "about 7"} & set(flat_near["subjects"]) or flat_near["near"]:
             return fail(f"one row per mail, mail under the bar was listed as Important: {flat_near}")
-        if not all(dawn["fit"][k] for k in ("tall", "capped", "centred", "clear")):
-            return fail(f"the ring does not fill its stage, the stage holds a void, the block"
-                        f" is off centre, or the handles or the quote overlap: {dawn['fit']}")
-        # Idle, the ring presents about 20 frames a second (every third rAF tick), not
-        # 60: under XWayland each presented frame copies the whole window whatever it
-        # draws, and at 60 the keys queued behind it. Alive, though, so never under 10.
-        cdp.evaluate("window.__ringDraws = 0; const c = CanvasRenderingContext2D.prototype;"
+        if not all(dawn["fit"][k] for k in ("line", "centred", "clear")):
+            return fail(f"the day line does not span its stage at its own size, the block is"
+                        f" off centre, or the time, the handles or the quote overlap: {dawn['fit']}")
+        # The line is handed the day's timed events (the all-day one has no place on it)
+        # and sunset, as minutes since midnight.
+        handed = until(lambda: cdp.evaluate("import('./morning.js').then((m) => m.dayLineState())"),
+                       lambda v: isinstance(v, dict) and v["events"], 5)
+        if handed["events"] != [{"from": 540, "to": 555}] or handed["sunset"] != 19 * 60 + 7:
+            return fail(f"the day line was not handed the timed event and sunset: {handed}")
+        if handed["playing"]:
+            return fail(f"music is playing before the day line's draw counts: {handed}")
+        # At rest the line shows nothing that moves faster than a minute, so it presents
+        # at most one frame in 2s: under XWayland each presented frame copies the whole
+        # window whatever it draws.
+        cdp.evaluate("window.__lineDraws = 0; const c = CanvasRenderingContext2D.prototype;"
                      " const o = c.clearRect; c.clearRect = function (...a) {"
-                     " if (this.canvas.id === 'dawn-ring') window.__ringDraws++;"
+                     " if (this.canvas.id === 'day-line') window.__lineDraws++;"
                      " return o.apply(this, a); }")
         time.sleep(2)
-        draws = cdp.evaluate("window.__ringDraws")
-        if not 10 <= draws <= 60:
-            return fail(f"an idle Morning ring drew {draws} times in 2s, wanted 10 to 60")
+        draws = cdp.evaluate("window.__lineDraws")
+        if draws > 1:
+            return fail(f"an idle day line drew {draws} times in 2s, wanted at most 1")
+        # Music draws every frame, the spectrum rising from the line. The window reports
+        # it (haiMusic); the legs below run with it on, so their zero counts mean frozen.
+        draws = cdp.evaluate("""new Promise((done) => {
+          window.haiMusic({playing: true, src: 'none'}); window.__lineDraws = 0;
+          setTimeout(() => done(window.__lineDraws), 1000); })""")
+        if draws < 20:
+            return fail(f"with music playing the day line drew {draws} times in 1s, wanted 20 or more")
         # Typing in the journal stops it: a canvas frame costs WebKitGTK far more than
-        # a keystroke, and the keys queued behind the ring's.
+        # a keystroke, and the keys queued behind the line's.
         focused = cdp.evaluate("(() => { const e = document.getElementById('journal-entry');"
-                               " e.focus(); window.__ringDraws = 0;"
+                               " e.focus(); window.__lineDraws = 0;"
                                " return document.activeElement === e; })()")
         time.sleep(1)
-        draws = cdp.evaluate("(() => { const n = window.__ringDraws;"
+        draws = cdp.evaluate("(() => { const n = window.__lineDraws;"
                              " document.getElementById('journal-entry').blur(); return n; })()")
         if not focused or draws:
-            return fail(f"the ring drew {draws} times in 1s while the journal had the focus"
+            return fail(f"the day line drew {draws} times in 1s while the journal had the focus"
                         f" (focused: {focused}), wanted 0")
-        # A resize with the focus held still redraws it once: the clock moves with the
-        # new size, and a frozen ring stayed stretched behind it.
+        # A resize with the focus held still redraws it once: a canvas resized is
+        # cleared, and a frozen line stayed blank.
         resized = cdp.evaluate("""new Promise((done) => {
           const e = document.getElementById('journal-entry'); e.focus();
-          const stage = document.getElementById('dawn-ring').parentElement;
-          window.__ringDraws = 0; stage.style.width = (stage.offsetWidth - 40) + 'px';
-          setTimeout(() => { const n = window.__ringDraws;
+          const stage = document.getElementById('day-line').parentElement;
+          window.__lineDraws = 0; stage.style.width = (stage.offsetWidth - 40) + 'px';
+          setTimeout(() => { const n = window.__lineDraws;
             stage.style.width = ''; e.blur();
             setTimeout(() => done({n}), 300); }, 1000);  // the restore's own frame lands first
         })""")
         if not 1 <= resized["n"] <= 3:
-            return fail(f"the ring drew {resized['n']} times in 1s after a resize while the"
+            return fail(f"the day line drew {resized['n']} times in 1s after a resize while the"
                         " journal had the focus, wanted 1 to 3")
         # So does edit mode: the panels' drags repaint the page behind it.
-        cdp.evaluate("document.body.dataset.edit = '1'; window.__ringDraws = 0")
+        cdp.evaluate("document.body.dataset.edit = '1'; window.__lineDraws = 0")
         time.sleep(1)
-        draws = cdp.evaluate("(() => { const n = window.__ringDraws;"
+        draws = cdp.evaluate("(() => { const n = window.__lineDraws;"
                              " delete document.body.dataset.edit; return n; })()")
         if draws:
-            return fail(f"the ring drew {draws} times in 1s in edit mode, wanted 0")
+            return fail(f"the day line drew {draws} times in 1s in edit mode, wanted 0")
         # And a scroll, anywhere on the page: each of its frames repaints the
-        # scroller on the CPU, and the ring's frames queued ahead of the wheel's.
+        # scroller on the CPU, and the line's frames queued ahead of the wheel's.
         draws = cdp.evaluate("""new Promise((done) => {
           const main = document.querySelector('main'); let n = 0;
           main.dispatchEvent(new Event('scroll'));
-          window.__ringDraws = 0;
+          window.__lineDraws = 0;
           const t = setInterval(() => {
             main.dispatchEvent(new Event('scroll'));
-            if (++n === 20) { clearInterval(t); done(window.__ringDraws); }
+            if (++n === 20) { clearInterval(t); done(window.__lineDraws); }
           }, 50);
         })""")
+        cdp.evaluate("window.haiMusic({playing: false, src: 'none'})")
         if draws:
-            return fail(f"the ring drew {draws} times in 1s of scrolling, wanted 0")
+            return fail(f"the day line drew {draws} times in 1s of scrolling, wanted 0")
         if not dawn["head_wired"] or dawn["track"] not in dawn["head_music"]:
             return fail(f"the music deck is not in the header: {dawn}")
         if dawn["brief"] \
@@ -8608,8 +8623,8 @@ def main() -> int:
                 return fail(f"Sources did not open the Prospects panel on top on Sources: {sites}")
         if dawn["weather"] != "18° drizzle, 15–23°, rain 100%":
             return fail(f"the weather line is wrong: {dawn['weather']!r}")
-        if not re.fullmatch(r"\d\d:\d\d", dawn["clock"]) or dawn["ring"] < 100:
-            return fail(f"the clock or its ring did not draw: {dawn}")
+        if not re.fullmatch(r"\d\d:\d\d", dawn["clock"]) or dawn["line"] < 100:
+            return fail(f"the clock or its day line did not draw: {dawn}")
         # Two ticks rewrite nothing that did not change; a minute or the day turning
         # inside the window accounts for at most two writes.
         rewrites = cdp.evaluate(
@@ -8949,15 +8964,15 @@ def main() -> int:
         if opened != SOUL_VIEW["text"]:
             return fail(f"the memory review's SOUL.md did not open its editor: {opened!r}")
         cdp.evaluate(CLOSE_READER)
-        # The evening's journal takes its room from the ring, never from the page: the
-        # box stays whole inside the panel and the ring still fills a stage with no void.
+        # The evening's journal takes its room from the space round the time, never from
+        # the page: the box stays whole inside the panel and the day line still spans it.
         dusk_fit = cdp.evaluate(
             "(() => { const f = " + DAWN_FIT + ", j = document.getElementById('journal')"
             " .getBoundingClientRect(),"
             " p = document.getElementById('dawn').getBoundingClientRect();"
             " return {...f, journal: j.height >= 84 && j.bottom <= p.bottom + 1}; })()")
-        if not all(dusk_fit[k] for k in ("tall", "capped", "centred", "journal")):
-            return fail(f"the evening's ring or journal does not fit the Today panel: {dusk_fit}")
+        if not all(dusk_fit[k] for k in ("line", "centred", "journal")):
+            return fail(f"the evening's day line or journal does not fit the Today panel: {dusk_fit}")
         time.sleep(0.3)
         (shot.with_name("cockpit-selftest-dusk.png")).write_bytes(
             base64.b64decode(cdp.call("Page.captureScreenshot", format="png")["data"]))

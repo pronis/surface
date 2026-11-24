@@ -209,7 +209,11 @@ def main():
             st.run("xdotool", "key", "--clearmodifiers", key)
 
         def saved_zoom():
-            return json.loads(state_file.read_text()).get("zoom", "unset")
+            # Polled before the window's first save on a loaded box: no file yet is "unset".
+            try:
+                return json.loads(state_file.read_text()).get("zoom", "unset")
+            except FileNotFoundError:
+                return "unset"
 
         def widths():
             return [p for p in probes() if p.startswith("width=")]

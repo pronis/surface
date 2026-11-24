@@ -1,4 +1,4 @@
-# Morning brief and mail
+# Morning brief, mail
 
 This addon sorts your unread mail by how much it matters to you and writes your morning text early, so the Morning page is ready when you open it and never has to wait for a model.
 

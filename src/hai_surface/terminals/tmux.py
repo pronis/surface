@@ -9,6 +9,7 @@ import logging
 import os
 import re
 import shutil
+import signal
 import subprocess
 import time
 from pathlib import Path
@@ -205,15 +206,84 @@ def _tmux(
         return subprocess.CompletedProcess(argv, 124, "", "tmux: timed out\n")
 
 
+class TmuxUnreachable(TerminalError):
+    """tmux could not be asked: a timeout or an error that is not "no server".
+    A server may well be alive behind it, so nobody may start another."""
+
+
+#: tmux's ways of saying nothing listens on the socket path: the file is there
+#: with no server behind it, the file is gone, or the server was going down as
+#: we connected (a `kill-server` just before reads that way).
+_NO_SERVER = re.compile(
+    r"no server running on|server exited unexpectedly|error connecting to .*\((No such file or directory|Connection refused)\)"
+)
+
+
+def _no_server(result: subprocess.CompletedProcess[str]) -> bool:
+    # 127 is `_tmux`'s answer for a box with no tmux binary: nothing to be live.
+    return result.returncode == 127 or bool(_NO_SERVER.search(result.stderr))
+
+
+def _socket_path() -> Path:
+    return Path(os.environ.get("TMUX_TMPDIR") or "/tmp") / f"tmux-{os.getuid()}" / TMUX_SOCKET
+
+
+def _revive_orphan() -> bool:
+    """Make a server whose socket file was removed or replaced reachable again.
+
+    The server keeps listening on the unlinked inode, its agents running, while
+    the path points at nothing; a fresh `new-session` would start a second
+    server beside it (2026-11-24, four duplicate agents). tmux's own remedy, from
+    its manual: SIGUSR1 makes the server recreate the socket. The server is found
+    by inode, never by command line: `/proc/net/unix` names the listeners on our
+    path, `/proc/<pid>/fd` the process holding one.
+    """
+    path = _socket_path()
+    try:
+        # Num RefCount Protocol Flags Type St Inode Path; flags 00010000 is a listener.
+        rows = (line.split(None, 7) for line in Path("/proc/net/unix").read_text().splitlines()[1:])
+        inodes = {r[6] for r in rows if len(r) == 8 and r[3] == "00010000" and r[7] == str(path)}
+        if not inodes:
+            return False
+        uid = os.getuid()
+        for proc in Path("/proc").glob("[0-9]*"):
+            try:
+                if proc.stat().st_uid != uid:
+                    continue
+                held = {os.readlink(fd) for fd in (proc / "fd").iterdir()}
+            except OSError:
+                continue
+            if any(f"socket:[{inode}]" in held for inode in inodes):
+                os.kill(int(proc.name), signal.SIGUSR1)
+                deadline = time.monotonic() + 2.0
+                while time.monotonic() < deadline:
+                    if path.exists():
+                        return True
+                    time.sleep(0.05)
+                return False
+    except OSError:
+        logger.warning("terminal: could not look for an orphaned tmux server", exc_info=True)
+    return False
+
+
 def _list_sessions() -> dict[str, str]:
     """Session name to its cwd, straight from tmux — the one source of truth
     for what is live, so nothing here can drift from it the way a cached
-    registry would the moment a session ends outside our own code path."""
-    result = _tmux("list-sessions", "-F", "#{session_name}\t#{session_path}")
+    registry would the moment a session ends outside our own code path.
+
+    `{}` means no server is running. A failure that proves nothing about the
+    server (a timeout under memory pressure) raises `TmuxUnreachable`: read as
+    an empty server it made `restore_sessions` start every tab again beside
+    the live ones.
+    """
+    args = ("list-sessions", "-F", "#{session_name}\t#{session_path}")
+    result = _tmux(*args)
+    if result.returncode != 0 and _no_server(result) and _revive_orphan():
+        result = _tmux(*args)
     if result.returncode != 0:
-        # No server has ever been started on this socket, which is the
-        # ordinary state before the first launch, not an error.
-        return {}
+        if _no_server(result):
+            return {}
+        raise TmuxUnreachable(f"tmux did not answer: {result.stderr.strip() or result.returncode}")
     sessions: dict[str, str] = {}
     for line in result.stdout.splitlines():
         name, _, cwd = line.partition("\t")
@@ -387,7 +457,9 @@ def _listed_sessions() -> list[tuple[str, str, float | None]]:
     tmux's `session_activity` does not move with output — measured 2026-09-12,
     it tracks the session, not the pane — so this reads `window_activity`,
     which does. A session with no live window, or a server that was never
-    started, is simply absent.
+    started, is simply absent; a tmux that did not answer raises
+    `TmuxUnreachable`, since "no terminals" would let the idle shutdown power
+    off under working agents.
     """
     # A hooked agent reports its session id at start but no state until its
     # first prompt: read as `idle`, or the owner typing into a fresh tab lit
@@ -397,7 +469,9 @@ def _listed_sessions() -> list[tuple[str, str, float | None]]:
         "list-windows", "-a", "-F", f"#{{session_name}}\t#{{window_activity}}\t{state}"
     )
     if result.returncode != 0:
-        return []
+        if _no_server(result):
+            return []
+        raise TmuxUnreachable(f"tmux did not answer: {result.stderr.strip() or result.returncode}")
     out = []
     for line in result.stdout.splitlines():
         name, stamp, state = (line.split("\t", 2) + ["", ""])[:3]

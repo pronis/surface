@@ -357,7 +357,10 @@ async def poll_terminal_activity(
 
     busy = None
     while True:
-        current = bool(terminal.active_sessions())
+        try:
+            current = bool(terminal.active_sessions())
+        except terminal.TerminalError:
+            current = busy  # tmux did not answer: the orb keeps what it showed
         if current != busy:
             busy = current
             yield {"type": "terminal_activity", "data": {"busy": current}}

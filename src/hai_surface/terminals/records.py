@@ -143,7 +143,11 @@ def _records() -> dict[str, dict[str, Any]]:
     """
     found = _read_record_file(_host_records_file())
     if found is None:
-        live = tmux._list_sessions()
+        try:
+            live = tmux._list_sessions()
+        except TerminalError as exc:
+            logger.warning("terminal: tmux unreachable, old records not migrated yet: %s", exc)
+            return {}
         found = {name: record
                  for name, record in (_read_record_file(STATE_DIR / SESSIONS_FILE) or {}).items()
                  if name in live}
@@ -309,7 +313,13 @@ def restore_sessions(
     unambiguous "this box was restarted".
     """
     records = _records()
-    live = tmux._list_sessions()
+    try:
+        live = tmux._list_sessions()
+    except TerminalError as exc:
+        # Not "empty": a server may be alive behind it, and starting the tabs again
+        # would run every agent twice.
+        logger.warning("terminal: tmux unreachable, restoring nothing: %s", exc)
+        return []
     if live:
         return []
     restored: list[str] = []

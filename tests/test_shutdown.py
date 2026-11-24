@@ -380,3 +380,41 @@ async def test_an_unanswered_prompt_holds_the_poweroff_only_for_the_wait_limit(t
     assert (tmp_path / "poweroff").read_text() == "off\n"
     assert any(r.getMessage() == "shutdown: hai-claude-1 waited 0.005 min on the owner and no longer holds it"
                for r in caplog.records)
+
+
+async def test_a_tmux_that_does_not_answer_holds_the_poweroff(tmp_path, monkeypatch):
+    """2026-11-24: a tmux socket that stopped answering read as "no terminals", the
+    reading that restarted every tab; to the idle shutdown it reads as every tab quiet."""
+    answering = [False]
+
+    def listed():
+        if not answering[0]:
+            raise shutdown.terminal.TerminalError("tmux did not answer: tmux: timed out")
+        return []
+
+    monkeypatch.setattr(shutdown.terminal, "_listed_sessions", listed)
+    monkeypatch.setattr(shutdown.terminal, "background_sessions", lambda **_: [])
+    monkeypatch.setattr(shutdown.desk_idle.Desk, "in_use", lambda self: False)
+    powered = []
+
+    async def off():
+        powered.append("tiiny")
+        return []
+
+    monkeypatch.setattr(shutdown.boxes, "power_off_attached", off)
+    monkeypatch.setattr(shutdown, "POWEROFF", ("true",))
+    monkeypatch.setattr(shutdown, "POLL_S", 0.01)
+    watch = shutdown.Watch()
+    task = asyncio.create_task(shutdown.run(watch))
+    await asyncio.sleep(0.05)
+    watch.arm(time.time(), 0.1 / 60)
+    await asyncio.sleep(0.4)
+    assert not powered, "powered off while tmux could not say what its tabs were doing"
+    assert watch.busy == ["terminals"]
+    answering[0] = True
+    for _ in range(100):
+        if powered:
+            break
+        await asyncio.sleep(0.02)
+    task.cancel()
+    assert powered == ["tiiny"]

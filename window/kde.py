@@ -152,7 +152,11 @@ def bind(key: str, command: str, name: str, desktop_id: str, run=None,
         tmp.write_text(text)
         os.replace(tmp, path)
         if shutil.which("kbuildsycoca6"):  # so KService finds the file to launch
-            run(["kbuildsycoca6"], capture_output=True, timeout=10)
+            try:
+                run(["kbuildsycoca6"], capture_output=True, timeout=10)
+            except (OSError, subprocess.TimeoutExpired) as exc:
+                # Uncaught, a slow rebuild under load ended the window before it mapped.
+                raise KdeError(f"kbuildsycoca6: {exc}") from exc
     for component, action in holders(qt, run):
         if (component, action) == (desktop_id, "_launch"):
             return

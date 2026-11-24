@@ -3,6 +3,9 @@
 set -eu
 unset DISPLAY WAYLAND_DISPLAY XAUTHORITY DBUS_SESSION_BUS_ADDRESS
 unset HYPRLAND_INSTANCE_SIGNATURE GDK_SCALE GDK_DPI_SCALE
+# A test window binds no global key: on Plasma the session bus is the desktop's, and
+# binding F10 there rewrote the live shortcut and ran kbuildsycoca6 (slow under load).
+export HAI_VOICE_KEY= HAI_SUMMON_KEY=
 export GDK_BACKEND=x11
 cd "$(dirname "$0")"
 . ../gpu-quiet.sh

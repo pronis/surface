@@ -103,6 +103,21 @@ def test_a_bind_kglobalaccel_does_not_take_is_an_error(tmp_path):
         kde.bind("F10", "/x/t", "HAI", "hai-voice-toggle.desktop", run=Deaf(), apps_dir=tmp_path)
 
 
+def test_a_slow_kbuildsycoca6_is_a_kde_error_not_a_crash(tmp_path, monkeypatch):
+    # The window catches KdeError only: a TimeoutExpired ended it before it mapped (gate, 2026-11-24).
+    monkeypatch.setattr(kde.shutil, "which", lambda _: "/usr/bin/kbuildsycoca6")
+    fake = FakeAccel()
+
+    def slow(argv, **kwargs):
+        if argv[0] == "kbuildsycoca6":
+            raise subprocess.TimeoutExpired(argv, kwargs["timeout"])
+        return fake(argv, **kwargs)
+
+    with pytest.raises(kde.KdeError, match="kbuildsycoca6"):
+        kde.bind("F10", "/x/t", "HAI", "hai-voice-toggle.desktop", run=slow, apps_dir=tmp_path)
+    assert fake.calls == []
+
+
 def test_inactive_without_kglobalaccel(monkeypatch):
     monkeypatch.setattr(kde.shutil, "which", lambda _: "/usr/bin/gdbus")
     gone = lambda argv, **kw: subprocess.CompletedProcess(argv, 1, "", "ServiceUnknown")  # noqa: E731

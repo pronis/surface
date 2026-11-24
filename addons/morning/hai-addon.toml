@@ -4,6 +4,7 @@ name = "Morning brief and mail"
 description = "Rates your unread mail against a note of what matters to you, shows the important ones on the Morning page, and writes the morning text before you open it."
 slots = ["background", "surface"]
 tier = "supported"
+image = "docs/marketplace-card.png"
 
 [jobs]
 file = "jobs.toml"

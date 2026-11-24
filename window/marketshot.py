@@ -4,12 +4,13 @@
     cd hai-surface && GDK_BACKEND=x11 WEBKIT_DISABLE_DMABUF_RENDERER=1 \\
       xvfb-run -a -s "-screen 0 1440x900x24 -extension GLX" \\
       sh -c "PYTHONPATH=src:$(ls -d .venv/lib/python3*/site-packages) \\
-             python3 window/marketshot.py OUT_DIR [HAI_OS_ROOT]"
+             python3 window/marketshot.py OUT_DIR [HAI_OS_ROOT [ART_DIR]]"
 
 HAI_OS_ROOT (default: the folder this repo sits in) is a hai-os checkout: its
 `machine/addons/addons.py` gives the addon rows and `addons.py images` their card
 pictures, its `machine/install/companions.py read` the companion rows and
-`machine/install/companion-images/` their icons, all inlined as data URIs. The
+`machine/install/companion-images/` their icons, and ART_DIR (default: its
+`machine/addons/art/`) each addon's card illustration, all inlined as data URIs. The
 rows' state on this box is replaced by a fixed mix (some installed, one outdated,
 one installing, one waiting, one failed), so the pictures show fixture state only.
 
@@ -33,6 +34,8 @@ HERE = pathlib.Path(__file__).resolve().parent
 COCKPIT = HERE.parent / "cockpit"
 OUT = pathlib.Path(sys.argv[1]).resolve()
 ROOT = pathlib.Path(sys.argv[2] if len(sys.argv) > 2 else HERE.parent.parent).resolve()
+# The addons' card illustrations, <id>.webp (default: the checkout's own machine/addons/art).
+ART = pathlib.Path(sys.argv[3] if len(sys.argv) > 3 else ROOT / "machine/addons/art").resolve()
 OUT.mkdir(parents=True, exist_ok=True)
 sys.path.insert(0, str(COCKPIT))
 os.chdir(COCKPIT)
@@ -57,8 +60,10 @@ def addon_rows() -> list[dict]:
     assert rows and pics, f"no addon rows or pictures under {ROOT}"
     # Fixture state: two on, the rest off, one never looked at, one not downloaded.
     for i, row in enumerate(rows):
+        art = ART / f"{row['id']}.webp"
         row.update(enabled=i < 2, installed=i != len(rows) - 1, new=i == 2, error=None,
-                   image=data_uri(pathlib.Path(pics[row["id"]])) if row["id"] in pics else None)
+                   image=data_uri(pathlib.Path(pics[row["id"]])) if row["id"] in pics else None,
+                   art=data_uri(art) if art.exists() else None)
     return rows
 
 

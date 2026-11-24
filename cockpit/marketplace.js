@@ -1,9 +1,10 @@
 /* The Marketplace, opened on top of the cockpit (overlay.js): a menu with three tabs.
 
    Addons: one card per catalogue addon, from the `addons.read` frame (src/hai_surface/
-   marketplace.py). The switch sends `addons.change`; the gateway clones a missing checkout,
+   marketplace.py), its illustration (`art`) on the card, its screenshot (`image`) in the details.
+   The switch (role switch) sends `addons.change`; the gateway clones a missing checkout,
    stores the choice, answers with the rows again and runs the apply in the background: the
-   owner stays here, the card says installing, done or failed (with a Log link), and the
+   owner stays here, the card says what the change is doing or why it failed (with a Log link), and the
    engine restart apply.sh used to ask about is a button (the header's `stack.refresh`, with
    its busy check). A refusal carries `error`, shown on the card that was clicked.
    Pressing an addon card (not its switch) opens its details in place of the grid: the switch in the
@@ -31,6 +32,7 @@ const TABS = ["addons", "companions", "blueprint"];
 let rows = null;      // the last `addons.read` value: { addons: [...] } or { error }
 let clicked = null;   // the addon id the last change was asked for, which the reply's error belongs to
 let note = "";
+let switching = null; // { id, words }: the addon whose switch was pressed here, and what its run is doing
 let tab = "addons";
 let pending = null;   // the tab the next opening asks for; none means the Addons tab
 let blueprintAsked = false;
@@ -89,7 +91,7 @@ function card(id, name, image, description, chips, control, problem, open) {
   const rating = node("p", "market-rating");
   rating.setAttribute("aria-hidden", "true");
   body.append(rating);
-  if (problem) body.append(node("p", "market-error", problem));
+  if (problem) body.append(typeof problem === "string" ? node("p", "market-error", problem) : problem);
   const foot = node("div", "market-foot");
   foot.append(...control);
   li.append(shot(name, image), body, foot);
@@ -104,42 +106,68 @@ function addonChips(addon) {
     mark.title = "You have not looked at this addon yet: switching it, or Keep as is on the setup card, clears this";
     chips.push(mark);
   }
-  chips.push(node("span", "chip" + (addon.tier === "supported" ? " ok" : ""), addon.tier || "unknown"));
+  // Every addon HAI OS ships is supported, so a badge there says nothing: only the exception is marked.
+  const tier = addon.tier || "unknown";
+  if (tier !== "supported") {
+    const mark = node("span", "chip market-tier", tier[0].toUpperCase() + tier.slice(1));
+    mark.title = tier === "community" ? "Made by its community: HAI OS does not maintain it" : `Tier "${tier}" in the catalogue`;
+    chips.push(mark);
+  }
   return chips;
 }
 
 /** The switch: one press asks the gateway, which stores the choice and runs the apply in the background. */
-function toggleButton(addon) {
+function addonSwitch(addon) {
   // Disabling is not destructive: it never deletes the checkout, so a single press is enough.
-  const toggle = node("button", "chip market-toggle", addon.enabled ? "On" : "Off");
+  const on = !!addon.enabled;
+  const toggle = node("button", "market-switch");
   toggle.type = "button";
-  toggle.setAttribute("aria-pressed", String(addon.enabled));
-  toggle.title = addon.enabled ? "Turn off (the checkout stays on disk)"
-    : addon.installed ? "Turn on" : "Download and turn on";
+  toggle.setAttribute("role", "switch");
+  toggle.setAttribute("aria-checked", String(on));
+  toggle.setAttribute("aria-label", `${addon.name} on this box`);
+  toggle.title = on ? "Turn off (the checkout stays on disk)" : addon.installed ? "Turn on" : "Download and turn on";
   toggle.disabled = runs.addons?.state === "running";
   toggle.onclick = () => {
     clicked = addon.id;
-    if (sendQuiet({ type: "addons.change", action: addon.enabled ? "disable" : "enable", ids: [addon.id] })) {
-      for (const b of document.querySelectorAll("#market-addons .market-toggle")) b.disabled = true;
-      note = addon.enabled ? "turning off…" : addon.installed ? "turning on…" : "downloading and turning on…";
-      $("market-status").textContent = note;
-      beginRun("addons");
-    }
+    if (!sendQuiet({ type: "addons.change", action: on ? "disable" : "enable", ids: [addon.id] })) return;
+    switching = { id: addon.id, words: on ? "Turning off…" : addon.installed ? "Turning on…" : "Downloading and turning on…" };
+    // The knob moves at the press; the rows the gateway answers with then say the same.
+    toggle.setAttribute("aria-checked", String(!on));
+    for (const b of document.querySelectorAll("#market-addons .market-switch")) b.disabled = true;
+    beginRun("addons");
+    renderAddons();
   };
   return toggle;
 }
 
-const stateText = (addon) => {
+/** Beside the switch, only what the switch cannot say: what the press is doing, or that on means a download. */
+function addonState(addon) {
+  const run = runs.addons?.state;
+  const text = run === "running" && switching?.id === addon.id ? switching.words
+    : run === "failed" && addon.id === clicked ? ""
+    : addon.installed ? "" : "Downloads when switched on";
+  return text ? [node("span", "market-state", text)] : [];
+}
+
+/** A failed switch: the run's reason in plain words and its Log, under the card's text like a companion's. */
+function addonProblem(addon, failure) {
+  if (failure || addon.error) return failure || addon.error;
   const run = runs.addons;
-  if (run?.state === "running" && addon.id === clicked) return "Installing…";
-  if (run?.state === "failed" && addon.id === clicked) return "Failed: see the log";
-  return addon.installed ? (addon.enabled ? "Running on this box" : "Downloaded") : "Not downloaded yet";
-};
+  if (run?.state !== "failed" || addon.id !== clicked) return null;
+  const line = node("p", "market-error");
+  const log = node("button", "chip market-log", "Log");
+  log.type = "button";
+  log.title = "Show the output of that run";
+  log.onclick = () => askLog("addons");
+  line.title = run.error || "";
+  line.append(node("span", null, failureWords(run.error, "The change")), log);
+  return line;
+}
 
 function addonCard(addon, failure) {
-  const state = node("span", "market-state", stateText(addon));
-  return card(addon.id, addon.name, addon.image, addon.description, addonChips(addon), [state, toggleButton(addon)],
-    failure || addon.error, () => openDetail(addon.id));
+  // The card shows the addon's illustration (one style for all, there before a download); the details its screenshot.
+  return card(addon.id, addon.name, addon.art || addon.image, addon.description, addonChips(addon),
+    [...addonState(addon), addonSwitch(addon)], addonProblem(addon, failure), () => openDetail(addon.id));
 }
 
 /** A labelled row of the details view; nothing when there is nothing to say. */
@@ -157,11 +185,10 @@ function detailShell(name, image, chips, description, facts, control, problem, p
   back.title = "Back to the cards";
   back.onclick = closeDetail;
   const head = node("div", "market-head");
-  const act = node("div", "market-act");
-  act.append(...control);
-  head.append(back, node("h3", "market-name", name), ...chips, act);
+  // The switch sits beside the name it switches, its words after it.
+  head.append(back, node("h3", "market-name", name), ...chips, ...control);
   box.append(head);
-  if (problem) box.append(node("p", "market-error", problem));
+  if (problem) box.append(typeof problem === "string" ? node("p", "market-error", problem) : problem);
   const side = node("div", "market-side");
   const list = node("dl", "market-facts");
   list.append(...facts);
@@ -210,8 +237,8 @@ function addonDetails(addon, failure) {
       : "Known once it is downloaded."),
     fact("In a fresh install", addon.default ? "On" : "Off"),
   ];
-  return detailShell(addon.name, addon.image, addonChips(addon), addon.description, facts,
-    [node("span", "market-state", stateText(addon)), toggleButton(addon)], failure || addon.error, addonPage(addon));
+  return detailShell(addon.name, addon.image || addon.art, addonChips(addon), addon.description, facts,
+    [addonSwitch(addon), ...addonState(addon)], addonProblem(addon, failure), addonPage(addon));
 }
 
 /** The version, kept at the card's top right whatever the name's length. */
@@ -296,10 +323,10 @@ function appAction(option) {
 
 /** A failure in the person's words: an exit code alone (a script's name) says nothing, so only the sentence
  *  stays and the Log has the rest; a real reason is kept, its URL left to the Log and the tooltip. */
-export function failureWords(error) {
+export function failureWords(error, what = "The install") {
   const why = (error || "").replace(/\s*https?:\/\/\S+/g, "").trim().replace(/[\s:.]+$/, "");
-  if (!why || /\b(exit(ed)?|status|code)\b[^a-z]*\d+$/i.test(why)) return "The install did not finish.";
-  return `The install did not finish: ${why}.`;
+  if (!why || /\b(exit(ed)?|status|code)\b[^a-z]*\d+$/i.test(why)) return `${what} did not finish.`;
+  return `${what} did not finish: ${why}.`;
 }
 
 /** The failure under the action: the run's reason and its Log, the same output the run line shows. */
@@ -343,10 +370,19 @@ function renderAddons() {
   if (rows.error && !rows.addons) { box.replaceChildren(node("p", "market-error", rows.error)); return; }
   if (!rows.addons.length) { box.replaceChildren(node("p", "market-empty", "No addons in the catalogue yet.")); return; }
   const open = rows.addons.find((a) => a.id === detail);
-  if (open) { box.replaceChildren(addonDetails(open, rows.error && open.id === clicked ? rows.error : null)); return; }
-  const grid = node("div", "market-grid");
-  grid.append(...rows.addons.map((a) => addonCard(a, rows.error && a.id === clicked ? rows.error : null)));
-  box.replaceChildren(grid);
+  // The focus survives a redraw (a press and each poll redraw): it goes back to the same control.
+  const had = document.activeElement?.closest?.("#market-addons") ? document.activeElement : null;
+  const where = had && { id: had.closest("[data-card]")?.dataset.card, cls: had.classList[0] };
+  if (open) box.replaceChildren(addonDetails(open, rows.error && open.id === clicked ? rows.error : null));
+  else {
+    const grid = node("div", "market-grid");
+    grid.append(...rows.addons.map((a) => addonCard(a, rows.error && a.id === clicked ? rows.error : null)));
+    box.replaceChildren(grid);
+  }
+  if (where?.cls) {
+    const scope = where.id ? box.querySelector(`[data-card="${CSS.escape(where.id)}"]`) : box;
+    scope?.querySelector(`.${CSS.escape(where.cls)}`)?.focus();
+  }
 }
 
 /** The project's own documentation: another site, so a browser tab, never the Marketplace. */
@@ -498,6 +534,8 @@ function renderRun() {
     const run = runs[kind];
     // A companion's install shows on its own card: the line speaks only for a failure no card claims.
     if (!run || run.state === "idle" || (kind === "companions" && (run.state !== "failed" || Object.keys(run.failed || {}).length))) continue;
+    // An addon's failure is said on the card that was switched (addonProblem), when that card is shown.
+    if (kind === "addons" && run.state === "failed" && rows?.addons?.some((a) => a.id === clicked)) continue;
     const what = kind === "addons" ? "Addons" : "Companions";
     const line = node("p", "market-runline " + run.state);
     line.append(node("span", null, run.state === "running" ? `${what}: installing…`

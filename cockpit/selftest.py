@@ -341,16 +341,16 @@ addons_change_frames: list[dict] = []
 ADDON_ROWS = [
     {"id": "alpha", "name": "Alpha notes", "description": "Keeps short notes next to your day.",
      "default": False, "enabled": False, "new": True, "installed": True, "slots": ["knowledge"],
-     "tier": "supported", "error": None, "image": "/addons/alpha/shot.png"},
+     "tier": "supported", "error": None, "image": "/addons/alpha/shot.png", "art": "/addon-art/alpha.webp"},
     {"id": "beta", "name": "Beta radar", "description": "Watches a feed for you.",
      "default": True, "enabled": True, "new": True, "installed": True, "slots": ["background"],
-     "tier": "community", "error": None, "image": None, "docs": True,
+     "tier": "community", "error": None, "image": "/addons/beta/shot.png", "art": "/addon-art/beta.webp", "docs": True,
      "adds": {"panels": [{"id": "radar", "category": "monitor"}], "jobs": [{"id": "radar-scan", "description": "Scans a feed"}],
               "units": ["hai-radar.service"], "tools": ["radar_search"]},
      "requires": {"addons": ["alpha"], "apps": []}},
     {"id": "gamma", "name": "Gamma desk", "description": None,
      "default": False, "enabled": False, "new": False, "installed": True, "slots": ["surface"],
-     "tier": "supported", "error": None, "image": None},
+     "tier": "supported", "error": None, "image": None, "art": None},
 ]
 
 #: The Marketplace's background apply (marketplace.py `_RUNS`) as the fake gateway plays it: the beta addon
@@ -1386,16 +1386,17 @@ TALK_THREAD = """[...document.querySelectorAll('#transcript > :not(.msg-actions)
 # -- the stdlib WebSocket wire ----------------------------------------------
 
 
-def card_png() -> bytes:
-    """A 64x36 solid PNG: a card's picture that really decodes, so naturalWidth tells loaded from broken."""
+def card_png(width: int = 64, height: int = 36) -> bytes:
+    """A 64x36 solid PNG: a card's picture that really decodes, so naturalWidth tells loaded from broken.
+    An addon's illustration is served 32x18, so the width also tells which picture a view chose."""
     import struct
     import zlib
 
     def chunk(kind: bytes, body: bytes) -> bytes:
         return struct.pack(">I", len(body)) + kind + body + struct.pack(">I", zlib.crc32(kind + body))
 
-    rows = b"".join(b"\x00" + b"\x20\x90\xb0" * 64 for _ in range(36))
-    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", 64, 36, 8, 2, 0, 0, 0))
+    rows = b"".join(b"\x00" + b"\x20\x90\xb0" * width for _ in range(height))
+    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0))
             + chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b""))
 
 
@@ -1559,8 +1560,10 @@ class Handler(BaseHTTPRequestHandler):
             return self.addon(json.dumps([*([PROSPECTS_PANEL] if HAVE_PROSPECTS else []),
                                           *([MESSAGES_PANEL] if HAVE_MESSAGES and MESSAGES_SERVED[0]
                                             else [])]).encode(), "application/json")
-        if path in ("/addons/alpha/shot.png", "/companion-images/obsidian.png"):
+        if path in ("/addons/alpha/shot.png", "/addons/beta/shot.png", "/companion-images/obsidian.png"):
             return self.addon(card_png(), "image/png")
+        if path in ("/addon-art/alpha.webp", "/addon-art/beta.webp"):
+            return self.addon(card_png(32, 18), "image/png")
         if path.startswith("/addons/messages/") and HAVE_MESSAGES and MESSAGES_SERVED[0] \
                 and path.rsplit("/", 1)[1] in MESSAGES_FILES:
             file = path.rsplit("/", 1)[1]
@@ -1923,10 +1926,12 @@ class Handler(BaseHTTPRequestHandler):
                 continue
             if message.get("type") == "addons.doc":
                 DOC_ASKS.append(message)
+                # Each addon's own page, named after it: a page for the wrong addon then shows as the wrong name.
+                name = next((r["name"] for r in current_rows() if r["id"] == message.get("id")), message.get("id"))
                 reply = {"type": "CUSTOM", "name": "library.file",
-                         "value": {"id": f"addon:{message.get('id')}", "title": "Beta radar", "path": "beta documentation",
+                         "value": {"id": f"addon:{message.get('id')}", "title": name, "path": f"{name} documentation",
                                    "kind": "markdown", "editable": False,
-                                   "text": "# Beta radar\n\nThe beta radar page says how to read a feed."}}
+                                   "text": f"# {name}\n\nThe {name} page says how to use it."}}
                 send_frame(self.connection, json.dumps(reply).encode(), mask=False)
                 continue
             if message.get("type") == "marketplace.intro":
@@ -7719,8 +7724,20 @@ def main() -> int:
             " return {alpha: i ? i.naturalWidth : -1, gamma: c('gamma').querySelector('.market-shot.none .market-letter')?.textContent,"
             " none: !c('gamma').querySelector('img')}; })()"),
             lambda v: v.get("alpha", 0) > 0, 5)
-        if pictures != {"alpha": 64, "gamma": "G", "none": True}:
+        # A card shows the addon's illustration (32 wide here) over its screenshot (64), or its letter without either.
+        if pictures != {"alpha": 32, "gamma": "G", "none": True}:
             return fail(f"a card's picture or its initial-letter placeholder is wrong: {pictures}")
+        # Every addon is supported, so only the exception carries a badge; the switch is a real switch.
+        badges = cdp.evaluate(
+            "(() => { const p = document.getElementById('market-addons'), c = p.querySelector('[data-card=beta]');"
+            " const t = c.querySelector('.market-tier'), w = c.querySelector('.market-foot .market-switch');"
+            " return {supported: /supported/i.test(p.textContent), tier: t?.textContent, why: t?.title,"
+            " others: p.querySelectorAll('.market-tier').length, role: w?.getAttribute('role'),"
+            " checked: w?.getAttribute('aria-checked'), name: w?.getAttribute('aria-label'),"
+            " words: c.querySelector('.market-foot').textContent}; })()")
+        if badges != {"supported": False, "tier": "Community", "why": "Made by its community: HAI OS does not maintain it",
+                      "others": 1, "role": "switch", "checked": "true", "name": "Beta radar on this box", "words": ""}:
+            return fail(f"the addon cards' badges or switch are wrong: {badges}")
         market_shot = shot.with_name("cockpit-market-addons.png")
         market_shot.write_bytes(base64.b64decode(cdp.call("Page.captureScreenshot", format="png")["data"]))
         # A long description stops at five lines on its card (a throwaway copy, so the real card is untouched).
@@ -7863,11 +7880,12 @@ def main() -> int:
             "(() => { const d = document.querySelector('#market-addons .market-detail');"
             " return d ? {text: d.textContent, back: !!d.querySelector('.market-back'),"
             " page: d.querySelector('.market-page')?.textContent || '', reader: document.getElementById('reader').open, grid: !!document.querySelector('#market-addons .market-grid'),"
-            " focus: document.activeElement?.className} : null; })()"),
-            lambda v: bool(v) and "beta radar page says" in v["page"], 5)
+            " focus: document.activeElement?.className, picture: d.querySelector('.market-shot img')?.naturalWidth} : null; })()"),
+            lambda v: bool(v) and "Beta radar page says" in v["page"] and v["picture"], 5)
         wanted = ("Watches a feed for you.", "panels: radar", "jobs: radar-scan", "services: hai-radar.service",
-                  "engine tools: radar_search", "addons: alpha", "In a fresh installOn", "community")
-        if not details or not all(w in details["text"] for w in wanted) or not details["back"] \
+                  "engine tools: radar_search", "addons: alpha", "In a fresh installOn", "Community")
+        # The details show the screenshot (64 wide), not the card's illustration, and the opened addon's own page.
+        if not details or not all(w in details["text"] for w in wanted) or not details["back"] or details["picture"] != 64 \
                 or details["reader"] or details["grid"] or "market-back" not in (details["focus"] or "") \
                 or DOC_ASKS != [{"type": "addons.doc", "id": "beta"}]:
             return fail(f"the details view is incomplete, its page not read in place, or not focused: {details} {DOC_ASKS}")
@@ -7891,7 +7909,12 @@ def main() -> int:
         if not cdp.evaluate("document.getElementById('market-restart').hidden"):
             return fail("the restart control showed before any switch here needed it")
         del RUN_ASKS[:], addons_change_frames[:]
-        cdp.evaluate("document.querySelector('#market-addons .market-detail .market-toggle').click()")
+        # The press moves the knob at once (aria-checked flips on the pressed switch itself).
+        flipped = cdp.evaluate("(() => { const b = document.querySelector('#market-addons .market-detail .market-switch');"
+                               " const was = b.getAttribute('aria-checked'); b.click(); return [b.getAttribute('role'), was,"
+                               " b.getAttribute('aria-checked')]; })()")
+        if flipped != ["switch", "true", "false"]:
+            return fail(f"the details switch is not a switch that flips on its press: {flipped}")
         running = until(lambda: cdp.evaluate(
             "document.getElementById('market-run').textContent"), lambda v: "installing" in v, 5)
         if "installing" not in (running or ""):
@@ -7899,7 +7922,7 @@ def main() -> int:
         done = until(lambda: cdp.evaluate(
             "(() => { const d = document.querySelector('#market-addons .market-detail');"
             " return {run: document.getElementById('market-run').textContent,"
-            " on: d && d.querySelector('.market-toggle').getAttribute('aria-pressed'),"
+            " on: d && d.querySelector('.market-switch').getAttribute('aria-checked'),"
             " restart: document.querySelector('#market-restart:not([hidden])')?.textContent || ''}; })()"),
             lambda v: "done" in v["run"] and "Beta radar needs an engine restart" in v["restart"], 8)
         still_open = cdp.evaluate("window.haiPanels.isOpen('marketplace')")

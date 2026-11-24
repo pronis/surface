@@ -7676,7 +7676,7 @@ def main() -> int:
                 return fail(problem)
             on = until(lambda: cdp.evaluate(
                 "window.haiPanels.isOpen('marketplace') && document.querySelector('#market-tabs .reader-tab.on').dataset.tab"),
-                lambda v: v == tab, 5)
+                lambda v, tab=tab: v == tab, 5)
             if on != tab:
                 return fail(f"{selector} did not open the Marketplace on {tab}: {on!r}")
             cdp.evaluate("window.haiPanels.close('marketplace')")

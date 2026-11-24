@@ -53,11 +53,11 @@ def main() -> int:
           try { localStorage.setItem("hai.dawn", new Date().toDateString()); } catch {}
           try { localStorage.setItem("hai.phase", "dawn"); } catch {}
           document.addEventListener("DOMContentLoaded", () => {
-            if (%s) document.documentElement.dataset.theme = %s;
+            if (THEME) document.documentElement.dataset.theme = THEME;
             const calm = document.createElement("style");
             calm.textContent = "#notify-stack { display: none !important; }";
             document.head.append(calm);
-          });""" % (json.dumps(bool(theme)), json.dumps(theme)))
+          });""".replace("THEME", json.dumps(theme)))
         cdp.call("Page.navigate", url=f"http://127.0.0.1:{st.PORT}/?gw=ws://127.0.0.1:{st.PORT}/ws"
                  "&token=selftest&mode=cockpit")
         st.until(lambda: cdp.evaluate("!!document.querySelector('#grid.grid-stack [gs-x]')"), bool, 15)

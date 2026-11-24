@@ -98,8 +98,8 @@ async def choose_companions(value: object, argv: list[str] | None = None,
                             answers: list[str] | None = None, *, add: bool = False) -> dict:
     """Store the companion apps the owner ticked, and answer with the check re-run.
 
-    Only the ids are stored here: `companions.sh` installs them, which the card
-    starts in a terminal tab once this reply carries `companions_chosen`. An
+    Only the ids are stored here: `companions.sh` installs them, which the
+    gateway starts in the background once this reply carries `companions_chosen`. An
     empty list is a full answer (none). `add` keeps the apps already ticked: a
     terminal tab missing its program ticks that one app alone."""
     if (not isinstance(value, list) or len(value) > COMPANIONS_MAX

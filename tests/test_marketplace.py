@@ -8,6 +8,7 @@ companions CLI), so this runs with no hai-os beside it.
 from __future__ import annotations
 
 import asyncio
+import fcntl
 import json
 import sys
 
@@ -48,6 +49,9 @@ def fake(tmp_path, monkeypatch):
     monkeypatch.setitem(marketplace._RUNS["companions"], "queue", [])
     monkeypatch.setitem(marketplace._RUNS["companions"], "current", None)
     monkeypatch.setitem(marketplace._RUNS["companions"], "failed", {})
+    monkeypatch.setitem(marketplace._RUNS["companions"], "waiting", False)
+    monkeypatch.setenv("HAI_COMPANIONS_LOCK", str(tmp_path / "state/companions.lock"))
+    monkeypatch.setattr(marketplace, "LOCK_POLL_S", 0.05)
     return lambda: [json.loads(line) for line in log.read_text().splitlines()] if log.exists() else []
 
 
@@ -60,7 +64,7 @@ def test_default_command_points_at_hai_os_beside_this_repo(monkeypatch):
 def test_read_is_the_cli_s_rows(fake):
     state = asyncio.run(marketplace.read())
     idle = {"state": "idle", "error": None}
-    assert state == {**ROWS, "run": {"addons": idle, "companions": {**idle, "current": None, "queue": [], "failed": {}}}} and fake() == [[]]
+    assert state == {**ROWS, "run": {"addons": idle, "companions": {**idle, "current": None, "queue": [], "failed": {}, "waiting": False}}} and fake() == [[]]
 
 
 @pytest.mark.parametrize("action, ids", [
@@ -251,7 +255,7 @@ def companions(fake, tmp_path, monkeypatch):
     cli.write_text(COMPANIONS_CLI)
     sh, ran = tmp_path / "companions.sh", tmp_path / "sh-calls"
     sh.write_text(f"""#!/bin/bash
-echo "start $*" >> {ran}
+echo "start $* held=$HAI_COMPANIONS_LOCK_HELD" >> {ran}
 printf '%s\\t%s\\t%s\\t%s\\n' "$2" download {tmp_path}/part 100 > "$HAI_COMPANIONS_PROGRESS"
 head -c 40 /dev/zero > {tmp_path}/part
 sleep 0.3
@@ -289,7 +293,7 @@ def test_install_ticks_the_app_then_queues_it_and_answers_like_run(companions):
     assert set(answer) == {"run"} and answer["run"]["companions"]["state"] == "running"
     assert ran()[0].startswith("start --only obsidian") and "--update" not in ran()[0]
     assert marketplace.run_state("companions") == {"state": "done", "error": None, "current": None, "queue": [],
-                                                   "failed": {}}
+                                                   "failed": {}, "waiting": False}
 
 
 def test_update_does_not_tick_and_passes_update(companions):
@@ -302,7 +306,7 @@ def test_update_does_not_tick_and_passes_update(companions):
 
     asyncio.run(go())
     assert [c[0] for c in cli_calls()] == ["read"]
-    assert ran()[0] == "start --only obsidian --update"
+    assert ran()[0] == "start --only obsidian --update held=1"
 
 
 def test_a_running_poll_carries_current_and_the_queue(companions, tmp_path):
@@ -336,8 +340,8 @@ def test_two_installs_back_to_back_both_run_in_order_never_together(companions):
             await asyncio.sleep(0.05)
 
     asyncio.run(go())
-    assert ran() == ["start --only obsidian", "end --only obsidian",
-                     "start --only signal-desktop", "end --only signal-desktop"]
+    assert ran() == ["start --only obsidian held=1", "end --only obsidian",
+                     "start --only signal-desktop held=1", "end --only signal-desktop"]
     assert marketplace.run_state("companions")["state"] == "done"
 
 
@@ -382,8 +386,63 @@ def test_the_whole_run_waits_behind_queued_installs(companions):
             await asyncio.sleep(0.05)
 
     asyncio.run(go())
-    assert [x.split()[:2] for x in companions[1]() if x.startswith("start")] == [["start", "--only"], ["start"]]
+    assert [x.split()[:2] for x in companions[1]() if x.startswith("start")] == [["start", "--only"], ["start", "held=1"]]
 
 
 def test_install_is_cockpit_only():
     assert HANDLERS["companions.install"].principal == COCKPIT_ONLY
+
+
+def _try_flock(path):
+    handle = open(path, "a")
+    try:
+        fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        handle.close()
+        return None
+    return handle
+
+
+def test_a_run_waits_for_the_box_s_own_heal_then_installs_and_never_fails(companions, tmp_path):
+    cli_calls, ran = companions
+    lock = tmp_path / "state/companions.lock"
+    lock.parent.mkdir()
+    heal = open(lock, "w")
+    fcntl.flock(heal, fcntl.LOCK_EX)
+
+    async def go():
+        await marketplace.install_companion("obsidian", False)
+        await asyncio.sleep(0.4)
+        waiting = marketplace.run_state("companions")
+        before = ran()
+        heal.close()  # the heal worker ends
+        while marketplace.run_state("companions")["state"] == "running":
+            await asyncio.sleep(0.05)
+        return waiting, before
+
+    waiting, before = asyncio.run(go())
+    assert waiting["state"] == "running" and waiting["waiting"] is True and before == []
+    assert ran()[0] == "start --only obsidian held=1"
+    assert marketplace.run_state("companions")["state"] == "done"
+
+
+def test_the_lock_is_held_for_the_whole_run_and_freed_after_it(companions, tmp_path):
+    cli_calls, ran = companions
+    lock = tmp_path / "state/companions.lock"
+    seen = []
+
+    async def go():
+        await marketplace.install_companion("obsidian", False)
+        await marketplace.install_companion("signal-desktop", False)
+        while marketplace.run_state("companions")["state"] == "running":
+            probe = _try_flock(lock)  # what git_sync's heal does each tick
+            seen.append(probe is None)
+            if probe:
+                probe.close()
+            await asyncio.sleep(0.02)
+
+    asyncio.run(go())
+    assert seen and all(seen), "the heal could have started between two queued installs"
+    free = _try_flock(lock)
+    assert free is not None, "the run released the lock"
+    free.close()

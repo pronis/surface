@@ -376,8 +376,27 @@ setup_apply_frames: list[dict] = []
 setup_messages_frames: list[dict] = []
 # Every {type:"setup.other"} the page sends: "Do you already have a Matrix account?" (B11).
 setup_other_frames: list[dict] = []
-# Every {type:"setup.companions"} the page sends: a terminal tab's Install button among them.
+# Every {type:"setup.companions"} the page sends: the card's and the Marketplace's Save and install.
 setup_companions_frames: list[dict] = []
+# Every {type:"companions.install"} the page sends: a terminal tab's "download into ~/.local/bin" offer.
+companions_install_frames: list[dict] = []
+#: The gateway's background companions run (marketplace.py `_RUNS["companions"]`) as the fake plays it: a Save and
+#: install or an install frame sets `polls` to 0 with the app being installed, the page's `addons.run` asks count up,
+#: and the fourth one answers done. `app` None is an idle run; `fail` makes it end failed instead.
+COMPANIONS_RUN: dict = {"polls": None, "app": None, "fail": False}
+
+
+def companions_run_state() -> dict:
+    run = COMPANIONS_RUN
+    if run["polls"] is None:
+        return {"state": "idle", "error": None, "current": None, "queue": [], "failed": {}, "waiting": False}
+    run["polls"] += 1
+    if run["polls"] < 4:
+        cur = {"id": run["app"], "update": False, "phase": "download", "bytes": 50 * run["polls"], "total": 200}
+        return {"state": "running", "error": None, "current": cur, "queue": [], "failed": {}, "waiting": False}
+    failed = {run["app"]: "download failed"} if run["fail"] else {}
+    return {"state": "failed" if failed else "done", "error": "download failed" if failed else None,
+            "current": None, "queue": [], "failed": failed, "waiting": False}
 #: While on, the fake gateway refuses an `omp` launch as hai-surface does on a box
 #: without omp (tmux._create_session), naming the companion that installs it.
 OMP_MISSING = {"on": False}
@@ -1164,7 +1183,6 @@ MORNING_HELD = threading.Event()
 #: sends off that answers with a box whose every step is ok.
 SETUP_FINISHED = threading.Event()
 #: With SETUP_FINISHED: the companions step answered "none" while an app is absent.
-SETUP_NONE_TICKED = threading.Event()
 
 # Every {type:"chat"} frame the fake gateway receives, in order — what the voice
 # leg reads to prove stopping the microphone sent the transcript as a turn
@@ -1847,7 +1865,7 @@ class Handler(BaseHTTPRequestHandler):
                 state = "done" if BETA["polls"] >= 3 else "running"
                 value = {"run": {"addons": {"state": state, "error": None,
                                             **({"log": "$ clone\n$ apply\nbeta radar: units linked\n"} if message.get("log") else {})},
-                                 "companions": {"state": "idle", "error": None}}}
+                                 "companions": companions_run_state()}}
                 reply = {"type": "CUSTOM", "name": "addons.run", "value": value}
                 send_frame(self.connection, json.dumps(reply).encode(), mask=False)
                 continue
@@ -1884,7 +1902,19 @@ class Handler(BaseHTTPRequestHandler):
                 continue
             if message.get("type") == "setup.companions":
                 setup_companions_frames.append(message)
-                reply = {"type": "CUSTOM", "name": "setup.read", "value": SETUP_VIEW}
+                ids = message.get("ids") or []
+                if ids:
+                    COMPANIONS_RUN.update(polls=0, app=ids[0])
+                # The card is told what was chosen (it follows the run); the Marketplace asked for `background`.
+                view = {**SETUP_VIEW, **({"companions_chosen": ids} if message.get("background") is not True else {})}
+                reply = {"type": "CUSTOM", "name": "setup.read", "value": view}
+                send_frame(self.connection, json.dumps(reply).encode(), mask=False)
+                continue
+            if message.get("type") == "companions.install":
+                companions_install_frames.append(message)
+                COMPANIONS_RUN.update(polls=0, app=message.get("id"))
+                value = {"run": {"addons": {"state": "idle", "error": None}, "companions": companions_run_state()}}
+                reply = {"type": "CUSTOM", "name": "addons.run", "value": value}
                 send_frame(self.connection, json.dumps(reply).encode(), mask=False)
                 continue
             if message.get("type") == "setup.other":
@@ -2008,14 +2038,6 @@ class Handler(BaseHTTPRequestHandler):
                 if SETUP_FINISHED.is_set():
                     view = {**SETUP_VIEW, "done": True,
                             "steps": [{**st, "ok": True} for st in SETUP_VIEW["steps"]]}
-                    if SETUP_NONE_TICKED.is_set():
-                        view["steps"] = [*view["steps"], {
-                            "id": "companions", "label": "companion apps", "ok": True,
-                            "missing": [], "detail": "none ticked", "blocking": False,
-                            "fix": None, "chosen": [],
-                            "options": [{"id": "obsidian", "label": "Obsidian", "version": "1.9.10",
-                                         "why": "the vault editor", "chosen": False,
-                                         "installed": False, "needs_sudo": False}]}]
                 reply = {"type": "CUSTOM", "name": "setup.read", "value": view}
                 send_frame(self.connection, json.dumps(reply).encode(), mask=False)
                 continue
@@ -10179,29 +10201,41 @@ def main() -> int:
                     return fail(f"a finished install run was not confirmed on the card: {card}")
                 print("ok setup     the installer's tab finishing re-checks and confirms",
                       flush=True)
-                # The companions tab ending with nothing ticked (an earlier "none") offers
-                # the picker again instead of a bare "finished", and its save sends the tick.
-                SETUP_FINISHED.set()
-                SETUP_NONE_TICKED.set()
+                # "Save and install" on the card runs in the background: no terminal tab opens, the card's
+                # note follows the gateway's run, and the box is re-checked when it ends.
+                picker_view = {**SETUP_VIEW, "steps": [*SETUP_VIEW["steps"], {
+                    "id": "companions", "label": "companion apps", "ok": False, "missing": ["obsidian"],
+                    "detail": "1 not installed", "blocking": False, "fix": None, "chosen": [],
+                    "options": [{"id": "obsidian", "label": "Obsidian", "version": "1.9.10",
+                                 "why": "the vault editor", "chosen": False,
+                                 "installed": False, "needs_sudo": False}]}]}
+                send_frame(PAGE_SOCKET[0], json.dumps({"type": "CUSTOM", "name": "setup.read",
+                           "value": picker_view}).encode(), mask=False)
+                if not until(lambda: cdp.evaluate(
+                        "!!document.querySelector('#setup [data-companion=obsidian]')"), bool, 5):
+                    return fail("the card offered no companion picker")
                 del setup_companions_frames[:]
-                cdp.evaluate("document.dispatchEvent(new CustomEvent('hai:terminal-done',"
-                             " {detail: {key: 'companions'}}))")
-                picker = until(lambda: cdp.evaluate(
-                    "(() => { const s = document.getElementById('setup');"
-                    " const t = s.querySelector('[data-companion=obsidian]');"
-                    " return {hidden: s.hidden, text: s.textContent, tick: !!t && t.checkVisibility()}; })()"),
-                    lambda v: v["tick"], 5)
-                SETUP_FINISHED.clear()
-                SETUP_NONE_TICKED.clear()
-                if not picker or picker["hidden"] or not picker["tick"] \
-                        or "companions.sh had nothing ticked" not in picker["text"]:
-                    return fail(f"the companions tab ending with nothing ticked offered no picker: {picker}")
+                tabs_before = cdp.evaluate("document.querySelectorAll('#terminal-tabs button').length")
                 cdp.evaluate("document.querySelector('#setup [data-companion=obsidian]').click();"
                              "document.querySelector('#setup .setup-save').click()")
                 asked = until(lambda: list(setup_companions_frames), lambda v: len(v) == 1, 5)
                 if asked != [{"type": "setup.companions", "ids": ["obsidian"]}]:
-                    return fail(f"the reopened picker did not save the tick: {asked}")
-                print("ok setup     companions tab with nothing ticked reopens the picker",
+                    return fail(f"the card's Save and install did not send the tick: {asked}")
+                running = until(lambda: cdp.evaluate(
+                    "document.getElementById('setup').textContent"),
+                    lambda v: v and "installing obsidian (download" in v, 6)
+                if not running:
+                    return fail("the card never showed the background install running: "
+                                + cdp.evaluate("document.getElementById('setup').textContent"))
+                SETUP_FINISHED.set()
+                ended = until(lambda: cdp.evaluate("document.getElementById('setup').textContent"),
+                              lambda v: v and "companions.sh finished" in v, 10)
+                SETUP_FINISHED.clear()
+                tabs_after = cdp.evaluate("document.querySelectorAll('#terminal-tabs button').length")
+                if not ended or tabs_after != tabs_before:
+                    return fail(f"the background install did not end on the card, or opened a tab: {ended!r}"
+                                f" {tabs_before} -> {tabs_after}")
+                print("ok setup     Save and install runs in the background, the card follows it and re-checks",
                       flush=True)
                 print(f"ok terminal  2 tabs, own xterm each, switched back, "
                       f"an image paste sent {pasted - pastes_before} paste_image "
@@ -10419,7 +10453,7 @@ def main() -> int:
                 # A box without omp: its launcher's tab offers the companion install,
                 # one real press on the offer ticks omp without unticking the rest.
                 OMP_MISSING["on"] = True
-                del setup_companions_frames[:]
+                del companions_install_frames[:]
                 cdp.evaluate("window.__tabBeforeOmp = document.querySelector('#terminal-tabs .active')")
                 cdp.evaluate("[...document.querySelectorAll('#terminal-launchers button')]"
                              ".find(b => b.textContent.trim() === 'omp')?.click()")
@@ -10432,10 +10466,21 @@ def main() -> int:
                 OMP_MISSING["on"] = False
                 if not offer or not offer["hit"] or offer["text"] != "Install omp":
                     return fail(f"a tab refused for a missing omp offered no install: {offer}")
+                COMPANIONS_RUN["fail"] = True
                 cdp.click(offer["x"], offer["y"])
-                asked = until(lambda: list(setup_companions_frames), lambda v: len(v) == 1, 5)
-                if asked != [{"type": "setup.companions", "ids": ["omp"], "add": True}]:
-                    return fail(f"the Install button did not add omp to the ticked apps: {asked}")
+                asked = until(lambda: list(companions_install_frames), lambda v: len(v) == 1, 5)
+                if asked != [{"type": "companions.install", "id": "omp", "update": False}]:
+                    return fail(f"the Install button did not ask the gateway to install omp: {asked}")
+                progress = until(lambda: cdp.evaluate(
+                    "document.querySelector('.term-tab:not([hidden]) .term-install')?.textContent"),
+                    lambda v: v and "installing omp (download" in v, 6)
+                failed = until(lambda: cdp.evaluate(
+                    "(() => { const b = document.querySelector('.term-tab:not([hidden]) .term-install');"
+                    " return b && {text: b.textContent, disabled: b.disabled}; })()"),
+                    lambda v: v and "omp failed: download failed" in v["text"], 10)
+                COMPANIONS_RUN["fail"] = False
+                if not progress or not failed or failed["disabled"] or cdp.evaluate("window.__terminals?.length || 0") != 0:
+                    return fail(f"the offer did not show the install's progress then its failure: {progress!r} {failed}")
                 # The row starts with one button per agent: omp-cloud waits for omp's card,
                 # claude, missing here, is greyed yet still a button, and the coding lane's
                 # launcher (coder.js) sits last before "+".
@@ -10446,7 +10491,7 @@ def main() -> int:
                            ["+", False]]:
                     return fail(f"the launcher row is not one button per agent: {row}")
                 launches = len(TERMINAL_LAUNCH_MSGS)
-                del setup_companions_frames[:]
+                del companions_install_frames[:]
                 cdp.evaluate("[...document.querySelectorAll('#terminal-launchers button')]"
                              ".find(b => b.firstChild.textContent === 'claude').click()")
                 claude_card = until(lambda: cdp.evaluate(
@@ -10459,9 +10504,9 @@ def main() -> int:
                         or len(TERMINAL_LAUNCH_MSGS) != launches:
                     return fail(f"a missing claude's click did not offer the install alone: {claude_card}")
                 cdp.click(claude_card["x"], claude_card["y"])
-                asked = until(lambda: list(setup_companions_frames), lambda v: len(v) == 1, 5)
-                if asked != [{"type": "setup.companions", "ids": ["claude"], "add": True}]:
-                    return fail(f"the card's Install did not add claude to the ticked apps: {asked}")
+                asked = until(lambda: list(companions_install_frames), lambda v: len(v) == 1, 5)
+                if asked != [{"type": "companions.install", "id": "claude", "update": False}]:
+                    return fail(f"the card's Install did not ask the gateway to install claude: {asked}")
                 cdp.evaluate("[...document.querySelectorAll('#terminal-launchers button')]"
                              ".find(b => b.firstChild.textContent === 'omp')"
                              ".dispatchEvent(new MouseEvent('click', {shiftKey: true, bubbles: true}))")

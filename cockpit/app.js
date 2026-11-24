@@ -48,7 +48,7 @@ import { ledgerRow, renderLedger, ingestActivity } from "./ledger.js";
 import { renderTrust, dialSaved, subscriptionSaved, capSaved } from "./trust.js";
 import { renderReplaySessions, loadReplay } from "./replay.js";
 import { renderStrip, loadDoctor } from "./health.js";
-import { renderSetup } from "./setup.js";
+import { followCompanions, renderSetup, setupRunUpdate } from "./setup.js";
 import { renderHistory, askHistory, transcriptList, transcriptSaved, transcriptDeleted, transcriptRead } from "./history.js";
 import { memoryOpened, libraryIndexRead, libraryFile, librarySaved, libraryAsked, noteRead } from "./library.js";
 import { renderTailnet, initTailnet } from "./tailnet.js";
@@ -167,7 +167,9 @@ useLink(createLink({
 window.setCompact = (on, tokens) => link.send({ type: "compact.set", on, tokens });
 // A terminal tab whose program is missing (terminal.js) ticks the companion app that
 // installs it; the `setup.read` answer opens the companions tab (setup.js).
-window.installCompanion = (id) => link.send({ type: "setup.companions", ids: [id], add: true });
+window.installCompanion = (id) => {
+  if (link.send({ type: "companions.install", id, update: false })) followCompanions();
+};
 
 /* A chat turn's run (translate.py mints its id from the reply's chatcmpl-) draws no
    Activity row: the answer's notice is its one row (gateway `_announce_reply`). */
@@ -470,6 +472,7 @@ function custom(ev) {
     marketplaceRead(value);
   } else if (ev.name === "addons.run") {
     marketplaceRun(value);
+    setupRunUpdate(value);
   } else if (ev.name === "jobs.read") {
     jobsRead(value);
   } else if (ev.name === "jobs.saved") {

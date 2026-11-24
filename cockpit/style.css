@@ -999,6 +999,12 @@ select.chat-mode[hidden] { display: none; }
 .tools-menu-all { display: flex; gap: 4px; margin: 0 0 6px; }
 .tools-menu-row { display: flex; align-items: center; gap: 6px; padding: 1px 2px; cursor: pointer; white-space: nowrap; }
 .tools-menu-row:hover { background: var(--layer-2); }
+.tools-group > summary { display: flex; align-items: center; gap: 6px; padding: 1px 2px; cursor: pointer; white-space: nowrap; }
+.tools-group > summary:hover { background: var(--layer-2); }
+.tools-group > summary::before { content: "\25B8"; width: 8px; color: var(--dim); }
+.tools-group[open] > summary::before { content: "\25BE"; }
+.tools-group > :not(summary) { margin-left: 18px; }
+.tools-group-count { margin-left: auto; color: var(--dim); }
 /* The "hey jarvis" control is a select dressed as its neighbours, with its own small chevron
    (the native arrow differs per engine); teal while it listens. */
 select.chat-mode {

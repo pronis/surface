@@ -78,10 +78,13 @@ async def test_the_menu_lists_the_tools_the_engine_offers():
     def answer(req: httpx.Request) -> httpx.Response:
         assert req.url.path == "/v1/info"
         return httpx.Response(200, json={"model": "m", "tools": [
-            {"name": "mail", "about": "The owner's mail."}, {"name": "", "about": "x"}, "junk"]})
+            {"name": "mail", "about": "The owner's mail."},
+            {"name": "calendar_add_event", "about": "Add an event.", "group": "Google/Calendar"},
+            {"name": "", "about": "x"}, "junk"]})
 
     tools = await sources.engine_tools(CONFIG, transport=httpx.MockTransport(answer))
-    assert tools == [{"name": "mail", "about": "The owner's mail."}]
+    assert tools == [{"name": "mail", "about": "The owner's mail.", "group": "other"},
+                     {"name": "calendar_add_event", "about": "Add an event.", "group": "Google/Calendar"}]
 
     def down(_req):
         raise httpx.ConnectError("refused")

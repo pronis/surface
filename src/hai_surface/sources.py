@@ -576,7 +576,7 @@ async def engine_model(
 async def engine_tools(
     config: Config, *, transport: httpx.BaseTransport | None = None
 ) -> list[dict] | None:
-    """The tools the engine's chat agent offers, `{name, about}` each, or None when the
+    """The tools the engine's chat agent offers, `{name, about, group}` each, or None when the
     engine will not say. Asked each time: an engine restart or an MCP reload changes them.
     A short timeout, since every model menu waits on it."""
     headers = {}
@@ -592,7 +592,8 @@ async def engine_tools(
         return None
     if not isinstance(listed, list):
         return None
-    return [{"name": t["name"], "about": str(t.get("about") or "")} for t in listed
+    return [{"name": t["name"], "about": str(t.get("about") or ""),
+             "group": str(t.get("group") or "other")} for t in listed
             if isinstance(t, dict) and isinstance(t.get("name"), str) and t["name"]]
 
 

@@ -91,10 +91,12 @@ function renderVoice(voice) {
   if (el.composeWake) el.composeWake.value = String(voice.wake || 0);
 }
 
-/* Talk's tools menu: every tool the engine's agent offers, each a checkbox. The gateway keeps
-   the names switched off and sends them with every engine turn (x-hai-tools-off), so the engine
-   neither offers nor runs them; the list itself comes from the engine (/v1/info). */
-let toolNames = [];
+/* Talk's tools menu: every tool the engine's agent offers, each a checkbox, filed in the groups
+   the engine names ("Google/Calendar": Google, then Calendar inside it). A group's own box switches
+   every tool under it, and reads half-ticked when only some are on. The gateway keeps the names
+   switched off and sends them with every engine turn (x-hai-tools-off), so the engine neither offers
+   nor runs them; the list itself comes from the engine (/v1/info). */
+let toolsKey = "";
 function renderTools(tools, chat) {
   const btn = el.composeTools;
   const list = el.composeToolsList;
@@ -102,6 +104,7 @@ function renderTools(tools, chat) {
   const off = new Set(tools.off || []);
   const all = tools.all;
   if (!all) {
+    toolsKey = "";
     btn.textContent = "tools";
     btn.title = "The engine did not list its tools; it may be starting. "
       + (off.size ? `${off.size} switched off.` : "All on.");
@@ -116,33 +119,85 @@ function renderTools(tools, chat) {
   btn.title = (chat && chat.mode !== "agent" ? "Tools are used in agent mode only. " : "")
     + `${on} of ${names.length} tools on. Click to choose which the agent may use.`;
   // Rebuilt only when the engine's list changed, so a box ticked under the pointer stays put.
-  if (names.join() !== toolNames.join()) {
-    toolNames = names;
-    list.replaceChildren(...all.map((t) => {
-      const row = document.createElement("label");
-      row.className = "tools-menu-row";
-      if (t.about) row.title = t.about;
-      const box = document.createElement("input");
-      box.type = "checkbox";
-      box.value = t.name;
-      box.onchange = sendTools;
-      row.append(box, document.createTextNode(t.name));
-      return row;
-    }));
+  const key = all.map((t) => `${t.group}:${t.name}`).join();
+  if (key !== toolsKey) {
+    toolsKey = key;
+    list.replaceChildren(...toolNodes(toolTree(all)));
   }
-  for (const box of list.querySelectorAll("input")) box.checked = !off.has(box.value);
+  for (const box of list.querySelectorAll("input[value]")) box.checked = !off.has(box.value);
+  countGroups();
+}
+
+function toolTree(all) {
+  const root = { kids: new Map(), tools: [] };
+  for (const t of all) {
+    let node = root;
+    for (const part of String(t.group || "other").split("/").filter(Boolean)) {
+      if (!node.kids.has(part)) node.kids.set(part, { kids: new Map(), tools: [] });
+      node = node.kids.get(part);
+    }
+    node.tools.push(t);
+  }
+  return root;
+}
+
+function toolNodes(node) {
+  const groups = [...node.kids].sort(([a], [b]) => a.localeCompare(b)).map(([name, kid]) => {
+    const group = document.createElement("details");
+    group.className = "tools-group";
+    const summary = document.createElement("summary");
+    const box = document.createElement("input");
+    box.type = "checkbox";
+    box.className = "tools-group-box";
+    const label = name.charAt(0).toUpperCase() + name.slice(1);
+    box.setAttribute("aria-label", `every ${label} tool`);
+    box.onchange = () => {
+      for (const b of group.querySelectorAll("input[value]")) b.checked = box.checked;
+      sendTools();
+    };
+    const count = document.createElement("span");
+    count.className = "tools-group-count";
+    summary.append(box, document.createTextNode(label), count);
+    group.append(summary, ...toolNodes(kid));
+    return group;
+  });
+  const rows = [...node.tools].sort((a, b) => a.name.localeCompare(b.name)).map((t) => {
+    const row = document.createElement("label");
+    row.className = "tools-menu-row";
+    if (t.about) row.title = t.about;
+    const box = document.createElement("input");
+    box.type = "checkbox";
+    box.value = t.name;
+    box.onchange = sendTools;
+    row.append(box, document.createTextNode(t.name));
+    return row;
+  });
+  return [...groups, ...rows];
+}
+
+// Each group's box and count follow the tools under it: ticked when all are on, half when some.
+function countGroups() {
+  for (const group of el.composeToolsList.querySelectorAll(".tools-group")) {
+    const boxes = [...group.querySelectorAll("input[value]")];
+    const on = boxes.filter((b) => b.checked).length;
+    const box = group.querySelector(":scope > summary > .tools-group-box");
+    box.checked = on === boxes.length;
+    box.indeterminate = on > 0 && on < boxes.length;
+    group.querySelector(":scope > summary > .tools-group-count").textContent = `${on}/${boxes.length}`;
+  }
 }
 
 function sendTools() {
+  countGroups();
   if (!link.isOpen()) return;
-  const off = [...el.composeToolsList.querySelectorAll("input")].filter((b) => !b.checked).map((b) => b.value);
+  const off = [...el.composeToolsList.querySelectorAll("input[value]")].filter((b) => !b.checked).map((b) => b.value);
   link.send({ type: "tools.set", off });
 }
 
 if (el.composeToolsMenu) {
   for (const btn of el.composeToolsMenu.querySelectorAll("[data-all]")) {
     btn.onclick = () => {
-      for (const box of el.composeToolsList.querySelectorAll("input")) box.checked = btn.dataset.all === "on";
+      for (const box of el.composeToolsList.querySelectorAll("input[value]")) box.checked = btn.dataset.all === "on";
       sendTools();
     };
   }

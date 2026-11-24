@@ -703,8 +703,11 @@ MODELS_VIEW = {
     "on_demand": False,
     "chat": {"mode": "agent", "modes": ["agent", "completion"]},
     "voice": {"on": True, "box": True, "stt": False},
-    "tools": {"all": [{"name": "docs", "about": "Search this system's own documentation."},
-                      {"name": "mail", "about": "The owner's mail."}], "off": []},
+    "tools": {"all": [{"name": "docs", "about": "Search this system's own documentation.", "group": "knowledge"},
+                      {"name": "mail", "about": "The owner's mail.", "group": "system"},
+                      {"name": "calendar_add_event", "about": "Add an event.", "group": "Google/Calendar"},
+                      {"name": "calendar_next_meeting", "about": "The next meeting.", "group": "Google/Calendar"},
+                      {"name": "gmail_draft", "about": "Draft a mail.", "group": "Google/Gmail"}], "off": []},
     "thinking": {"chat": False, "research": False},
     "choices": {
         "header": {"selected": "local:/m/Qwen3-0.6B-Q8_0.gguf", "options": _HEADER_OPTS},
@@ -5400,29 +5403,44 @@ def main() -> int:
             if state != str(want).lower() or model_frames[-1] != {"type": "voice.set", "on": want}:
                 return fail(f"pressing speak to {want}: {state}, {model_frames}")
 
-        # Talk's tools menu: the button opens the list, an untick sends tools.set with that
-        # name off and the button counts what is left; all on clears it.
+        # Talk's tools menu: the button opens the list, filed in groups (Google, then Calendar
+        # and Gmail inside it). An untick sends tools.set with that name off and the button
+        # counts what is left; a group's box switches every tool under it and reads half-ticked
+        # when only some are on; all on clears it. Boxes in page order: calendar_add_event,
+        # calendar_next_meeting, gmail_draft, docs, mail; groups: Google, Calendar, Gmail,
+        # Knowledge, System (1 ticked, 0.5 half, 0 not).
         tools = ("(() => { const q = (s) => document.querySelector(s);"
                  " return [q('#compose-tools').textContent,"
                  " q('#compose-tools-menu').matches(':popover-open'),"
-                 " [...document.querySelectorAll('#compose-tools-list input')].map((b) => b.checked)]; })()")
+                 " [...document.querySelectorAll('#compose-tools-list input[value]')].map((b) => b.checked),"
+                 " [...document.querySelectorAll('#compose-tools-list .tools-group-box')]"
+                 ".map((b) => b.indeterminate ? 0.5 : b.checked ? 1 : 0),"
+                 # a group's box sits in its fold's heading and must not fold or unfold it
+                 " [...document.querySelectorAll('#compose-tools-list .tools-group')].some((g) => g.open)]; })()")
+        group_box = ("[...document.querySelectorAll('#compose-tools-list .tools-group > summary')]"
+                     ".find((s) => s.textContent.startsWith({name})).querySelector('input')")
         model_frames.clear()
         cdp.evaluate("document.querySelector('#compose-tools').click()")
-        state = until(lambda: cdp.evaluate(tools), lambda v: v[1] and v[2] == [True, True], 5)
-        if state != ["tools", True, [True, True]]:
+        state = until(lambda: cdp.evaluate(tools), lambda v: v[1] and v[2] == [True] * 5, 5)
+        if state != ["tools", True, [True] * 5, [1, 1, 1, 1, 1], False]:
             return fail(f"opening the tools menu: {state}")
-        cdp.evaluate("document.querySelector('#compose-tools-list input[value=mail]').click()")
-        want = {"type": "tools.set", "off": ["mail"]}
-        state = until(lambda: cdp.evaluate(tools), lambda v: v[0] == "tools 1/2"
-                      and model_frames[-1:] == [want], 5)
-        if state != ["tools 1/2", True, [True, False]] or model_frames[-1:] != [want]:
-            return fail(f"switching mail off: {state}, {model_frames}")
-        cdp.evaluate("document.querySelector('#compose-tools-menu [data-all=on]').click()")
-        want = {"type": "tools.set", "off": []}
-        state = until(lambda: cdp.evaluate(tools), lambda v: v[0] == "tools"
-                      and model_frames[-1:] == [want], 5)
-        if state != ["tools", True, [True, True]] or model_frames[-1:] != [want]:
-            return fail(f"all on: {state}, {model_frames}")
+        for press, off, label, boxes, groups in (
+            ("document.querySelector('#compose-tools-list input[value=mail]')", ["mail"],
+             "tools 4/5", [True, True, True, True, False], [1, 1, 1, 1, 0]),
+            (group_box.format(name=json.dumps("Google")),
+             ["calendar_add_event", "calendar_next_meeting", "gmail_draft", "mail"],
+             "tools 1/5", [False, False, False, True, False], [0, 0, 0, 1, 0]),
+            (group_box.format(name=json.dumps("Calendar")), ["gmail_draft", "mail"],
+             "tools 3/5", [True, True, False, True, False], [0.5, 1, 0, 1, 0]),
+            ("document.querySelector('#compose-tools-menu [data-all=on]')", [],
+             "tools", [True] * 5, [1, 1, 1, 1, 1]),
+        ):
+            cdp.evaluate(f"{press}.click()")
+            want = {"type": "tools.set", "off": off}
+            state = until(lambda: cdp.evaluate(tools), lambda v, w=want, t=label: v[0] == t
+                          and model_frames[-1:] == [w], 5)
+            if state != [label, True, boxes, groups, False] or model_frames[-1:] != [want]:
+                return fail(f"tools menu after {press}: {state}, {model_frames[-1:]}, wanted {off}")
         cdp.evaluate("document.querySelector('#compose-tools-menu').hidePopover()")
 
         # Talk's research switch: on, the chat-only switches give way to deep and think,

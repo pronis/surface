@@ -101,7 +101,7 @@ def main() -> int:
                                                        "height": r["h"], "scale": 1}))
         print(json.dumps(r))
         # The tools menu is a top-layer popover, so it is shot over the whole page.
-        cdp.evaluate("document.getElementById('compose-tools').click()")
+        cdp.evaluate("document.getElementById('compose-tools').click(); document.querySelector('#compose-tools-list .tools-group').open = true")
         st.until(lambda: cdp.evaluate("document.getElementById('compose-tools-menu').matches(':popover-open')"),
                  bool, 3)
         Path(f"{out}-tools.png").write_bytes(shot())

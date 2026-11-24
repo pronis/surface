@@ -33,8 +33,8 @@
    not as a control, until it is focused. */
 .dawn-clock {
   pointer-events: auto; background: none; border: 0; padding: 0 .1em; color: var(--ink); cursor: pointer;
-  font: 100 calc(var(--ring-r, 120px) * .62)/1 var(--display); letter-spacing: -.02em;
-  font-variant-numeric: tabular-nums; text-shadow: 0 0 28px rgba(var(--teal), .25);
+  font: 300 calc(var(--ring-r, 120px) * .4)/1 var(--display); letter-spacing: 0;
+  font-variant-numeric: tabular-nums;
 }
 .dawn-clock:focus-visible { outline: 1px solid var(--accent); outline-offset: 6px; border-radius: var(--r-s); }
 /* The moon (the sun in the evening) sits inside the ring above the digits, clear of
@@ -50,12 +50,12 @@
 .phase-flip:focus-visible { outline: 1px solid var(--accent); }
 body[data-phase="dusk"] .phase-moon, body:not([data-phase="dusk"]) .phase-sun { display: none; }
 .dawn-date {
-  margin: 0; color: var(--dim); font: 300 calc(var(--ring-r, 120px) * .15)/1.3 var(--sans);
+  margin: 0; color: var(--dim); font: 400 calc(var(--ring-r, 120px) * .12)/1.3 var(--sans);
   letter-spacing: var(--track-tight);
 }
 
 .dawn-weather {
-  margin: 6px 0 0; color: var(--dim); font: 400 calc(var(--ring-r, 120px) * .105)/1.3 var(--sans);
+  margin: 6px 0 0; color: var(--dim); font: 400 calc(var(--ring-r, 120px) * .1)/1.3 var(--sans);
 }
 .dawn-weather[hidden] { display: none; }
 

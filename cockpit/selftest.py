@@ -6747,12 +6747,13 @@ def main() -> int:
                (False, 840): "3", (False, 800): "3", (False, 760): "3", (False, 680): "6",
                (False, 600): "6", (False, 540): "6", (False, 450): "7", (False, 400): "7",
                (True, 1440): "1", (True, 1100): "1", (True, 1000): "2", (True, 880): "3",
-               (True, 840): "3", (True, 800): "6", (True, 760): "6", (True, 680): "6",
+               (True, 840): "3", (True, 800): "3", (True, 760): "6", (True, 680): "6",
                (True, 600): "6", (True, 540): "6", (True, 450): "6", (True, 400): "6"}
         if not HAVE_PROSPECTS:
             # Six pages, no Prospects button in the strip: the normal-mode steps arrive at
             # narrower widths (edit mode, bounded by its pencils, takes the same steps).
-            FIT.update({(False, 880): "1", (False, 840): "2", (False, 800): "2",
+            # The Marketplace's + in the header takes back 800, where the settings fold again.
+            FIT.update({(False, 880): "2", (False, 840): "2", (False, 800): "3",
                         (False, 760): "3", (False, 540): "6", (False, 680): "6"})
         def hit_state(selector):
             """Centre of `selector` hit-tested: is the element (or a child) what a click hits."""
@@ -8117,6 +8118,10 @@ def main() -> int:
             " const t = document.querySelector('#mail-list .mail-group-toggle'); if (!t) return {flat};"
             " const r = t.getBoundingClientRect();"
             " const hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2) === t;"
+            # Why it is out of reach when it is: the list hidden (evening, the Waiting tab) or the page.
+            " const why = {phase: document.body.dataset.phase, listHidden: document.getElementById('mail-list').hidden,"
+            "  waitingHidden: document.getElementById('waiting-list').hidden,"
+            "  page: document.querySelector('#modes button.active')?.dataset.mode};"
             " t.click(); const on = read();"
             # A sender's name folds their mails shut and opens them again.
             " const jo = () => document.querySelector('#mail-list .mail-person');"
@@ -8130,7 +8135,7 @@ def main() -> int:
             " document.querySelector('#mail-list .mail-group-toggle').click(); const filled = read();"
             " document.querySelector('#mail-list .mail-group-toggle').click();"
             " const linus = " + json.dumps(MORNING_VIEW["mail"]["accounts"][0]["messages"][1]) + ";"
-            " m.mailRanked({keys: [k(linus)]}); return {flat, on, off, hit, flatNear, filled, shut, open}; })"),
+            " m.mailRanked({keys: [k(linus)]}); return {flat, on, off, hit, why, flatNear, filled, shut, open}; })"),
             lambda v: isinstance(v, dict) and "on" in v, 5)
         if not isinstance(grouped, dict) or not grouped.get("hit"):
             return fail(f"the Important heading's group toggle is missing or covered: {grouped}")

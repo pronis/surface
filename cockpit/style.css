@@ -2,9 +2,11 @@
   color-scheme: dark;
   /* One background, panels as translucent layers over it, hairlines for edges:
      depth comes from stacking, never from drop shadows. */
-  --bg: #090c10; --panel: #11161c; --line: #1f272f; --ink: #d9e1e8; --dim: #7d8a96;
-  --layer-1: rgba(17, 22, 28, .82); --layer-2: rgba(255, 255, 255, .035);
-  --layer-3: rgba(255, 255, 255, .07); --hair: rgba(255, 255, 255, .07);
+  /* Steps far enough apart to tell a panel from the ground and a row from its panel
+     (2026-11-24: at .035/.07 the owner could not tell what was what). */
+  --bg: #090c10; --panel: #161c24; --line: #2b3540; --ink: #e2e8ee; --dim: #94a1ad;
+  --layer-1: rgba(22, 28, 36, .92); --layer-2: rgba(255, 255, 255, .06);
+  --layer-3: rgba(255, 255, 255, .11); --hair: rgba(255, 255, 255, .13);
   /* One hue per state, and only the avatar ring's own (avatar/body.js RING and
      CUE_RING) so the face and the page agree on what a colour means: teal is
      idle/listening, violet thinking, amber speaking/working, green success,
@@ -180,12 +182,15 @@ header[data-tight="7"] .modes .palette-open { margin-left: 0; border-left: 0; bo
    against the middle of the face beside them — the face is taller than the
    header's row and overhangs it, which is its business, not theirs. */
 .head-controls { position: absolute; top: 9px; right: calc(16px + 51px + 10px);
-  display: flex; align-items: center; gap: 6px; }
+  display: flex; align-items: center; gap: 4px; }
 .head-btn {
   display: flex; align-items: center; justify-content: center; width: 28px; height: 28px; padding: 0;
   border: 1px solid var(--hair); border-radius: var(--r-s); background: var(--layer-1); color: var(--dim);
 }
 .head-btn:hover { color: var(--ink); }
+/* Groups, left to right from this page to the whole box (index.html #head-controls):
+   view, system, add and notices, then voice beside the face. */
+.head-controls > :is(#head-refresh, .power-wrap, #head-market, #head-music) { margin-left: 5px; }
 /* The refresh button while this page is older than the checkout (header.js haiStale). */
 #head-refresh.stale { color: #15803d; border-color: rgba(21,128,61,.6); }
 /* Pressing it now would cut off work in flight (header.js stackChecked): amber wins over stale. */
@@ -348,7 +353,8 @@ header:has(.dock-say.notice) .deck-read { display: flex; }
    would open past the left edge: ⌘K and the setup card still open the Marketplace there)
    nor in edit mode, whose header is already full at its last fit step. */
 @media (max-width: 480px) { #head-market { display: none; } }
-body[data-edit] #head-market { display: none; }
+/* Kept in the row, not removed: it is right of the pencil, which must not move under the pointer. */
+body[data-edit] #head-market { visibility: hidden; }
 body[data-edit] #head-edit { color: var(--accent); border-color: rgba(var(--teal), .5); background: rgba(var(--teal), .1); }
 /* Same keyed-off-a-flag pattern, but the flag lives on <html> (app.js sets it
    before this page's own body exists, to paint the right theme on first
@@ -676,7 +682,7 @@ body[data-mode="board"] .hero { max-height: none; }
    along its top edge, and one hairline is the whole of its border. */
 .panel {
   background: linear-gradient(180deg, var(--layer-3), transparent 28%), var(--layer-1);
-  border: 1px solid var(--hair); border-radius: var(--r);
+  border: 1px solid var(--line); border-radius: var(--r);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, .05);
   padding: 10px 12px; display: flex; flex-direction: column; min-height: 0; overflow: auto;
 }

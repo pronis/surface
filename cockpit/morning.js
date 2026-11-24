@@ -537,6 +537,7 @@ const drawerOpen = () => $("dawn").classList.contains("drawer-open");
 // the width on the left. The stage then keeps only the height the ring needs, so the
 // greeting sits right under it and the panel centres the lot; an open drawer hides the
 // quote and the ring and handles centre together in what is left.
+const RING_R_MAX = 120;
 function sizeRing() {
   const c = ring.canvas;
   const stage = c.parentElement;
@@ -544,7 +545,8 @@ function sizeRing() {
   const box = stage.getBoundingClientRect();
   const hw = $("drawer-handles").offsetWidth;
   const open = drawerOpen();
-  const r = Math.max(40, Math.min((box.height - 16) / 2.92,
+  // Capped: a ring filling a tall panel drowned the greeting and the journal under it.
+  const r = Math.max(40, Math.min(RING_R_MAX, (box.height - 16) / 2.92,
     (open ? box.width - 32 - hw : 0.7 * box.width - 44 - hw) / 3));
   const need = r * 2.92 + 16;
   stage.style.maxHeight = `${Math.ceil(need)}px`;
@@ -552,7 +554,8 @@ function sizeRing() {
   ring.r = r;
   ring.w = box.width;
   ring.h = Math.min(box.height, need);
-  ring.cx = open ? (box.width - 8 - hw) / 2 : box.width - 20 - hw - 1.5 * r;
+  // A capped ring stays under the greeting, which is centred on the panel.
+  ring.cx = open ? (box.width - 8 - hw) / 2 : Math.min(box.width - 20 - hw - 1.5 * r, box.width / 2);
   c.width = Math.max(1, Math.round(ring.w * dpr));
   c.height = Math.max(1, Math.round(ring.h * dpr));
   ring.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);

@@ -272,8 +272,8 @@ $("head-stop").onclick = () => askConfirm(
 // .head-controls), so the mode strip never learns how wide they are: in a small
 // window the tabs ran underneath them. Each step is tried in turn until the strip
 // ends left of them — labels but the open page's go, then that one and the model
-// name shrinks, then step 3 folds the controls that are not for every minute (theme,
-// do not disturb, shutdown, the GPU dot) behind one menu button and cuts the model
+// name shrinks, then step 3 folds the controls that are not for every minute (the
+// Marketplace's +, theme, do not disturb, shutdown, the GPU dot) behind one menu button and cuts the model
 // names to their first word, so the digits stay beside the face as long as they can.
 // Step 4 is retired: it folded the window's controls, which now sit behind their own
 // hover menu at every width (index.html #head-win-wrap). Only then does the strip take a row of its own
@@ -289,7 +289,7 @@ const paletteBtn = $("palette-open");
 // Moved, never copied: this file and app.js hold these elements' handlers. A comment
 // node keeps each one's place in the row for the way back.
 const folds = [
-  ["head-more", [el.headTheme, el.headDnd, el.headPower.parentElement, el.gpuDot]],
+  ["head-more", [$("head-market"), el.headTheme, el.headDnd, el.headPower.parentElement, el.gpuDot]],
 ].map(([id, nodes]) => ({
   wrap: $(`${id}-wrap`), btn: $(id), menu: $(`${id}-menu`),
   nodes: nodes.map((node) => ({ node, mark: document.createComment("") })),

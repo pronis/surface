@@ -4,6 +4,7 @@ made up."""
 
 from __future__ import annotations
 
+import dataclasses
 import json
 import sys
 from pathlib import Path
@@ -21,6 +22,18 @@ CAT = "Qwen/Qwen3.6-35B-A3B"
 #: Qualified ids: how the panel keys a row.
 LNANO, LSMALL, BIG = f"local/{NANO}", f"local/{SMALL}", f"box/tiiny/{CAT}"
 CONFIG = Config(tokens={"cockpit": TOKEN, "surface": "surface-secret"}, host="127.0.0.1", port=0)
+
+
+@pytest.fixture(autouse=True)
+def job_files(monkeypatch, tmp_path):
+    """The jobs and tiers a remove checks, never the owner's: no tier and no job names a model."""
+    root = tmp_path / "background"
+    root.mkdir()
+    (root / "jobs.toml").write_text("[jobs]\n")
+    (root / "tiers.toml").write_text('[tiers.cloud]\nmodel = "claude-opus"\n')
+    monkeypatch.setattr(sys.modules[__name__], "CONFIG",
+                        dataclasses.replace(CONFIG, jobs_toml=str(root / "jobs.toml")))
+    return root
 
 
 @pytest.fixture
@@ -380,10 +393,49 @@ async def test_remove_routes_a_box_model_through_hai_context(stub, monkeypatch):
 async def test_remove_is_refused_on_a_box_with_a_queued_or_running_bench(stub, monkeypatch, run_state):
     called = []
     _real_box_remove(monkeypatch, lambda r: called.append(r) or httpx.Response(200, json={}))
-    _bench_runs(monkeypatch, [{"stamp": "20261122-190000", "state": run_state, "box": "tiiny"}])
+    _bench_runs(monkeypatch, [{"stamp": "20261122-190000", "state": run_state, "box": "tiiny",
+                               "models": [CAT]}])
     state = await clearance.remove(CONFIG, BIG)
-    assert "benchmark is queued or running on tiiny" in state["error"] and "done" not in state
-    assert called == [], "hai-context is never asked"
+    assert state["error"] == f"a benchmark queued or running on tiiny runs {CAT}; cancel it first"
+    assert "done" not in state and called == [], "hai-context is never asked"
+
+
+async def test_a_bench_leaves_the_models_it_does_not_run_removable(stub, monkeypatch):
+    sent = []
+    _real_box_remove(monkeypatch, lambda r: sent.append(r) or httpx.Response(
+        200, json={"removed": CAT, "box": "tiiny", "freed_bytes": 1}))
+    _bench_runs(monkeypatch, [{"stamp": "20261122-190000", "state": "running", "box": "tiiny",
+                               "models": ["Qwen/Qwen3.8-27B"]}])
+    state = await clearance.remove(CONFIG, BIG)
+    assert "error" not in state and len(sent) == 1
+
+
+@pytest.mark.parametrize(("tiers", "jobs", "needed_by"), [
+    (f'[tiers.tiiny]\nmodel = "hai/{BIG}"\n', "[jobs]\n", "tier tiiny"),
+    ("", f'[jobs.brief]\nmodel = "{BIG}"\n', "job brief"),
+    (f'[tiers.tiiny]\nmodel = "hai/{BIG}"\n', '[jobs.dream]\nmodel = "tiiny"\n', "tier tiiny, job dream"),
+    ("", f'[jobs.meet]\nmodel = "ctx-any-local"\n[jobs.meet.env]\nLLM_MODEL = "{BIG}"\n', "job meet"),
+])
+async def test_a_model_a_tier_or_an_enabled_job_needs_is_refused(stub, monkeypatch, job_files,
+                                                                  tiers, jobs, needed_by):
+    called = []
+    _real_box_remove(monkeypatch, lambda r: called.append(r) or httpx.Response(200, json={}))
+    _bench_runs(monkeypatch, [])
+    (job_files / "tiers.toml").write_text(tiers)
+    (job_files / "jobs.toml").write_text(jobs)
+    state = await clearance.remove(CONFIG, BIG)
+    assert state["error"] == f"{CAT} is needed by {needed_by}; point them at another model first"
+    assert called == []
+
+
+async def test_a_disabled_job_does_not_hold_a_model(stub, monkeypatch, job_files):
+    sent = []
+    _real_box_remove(monkeypatch, lambda r: sent.append(r) or httpx.Response(
+        200, json={"removed": CAT, "box": "tiiny", "freed_bytes": 1}))
+    _bench_runs(monkeypatch, [])
+    (job_files / "jobs.toml").write_text(f'[jobs.brief]\nenabled = false\nmodel = "{BIG}"\n')
+    state = await clearance.remove(CONFIG, BIG)
+    assert "error" not in state and len(sent) == 1
 
 
 async def test_remove_is_refused_when_the_bench_list_cannot_be_read(stub, monkeypatch):

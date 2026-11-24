@@ -466,6 +466,9 @@ a.tailnet-act:not([href]) { opacity: .5; cursor: default; }
   white-space: nowrap; padding: 1px 7px; border: 1px solid var(--hair); border-radius: 999px; background: var(--layer-1);
   color: var(--dim); text-transform: uppercase; font-size: var(--fs-0); letter-spacing: var(--track);
 }
+/* The state sits on the face's lower rim as a badge: under it, the pill hung past the
+   header onto the first panel's frame. */
+#avatar-mode { position: absolute; top: 36px; left: 50%; transform: translateX(-50%); pointer-events: none; }
 /* One line each, truncated rather than wrapped: a header that changes height on
    every event makes the page under it jump. */
 .dock-doing, .dock-say {

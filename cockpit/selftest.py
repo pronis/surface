@@ -6732,6 +6732,13 @@ def main() -> int:
             " header .strip"))
         if not overlapping or overlapping["seen"] < 5 or overlapping["out"]:
             return fail(f"two header controls are drawn over each other: {overlapping!r}")
+        # The face's state label stays in the header: under the face it hung past it onto
+        # the first panel's frame (the owner's 1920px screenshot, 2026-11-24).
+        label = cdp.evaluate("(() => { const m = document.getElementById('avatar-mode')"
+                             " .getBoundingClientRect(), h = document.querySelector('header')"
+                             " .getBoundingClientRect(); return {label: m.bottom, header: h.bottom}; })()")
+        if not label or label["label"] > label["header"]:
+            return fail(f"the face's state label hangs below the header: {label}")
         # The window is resizable down to 480px: in a small one the mode strip ran
         # under the face's controls (header.js fitHeader), in edit mode or not.
         editing = cdp.evaluate("!!document.body.dataset.edit")

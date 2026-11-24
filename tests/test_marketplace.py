@@ -73,7 +73,10 @@ def test_a_bad_action_or_id_is_refused_before_any_subprocess(fake, action, ids):
 
 @pytest.mark.parametrize("action, ids", [
     ("enable", ["prospects"]), ("disable", ["prospects"]), ("switch", ["research", "prospects"])])
-def test_a_change_passes_the_ids_as_argv_and_answers_with_the_rows(fake, action, ids):
+def test_a_change_passes_the_ids_as_argv_and_answers_with_the_rows(fake, monkeypatch, action, ids):
+    # The fake clone and apply could both end inside change()'s closing read on a loaded box
+    # (the gate saw "done", 2026-11-24): the run is held open, so only change() is timed.
+    monkeypatch.setattr(marketplace, "_run", lambda kind: asyncio.sleep(3600))
     state = asyncio.run(marketplace.change(action, ids))
     assert fake()[0] == [action, *ids]
     assert state["addons"] == ROWS["addons"] and state["changed"] == {"action": action, "ids": ids}

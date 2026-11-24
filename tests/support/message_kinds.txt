@@ -1,5 +1,7 @@
 addons
 addons.change
+addons.doc
+addons.run
 approval
 brief.edit
 brief.model

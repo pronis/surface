@@ -31,6 +31,22 @@ async def on_addons_change(
                            lambda: marketplace.change(message.get("action"), message.get("ids")))
 
 
+@handles("addons.doc")
+async def on_addons_doc(
+    gw, connection: ServerConnection, client: _Client, message: dict
+) -> None:
+    # Read-only, like library.read: the reader opens it from the answer; the id picks a declared file, never a path.
+    await gw.private_async(connection, "library.file", lambda: marketplace.doc(message.get("id")))
+
+
+@handles("addons.run", principal=COCKPIT_ONLY)
+async def on_addons_run(
+    gw, connection: ServerConnection, client: _Client, message: dict
+) -> None:
+    # The page polls while an apply runs; `log` asks for the output's tail too (the card's "Log" link) for the run `kind` names.
+    await gw.private_async(connection, "addons.run", lambda: marketplace.run(message.get("kind", "addons"), message.get("log") is True))
+
+
 @handles("marketplace.intro", principal=COCKPIT_ONLY)
 async def on_marketplace_intro(
     gw, connection: ServerConnection, client: _Client, message: dict

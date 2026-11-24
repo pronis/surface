@@ -42,6 +42,9 @@ def fake(tmp_path, monkeypatch):
     script, log = tmp_path / "addons.py", tmp_path / "calls"
     script.write_text(FAKE)
     monkeypatch.setenv("HAI_ADDONS_CLI", f"{sys.executable} {script} {log}")
+    monkeypatch.setenv("HAI_MARKETPLACE_LOG_DIR", str(tmp_path / "logs"))
+    for kind in marketplace._RUNS:
+        monkeypatch.setitem(marketplace._RUNS, kind, {"state": "idle", "error": None, "again": False})
     return lambda: [json.loads(line) for line in log.read_text().splitlines()] if log.exists() else []
 
 
@@ -53,7 +56,7 @@ def test_default_command_points_at_hai_os_beside_this_repo(monkeypatch):
 
 def test_read_is_the_cli_s_rows(fake):
     state = asyncio.run(marketplace.read())
-    assert state == ROWS and fake() == [[]]
+    assert state == {**ROWS, "run": {k: {"state": "idle", "error": None} for k in ("addons", "companions")}} and fake() == [[]]
 
 
 @pytest.mark.parametrize("action, ids", [
@@ -75,13 +78,76 @@ def test_a_change_passes_the_ids_as_argv_and_answers_with_the_rows(fake, action,
     assert fake()[0] == [action, *ids]
     assert state["addons"] == ROWS["addons"] and state["changed"] == {"action": action, "ids": ids}
     assert "error" not in state
+    assert state["run"]["addons"]["state"] == "running", "the apply starts in the background, not in a terminal"
+
+
+def _change_and_wait(action, ids, poll=None):
+    async def go():
+        state = await marketplace.change(action, ids)
+        for _ in range(100):
+            if marketplace.run_state("addons")["state"] != "running":
+                break
+            await asyncio.sleep(0.05)
+        return state
+    return asyncio.run(go())
+
+
+def test_the_apply_runs_clone_then_apply_and_keeps_its_output(fake, tmp_path):
+    _change_and_wait("enable", ["prospects"])
+    calls = fake()
+    assert calls[0] == ["enable", "prospects"]
+    assert [c for c in calls if c in (["clone"], ["apply"])] == [["clone"], ["apply"]]
+    assert marketplace.run_state("addons") == {"state": "done", "error": None}
+    log = asyncio.run(marketplace.run("addons", True))["run"]["addons"]["log"]
+    assert log.startswith("$ clone\n") and "$ apply\n" in log
+
+
+def test_a_failed_apply_step_is_reported_with_its_log(fake, monkeypatch, tmp_path):
+    script = tmp_path / "bad.py"
+    script.write_text("import sys\nprint('boom') if sys.argv[1:] == ['apply'] else print('{\"addons\": []}')\n"
+                      "sys.exit(3 if sys.argv[1:] == ['apply'] else 0)\n")
+    monkeypatch.setenv("HAI_ADDONS_CLI", f"{sys.executable} {script}")
+    _change_and_wait("enable", ["prospects"])
+    assert marketplace.run_state("addons") == {"state": "failed", "error": "apply exited 3"}
+    assert "boom" in asyncio.run(marketplace.run("addons", True))["run"]["addons"]["log"]
+
+
+def test_a_change_during_a_run_asks_for_one_more_run_not_a_second_one(fake):
+    async def go():
+        marketplace.start_run("addons")
+        marketplace.start_run("addons")
+        assert marketplace._RUNS["addons"]["again"] is True
+        while marketplace.run_state("addons")["state"] == "running":
+            await asyncio.sleep(0.05)
+    asyncio.run(go())
+    assert [c for c in fake() if c in (["clone"], ["apply"])] == [["clone"], ["apply"]] * 2
+
+
+def test_a_doc_is_the_declared_file_by_exact_id_never_a_client_path(fake, monkeypatch, tmp_path):
+    page = tmp_path / "money.md"
+    page.write_text("# Money\n\nPlain words.\n")
+    script = tmp_path / "docs.py"
+    script.write_text(f"import json, sys\nprint(json.dumps({{'money': {str(page)!r}}} if sys.argv[1:] == ['docs'] else {{}}))\n")
+    monkeypatch.setenv("HAI_ADDONS_CLI", f"{sys.executable} {script}")
+    got = asyncio.run(marketplace.doc("money"))
+    assert got["id"] == "addon:money" and got["title"] == "Money" and got["text"].startswith("# Money")
+    assert got["editable"] is False and got["kind"] == "markdown"
+    for bad in ("../money", "/etc/passwd", "", None, 3, "other"):
+        with pytest.raises(setup.SetupError):
+            asyncio.run(marketplace.doc(bad))
+
+
+def test_doc_is_open_to_any_principal_and_run_is_cockpit_only():
+    assert HANDLERS["addons.doc"].principal != COCKPIT_ONLY
+    assert HANDLERS["addons.run"].principal == COCKPIT_ONLY
 
 
 def test_a_dismiss_passes_every_id_and_changes_nothing_that_runs(fake):
     state = asyncio.run(marketplace.change("dismiss", ["prospects", "research"]))
     assert fake()[0] == ["dismiss", "prospects", "research"]
     assert state["addons"] == ROWS["addons"] and state["dismissed"] == ["prospects", "research"]
-    assert "changed" not in state and "error" not in state, "a dismiss must not start the apply terminal"
+    assert "changed" not in state and "error" not in state, "a dismiss must not start the apply"
+    assert state["run"]["addons"]["state"] == "idle"
 
 
 def test_a_refusal_comes_back_beside_the_rows(fake):
@@ -122,3 +188,42 @@ def test_the_intro_marker_lives_under_the_config_dir_unless_redirected(monkeypat
 
 def test_the_intro_is_cockpit_only():
     assert HANDLERS["marketplace.intro"].principal == COCKPIT_ONLY
+
+
+def test_switching_through_the_gateway_path_grows_and_restores_the_real_contributions(tmp_path, monkeypatch):
+    """The real `addons.py` under a throwaway HOME and catalogue: `change` enable stores the choice and the
+    contributions grow, disable returns them byte for byte. The apply that follows is a separate run
+    (covered above), so it is stubbed here: it would link units and start services."""
+    home, repos = tmp_path / "home", tmp_path / "repos"
+    addon = repos / "hai-demo"
+    addon.mkdir(parents=True)
+    (addon / "p.js").write_text("")
+    (addon / "hai-addon.toml").write_text(
+        'id = "demo"\ncore_api = 1\nname = "Demo"\nslots = ["surface"]\ntier = "supported"\n'
+        '[[panels]]\nid = "demo"\ncategory = "x"\njs = "p.js"\n')
+    catalogue = tmp_path / "catalogue.toml"
+    catalogue.write_text('[addons.demo]\nrepo = "https://x/demo.git"\ncommit = ""\ndir = "hai-demo"\ndefault = false\n')
+    monkeypatch.setenv("HOME", str(home))
+    monkeypatch.setenv("HAI_ADDONS_CATALOGUE", str(catalogue))
+    monkeypatch.setenv("HAI_REPOS", str(repos))
+    cli = [sys.executable, str(marketplace.Path(__file__).resolve().parents[2] / "machine/addons/addons.py")]
+    monkeypatch.setenv("HAI_ADDONS_CLI", " ".join(cli))
+    monkeypatch.setattr(marketplace, "start_run", lambda kind: None)
+
+    async def contributions() -> str:
+        proc = await asyncio.create_subprocess_exec(*cli, "contributions", stdout=asyncio.subprocess.PIPE)
+        return (await proc.communicate())[0].decode()
+
+    async def go():
+        before = await contributions()
+        on = await marketplace.change("enable", ["demo"])
+        grown = await contributions()
+        off = await marketplace.change("disable", ["demo"])
+        return before, on, grown, off, await contributions()
+
+    before, on, grown, off, after = asyncio.run(go())
+    assert [r["enabled"] for r in on["addons"]] == [True] and on["changed"] == {"action": "enable", "ids": ["demo"]}
+    assert grown != before and json.loads(grown)["panels"][0]["addon"] == "demo"
+    assert [r["enabled"] for r in off["addons"]] == [False]
+    assert after == before, "disabling returns the contributions byte for byte"
+    assert (home / ".config/hai/addons").exists() and not (tmp_path / "x").exists()

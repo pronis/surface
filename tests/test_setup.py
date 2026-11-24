@@ -248,6 +248,45 @@ async def test_only_the_cockpit_may_choose_companions(tmp_path, monkeypatch):
     assert allowed["companions_chosen"] == ["obsidian"]
 
 
+async def test_background_companions_install_runs_on_the_gateway_not_in_a_terminal(tmp_path, monkeypatch):
+    """The Marketplace asks `background`: the reply carries no `companions_chosen` (which opens a terminal tab) and the install script runs here."""
+    from websockets.asyncio.client import connect
+
+    from hai_surface import marketplace
+    from hai_surface.config import COCKPIT, GATEWAY, SURFACE, Config
+    from hai_surface.gateway import Gateway
+
+    stand_in = tmp_path / "companions.py"
+    stand_in.write_text("import json\nprint(json.dumps({'companions': []}))\n")
+    check = tmp_path / "setup_state.py"
+    check.write_text(f"import json\nprint(json.dumps({UNFINISHED!r}))\n")
+    script = tmp_path / "companions.sh"
+    script.write_text(f"#!/bin/sh\ntouch {tmp_path / 'installed'}\n")
+    script.chmod(0o755)
+    monkeypatch.setenv("HAI_SETUP_COMPANIONS_CLI", f"{sys.executable} {stand_in}")
+    monkeypatch.setenv("HAI_SETUP_CLI", f"{sys.executable} {check}")
+    monkeypatch.setenv("HAI_SETUP_COMPANIONS_SCRIPT", str(script))
+    monkeypatch.setenv("HAI_MARKETPLACE_LOG_DIR", str(tmp_path / "logs"))
+    monkeypatch.setitem(marketplace._RUNS, "companions", {"state": "idle", "error": None, "again": False})
+    tokens = {GATEWAY: "g" * 64, SURFACE: "s" * 64, COCKPIT: "c" * 64}
+    gateway = Gateway(Config(tokens=tokens, host="127.0.0.1", port=0))
+    async with gateway.serve() as server:
+        port = next(iter(server.sockets)).getsockname()[1]
+        async with connect(f"ws://127.0.0.1:{port}", additional_headers={"x-hai-token": "c" * 64}) as ws:
+            await ws.send(json.dumps({"type": "setup.companions", "ids": ["obsidian"], "background": True}))
+            while True:
+                frame = json.loads(await asyncio.wait_for(ws.recv(), 5))
+                if frame.get("name") == "setup.read":
+                    break
+        for _ in range(100):
+            if marketplace.run_state("companions")["state"] != "running":
+                break
+            await asyncio.sleep(0.05)
+    assert "companions_chosen" not in frame["value"]
+    assert marketplace.run_state("companions") == {"state": "done", "error": None}
+    assert (tmp_path / "installed").exists()
+
+
 def test_a_timed_out_check_takes_its_children_with_it(monkeypatch, tmp_path):
     monkeypatch.setattr(setup, "TIMEOUT_S", 0.5)
     pidfile = tmp_path / "pid"

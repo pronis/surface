@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING
 
 from websockets.asyncio.server import ServerConnection
 
-from hai_surface import boxes, setup
+from hai_surface import boxes, marketplace, setup
 from hai_surface.handlers import COCKPIT_ONLY, handles
 
 if TYPE_CHECKING:
@@ -51,9 +51,17 @@ async def on_setup_companions(
 ) -> None:
     # The companion apps ticked on the setup card; installing them runs
     # downloads on this box, so the cockpit's alone, like the rest.
-    await gw.private_async(connection, "setup.read",
-                             lambda: choose_companions(gw, client, message.get("ids"),
-                                                       add=message.get("add") is True))
+    await gw.private_async(connection, "setup.read", lambda: _companions(gw, client, message))
+
+
+async def _companions(gw, client, message: dict) -> dict:
+    state = await choose_companions(gw, client, message.get("ids"), add=message.get("add") is True)
+    # The Marketplace asks for `background`: the install runs here, its progress shown on the
+    # cards, and no terminal tab takes the page (the setup card still starts one for itself).
+    if message.get("background") is True and "companions_chosen" in state:
+        del state["companions_chosen"]
+        marketplace.start_run("companions")
+    return state
 
 
 async def read_state() -> dict:

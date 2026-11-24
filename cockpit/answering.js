@@ -88,7 +88,16 @@ function renderVoice(voice) {
   btn.disabled = !voice.box;
   btn.title = voice.box ? "Read replies aloud on this box, typed or spoken turns alike. Click to switch."
     : "This box is set never to speak (HAI_SURFACE_SPEAK=0)";
-  if (el.composeWake) el.composeWake.value = String(voice.wake || 0);
+  if (el.composeWake) {
+    el.composeWake.value = String(voice.wake || 0);
+    const phrase = voice.wake_phrase || "hey jarvis";
+    for (const option of el.composeWake.options) {
+      option.textContent = `${phrase}: ${option.value === "0" ? "off" : `${option.value} s`}`;
+    }
+    el.composeWake.title = `Say "${phrase}" to start the microphone; it sends after this many seconds of quiet`;
+    el.composeWake.setAttribute("aria-label", `Say ${phrase} to start the microphone`);
+    if (el.composeWakePhrase && el.composeWakePhrase.hidden) el.composeWakePhrase.value = phrase;
+  }
 }
 
 /* Talk's tools menu: every tool the engine's agent offers, each a checkbox, filed in the groups
@@ -230,6 +239,28 @@ if (el.composeWake) {
     if (!link.isOpen()) return;
     link.send({ type: "wake.set", quiet_s: Number(el.composeWake.value) });
   };
+}
+
+/* The pen: the select and pen give way to a field holding the phrase; Enter saves it as the box's
+   pick (hai-wake.service rebuilds its spotter on the change), Escape or leaving the field cancels. */
+if (el.composeWakeEdit && el.composeWakePhrase) {
+  const field = el.composeWakePhrase;
+  const editing = (on) => {
+    field.hidden = !on;
+    el.composeWake.hidden = on;
+    el.composeWakeEdit.hidden = on;
+    if (on) { field.focus(); field.select(); } else el.composeWakeEdit.focus();
+  };
+  el.composeWakeEdit.onclick = () => { field.dataset.was = field.value; editing(true); };
+  field.onkeydown = (event) => {
+    if (event.key === "Escape") { event.stopPropagation(); field.value = field.dataset.was || ""; editing(false); }
+    if (event.key !== "Enter") return;
+    event.preventDefault();
+    if (!field.checkValidity()) { field.reportValidity(); return; }
+    if (link.isOpen()) link.send({ type: "wake.set", phrase: field.value });
+    editing(false);
+  };
+  field.onblur = () => { if (!field.hidden) { field.value = field.dataset.was || ""; editing(false); } };
 }
 
 if (el.composeVoice) {

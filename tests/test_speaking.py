@@ -607,3 +607,32 @@ async def test_the_wake_control_keeps_its_seconds_and_survives_a_restart(tmp_pat
             await gateway.set_wake(_Client(COCKPIT), {"quiet_s": wrong})
     with pytest.raises(PermissionError):
         await gateway.set_wake(_Client(), {"quiet_s": 4})
+
+
+async def test_the_wake_phrase_is_editable_kept_and_read_by_the_wake_service(tmp_path, monkeypatch):
+    async def menu(gw):
+        return {"voice": {"wake": int(gw._wake or 0), "wake_phrase": gw._wake_phrase}}
+    monkeypatch.setattr(models_area, "model_menu", menu)
+    gateway, _ = speaking_gateway(tmp_path, monkeypatch)
+    await gateway.set_wake(_Client(COCKPIT), {"quiet_s": 4})
+    menu_after = await gateway.set_wake(_Client(COCKPIT), {"phrase": "  OK   Computer "})
+    # the phrase changes alone: the seconds stay
+    assert menu_after["voice"] == {"wake": 4, "wake_phrase": "ok computer"}
+    assert Gateway(Config(tokens={"cockpit": TOKEN}))._wake_phrase == "ok computer"
+    # hai-wake.service reads the same file and key (hai-voice `wake_service.wake_phrase`)
+    from hai_surface import choices
+
+    saved = json.loads(choices.state_file("header").read_text())
+    assert saved["wake_phrase"] == "ok computer" and saved["wake"] == "4"
+    # the default and an empty phrase both store "", so the service falls back to its own
+    for back in ("Hey Jarvis", ""):
+        assert (await gateway.set_wake(_Client(COCKPIT), {"phrase": back}))["voice"]["wake_phrase"] == ""
+    for wrong in ("ok computer!", "héy", "one two three four five six", "a" * 41, None, 3):
+        with pytest.raises(ValueError):
+            await gateway.set_wake(_Client(COCKPIT), {"phrase": wrong})
+    with pytest.raises(ValueError):
+        await gateway.set_wake(_Client(COCKPIT), {})
+    with pytest.raises(ValueError):
+        await gateway.set_wake(_Client(COCKPIT), {"quiet_s": False})
+    with pytest.raises(PermissionError):
+        await gateway.set_wake(_Client(), {"phrase": "ok computer"})

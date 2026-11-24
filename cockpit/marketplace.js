@@ -322,8 +322,13 @@ export function marketplaceRead(value) {
   rows = value;
   if (value.run) runs = value.run;
   // "hey jarvis" belongs to the Voice addon: its composer choice shows only while that addon is on.
-  const wake = $("compose-wake");
-  if (wake && value.addons) wake.hidden = !value.addons.some((a) => a.id === "voice" && a.enabled);
+  if (value.addons) {
+    const off = !value.addons.some((a) => a.id === "voice" && a.enabled);
+    const field = $("compose-wake-phrase");
+    if (off && field) field.hidden = true;
+    // While the phrase is being typed, the field stands where the select and pen were.
+    for (const id of ["compose-wake", "compose-wake-edit"]) if ($(id)) $(id).hidden = off || !!(field && !field.hidden);
+  }
   // The setup card lists the same addons: a switch or dismiss from either place re-grades it
   // (and a refusal is said there), the way the companions answer re-reads the check.
   if (value.changed || value.dismissed || value.error) {

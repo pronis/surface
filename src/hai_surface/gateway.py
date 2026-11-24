@@ -92,6 +92,12 @@ CLIENT_QUEUE = 256
 # The "hey jarvis" control's choices: 0 is off, the rest are seconds of quiet that end a
 # woken recording. hai-voice/web/wake.js offers the same seconds (QUIET_CHOICES).
 WAKE_QUIET_CHOICES = (0, 2, 3, 4, 6, 8)
+# The wake phrase when the owner never set one: hai-voice's `sherpa_kws.DEFAULT_PHRASE`.
+WAKE_PHRASE_DEFAULT = "hey jarvis"
+# The spotter is an English model spelling words in A-Z pieces, so a phrase is plain
+# English words; any such phrase works without training (hai-voice `engines/sherpa_kws.py`).
+WAKE_PHRASE = re.compile(r"[a-z']+( [a-z']+){0,4}")
+WAKE_PHRASE_MAX = 40
 ChatRunner = Callable[..., AsyncIterator[dict]]
 ApprovalResolver = Callable[..., Awaitable[dict]]
 
@@ -267,6 +273,9 @@ class Gateway:
         # Seconds of quiet that end a recording "hey jarvis" started, as text ("4"); ""
         # (the default, so on every box until someone picks) leaves the wake word off.
         self._wake = self._saved_pick(key="wake")
+        # The words that start it, lower case; "" is WAKE_PHRASE_DEFAULT. hai-wake.service
+        # reads this key too and rebuilds its spotter when it changes.
+        self._wake_phrase = self._saved_pick(key="wake_phrase")
         # Minutes of quiet after which the live talk gives way to a new one, as text;
         # "" until the owner picks (chat_area.FRESH_DEFAULT_MIN), "0" off.
         self._fresh = self._saved_pick(key="fresh")
@@ -670,14 +679,31 @@ class Gateway:
 
     async def set_wake(self, client: _Client, message: dict) -> dict:
         """The compose box's "hey jarvis" control: off, or the seconds of quiet that end a
-        woken recording, answered with the menu. The page does the listening (D.135)."""
+        woken recording (`quiet_s`), and/or the phrase itself (`phrase`, "" for the default),
+        answered with the menu. hai-wake.service does the listening."""
         if client.principal != COCKPIT:
             raise PermissionError(f"principal {client.principal!r} may not switch the wake word")
-        quiet = message.get("quiet_s")
-        if quiet not in WAKE_QUIET_CHOICES:
+        if "quiet_s" not in message and "phrase" not in message:
+            raise ValueError("wake.set takes quiet_s, phrase or both")
+        quiet = message.get("quiet_s", 0)
+        if "quiet_s" in message and (isinstance(quiet, bool) or quiet not in WAKE_QUIET_CHOICES):
             raise ValueError(f"wake.set takes quiet_s: one of {WAKE_QUIET_CHOICES}")
-        self._wake = str(quiet) if quiet else ""
-        choices.write_pick("header", self._wake, key="wake")
+        phrase = message.get("phrase", "")
+        if not isinstance(phrase, str):
+            raise ValueError("wake.set takes phrase: text")
+        phrase = " ".join(phrase.lower().split())
+        if phrase == WAKE_PHRASE_DEFAULT:
+            phrase = ""
+        if phrase and (len(phrase) > WAKE_PHRASE_MAX or not WAKE_PHRASE.fullmatch(phrase)):
+            raise ValueError(
+                f"the wake phrase is one to five English words, letters only, at most {WAKE_PHRASE_MAX} characters"
+            )
+        if "quiet_s" in message:
+            self._wake = str(quiet) if quiet else ""
+            choices.write_pick("header", self._wake, key="wake")
+        if "phrase" in message:
+            self._wake_phrase = phrase
+            choices.write_pick("header", phrase, key="wake_phrase")
         return await models_area.model_menu(self)
 
     async def set_stt(self, client: _Client, message: dict) -> dict:

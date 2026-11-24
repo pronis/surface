@@ -156,6 +156,8 @@ async def model_menu(gw) -> dict:
     `llama-server` has loaded (choosing another restarts it), a cloud route is one of
     hai-context's pinned purposes (choosing one escalates the next turn instead).
     """
+    from hai_surface.gateway import WAKE_PHRASE_DEFAULT  # the gateway imports this module
+
     active = await sources.engine_model(gw.config)
     try:
         cloud = await sources.cloud_options(gw.config)
@@ -205,7 +207,8 @@ async def model_menu(gw) -> dict:
             # The speak switch: `box` false is a box set never to speak (HAI_SURFACE_SPEAK=0).
             "voice": {"on": gw._voice != "off", "box": gw.config.speak, "stt": gw._stt == "box",
                       # seconds of quiet that end a "hey jarvis" recording; 0 is off
-                      "wake": int(gw._wake) if gw._wake.isdigit() else 0},
+                      "wake": int(gw._wake) if gw._wake.isdigit() else 0,
+                      "wake_phrase": gw._wake_phrase or WAKE_PHRASE_DEFAULT},
             # Talk's tools menu: what the engine's agent offers (None: the engine would not
             # say) and the names switched off, which may include a tool no longer offered.
             "tools": {"all": await sources.engine_tools(gw.config), "off": gw.tools_off()},

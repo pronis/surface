@@ -1719,7 +1719,7 @@ class Handler(BaseHTTPRequestHandler):
                 continue
             if message.get("type") in ("models", "model.select", "brief.model", "coding.run",
                                        "subscription.limit", "chat.mode", "thinking.set",
-                                       "voice.set", "voice.stt", "tools.set"):
+                                       "voice.set", "voice.stt", "tools.set", "wake.set"):
                 if message["type"] != "models":
                     model_frames.append(message)
                 if message["type"] == "model.select" and message["model"].startswith("local:"):
@@ -1743,6 +1743,8 @@ class Handler(BaseHTTPRequestHandler):
                     MODELS_VIEW["voice"]["on"] = message["on"]
                 if message["type"] == "tools.set":
                     MODELS_VIEW["tools"]["off"] = message["off"]
+                if message["type"] == "wake.set" and "phrase" in message:
+                    MODELS_VIEW["voice"]["wake_phrase"] = message["phrase"].strip().lower()
                 if message["type"] == "voice.stt":
                     MODELS_VIEW["voice"]["stt"] = message["on"]
                     stt_row = next(o for o in _HEADER_OPTS if o["id"] == "stt")
@@ -5556,6 +5558,24 @@ def main() -> int:
             return fail("the hey jarvis choice does not appear when the Voice addon is on")
         shot.with_name("cockpit-wake-on.png").write_bytes(
             base64.b64decode(cdp.call("Page.captureScreenshot", format="png")["data"]))
+        # The pen swaps the choice for a field; Enter sends the phrase and the choice reads it back.
+        model_frames.clear()
+        cdp.evaluate("document.querySelector('#compose-wake-edit').click()")
+        editing = "(() => { const f = document.querySelector('#compose-wake-phrase');" \
+                  " return [!!f.offsetParent, document.activeElement === f," \
+                  " document.querySelector('#compose-wake').hidden]; })()"
+        if until(lambda: cdp.evaluate(editing), lambda v: v == [True, True, True], 5) != [True, True, True]:
+            return fail(f"the wake pen does not open the phrase field: {cdp.evaluate(editing)}")
+        shot.with_name("cockpit-wake-phrase.png").write_bytes(
+            base64.b64decode(cdp.call("Page.captureScreenshot", format="png")["data"]))
+        cdp.evaluate("(() => { const f = document.querySelector('#compose-wake-phrase'); f.value = 'OK Computer';"
+                     " f.dispatchEvent(new KeyboardEvent('keydown', {key: 'Enter', bubbles: true})); })()")
+        label = "document.querySelector('#compose-wake option[value=\"4\"]').textContent"
+        if until(lambda: cdp.evaluate(label), lambda v: v == "ok computer: 4 s", 5) != "ok computer: 4 s" \
+                or {"type": "wake.set", "phrase": "OK Computer"} not in model_frames \
+                or not cdp.evaluate(wake_shown):
+            return fail(f"saving the wake phrase: {cdp.evaluate(label)!r}, {model_frames}")
+        print("ok wake      the pen edits the phrase, the choice reads it back", flush=True)
         send_frame(PAGE_SOCKET[0], json.dumps({"type": "CUSTOM", "name": "addons.read",
                    "value": {"addons": ADDON_ROWS + [{**voice_row, "enabled": False}]}}).encode(), mask=False)
         if until(lambda: cdp.evaluate(wake_shown), lambda v: v is False, 5) is not False:

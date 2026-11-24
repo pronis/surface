@@ -8,7 +8,12 @@ from pathlib import Path
 
 import pytest
 
-from hai_surface import addon_seam, dreamfile, gateway, mail_picks  # noqa: F401  (gateway registers core's handlers)
+from hai_surface import (  # noqa: F401  (gateway registers core's handlers)
+    addon_seam,
+    dreamfile,
+    gateway,
+    mail_picks,
+)
 from hai_surface.handlers import HANDLERS
 from tests.support.addon_kit import enable, make_box
 

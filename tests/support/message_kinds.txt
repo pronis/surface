@@ -40,6 +40,7 @@ library.save
 mail.connect
 mail.rank
 mail.seen
+marketplace.intro
 memory.archive
 memory.open
 memory.review

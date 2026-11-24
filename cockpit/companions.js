@@ -1,4 +1,4 @@
-/* The companion-app picker: one copy for the setup card and the Marketplace's Apps tab.
+/* The companion-app picker: one copy for the setup card and the Marketplace's Companions tab.
 
    `step` is the `companions` step of the setup check (its `options` and the ids already
    `chosen`); the ticks live in `model.setupCompanions`, so the card and the tab show the
@@ -8,13 +8,33 @@
 import { model, node } from "./model.js";
 import { sendQuiet } from "./wire.js";
 
-export function companionPicker(step, onSaved) {
+/** The shared ticks, seeded once from what the step says is chosen. */
+export function seedPicks(step) {
   const picked = model.setupCompanions;
   if (!model.setupCompanionsSeeded) {
     picked.clear();
     for (const id of step.chosen || []) picked.add(id);
     model.setupCompanionsSeeded = true;
   }
+  return picked;
+}
+
+/** The "Save and install" button: sends the ticks, then `onSaved` for the caller's own status line. */
+export function saveButton(picked, onSaved) {
+  const save = node("button", "setup-save", "Save and install");
+  save.type = "button";
+  save.onclick = () => {
+    if (sendQuiet({ type: "setup.companions", ids: [...picked] })) {
+      save.disabled = true;
+      model.setupPickCompanions = false;
+      onSaved();
+    }
+  };
+  return save;
+}
+
+export function companionPicker(step, onSaved) {
+  const picked = seedPicks(step);
   const box = node("div", "setup-options setup-companions");
   box.append(node("p", "setup-note", "Companion apps — tick what to install:"));
   for (const option of step.options.filter((o) => !o.installed)) {
@@ -31,14 +51,5 @@ export function companionPicker(step, onSaved) {
     row.append(tick, node("b", null, option.label), node("i", null, `${bits.join(" · ")} — ${option.why}`));
     box.append(row);
   }
-  const save = node("button", "setup-save", "Save and install");
-  save.type = "button";
-  save.onclick = () => {
-    if (sendQuiet({ type: "setup.companions", ids: [...picked] })) {
-      save.disabled = true;
-      model.setupPickCompanions = false;
-      onSaved();
-    }
-  };
-  return [box, save];
+  return [box, saveButton(picked, onSaved)];
 }

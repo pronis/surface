@@ -399,9 +399,10 @@ export function renderEditor(host, { text, max, drift, note, emptyOk }, onSave) 
    origin, so nothing in the document can reach this page, its socket or its
    storage. `srcdoc` rather than a URL because the text arrived over the socket;
    the cockpit's static root does not serve the repo. */
+/* `full: false` frames the page inside a box that is already sized (the Marketplace's Blueprint tab). */
 let onDoc = null; // the listener of the docs page on screen: at most one, the last opened
 
-export function renderDocPage(host, text, id) {
+export function renderDocPage(host, text, id, full = true) {
   const frame = node("iframe", "reader-frame");
   frame.setAttribute("sandbox", "allow-scripts");
   frame.setAttribute("referrerpolicy", "no-referrer");
@@ -410,7 +411,7 @@ export function renderDocPage(host, text, id) {
   frame.srcdoc = text;
   host.replaceChildren(frame);
   // A page was laid out for a screen, not for an overlay's box.
-  host.closest("dialog")?.classList.add("full");
+  if (full) host.closest("dialog")?.classList.add("full");
   // The page's two ways back in: a link carrying a library id asks for that
   // entry, and an ask hands Markdown for an agent to read (the gateway saves it
   // under this page's own id, never one the page names). Only this frame's own

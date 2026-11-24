@@ -276,6 +276,10 @@ PACKUP: dict = {"at": "19:00", "hooked": True}
 TERMINAL_LAUNCH_MSGS: list[dict] = []
 #: Every `library.ask` the fake gateway received, and the prefill its answer names (library.ask's shape).
 ASK_FRAMES: list[dict] = []
+#: Every `marketplace.intro` the page sent, and the answers the fake gateway hands out in turn (the
+#: real one answers open:true once per box, marketplace.claim_intro; later and by default, false).
+INTRO_FRAMES: list[dict] = []
+INTRO_OPEN: list[bool] = []
 ASK_PROMPT = "Read /tmp/asks/blueprint-20261118-090000.md and answer the question at its top."
 #: The terminal row's save button beside stop, and the past session's saved star.
 SAVE_STATE = (
@@ -331,13 +335,13 @@ addons_change_frames: list[dict] = []
 ADDON_ROWS = [
     {"id": "alpha", "name": "Alpha notes", "description": "Keeps short notes next to your day.",
      "default": False, "enabled": False, "new": True, "installed": True, "slots": ["knowledge"],
-     "tier": "supported", "error": None},
+     "tier": "supported", "error": None, "image": "/addons/alpha/shot.png"},
     {"id": "beta", "name": "Beta radar", "description": "Watches a feed for you.",
      "default": True, "enabled": True, "new": True, "installed": True, "slots": ["background"],
-     "tier": "community", "error": None},
+     "tier": "community", "error": None, "image": None},
     {"id": "gamma", "name": "Gamma desk", "description": None,
      "default": False, "enabled": False, "new": False, "installed": True, "slots": ["surface"],
-     "tier": "supported", "error": None},
+     "tier": "supported", "error": None, "image": None},
 ]
 
 #: Mirrors setup_state._new_addons: only the rows this box never addressed. Added to the card
@@ -565,10 +569,6 @@ LIBRARY_INDEX = {"tabs": [
         {"title": "Keep it running", "entries": [
             {"id": "backup", "title": "Back up and restore", "blurb": "What to save",
              "editable": True},
-        ]},
-        {"title": "Build on it", "entries": [
-            {"id": "blueprint", "title": "HAI OS — Blueprint", "blurb": "The whole system",
-             "editable": True, "kind": "html"},
         ]},
     ]},
     {"id": "documentation", "title": "Documentation", "groups": [
@@ -1310,6 +1310,19 @@ TALK_THREAD = """[...document.querySelectorAll('#transcript > :not(.msg-actions)
 # -- the stdlib WebSocket wire ----------------------------------------------
 
 
+def card_png() -> bytes:
+    """A 64x36 solid PNG: a card's picture that really decodes, so naturalWidth tells loaded from broken."""
+    import struct
+    import zlib
+
+    def chunk(kind: bytes, body: bytes) -> bytes:
+        return struct.pack(">I", len(body)) + kind + body + struct.pack(">I", zlib.crc32(kind + body))
+
+    rows = b"".join(b"\x00" + b"\x20\x90\xb0" * 64 for _ in range(36))
+    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", 64, 36, 8, 2, 0, 0, 0))
+            + chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b""))
+
+
 def send_frame(sock: socket.socket, payload: bytes, *, mask: bool, opcode: int = 0x1) -> None:
     header = bytearray([0x80 | opcode])
     flag = 0x80 if mask else 0
@@ -1470,6 +1483,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.addon(json.dumps([*([PROSPECTS_PANEL] if HAVE_PROSPECTS else []),
                                           *([MESSAGES_PANEL] if HAVE_MESSAGES and MESSAGES_SERVED[0]
                                             else [])]).encode(), "application/json")
+        if path in ("/addons/alpha/shot.png", "/companion-images/obsidian.png"):
+            return self.addon(card_png(), "image/png")
         if path.startswith("/addons/messages/") and HAVE_MESSAGES and MESSAGES_SERVED[0] \
                 and path.rsplit("/", 1)[1] in MESSAGES_FILES:
             file = path.rsplit("/", 1)[1]
@@ -1806,6 +1821,12 @@ class Handler(BaseHTTPRequestHandler):
                 continue
             if message.get("type") == "addons":
                 reply = {"type": "CUSTOM", "name": "addons.read", "value": {"addons": ADDON_ROWS}}
+                send_frame(self.connection, json.dumps(reply).encode(), mask=False)
+                continue
+            if message.get("type") == "marketplace.intro":
+                INTRO_FRAMES.append(message)
+                reply = {"type": "CUSTOM", "name": "marketplace.intro",
+                         "value": {"open": INTRO_OPEN.pop(0) if INTRO_OPEN else False}}
                 send_frame(self.connection, json.dumps(reply).encode(), mask=False)
                 continue
             if message.get("type") == "addons.change":
@@ -4197,7 +4218,7 @@ def main() -> int:
             return fail(f"the open reader never claimed Escape from the window: {claim!r}")
         if not index or index.get("tabs") != ["How-to", "Documentation", "Instructions"]:
             return fail(f"a click on the face did not open the library: {index}")
-        how_to_rows = ["Back up and restore", "HAI OS — Blueprint"]
+        how_to_rows = ["Back up and restore"]
         if index.get("active") != ["How-to"] or index.get("rows") != how_to_rows:
             return fail(f"the library did not open on the how-to guides alone: {index}")
         if index.get("span", 0) < 0.95:
@@ -4225,9 +4246,9 @@ def main() -> int:
 
         # A document written as a page keeps its own layout: it goes in a frame
         # that may run its scripts and may not reach this page.
-        missed = cdp.evaluate(library_click_expr("#reader .reader-row", "Blueprint"))
-        if missed:
-            return fail(missed)
+        # (The blueprint is not listed: the Marketplace's Blueprint tab holds it, library.py `hidden`.)
+        cdp.evaluate("document.dispatchEvent(new CustomEvent('hai:library',"
+                     " {detail: {id: 'blueprint', title: 'HAI OS — Blueprint'}}))")
         framed = until(
             lambda: cdp.evaluate(
                 "(() => { const f = document.querySelector('#reader-body iframe');"
@@ -6653,6 +6674,7 @@ def main() -> int:
             lambda v: v and v[0] and v[1].startswith('"Gate Mono"'), 5)
         if not gate_font or not gate_font[0] or not gate_font[1].startswith('"Gate Mono"'):
             return fail(f"the gate's font did not load, so the header fit is the box's: {gate_font}")
+        # (840 normal moved from 2 to 3 when the Marketplace "+" joined the header.)
         # The fit step each width reaches, measured on the gate's seven pages (six without the prospecting addon). Edit mode has
         # more buttons beside the face and in the strip, so it gives way a step sooner at some
         # widths; 1100 is where both pick step 1, 760 to 880 are where
@@ -6661,7 +6683,7 @@ def main() -> int:
         # wrap and the pages fold in normal mode, but never in edit mode. Step 4 is retired:
         # the window's controls sit behind their own menu at every width.
         FIT = {(False, 1440): "", (False, 1100): "1", (False, 1000): "1", (False, 880): "2",
-               (False, 840): "2", (False, 800): "3", (False, 760): "3", (False, 680): "6",
+               (False, 840): "3", (False, 800): "3", (False, 760): "3", (False, 680): "6",
                (False, 600): "6", (False, 540): "6", (False, 450): "7", (False, 400): "7",
                (True, 1440): "1", (True, 1100): "1", (True, 1000): "2", (True, 880): "3",
                (True, 840): "3", (True, 800): "6", (True, 760): "6", (True, 680): "6",
@@ -7526,22 +7548,166 @@ def main() -> int:
         if asked != [{"type": "addons.change", "action": "dismiss", "ids": ["alpha", "beta"]}]:
             return fail(f"Keep as is did not dismiss every listed addon: {asked}")
         print("ok setup     new addons listed with their switches, a switch and Keep as is sent", flush=True)
-        # The Marketplace's Addons tab marks the unaddressed rows and only those.
+        # The Marketplace: three tabs, cards with a picture or the initial letter, a new mark on the
+        # unaddressed addons only.
+        home_page = cdp.evaluate("document.querySelector('#modes button.active')?.dataset.mode")
         cdp.evaluate("window.haiPanels.open('marketplace')")
         marks = until(lambda: cdp.evaluate(
-            "[...document.querySelectorAll('#market-addons .market-row')].map(r => "
-            "[r.dataset.addon, !!r.querySelector('.market-new')])"),
+            "[...document.querySelectorAll('#market-addons .market-card')].map(r => "
+            "[r.dataset.card, !!r.querySelector('.market-new')])"),
             lambda v: isinstance(v, list) and len(v) == 3, 5)
         if marks != [["alpha", True], ["beta", True], ["gamma", False]]:
             return fail(f"the Marketplace did not mark the new addons: {marks}")
-        shot.with_name("cockpit-market-new.png").write_bytes(
+        tabs = cdp.evaluate("[...document.querySelectorAll('#market-tabs .reader-tab')].map(b => b.textContent)")
+        if tabs != ["Addons", "Companions", "Blueprint"]:
+            return fail(f"the Marketplace tabs are not Addons, Companions, Blueprint: {tabs}")
+        pictures = until(lambda: cdp.evaluate(
+            "(() => { const c = (id) => document.querySelector(`#market-addons [data-card=${id}]`);"
+            " const i = c('alpha').querySelector('img');"
+            " return {alpha: i ? i.naturalWidth : -1, gamma: c('gamma').querySelector('.market-shot.none .market-letter')?.textContent,"
+            " none: !c('gamma').querySelector('img')}; })()"),
+            lambda v: v.get("alpha", 0) > 0, 5)
+        if pictures != {"alpha": 64, "gamma": "G", "none": True}:
+            return fail(f"a card's picture or its initial-letter placeholder is wrong: {pictures}")
+        market_shot = shot.with_name("cockpit-market-addons.png")
+        market_shot.write_bytes(base64.b64decode(cdp.call("Page.captureScreenshot", format="png")["data"]))
+        cdp.call("Emulation.setDeviceMetricsOverride", width=390, height=844, deviceScaleFactor=1, mobile=False)
+        until(lambda: cdp.evaluate(
+            "(() => { const g = document.querySelector('#market-addons .market-grid');"
+            " return g ? getComputedStyle(g).gridTemplateColumns.split(' ').length : 0; })()"),
+            lambda v: v == 1, 5)
+        wide = cdp.evaluate("document.documentElement.scrollWidth > innerWidth")
+        shot.with_name("cockpit-market-phone.png").write_bytes(
             base64.b64decode(cdp.call("Page.captureScreenshot", format="png")["data"]))
+        cdp.call("Emulation.clearDeviceMetricsOverride")
+        if wide:
+            return fail("the Marketplace scrolls the page sideways at phone width")
+        # Companions: one card per app of the setup check, its picture from the box's own route.
+        companions = {**SETUP_VIEW, "steps": [*SETUP_VIEW["steps"], {
+            "id": "companions", "label": "companion apps", "ok": False, "missing": ["obsidian"],
+            "detail": "1 not installed", "blocking": False, "fix": None, "chosen": [],
+            "options": [{"id": "obsidian", "label": "Obsidian", "version": "1.9.10",
+                         "why": "The vault editor", "chosen": False, "installed": False,
+                         "needs_sudo": False, "image": "/companion-images/obsidian.png"}]}]}
+        send_frame(PAGE_SOCKET[0], json.dumps({"type": "CUSTOM", "name": "setup.read",
+                   "value": companions}).encode(), mask=False)
+        cdp.evaluate("document.querySelector('#market-tabs [data-tab=companions]').click()")
+        companion = until(lambda: cdp.evaluate(
+            "(() => { const c = document.querySelector('#market-companions [data-card=obsidian]');"
+            " return c ? {w: c.querySelector('img')?.naturalWidth, tick: !!c.querySelector('input[data-companion=obsidian]')} : null; })()"),
+            lambda v: bool(v) and v.get("w", 0) > 0, 5)
+        if companion != {"w": 64, "tick": True}:
+            return fail(f"the Companions tab did not draw the app's card: {companion}")
+        shot.with_name("cockpit-market-companions.png").write_bytes(
+            base64.b64decode(cdp.call("Page.captureScreenshot", format="png")["data"]))
+        # Blueprint: the page framed the way the reader frames it, its Ask an AI reaching the Terminal panel.
+        cdp.evaluate("document.querySelector('#market-tabs [data-tab=blueprint]').click()")
+        framed = until(lambda: cdp.evaluate(
+            "(() => { const f = document.querySelector('#market-blueprint iframe');"
+            " return f ? {sandbox: f.getAttribute('sandbox'), drawn: f.srcdoc.includes('The whole box')} : null; })()"),
+            lambda v: bool(v), 5)
+        if framed != {"sandbox": "allow-scripts", "drawn": True}:
+            return fail(f"the Blueprint tab did not frame the page sandboxed: {framed}")
+        if cdp.evaluate("document.getElementById('reader').open"):
+            return fail("the Blueprint tab's file answer opened the reader as well")
+        # Looks: every tab at desktop and phone width in both themes, plus the header with its + button.
+        for theme in ("light-blue", "dark"):
+            cdp.evaluate(f"document.documentElement.dataset.theme = {json.dumps(theme)}")
+            for tab in ("addons", "companions", "blueprint"):
+                cdp.evaluate(f"document.querySelector('#market-tabs [data-tab={tab}]').click()")
+                shown = cdp.evaluate("[...document.querySelectorAll('.market-pane')].filter(p => p.offsetParent).map(p => p.id)")
+                if shown != [f"market-{tab}"]:
+                    return fail(f"the {tab} tab shows these panes: {shown}")
+                for width in (1400, 390):
+                    cdp.call("Emulation.setDeviceMetricsOverride", width=width, height=900, deviceScaleFactor=1, mobile=False)
+                    time.sleep(0.6)
+                    if cdp.evaluate("document.documentElement.scrollWidth > innerWidth"):
+                        return fail(f"the {tab} tab scrolls sideways at {width} px in {theme}")
+                    shot.with_name(f"cockpit-market-{tab}-{theme}-{width}.png").write_bytes(
+                        base64.b64decode(cdp.call("Page.captureScreenshot", format="png")["data"]))
+                    cdp.call("Emulation.clearDeviceMetricsOverride")
+        cdp.evaluate("document.querySelector('#market-tabs [data-tab=blueprint]').click()")
         cdp.evaluate("window.haiPanels.close('marketplace')")
-        print("ok market    the unaddressed addons wear a new mark, the addressed one none", flush=True)
+        time.sleep(0.3)
+        shot.with_name("cockpit-market-header.png").write_bytes(base64.b64decode(cdp.call(
+            "Page.captureScreenshot", format="png",
+            clip={"x": 0, "y": 0, "width": 1400, "height": 70, "scale": 1})["data"]))
+        cdp.evaluate("document.getElementById('head-market').click()")
+        cdp.evaluate("document.querySelector('#market-tabs [data-tab=blueprint]').click()")
+        time.sleep(0.5)
+        del ASK_FRAMES[:], TERMINAL_LAUNCH_MSGS[:]
+        time.sleep(0.5)
+        frame_at = cdp.evaluate("(() => { const r = document.querySelector('#market-blueprint iframe')"
+                                ".getBoundingClientRect(); return {x: r.left, y: r.top}; })()")
+        cdp.click(frame_at["x"] + 60, frame_at["y"] + 110)
+        asked = until(lambda: list(ASK_FRAMES), lambda v: len(v) == 1, 5)
+        if asked != [{"type": "library.ask", "id": "blueprint", "text": "# How much would it take?"}]:
+            return fail(f"the Blueprint tab's ask did not reach the gateway: {asked}")
+        launched = until(lambda: [m for m in TERMINAL_LAUNCH_MSGS if "launch" in m],
+                         lambda v: len(v) == 1, 5)
+        if not launched or launched[0].get("prefill") != ASK_PROMPT:
+            return fail(f"the Blueprint ask did not open the ask agent: {TERMINAL_LAUNCH_MSGS}")
+        if until(lambda: cdp.evaluate("window.haiPanels.isOpen('marketplace')"), lambda v: v is False, 5):
+            return fail("the Marketplace stayed over the terminal the ask opened")
+        del ASK_FRAMES[:], TERMINAL_LAUNCH_MSGS[:]
+        # The ask started a terminal tab on the Terminal page: the checks after this one expect the page they left.
+        cdp.evaluate(f"document.querySelector('#modes button[data-mode={json.dumps(home_page)}]').click()")
+        # ...and it left a tab and the directory row on its own folder: the gateway's row again, no session.
+        with TERMINAL_LOCK:
+            for client in TERMINAL_CLIENTS:
+                send_frame(client, json.dumps(TERMINAL_DIRS).encode(), mask=False)
+        with TERMINAL_LOCK:
+            del TERMINAL_STATE[:]
+        _terminal_broadcast()
+        # "+" opens the menu on the Addons tab, by a real click ("hai" still opens the handbook, checked in the library test).
+        def press(selector: str):
+            at = cdp.evaluate(
+                f"(() => {{ const r = document.querySelector({json.dumps(selector)}).getBoundingClientRect();"
+                " return {x: r.left + r.width / 2, y: r.top + r.height / 2}; })()")
+            hit = cdp.evaluate(
+                f"document.elementFromPoint({at['x']}, {at['y']})?.closest({json.dumps(selector)}) !== null")
+            if not hit:
+                return f"{selector} is covered at its centre"
+            cdp.click(at["x"], at["y"])
+            return ""
+        for selector, tab in (("#head-market", "addons"),):
+            problem = press(selector)
+            if problem:
+                return fail(problem)
+            on = until(lambda: cdp.evaluate(
+                "window.haiPanels.isOpen('marketplace') && document.querySelector('#market-tabs .reader-tab.on').dataset.tab"),
+                lambda v: v == tab, 5)
+            if on != tab:
+                return fail(f"{selector} did not open the Marketplace on {tab}: {on!r}")
+            cdp.evaluate("window.haiPanels.close('marketplace')")
+        # The menu opens itself once: a setup check with nothing blocking sends marketplace.intro, an
+        # open:true answer opens the Addons tab, and a page that already asked never asks again.
+        del INTRO_FRAMES[:]
+        INTRO_OPEN[:] = [True]
+        ready = {**SETUP_VIEW, "steps": [{**st, "ok": True, "blocking": False} for st in SETUP_VIEW["steps"]]}
+        for _ in range(2):
+            send_frame(PAGE_SOCKET[0], json.dumps({"type": "CUSTOM", "name": "setup.read",
+                       "value": ready}).encode(), mask=False)
+            time.sleep(0.4)
+        on = until(lambda: cdp.evaluate(
+            "window.haiPanels.isOpen('marketplace') && document.querySelector('#market-tabs .reader-tab.on').dataset.tab"),
+            lambda v: v == "addons", 5)
+        if on != "addons" or INTRO_FRAMES != [{"type": "marketplace.intro"}]:
+            return fail(f"the first-run Marketplace did not open once: {on!r} {INTRO_FRAMES}")
+        cdp.evaluate("window.haiPanels.close('marketplace')")
+        send_frame(PAGE_SOCKET[0], json.dumps({"type": "CUSTOM", "name": "marketplace.intro",
+                   "value": {"open": False}}).encode(), mask=False)
+        time.sleep(0.5)
+        if cdp.evaluate("window.haiPanels.isOpen('marketplace')"):
+            return fail("an open:false answer opened the Marketplace")
+        send_frame(PAGE_SOCKET[0], json.dumps({"type": "CUSTOM", "name": "setup.read",
+                   "value": SETUP_VIEW}).encode(), mask=False)
+        print("ok market    tabs, cards with picture or letter, the + way in, once-only first run, Blueprint ask", flush=True)
         # Messages (D.76): one button per answer, and a press sends exactly that
         # answer. Off, not own: own starts the installer's terminal tab.
-        picks = cdp.evaluate(
-            "[...document.querySelectorAll('#setup .setup-pick')].map(b => b.dataset.choice)")
+        picks = until(lambda: cdp.evaluate(
+            "[...document.querySelectorAll('#setup .setup-pick')].map(b => b.dataset.choice)"),
+            lambda v: bool(v), 5)
         if picks != ["off", "own", "friend"]:
             return fail(f"the Messages answers are not offered as buttons: {picks}")
         cdp.evaluate("document.querySelector('#setup .setup-pick[data-choice=off]').click()")

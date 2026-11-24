@@ -185,7 +185,7 @@ MANIFEST: tuple[Entry, ...] = (
           "DECISIONS.md", DOCUMENTATION, _DOCS),
     Entry("surface", "The surface", "The window, the cockpit, the gateway and what they reach",
           "docs/surface.md", DOCUMENTATION, _DOCS, panels=("panels", "page"), hub="the-box"),
-    Entry("marketplace", "The Marketplace", "Switch addons on and off and install companion apps",
+    Entry("marketplace", "The Marketplace", "Browse addons, companion apps and the blueprint; switch and install",
           "docs/marketplace.md", DOCUMENTATION, _DOCS, panels=("marketplace",), hub="the-box"),
     Entry("coding-lane", "The coding lane", "Plan, execute on a local model, judge, record",
           "docs/coding-lane.md", DOCUMENTATION, _DOCS, hub="agents-and-coding"),

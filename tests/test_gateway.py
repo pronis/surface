@@ -1501,7 +1501,7 @@ GUARDED = (
     "shutdown.arm", "shutdown.cancel", "shutdown.schedule", "sharing.set", "stack.check", "stack.down",
     "stack.refresh",
     "subscription.limit", "thinking.set", "transcript.delete",
-    "transcript.save", "voice.set", "voice.stt", "wake.set", "work",
+    "tools.set", "transcript.save", "voice.set", "voice.stt", "wake.set", "work",
 )
 
 

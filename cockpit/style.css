@@ -989,6 +989,16 @@ button[disabled] { cursor: default; opacity: .5; }
 .chat-mode[aria-pressed="true"] { border-color: rgba(var(--teal), .6); color: var(--ink); }
 .chat-mode:disabled { opacity: .55; cursor: default; }
 select.chat-mode[hidden] { display: none; }
+/* Talk's tools menu (answering.js): a popover under its button, one checkbox per engine tool. */
+.tools-menu {
+  position: fixed; inset: auto; margin: 0; padding: 8px; max-height: min(60vh, 520px); overflow: auto;
+  width: min(300px, calc(100vw - 16px)); border: 1px solid var(--hair); border-radius: var(--r-s);
+  background: var(--panel); color: var(--ink); box-shadow: 0 0 0 1px var(--edge), 0 8px 24px rgba(0, 0, 0, .45);
+  font: var(--fs-1)/1.5 var(--mono); text-transform: none; letter-spacing: 0; font-weight: normal;
+}
+.tools-menu-all { display: flex; gap: 4px; margin: 0 0 6px; }
+.tools-menu-row { display: flex; align-items: center; gap: 6px; padding: 1px 2px; cursor: pointer; white-space: nowrap; }
+.tools-menu-row:hover { background: var(--layer-2); }
 /* The "hey jarvis" control is a select dressed as its neighbours, with its own small chevron
    (the native arrow differs per engine); teal while it listens. */
 select.chat-mode {

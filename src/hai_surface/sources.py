@@ -33,6 +33,9 @@ TURN_HEADER = "x-hai-turn"
 #: (EvolveJarvis `security/talk_scope.py`).
 TALK_HEADER = "x-hai-talk"
 TALK_SECRET_HEADER = "x-hai-talk-secret"
+#: Tools the owner switched off in Talk's tools menu, comma-separated (EvolveJarvis
+#: `talk_scope.TOOLS_OFF_HEADER`): the engine neither offers nor runs them this turn.
+TOOLS_OFF_HEADER = "x-hai-tools-off"
 STOP_TIMEOUT_S = 5.0
 POLL_INTERVAL = 2.0
 
@@ -570,6 +573,29 @@ async def engine_model(
     return model
 
 
+async def engine_tools(
+    config: Config, *, transport: httpx.BaseTransport | None = None
+) -> list[dict] | None:
+    """The tools the engine's chat agent offers, `{name, about}` each, or None when the
+    engine will not say. Asked each time: an engine restart or an MCP reload changes them.
+    A short timeout, since every model menu waits on it."""
+    headers = {}
+    if config.openjarvis_key:
+        headers["Authorization"] = f"Bearer {config.openjarvis_key}"
+    try:
+        async with httpx.AsyncClient(timeout=3.0, transport=transport) as client:
+            response = await client.get(f"{config.openjarvis}/v1/info", headers=headers)
+            response.raise_for_status()
+            listed = response.json().get("tools")
+    except (httpx.HTTPError, ValueError) as exc:
+        logger.info("engine would not list its tools (%s)", exc)
+        return None
+    if not isinstance(listed, list):
+        return None
+    return [{"name": t["name"], "about": str(t.get("about") or "")} for t in listed
+            if isinstance(t, dict) and isinstance(t.get("name"), str) and t["name"]]
+
+
 def forget_engine_model() -> None:
     """Drop the cached answer — the backend was just restarted onto another GGUF."""
     global _engine_model
@@ -983,7 +1009,10 @@ async def chat_frames(
         headers[TALK_HEADER] = request["talk"]
         if request.get("talk_secret"):
             headers[TALK_SECRET_HEADER] = "1"
-    body = {k: v for k, v in request.items() if k not in ("type", "turn", "talk", "talk_secret")}
+    if request.get("tools_off"):
+        headers[TOOLS_OFF_HEADER] = ",".join(request["tools_off"])
+    body = {k: v for k, v in request.items()
+            if k not in ("type", "turn", "talk", "talk_secret", "tools_off")}
     body["stream"] = True
     # `model` is required by the engine's schema — without it every turn came
     # back 422 and the cockpit's compose box looked like it was sending nothing

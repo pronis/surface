@@ -26,6 +26,7 @@ function renderModels() {
   renderChatMode(value.chat);
   renderThinking(value);
   renderVoice(value.voice);
+  renderTools(value.tools, value.chat);
   renderFresh(value.talk);
 }
 
@@ -88,6 +89,71 @@ function renderVoice(voice) {
   btn.title = voice.box ? "Read replies aloud on this box, typed or spoken turns alike. Click to switch."
     : "This box is set never to speak (HAI_SURFACE_SPEAK=0)";
   if (el.composeWake) el.composeWake.value = String(voice.wake || 0);
+}
+
+/* Talk's tools menu: every tool the engine's agent offers, each a checkbox. The gateway keeps
+   the names switched off and sends them with every engine turn (x-hai-tools-off), so the engine
+   neither offers nor runs them; the list itself comes from the engine (/v1/info). */
+let toolNames = [];
+function renderTools(tools, chat) {
+  const btn = el.composeTools;
+  const list = el.composeToolsList;
+  if (!btn || !list || !tools) return;
+  const off = new Set(tools.off || []);
+  const all = tools.all;
+  if (!all) {
+    btn.textContent = "tools";
+    btn.title = "The engine did not list its tools; it may be starting. "
+      + (off.size ? `${off.size} switched off.` : "All on.");
+    list.replaceChildren(Object.assign(document.createElement("p"), {
+      className: "empty", textContent: "The engine did not answer with its tools." }));
+    return;
+  }
+  const names = all.map((t) => t.name);
+  const on = names.filter((n) => !off.has(n)).length;
+  btn.textContent = on === names.length ? "tools" : `tools ${on}/${names.length}`;
+  btn.setAttribute("aria-pressed", String(on > 0));
+  btn.title = (chat && chat.mode !== "agent" ? "Tools are used in agent mode only. " : "")
+    + `${on} of ${names.length} tools on. Click to choose which the agent may use.`;
+  // Rebuilt only when the engine's list changed, so a box ticked under the pointer stays put.
+  if (names.join() !== toolNames.join()) {
+    toolNames = names;
+    list.replaceChildren(...all.map((t) => {
+      const row = document.createElement("label");
+      row.className = "tools-menu-row";
+      if (t.about) row.title = t.about;
+      const box = document.createElement("input");
+      box.type = "checkbox";
+      box.value = t.name;
+      box.onchange = sendTools;
+      row.append(box, document.createTextNode(t.name));
+      return row;
+    }));
+  }
+  for (const box of list.querySelectorAll("input")) box.checked = !off.has(box.value);
+}
+
+function sendTools() {
+  if (!link.isOpen()) return;
+  const off = [...el.composeToolsList.querySelectorAll("input")].filter((b) => !b.checked).map((b) => b.value);
+  link.send({ type: "tools.set", off });
+}
+
+if (el.composeToolsMenu) {
+  for (const btn of el.composeToolsMenu.querySelectorAll("[data-all]")) {
+    btn.onclick = () => {
+      for (const box of el.composeToolsList.querySelectorAll("input")) box.checked = btn.dataset.all === "on";
+      sendTools();
+    };
+  }
+  // A top-layer popover sits where the UA puts it; this pins it under its button.
+  el.composeToolsMenu.addEventListener("toggle", (e) => {
+    if (e.newState !== "open") return;
+    const at = el.composeTools.getBoundingClientRect();
+    const menu = el.composeToolsMenu;
+    menu.style.top = `${Math.round(at.bottom + 4)}px`;
+    menu.style.left = `${Math.round(Math.max(8, Math.min(at.left, innerWidth - menu.offsetWidth - 8)))}px`;
+  });
 }
 
 /* "new talk after": the gateway keeps the minutes and starts the new talk itself (chat.py

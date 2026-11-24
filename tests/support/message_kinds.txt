@@ -95,6 +95,7 @@ voice.set
 voice.stt
 fresh.set
 wake.set
+tools.set
 chat.regenerate
 clearance
 clearance.set

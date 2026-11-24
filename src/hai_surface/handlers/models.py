@@ -95,6 +95,13 @@ async def on_voice_set(
     await gw.private_async(connection, "models.list", lambda: gw.set_voice(client, message))
 
 
+@handles("tools.set", principal=COCKPIT_ONLY)
+async def on_tools_set(
+    gw, connection: ServerConnection, client: _Client, message: dict
+) -> None:
+    await gw.private_async(connection, "models.list", lambda: gw.set_tools(client, message))
+
+
 @handles("wake.set", principal=COCKPIT_ONLY)
 async def on_wake_set(
     gw, connection: ServerConnection, client: _Client, message: dict
@@ -199,6 +206,9 @@ async def model_menu(gw) -> dict:
             "voice": {"on": gw._voice != "off", "box": gw.config.speak, "stt": gw._stt == "box",
                       # seconds of quiet that end a "hey jarvis" recording; 0 is off
                       "wake": int(gw._wake) if gw._wake.isdigit() else 0},
+            # Talk's tools menu: what the engine's agent offers (None: the engine would not
+            # say) and the names switched off, which may include a tool no longer offered.
+            "tools": {"all": await sources.engine_tools(gw.config), "off": gw.tools_off()},
             # minutes of quiet before the live talk gives way to a new one; 0 is off
             "talk": {"fresh": chat_area.fresh_minutes(gw)},
             # Every picker's list, from one place (choices.py); the page keeps what each

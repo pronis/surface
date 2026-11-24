@@ -364,6 +364,19 @@ try {
     <h2>Talk
       <!-- How the chat runs, beside the panel's name so the box below keeps one line for Talk and Send. -->
       <span class="chat-switches">
+        <!-- First, left of the others: which engine tools the agent may use (answering.js). A tool
+             switched off is neither offered to the model nor run, and its guidance, which is the
+             tool's own description, leaves the prompt with it. A popover, so the heading's clip
+             never cuts the list. -->
+        <button id="compose-tools" type="button" class="chat-mode" aria-pressed="true"
+                popovertarget="compose-tools-menu" title="Which tools the agent may use">tools</button>
+        <div id="compose-tools-menu" class="tools-menu" popover>
+          <p class="tools-menu-all">
+            <button type="button" class="chat-mode" data-all="on">all on</button>
+            <button type="button" class="chat-mode" data-all="off">all off</button>
+          </p>
+          <div id="compose-tools-list" class="tools-menu-list"><p class="empty">Asking the engine…</p></div>
+        </div>
         <!-- Research mode (compose.js): Send hands the question to the Research panel's own form (that panel opens on top from All research);
              while it is on, deep and think (that form's two boxes) stand where agent and think were. -->
         <button id="compose-research" type="button" class="chat-mode" aria-pressed="false"

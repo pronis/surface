@@ -100,6 +100,12 @@ def main() -> int:
         Path(f"{out}-talk.png").write_bytes(shot(clip={"x": r["x"], "y": r["y"], "width": r["w"],
                                                        "height": r["h"], "scale": 1}))
         print(json.dumps(r))
+        # The tools menu is a top-layer popover, so it is shot over the whole page.
+        cdp.evaluate("document.getElementById('compose-tools').click()")
+        st.until(lambda: cdp.evaluate("document.getElementById('compose-tools-menu').matches(':popover-open')"),
+                 bool, 3)
+        Path(f"{out}-tools.png").write_bytes(shot())
+        cdp.evaluate("document.getElementById('compose-tools-menu').hidePopover()")
         print("bold", cdp.evaluate("[...document.querySelectorAll('#transcript .msg-assistant')].at(-1)"
                                    "?.querySelector('strong')?.textContent"))
         print("dates", cdp.evaluate("""import('./reader.js').then(({shortWhen}) => {

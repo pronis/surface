@@ -703,6 +703,8 @@ MODELS_VIEW = {
     "on_demand": False,
     "chat": {"mode": "agent", "modes": ["agent", "completion"]},
     "voice": {"on": True, "box": True, "stt": False},
+    "tools": {"all": [{"name": "docs", "about": "Search this system's own documentation."},
+                      {"name": "mail", "about": "The owner's mail."}], "off": []},
     "thinking": {"chat": False, "research": False},
     "choices": {
         "header": {"selected": "local:/m/Qwen3-0.6B-Q8_0.gguf", "options": _HEADER_OPTS},
@@ -1683,7 +1685,7 @@ class Handler(BaseHTTPRequestHandler):
                 continue
             if message.get("type") in ("models", "model.select", "brief.model", "coding.run",
                                        "subscription.limit", "chat.mode", "thinking.set",
-                                       "voice.set", "voice.stt"):
+                                       "voice.set", "voice.stt", "tools.set"):
                 if message["type"] != "models":
                     model_frames.append(message)
                 if message["type"] == "model.select" and message["model"].startswith("local:"):
@@ -1705,6 +1707,8 @@ class Handler(BaseHTTPRequestHandler):
                     MODELS_VIEW["thinking"][message["lane"]] = message["on"]
                 if message["type"] == "voice.set":
                     MODELS_VIEW["voice"]["on"] = message["on"]
+                if message["type"] == "tools.set":
+                    MODELS_VIEW["tools"]["off"] = message["off"]
                 if message["type"] == "voice.stt":
                     MODELS_VIEW["voice"]["stt"] = message["on"]
                     stt_row = next(o for o in _HEADER_OPTS if o["id"] == "stt")
@@ -4854,7 +4858,7 @@ def main() -> int:
         # mouseout never came (2026-11-16: only a clicked panel could be resized).
         talk = cdp.evaluate("""(() => {
           const t = document.querySelector('[data-surface=talk]');
-          const b = [...t.querySelectorAll('*')].find(e => /auto|scroll/.test(getComputedStyle(e).overflowY));
+          const b = [...t.querySelectorAll('*')].find(e => e.getClientRects().length && /auto|scroll/.test(getComputedStyle(e).overflowY));
           if (!b) return null;
           const d = document.createElement('div');
           d.id = 'wheel-filler'; d.style.cssText = 'height:5000px;min-height:5000px;flex:none';
@@ -5395,6 +5399,31 @@ def main() -> int:
                           and model_frames[-1:] == [{"type": "voice.set", "on": w}], 5)
             if state != str(want).lower() or model_frames[-1] != {"type": "voice.set", "on": want}:
                 return fail(f"pressing speak to {want}: {state}, {model_frames}")
+
+        # Talk's tools menu: the button opens the list, an untick sends tools.set with that
+        # name off and the button counts what is left; all on clears it.
+        tools = ("(() => { const q = (s) => document.querySelector(s);"
+                 " return [q('#compose-tools').textContent,"
+                 " q('#compose-tools-menu').matches(':popover-open'),"
+                 " [...document.querySelectorAll('#compose-tools-list input')].map((b) => b.checked)]; })()")
+        model_frames.clear()
+        cdp.evaluate("document.querySelector('#compose-tools').click()")
+        state = until(lambda: cdp.evaluate(tools), lambda v: v[1] and v[2] == [True, True], 5)
+        if state != ["tools", True, [True, True]]:
+            return fail(f"opening the tools menu: {state}")
+        cdp.evaluate("document.querySelector('#compose-tools-list input[value=mail]').click()")
+        want = {"type": "tools.set", "off": ["mail"]}
+        state = until(lambda: cdp.evaluate(tools), lambda v: v[0] == "tools 1/2"
+                      and model_frames[-1:] == [want], 5)
+        if state != ["tools 1/2", True, [True, False]] or model_frames[-1:] != [want]:
+            return fail(f"switching mail off: {state}, {model_frames}")
+        cdp.evaluate("document.querySelector('#compose-tools-menu [data-all=on]').click()")
+        want = {"type": "tools.set", "off": []}
+        state = until(lambda: cdp.evaluate(tools), lambda v: v[0] == "tools"
+                      and model_frames[-1:] == [want], 5)
+        if state != ["tools", True, [True, True]] or model_frames[-1:] != [want]:
+            return fail(f"all on: {state}, {model_frames}")
+        cdp.evaluate("document.querySelector('#compose-tools-menu').hidePopover()")
 
         # Talk's research switch: on, the chat-only switches give way to deep and think,
         # which press the Research panel's own boxes, and Send hands the text to its form.

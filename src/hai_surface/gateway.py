@@ -7,6 +7,7 @@ import contextlib
 import hmac
 import json
 import logging
+import re
 import time
 import uuid
 from collections import deque
@@ -83,6 +84,9 @@ CREDENTIAL_HEADERS = ("authorization", "x-hai-token", "x-api-key")
 AUTH_TIMEOUT = 5.0
 #: Seconds a socket message, or the engine taking a stop, may take before the log names it.
 SLOW_MESSAGE_S = 0.5
+#: Talk's tools menu: a tool name as the engine registers them, and how many may be off.
+TOOL_NAME = re.compile(r"[A-Za-z0-9_.:-]{1,64}")
+MAX_TOOLS_OFF = 256
 # A client this far behind is resynced from the snapshot rather than replayed.
 CLIENT_QUEUE = 256
 # The "hey jarvis" control's choices: 0 is off, the rest are seconds of quiet that end a
@@ -254,6 +258,9 @@ class Gateway:
         # Whether a reply is spoken aloud: the compose box's speak switch, kept beside the
         # mode. "off" silences replies; anything else leaves it to `config.speak`.
         self._voice = self._saved_pick(key="voice")
+        # Tools the owner switched off in Talk's tools menu, comma-joined; every engine turn
+        # names them (sources.TOOLS_OFF_HEADER). Kept beside the speak switch.
+        self._tools_off = self._saved_pick(key="tools_off")
         # "box" sends the microphone's utterance to the owner's box for its transcript;
         # "" (the default) keeps the local transcribers. Kept beside the speak switch.
         self._stt = self._saved_pick(key="stt")
@@ -633,6 +640,21 @@ class Gateway:
             raise ValueError(f"the picked model cannot chat as {mode[:32]!r}")
         self._mode = mode
         choices.write_pick("header", mode, key="mode")
+        return await models_area.model_menu(self)
+
+    def tools_off(self) -> list[str]:
+        return sorted({n for n in self._tools_off.split(",") if n})
+
+    async def set_tools(self, client: _Client, message: dict) -> dict:
+        """Talk's tools menu: the engine tools switched off, answered with the menu."""
+        if client.principal != COCKPIT:
+            raise PermissionError(f"principal {client.principal!r} may not switch tools")
+        off = message.get("off")
+        if not isinstance(off, list) or len(off) > MAX_TOOLS_OFF or not all(
+                isinstance(n, str) and TOOL_NAME.fullmatch(n) for n in off):
+            raise ValueError("tools.set takes off: a list of tool names")
+        self._tools_off = ",".join(sorted(set(off)))
+        choices.write_pick("header", self._tools_off, key="tools_off")
         return await models_area.model_menu(self)
 
     async def set_voice(self, client: _Client, message: dict) -> dict:
@@ -1106,7 +1128,8 @@ class Gateway:
         if kept_home:
             request = {k: v for k, v in request.items() if k != "model"}
         request = {**request, "talk": self._talk_id,
-                   "talk_secret": bool(self._talk_meta.get("secret"))}
+                   "talk_secret": bool(self._talk_meta.get("secret")),
+                   "tools_off": self.tools_off()}
         messages = request.get("messages") or []
         if messages:
             last = messages[-1]

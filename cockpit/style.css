@@ -1,7 +1,7 @@
 :root {
   color-scheme: dark;
-  /* One background, panels as translucent layers over it, hairlines for edges:
-     depth comes from stacking, never from drop shadows. */
+  /* One background, panels as layers over it, hairlines for edges; a panel's
+     bezel and the one soft shadow under it (.panel) lift it off the ground. */
   /* Steps far enough apart to tell a panel from the ground and a row from its panel
      (2026-11-24: at .035/.07 the owner could not tell what was what). */
   --bg: #090c10; --panel: #161c24; --line: #2b3540; --ink: #e2e8ee; --dim: #94a1ad;
@@ -16,6 +16,8 @@
   --ok: rgb(var(--green)); --warn: rgb(var(--amber)); --bad: rgb(var(--red));
   --accent: rgb(var(--teal)); --think: rgb(var(--violet)); --note: rgb(var(--blue));
   --glow: rgba(var(--teal), .28); --edge: rgba(var(--teal), .14);
+  /* A panel's bezel line, its heading band and the shadow under it (.panel). */
+  --frame: rgba(var(--teal), .24); --head: rgba(var(--teal), .07); --shade: rgba(0, 0, 0, .55);
   /* Glow is spent on live values only - spend, the lit dial, a running job -
      so a lit thing on this page is always a thing that is happening now. */
   --live: 0 0 10px rgba(var(--green), .45), 0 0 2px rgba(var(--green), .6);
@@ -49,6 +51,7 @@ html[data-theme="light-blue"] {
   --layer-3: rgba(22, 50, 74, .08); --hair: rgba(22, 50, 74, .12);
   --chip-bad-ink: #8a2317; --approve-ink: #14532d; --deny-ink: #7f1d1d;
   --st-up: #15803d; --st-impaired: #9a5b00; --st-absent: #b91c1c;
+  --frame: rgba(22, 50, 74, .18); --head: rgba(40, 120, 200, .08); --shade: rgba(22, 50, 74, .14);
 }
 /* Cyberpunk: a night ground of violet-black, magenta for structure (edges, hairlines, layers)
    and the state hues kept to their meaning: cyan idle, violet thinking, yellow working. */
@@ -57,6 +60,7 @@ html[data-theme="cyberpunk"] {
   --layer-1: rgba(26, 15, 43, .92); --layer-2: rgba(255, 46, 196, .07);
   --layer-3: rgba(255, 46, 196, .13); --hair: rgba(255, 46, 196, .34);
   --teal: 0, 240, 255; --amber: 255, 214, 10;
+  --frame: rgba(255, 46, 196, .55); --head: rgba(255, 46, 196, .12); --shade: rgba(0, 0, 0, .6);
 }
 * { box-sizing: border-box; }
 /* Every text box wraps its lines, so it never scrolls sideways: at a fractional zoom (1.2, 1.5)
@@ -697,14 +701,30 @@ body[data-mode="board"] .hero { max-height: none; }
     height: calc(var(--gs-h) * var(--gs-cell-height) - 8px) !important;
   }
 }
-/* A panel is glass: the grid shows through, a lighter layer catches the light
-   along its top edge, and one hairline is the whole of its border. */
+/* A panel is an instrument in its bezel: a solid face, a hairline edge, then a
+   moat of the ground and a second line in the theme's frame colour around it, and
+   a soft shadow under the lot, so ground, panel, heading and row are four steps
+   (2026-11-24: the owner could not tell the panels from the ground). Spread
+   shadows, not an outline: they follow the radius in WebKitGTK and fit the
+   grid's 4-6px margins. */
 .panel {
+  --panel-shadow: inset 0 1px 0 rgba(255, 255, 255, .05), 0 0 0 3px var(--bg), 0 0 0 4px var(--frame),
+    0 8px 18px var(--shade);
   background: linear-gradient(180deg, var(--layer-3), transparent 28%), var(--layer-1);
   border: 1px solid var(--line); border-radius: var(--r);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .05);
+  box-shadow: var(--panel-shadow);
   padding: 10px 12px; display: flex; flex-direction: column; min-height: 0; overflow: auto;
 }
+/* A grid panel's heading is a band across its top, tinted in the theme's accent:
+   the panel's name reads apart from what is under it. The band is the rule, so
+   the engraved line beside the name only keeps the controls pushed right. */
+.panel > h2 {
+  /* No side padding: a grid panel has none (the .doc-btn note), so the band
+     already spans it edge to edge. */
+  padding: 6px 0 5px;
+  background: var(--head); border-bottom: 1px solid var(--line); color: var(--ink);
+}
+.panel > h2::after { background: none; }
 /* Everything under a grid panel's heading (layout.js put()), and the panel's
    only scroller: WebKitGTK's overlay scrollbar is a 21px strip over a
    scroller's right edge that takes every click there, so a panel scrolling
@@ -721,7 +741,7 @@ body[data-mode="board"] .hero { max-height: none; }
 .panel.jump { animation: jump .9s ease-out; }
 @keyframes jump {
   0% { box-shadow: inset 0 0 0 1px var(--accent), 0 0 22px var(--glow); }
-  100% { box-shadow: inset 0 1px 0 rgba(255, 255, 255, .05); }
+  100% { box-shadow: var(--panel-shadow); }
 }
 /* Section labels read like an instrument's engraving: a tick, the name, and a
    rule out to the panel's edge. */
@@ -1876,6 +1896,8 @@ body[data-edit] .edit-del { display: flex; }
 .grid-stack-item[gs-h="1"] { --del-right: 38px; } /* clears the handle and the strip alike */
 /* A text box is its own heading, as tall as its row: the line is its middle. */
 h2.band > .edit-del { top: calc(50% - 8px); }
+/* On a panel, level with the "?" in the heading band, under its 6px top padding. */
+.panel > .edit-del { top: 6px; }
 .edit-del:hover { color: var(--bad); border-color: rgba(var(--red), .5); background: rgba(var(--red), .12); }
 /* A panel's documentation (app.js docButtons): the heading's last item, after
    its rule, and left of the "x" while editing (the heading's padding below).

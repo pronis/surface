@@ -6753,14 +6753,14 @@ def main() -> int:
                (False, 840): "3", (False, 800): "3", (False, 760): "3", (False, 680): "6",
                (False, 600): "6", (False, 540): "6", (False, 450): "7", (False, 400): "7",
                (True, 1440): "1", (True, 1100): "1", (True, 1000): "2", (True, 880): "3",
-               (True, 840): "3", (True, 800): "3", (True, 760): "6", (True, 680): "6",
+               (True, 840): "3", (True, 800): "6", (True, 760): "6", (True, 680): "6",
                (True, 600): "6", (True, 540): "6", (True, 450): "6", (True, 400): "6"}
         if not HAVE_PROSPECTS:
             # Six pages, no Prospects button in the strip: the normal-mode steps arrive at
-            # narrower widths (edit mode, bounded by its pencils, takes the same steps).
+            # narrower widths; edit mode, one page button fewer, still folds only its settings at 800.
             # The Marketplace's + in the header takes back 800, where the settings fold again.
             FIT.update({(False, 880): "2", (False, 840): "2", (False, 800): "3",
-                        (False, 760): "3", (False, 540): "6", (False, 680): "6"})
+                        (False, 760): "3", (False, 540): "6", (False, 680): "6", (True, 800): "3"})
         def hit_state(selector):
             """Centre of `selector` hit-tested: is the element (or a child) what a click hits."""
             return cdp.evaluate(

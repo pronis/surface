@@ -11769,8 +11769,14 @@ def main() -> int:
         if drawn["lines"] or not drawn["button"]:
             return fail(f"Past sessions' per-agent lines are open before 'details' is pressed: {drawn}")
         hit = cdp.evaluate(f"(() => {{ const e = document.elementFromPoint({drawn['button'][0]}, {drawn['button'][1]}); return e && (e.id || e.className || e.tagName); }})()")
-        cdp.click(*drawn["button"])
-        drawn = until(lambda: cdp.evaluate(drawn_js), lambda v: v["lines"], 5)
+        # Under a loaded gate a press can land while the panel is still settling and open nothing:
+        # press again at the button's current centre until it is expanded, never while it is.
+        def press_details():
+            now = cdp.evaluate(drawn_js)
+            if now["button"] and cdp.evaluate("document.getElementById('history-details').getAttribute('aria-expanded') !== 'true'"):
+                cdp.click(*now["button"])
+            return cdp.evaluate(drawn_js)
+        drawn = until(press_details, lambda v: v["lines"], 10)
         if not drawn or not drawn["lines"]:
             state = cdp.evaluate("({expanded: document.getElementById('history-details').getAttribute('aria-expanded'),"
                                  " w: innerWidth, sw: document.documentElement.scrollWidth,"

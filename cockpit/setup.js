@@ -33,10 +33,6 @@ export function renderSetup() {
   model.setupShort = short;
   // A box found on the USB link whose API key was never pasted: the card offers the field.
   const unkeyed = state && !state.error ? (state.boxes || []).filter((b) => !b.keyed) : [];
-  // The companions tab just ended: the picker is offered again even when the
-  // step is answered, or a box once answered "none" can never tick an app.
-  const companionsStep = state && !state.error ? (state.steps || []).find((s) => s.id === "companions") : null;
-  const pickCompanions = model.setupPickCompanions && companionsStep?.options?.some((o) => !o.installed);
   const signature = setupSignature(short, unkeyed);
   // The *Messages* answer just stored (setup.messages). Own is installed by
   // install.sh, which reads the stored answer: start it the way "Run setup"
@@ -47,30 +43,26 @@ export function renderSetup() {
     if (state.chosen === "own") window.startTerminal(state.launcher || "install");
     delete state.chosen;
   }
-  // The companion apps just stored (setup.companions): an app that is missing
-  // or needs a sudo command is installed in a terminal tab. Said once, like the above.
+  // The companion apps just stored (setup.companions): the gateway installs them in the
+  // background, so the card follows that run and shows its state. Said once, like the above.
   if (state?.companions_chosen) {
-    const rows = (state.steps || []).find((s) => s.id === "companions")?.options || [];
-    const open = rows.some((o) => state.companions_chosen.includes(o.id) && (!o.installed || o.needs_sudo));
-    model.setupNote = open ? "companions: installing in a terminal tab"
-      : `companions: ${state.companions_chosen.join(", ") || "none"}`;
-    if (open) window.startTerminal("companions");
+    if (state.companions_chosen.length) {
+      model.setupNote = "companions: starting the install in the background";
+      followCompanions();
+    } else model.setupNote = "companions: none";
     delete state.companions_chosen;
   }
   // An error answer has no steps at all, which must not read as "all fine".
   if (model.setupDone === "pending" && state && !state.error) {
     const ran = model.setupRan || "install.sh";
-    model.setupDone = pickCompanions ? "companions.sh had nothing ticked: tick the apps to install, then Save and install"
-      : model.setupPickCompanions ? "companions.sh had nothing ticked, and every companion app is already installed"
-      : short.length ? `${ran} finished — the steps above are still short`
+    model.setupDone = short.length ? `${ran} finished — the steps above are still short`
       : `${ran} finished — every step checks out`;
-    if (!pickCompanions) model.setupPickCompanions = false;
   } else if (state?.applied && !short.length) {
     model.setupDone = `added ${state.applied.applied.join(", ")} · gateway ${state.applied.gateway} — every step checks out`;
     delete state.applied; // said once: a dismiss must not bring it back
   }
   const done = model.setupDone === "pending" ? null : model.setupDone;
-  if (!short.length && done && !pickCompanions) {
+  if (!short.length && done) {
     // Nothing left to fix: the card says so once, and goes when dismissed.
     el.setup.hidden = false;
     el.setup.className = "setup ok";
@@ -96,8 +88,7 @@ export function renderSetup() {
   // card exists for the box that is short, which is the box that needs it —
   // and stays gone for a short box the owner already dismissed, until the
   // steps that are short actually change (see model.setupDismissed above).
-  el.setup.hidden = (!short.length && !unkeyed.length && !pickCompanions)
-    || (!pickCompanions && signature === model.setupDismissed);
+  el.setup.hidden = (!short.length && !unkeyed.length) || signature === model.setupDismissed;
   if (el.setup.hidden) { renderLight(); return; }
   const blocking = short.filter((s) => s.blocking);
   el.setup.className = "setup " + (blocking.length ? "bad" : "warn");
@@ -106,7 +97,7 @@ export function renderSetup() {
   const dismiss = node("button", "setup-dismiss", "×");
   dismiss.type = "button";
   dismiss.title = "Dismiss until the setup steps that are short change";
-  dismiss.onclick = () => { model.setupDismissed = signature; model.setupPickCompanions = false; renderSetup(); };
+  dismiss.onclick = () => { model.setupDismissed = signature; renderSetup(); };
   head.append(dismiss);
   el.setup.append(head);
   const chips = node("div", "setup-chips");
@@ -219,8 +210,7 @@ export function renderSetup() {
   // Companion apps: asked until answered once, then short only for a ticked
   // app that is not installed. Only absent apps are rows: one already on the
   // box has nothing to install, and offering it reads as a reinstall.
-  const companions = short.find((s) => s.id === "companions" && s.options?.length)
-    || (pickCompanions ? companionsStep : null);
+  const companions = short.find((s) => s.id === "companions" && s.options?.length);
   if (companions) {
     // The ticks are the setup card's own (companions.js); the button opens the Marketplace, where each app installs from its card.
     const [box, save] = companionPicker(companions, () => {
@@ -325,13 +315,51 @@ export function renderSetup() {
 // The installer's tab finishing is the moment to grade the box again — the
 // owner should not have to press "check again" to learn whether it worked.
 document.addEventListener("hai:terminal-done", (e) => {
-  if (e.detail.key !== "install" && e.detail.key !== "companions") return;
-  model.setupRan = e.detail.key === "companions" ? "companions.sh" : "install.sh";
-  // A run with nothing ticked did nothing: offer the picker instead of a bare "done".
-  const step = model.setup?.steps?.find((s) => s.id === "companions");
-  if (e.detail.key === "companions" && !step?.chosen?.length) {
-    model.setupPickCompanions = true;
-    model.setupCompanionsSeeded = false; // re-read the stored ticks into the picker
-  }
+  if (e.detail.key !== "install") return;
+  model.setupRan = "install.sh";
   if (sendQuiet({ type: "setup" })) model.setupDone = "pending";
 });
+
+// -- the companions run ------------------------------------------------------
+/* "Save and install" and the terminal's install offers run companions.sh on the gateway (marketplace.py),
+   never in a terminal tab. Whoever starts one calls followCompanions(): it asks the gateway for the run's
+   state until it ends, writes the card's note line, and tells the page's other parts through the
+   "hai:companions-run" event (the terminal's offer buttons listen for it). */
+let follow = null; // {timer, seen, idle}: the poll of the run being followed
+
+export function followCompanions() {
+  if (follow) { follow.idle = 0; return; }
+  follow = { timer: setInterval(() => sendQuiet({ type: "addons.run", kind: "companions" }), 1500), seen: false, idle: 0 };
+  sendQuiet({ type: "addons.run", kind: "companions" });
+}
+
+/** One sentence for the run as the gateway reports it: what is installing, how far, or why it failed. */
+export function companionsRunLine(run) {
+  const failed = Object.entries(run.failed || {}).map(([id, why]) => `${id}: ${why}`);
+  if (run.state === "failed") return `companions: failed — ${failed.join("; ") || run.error || "see the Marketplace log"}`;
+  if (run.state === "done") return failed.length ? `companions: finished, but ${failed.join("; ")}` : "companions: installed";
+  if (run.waiting) return "companions: waiting for the box's own update to finish";
+  const cur = run.current;
+  if (!cur) return "companions: starting the install in the background";
+  const pct = cur.phase === "download" && cur.total ? ` ${Math.floor((100 * cur.bytes) / cur.total)}%` : "";
+  return `companions: ${cur.update ? "updating" : "installing"} ${cur.id} (${cur.phase}${pct})`
+    + (run.queue?.length ? `, then ${run.queue.join(", ")}` : "");
+}
+
+/** Every `addons.run` reply (app.js): while a run is followed, show it and re-grade the box when it ends. */
+export function setupRunUpdate(value) {
+  const run = value?.run?.companions;
+  if (!follow || !run) return;
+  document.dispatchEvent(new CustomEvent("hai:companions-run", { detail: run }));
+  if (run.state === "running") { follow.seen = true; follow.idle = 0; }
+  const over = run.state === "done" || run.state === "failed" || (run.state === "idle" && !follow.seen && ++follow.idle > 3);
+  if (run.state !== "idle") {
+    model.setupNote = companionsRunLine(run);
+    renderSetup();
+  }
+  if (!over) return;
+  clearInterval(follow.timer);
+  follow = null;
+  model.setupRan = "companions.sh";
+  if (sendQuiet({ type: "setup" })) model.setupDone = "pending";
+}

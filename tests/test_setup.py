@@ -248,8 +248,10 @@ async def test_only_the_cockpit_may_choose_companions(tmp_path, monkeypatch):
     assert allowed["companions_chosen"] == ["obsidian"]
 
 
-async def test_background_companions_install_runs_on_the_gateway_not_in_a_terminal(tmp_path, monkeypatch):
-    """The Marketplace asks `background`: the reply carries no `companions_chosen` (which opens a terminal tab) and the install script runs here."""
+@pytest.mark.parametrize("background", [True, False])
+async def test_companions_install_runs_on_the_gateway_not_in_a_terminal(tmp_path, monkeypatch, background):
+    """Both callers get the install run here: the Marketplace (`background`) drops `companions_chosen`, the setup
+    card keeps it so it can follow the run; neither opens a terminal tab."""
     from websockets.asyncio.client import connect
 
     from hai_surface import marketplace
@@ -268,13 +270,13 @@ async def test_background_companions_install_runs_on_the_gateway_not_in_a_termin
     monkeypatch.setenv("HAI_SETUP_COMPANIONS_SCRIPT", str(script))
     monkeypatch.setenv("HAI_MARKETPLACE_LOG_DIR", str(tmp_path / "logs"))
     monkeypatch.setitem(marketplace._RUNS, "companions", {"state": "idle", "error": None, "again": False, "queue": [], "current": None,
-                                                              "failed": {}})
+                                                              "failed": {}, "waiting": False})
     tokens = {GATEWAY: "g" * 64, SURFACE: "s" * 64, COCKPIT: "c" * 64}
     gateway = Gateway(Config(tokens=tokens, host="127.0.0.1", port=0))
     async with gateway.serve() as server:
         port = next(iter(server.sockets)).getsockname()[1]
         async with connect(f"ws://127.0.0.1:{port}", additional_headers={"x-hai-token": "c" * 64}) as ws:
-            await ws.send(json.dumps({"type": "setup.companions", "ids": ["obsidian"], "background": True}))
+            await ws.send(json.dumps({"type": "setup.companions", "ids": ["obsidian"], "background": background}))
             while True:
                 frame = json.loads(await asyncio.wait_for(ws.recv(), 5))
                 if frame.get("name") == "setup.read":
@@ -283,9 +285,9 @@ async def test_background_companions_install_runs_on_the_gateway_not_in_a_termin
             if marketplace.run_state("companions")["state"] != "running":
                 break
             await asyncio.sleep(0.05)
-    assert "companions_chosen" not in frame["value"]
+    assert ("companions_chosen" in frame["value"]) is (not background)
     assert marketplace.run_state("companions") == {"state": "done", "error": None, "current": None, "queue": [],
-                                                   "failed": {}}
+                                                   "failed": {}, "waiting": False}
     assert (tmp_path / "installed").exists()
 
 

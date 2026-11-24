@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import fcntl
 import os
 import re
 import tempfile
@@ -29,18 +30,52 @@ CHANGE_TIMEOUT_S = 120.0
 #: A run (`_RUNS`): each step's bound, and how much of its log one answer carries.
 RUN_TIMEOUT_S = 300.0
 LOG_TAIL_BYTES = 8000
+#: How often a run waiting on the companions lock tries it again.
+LOCK_POLL_S = 1.0
 #: companions.sh beside the CLI that stores the ticks; `HAI_SETUP_COMPANIONS_SCRIPT` replaces it (a test's stand-in).
 COMPANIONS_SCRIPT = "../machine/install/companions.sh"
 #: The background runs in this process, one per kind: `state` is idle, running, done or failed. A start
 #: while one runs sets `again`, so the run that follows sees the newest choice. The companions run also
 #: keeps `queue` of (id, update) entries (id None = the whole-run of every ticked app) and the `current` one.
 _RUNS: dict[str, dict] = {k: {"state": "idle", "error": None, "again": False} for k in ("addons", "companions")}
-_RUNS["companions"].update(queue=[], current=None, failed={})
+_RUNS["companions"].update(queue=[], current=None, failed={}, waiting=False)
 _tasks: set[asyncio.Task] = set()
 
 
 def _base() -> list[str]:
     return command(env="HAI_ADDONS_CLI", default=ADDONS_COMMAND)
+
+
+def lock_path() -> Path:
+    """companions.sh's lock, the same file git_sync's heal and every hand-run script take
+    (`HAI_COMPANIONS_LOCK`, else `companions.lock` under the state dir)."""
+    state = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state")
+    return Path(os.environ.get("HAI_COMPANIONS_LOCK") or state / "hai/companions.lock")
+
+
+async def _hold_lock():
+    """The companions lock, held for the whole run so the box's own heal never starts inside it.
+
+    Waits when the heal (or a hand-run script) holds it, with `waiting` set for the card; the wait is
+    bounded by whatever holds it, never by RUN_TIMEOUT_S, which covers only a step."""
+    path = lock_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    handle = path.open("a")
+    run = _RUNS["companions"]
+    try:
+        while True:
+            try:
+                fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except BlockingIOError:
+                run["waiting"] = True
+                await asyncio.sleep(LOCK_POLL_S)
+    except BaseException:
+        handle.close()
+        raise
+    finally:
+        run["waiting"] = False
+    return handle
 
 
 def log_path(kind: str = "addons") -> Path:
@@ -53,7 +88,7 @@ def run_state(kind: str, *, log: bool = False) -> dict:
     out = {"state": _RUNS[kind]["state"], "error": _RUNS[kind]["error"]}
     if kind == "companions":
         out.update(current=_current(), queue=[i for i, _ in _RUNS[kind].get("queue", []) if i],
-                   failed=dict(_RUNS[kind]["failed"]))
+                   failed=dict(_RUNS[kind]["failed"]), waiting=_RUNS[kind]["waiting"])
     if log:
         try:
             with log_path(kind).open("rb") as handle:
@@ -142,9 +177,26 @@ async def _drain(kind: str) -> None:
     run = _RUNS[kind]
     # companions: every queued entry runs here, one at a time; one that fails does not stop the rest.
     queued = kind == "companions"
-    env = {**os.environ, "HAI_COMPANIONS_PROGRESS": str(progress_path())} if queued else None
+    env = ({**os.environ, "HAI_COMPANIONS_PROGRESS": str(progress_path()), "HAI_COMPANIONS_LOCK_HELD": "1"}
+           if queued else None)
     first_error = None
     fresh = True
+    lock = None
+    try:
+        if queued:
+            lock = await _hold_lock()
+    except OSError as exc:
+        # no lock to take: the scripts still serialise on their own flock, so run on without ours
+        first_error = f"could not take the companions lock: {exc}"
+        env.pop("HAI_COMPANIONS_LOCK_HELD")
+    try:
+        await _run_loop(kind, run, queued, env, first_error, fresh)
+    finally:
+        if lock:
+            lock.close()
+
+
+async def _run_loop(kind: str, run: dict, queued: bool, env: dict | None, first_error: str | None, fresh: bool) -> None:
     while True:
         run.update(state="running", error=first_error)
         item = run["queue"].pop(0) if queued else (None, False)

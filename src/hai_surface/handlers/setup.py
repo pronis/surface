@@ -56,11 +56,13 @@ async def on_setup_companions(
 
 async def _companions(gw, client, message: dict) -> dict:
     state = await choose_companions(gw, client, message.get("ids"), add=message.get("add") is True)
-    # The Marketplace asks for `background`: the install runs here, its progress shown on the
-    # cards, and no terminal tab takes the page (the setup card still starts one for itself).
-    if message.get("background") is True and "companions_chosen" in state:
-        del state["companions_chosen"]
+    # The install always runs here in the background (marketplace.py), never in a terminal tab.
+    # The Marketplace follows it through its own run line; the setup card is told what was chosen
+    # (`companions_chosen`) and follows the same run on its note line (cockpit/setup.js).
+    if "companions_chosen" in state:
         marketplace.start_run("companions")
+        if message.get("background") is True:
+            del state["companions_chosen"]
     return state
 
 

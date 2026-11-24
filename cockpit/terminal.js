@@ -665,6 +665,34 @@
     return t;
   }
 
+  /** Sends the install of companion `app` to the gateway and keeps `offer` saying how it goes: the
+      gateway's run answers through "hai:companions-run" (setup.js), a failure re-enables the button. */
+  function installOffer(offer, app) {
+    const idle = offer.textContent;
+    const show = (e) => {
+      const run = e.detail;
+      const failed = run.failed?.[app];
+      if (run.current?.id === app) {
+        const pct = run.current.phase === "download" && run.current.total
+          ? ` ${Math.floor((100 * run.current.bytes) / run.current.total)}%` : "";
+        offer.textContent = `installing ${app} (${run.current.phase}${pct})`;
+      } else if (failed) {
+        offer.textContent = `${app} failed: ${failed}`;
+        offer.disabled = false;
+        document.removeEventListener("hai:companions-run", show);
+      } else if (run.state === "done") {
+        offer.textContent = `${app} installed, click its button again`;
+        document.removeEventListener("hai:companions-run", show);
+      } else if (run.waiting) offer.textContent = `${app}: waiting for the box's own update to finish`;
+      else if (run.queue?.includes(app)) offer.textContent = `${app} is queued`;
+    };
+    document.addEventListener("hai:companions-run", show);
+    offer.disabled = true;
+    offer.textContent = `installing ${app}`;
+    window.installCompanion?.(app);
+    offer.title = `${idle}: running in the background, no tab opens`;
+  }
+
   function runnerCard(base) {
     const own = lastLaunchers.find((l) => l.key === base);
     const variants = lastLaunchers.filter((l) => VARIANTS[l.key]?.[0] === base);
@@ -675,15 +703,13 @@
       : `${base} also comes in ${variants.length} variant${variants.length === 1 ? "" : "s"}; turn one on to give it a button.`);
     if (own?.installed === false && own.install) {
       const offer = mkEl("button", `Install ${base}`,
-        `Download ${base} into ~/.local/bin in the companions tab, then click its button again`, null, "term-install");
+        `Download ${base} into ~/.local/bin in the background, then click its button again`, null, "term-install");
       offer.onclick = () => {
-        window.installCompanion?.(own.install);
+        installOffer(offer, own.install);
         // The frame said missing before the install; the next click launches, and a tab
         // that still finds nothing offers the install again.
         for (const l of lastLaunchers) if (l.install === own.install) delete l.installed;
         buttons(lastLaunchers);
-        offer.disabled = true;
-        offer.textContent = "installing in the companions tab";
       };
       head.append(" ", offer);
     }
@@ -968,18 +994,14 @@
         tab.term?.writeln(`\r\n\x1b[31m${msg.error}\x1b[0m`);
         if (tab === activeTab) say(msg.error, true);
         // A launcher whose program a companion app installs (omp): offer it here,
-        // through the setup card's own install flow, which opens the companions tab.
+        // through the gateway's companions run, whose progress the button shows.
         if (msg.install && tab.host && !tab.host.querySelector(".term-install")) {
           const offer = document.createElement("button");
           offer.type = "button";
           offer.className = "term-install";
           offer.textContent = `Install ${msg.install}`;
-          offer.title = `Download ${msg.install} into ~/.local/bin and open it again from its launcher`;
-          offer.onclick = () => {
-            window.installCompanion?.(msg.install);
-            offer.disabled = true;
-            offer.textContent = "installing in the companions tab";
-          };
+          offer.title = `Download ${msg.install} into ~/.local/bin in the background and open it again from its launcher`;
+          offer.onclick = () => installOffer(offer, msg.install);
           tab.host.append(offer);
         }
       }

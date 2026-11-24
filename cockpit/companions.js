@@ -25,7 +25,6 @@ export function saveButton(picked, onSaved, extra = {}) {
   save.onclick = () => {
     if (sendQuiet({ type: "setup.companions", ids: [...picked], ...extra })) {
       save.disabled = true;
-      model.setupPickCompanions = false;
       onSaved();
     }
   };

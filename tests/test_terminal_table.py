@@ -128,7 +128,7 @@ def test_the_shipped_table_starts_nothing_that_takes_a_command(monkeypatch):
     # asked for omp-cloud's right after omp-hai's.
     assert list(table) == [
         "claude", "claude-hai", "omp", "omp-hai", "omp-cloud", "doctor", "status", "smoke",
-        "install", "companions", "addons", "openjarvis",
+        "install", "openjarvis",
     ]
     for key, spec in table.items():
         assert not spec["argv"][0].startswith("~"), f"{key} kept an unexpanded path"
@@ -274,3 +274,27 @@ def test_a_tab_started_in_the_root_link_runs_in_the_checkout(tmp_path):
     (tmp_path / "root").symlink_to(checkout)
     terms = terminal_table._parse_terms({"t": {"argv": ["true"], "cwd": str(tmp_path / "root")}})
     assert terms["t"]["cwd"] == str(checkout)
+
+
+def test_no_terminal_kind_runs_companions_or_addons_and_nothing_still_names_one(monkeypatch):
+    """The Marketplace installs in the background on the gateway (marketplace.py), never in a tab: the two
+    launchers that once did are gone from the table, and no page, handler or check still starts one."""
+    import re
+
+    monkeypatch.delenv("HAI_TERMINAL_SHELL", raising=False)
+    table = terminal_table.load_table()
+    assert table, "the shipped table loaded"
+    assert not {"companions", "addons"} & set(table)
+
+    root = Path(__file__).resolve().parents[1]
+    sources = [*root.glob("cockpit/*.js"), root / "cockpit/selftest.py", *root.glob("src/hai_surface/**/*.py"),
+               root / "terminals.toml"]
+    assert len(sources) > 20 and all(p.is_file() for p in sources)
+    pattern = re.compile(
+        r"""\[terminals\.(?:companions|addons)\]"""
+        r"""|startTerminal\(\s*["'](?:companions|addons)["']"""
+        r"""|key\s*[=!]==?\s*["'](?:companions|addons)["']"""
+        r"""|key:\s*["'](?:companions|addons)["']""")
+    hits = [f"{p.relative_to(root)}:{n}: {line.strip()}" for p in sources
+            for n, line in enumerate(p.read_text(encoding="utf-8").splitlines(), 1) if pattern.search(line)]
+    assert hits == []

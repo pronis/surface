@@ -405,9 +405,8 @@ html[data-theme] #head-theme { color: var(--note); border-color: rgba(var(--blue
 header:has(.strip:not(:empty)) .dock-lines {
   padding-right: min(calc(77px + 36px + 360px + 8px + 16px + 8px + 200px + 8px + 56px + 12px - 16px), 60%);
 }
-/* The face's own width, whatever the label under it says: a column as wide as
-   "WORKING" moved the face left, and the tailnet dots with it onto the volume
-   slider's knob. The label overflows both sides instead. */
+/* The face's own width: a wider column moved the face left, and the tailnet dots
+   with it onto the volume slider's knob. */
 .dock-face { display: flex; flex-direction: column; align-items: center; gap: 3px; width: 51px; }
 .dock-face canvas {
   width: 51px; height: 51px; border-radius: 50%; background: var(--panel);
@@ -434,11 +433,6 @@ header:has(.strip:not(:empty)) .dock-lines {
   padding: 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel);
   box-shadow: 0 6px 24px rgba(0, 0, 0, .35); font-size: var(--fs-1); color: var(--ink);
 }
-/* .dock-face span makes every span a pill; the list's own spans are plain text. */
-.dock-face .tailnet-people span {
-  padding: 0; border: 0; border-radius: 0; background: none; color: inherit;
-  text-transform: none; font-size: inherit; letter-spacing: normal; white-space: normal;
-}
 .tailnet-people h3 { margin: 2px 4px 6px; font-size: var(--fs-1); font-weight: 600; color: var(--dim); }
 .tailnet-people ul { list-style: none; margin: 0 0 6px; padding: 0; }
 .tailnet-row {
@@ -462,13 +456,6 @@ a.tailnet-act:not([href]) { opacity: .5; cursor: default; }
 .tailnet-none { padding: 4px; color: var(--dim); }
 .tailnet-commits a { display: block; padding: 3px 4px; color: var(--dim); text-decoration: none; }
 .tailnet-commits a[href]:hover { color: var(--ink); }
-.dock-face span {
-  white-space: nowrap; padding: 1px 7px; border: 1px solid var(--hair); border-radius: 999px; background: var(--layer-1);
-  color: var(--dim); text-transform: uppercase; font-size: var(--fs-0); letter-spacing: var(--track);
-}
-/* The state sits on the face's lower rim as a badge: under it, the pill hung past the
-   header onto the first panel's frame. */
-#avatar-mode { position: absolute; top: 36px; left: 50%; transform: translateX(-50%); pointer-events: none; }
 /* One line each, truncated rather than wrapped: a header that changes height on
    every event makes the page under it jump. */
 .dock-doing, .dock-say {

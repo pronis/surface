@@ -11,7 +11,7 @@ The owner asked (2026-11-24) for a cockpit that "looks dashing": strong contrast
 - Panel frames: a bezel ring in the ground colour, a frame line in `--frame`, a soft shadow in `--shade`, and a heading band in `--head` (`62a13ac`).
 - The Today ring dial is replaced by the time as plain type over a day line: the hours from 06:00 to midnight, timed events as blocks standing on the line, sunset, a now tick, and the music spectrum rising from the line while it plays. At rest it draws once a minute instead of 20 times a second; `selftest.py`'s `DAWN_FIT` and the day-line draw-count legs grade it, the freeze legs now with music on so a zero means frozen.
 
-- The face's state label (IDLE, LISTENING…) is a badge on the face's lower rim instead of a pill under it, which hung past the header onto the first panel's frame; `selftest.py` fails a label below the header. At 1920px headless the deck's genre chip, title, slider and chat button no longer touch.
+- The face's state label (IDLE, WORKING…) is gone: the owner tried the header without it (2026-11-24). Under the face it hung past the header onto the first panel's frame. At 1920px headless the deck's genre chip, title, slider and chat button no longer touch.
 
 ## Left
 

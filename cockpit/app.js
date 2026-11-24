@@ -186,7 +186,6 @@ function handle(ev) {
       // runs still going are put back from the ledger here, and RUN_STARTED never doubles one.
       doing.length = 0;
       for (const [id, row] of model.runs) if (row.status === "running") startDoing("run:" + id, "run " + id);
-      el.avatarMode.textContent = model.state.avatar?.mode || "idle";
       // voice.speaking is never replayed: a page opened mid-reply learns it here.
       setSpeaking(model.state.avatar?.mode === "speaking");
       renderLedger();
@@ -201,7 +200,6 @@ function handle(ev) {
       applyPatch(model.state, ev.delta);
       stopControls();
       talkTurn();
-      el.avatarMode.textContent = model.state.avatar?.mode || "idle";
       renderStrip();
       renderPage();
       renderTrust();

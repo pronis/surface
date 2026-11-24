@@ -23,7 +23,7 @@ export const el = { strip: $("strip"), setup: $("setup"), stream: $("stream"), s
   approvals: $("approvals"), approvalsCount: $("approvals-count"), ledger: $("ledger-body"),
   approvalNotices: $("approval-notices"),
   tokens: $("total-tokens"), cost: $("total-cost"), link: $("link"),
-  avatarMode: $("avatar-mode"), senses: $("senses-body"), sensesCount: $("senses-count"),
+  senses: $("senses-body"), sensesCount: $("senses-count"),
   sensesDrops: $("senses-drops"),
   panels: $("panels"), panelsCount: $("panels-count"),
   replaySession: $("replay-session"), replayLoad: $("replay-load"),

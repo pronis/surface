@@ -6732,13 +6732,6 @@ def main() -> int:
             " header .strip"))
         if not overlapping or overlapping["seen"] < 5 or overlapping["out"]:
             return fail(f"two header controls are drawn over each other: {overlapping!r}")
-        # The face's state label stays in the header: under the face it hung past it onto
-        # the first panel's frame (the owner's 1920px screenshot, 2026-11-24).
-        label = cdp.evaluate("(() => { const m = document.getElementById('avatar-mode')"
-                             " .getBoundingClientRect(), h = document.querySelector('header')"
-                             " .getBoundingClientRect(); return {label: m.bottom, header: h.bottom}; })()")
-        if not label or label["label"] > label["header"]:
-            return fail(f"the face's state label hangs below the header: {label}")
         # The window is resizable down to 480px: in a small one the mode strip ran
         # under the face's controls (header.js fitHeader), in edit mode or not.
         editing = cdp.evaluate("!!document.body.dataset.edit")
@@ -12061,7 +12054,9 @@ def main() -> int:
                 cdp.call("Page.navigate", url=page_url)
                 until(lambda: PANELS_ASKED[0], lambda n, asked=asked: n > asked, 10)
                 if served:
-                    seen = until(lambda: cdp.evaluate(probe), lambda v: v["dialog"], 10)
+                    # The markup lands before the addon's module runs and docks the button.
+                    seen = until(lambda: cdp.evaluate(probe),
+                                 lambda v: v and v["dialog"] and v["api"] == "function", 10)
                 else:
                     time.sleep(1.5)  # the page has had its answer; nothing is left to mount
                     seen = cdp.evaluate(probe)

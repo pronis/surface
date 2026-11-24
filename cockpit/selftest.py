@@ -7646,8 +7646,8 @@ def main() -> int:
         # reader; flipping the switch keeps the Marketplace open, the card says installing then done, and the
         # restart control shows with the gateway's name.
         cdp.evaluate("document.querySelector('#market-tabs [data-tab=addons]').click()")
-        started_terminals = cdp.evaluate("window.__terminals = []; window.__realTerm = window.startTerminal;"
-                                         " window.startTerminal = (k) => window.__terminals.push(k); 0")
+        cdp.evaluate("window.__terminals = []; window.__realTerm = window.startTerminal;"
+                     " window.startTerminal = (k) => window.__terminals.push(k); 0")
         cdp.evaluate("document.querySelector('#market-addons [data-card=beta] .market-desc').click()")
         details = until(lambda: cdp.evaluate(
             "(() => { const d = document.querySelector('#market-addons .market-detail');"

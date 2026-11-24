@@ -14,7 +14,7 @@ from tests.support.addon_kit import add_addon, enable, make_box
 def box(tmp_path, monkeypatch):
     root = make_box(tmp_path, monkeypatch)
     add_addon(tmp_path, "prospects")
-    add_addon(tmp_path, "money")
+    add_addon(tmp_path, "money", image=True)
     enable(tmp_path, "prospects")
     return tmp_path, root
 
@@ -92,3 +92,14 @@ def test_a_failing_addons_py_is_a_503_with_the_error_not_a_crash(box):
 def test_other_paths_are_not_ours(box):
     _, root = box
     assert get(root, "/index.html") is None
+
+
+def test_an_image_is_served_for_an_addon_that_is_switched_off(box):
+    """The Marketplace shows the cards of addons that are off, so their picture must load too."""
+    _, root = box
+    assert get(root, "/addons/money/shot.png") == (200, "image/png", b"\x89PNG money")
+    for path in ("/addons/prospects/shot.png",         # no image declared
+                 "/addons/money/hai-addon.toml",       # the image is the one extra file
+                 "/addons/money/cockpit/money.js",     # a disabled addon's panel stays unserved
+                 "/addons/money/%2e%2e/shot.png"):
+        assert get(root, path)[0] == 404, path

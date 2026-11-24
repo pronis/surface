@@ -40,11 +40,14 @@ def make_box(tmp: Path, monkeypatch) -> Path:
 
 
 def add_addon(tmp: Path, aid: str, *, jobs: str | None = None, override_job: str | None = None,
-              panel: bool = True, handlers: dict[str, str] | None = None) -> Path:
+              panel: bool = True, handlers: dict[str, str] | None = None, image: bool = False) -> Path:
     """An addon checkout in the catalogue; `enable` turns it on."""
     d = tmp / "repos" / f"hai-{aid}"
     (d / "cockpit").mkdir(parents=True)
     m = f'id = "{aid}"\ncore_api = 1\nname = "{aid}"\nslots = ["surface"]\ntier = "supported"\n'
+    if image:  # a top-level key: it goes before any table
+        (d / "shot.png").write_bytes(b"\x89PNG " + aid.encode())
+        m += 'image = "shot.png"\n'
     if panel:
         for ext in ("html", "js", "css"):
             (d / f"cockpit/{aid}.{ext}").write_text(f"/* {aid} {ext} */")

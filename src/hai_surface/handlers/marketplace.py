@@ -29,3 +29,11 @@ async def on_addons_change(
     # so the cockpit's own socket alone may ask, like the companions.
     await gw.private_async(connection, "addons.read",
                            lambda: marketplace.change(message.get("action"), message.get("ids")))
+
+
+@handles("marketplace.intro", principal=COCKPIT_ONLY)
+async def on_marketplace_intro(
+    gw, connection: ServerConnection, client: _Client, message: dict
+) -> None:
+    # The page asks once its setup check shows an installed box; the first ask on this box wins.
+    await gw.private_async(connection, "marketplace.intro", marketplace.claim_intro)

@@ -3,7 +3,7 @@
 - `GET /addons/panels.json`: `[{addon, id, category, html, js, css, place?}]`, each file as a
   `/addons/<addon>/<basename>` URL (null when a panel has none). Token-gated like the
   server's `data/`: it names what is installed on this box.
-- `GET /addons/<addon>/<basename>`: the file, only when it is one of the html/js/css
+- `GET /addons/<addon>/<basename>`: the file (or the addon's card picture, enabled or not), only when it is one of the html/js/css
   files an enabled addon's contributions list for a panel. The match is an exact
   lookup in that list, so `..`, an encoded `..`, a sibling file and a disabled
   addon's file all miss. Public like the rest of the cockpit's static files: a
@@ -37,6 +37,8 @@ REGISTRY = PREFIX + "panels.json"
 TYPES = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8",
          ".css": "text/css; charset=utf-8"}
 KINDS = ("html", "js", "css")
+#: A card picture is the one file served for an addon that is off: the Marketplace lists those too.
+IMAGE_TYPES = {".png": "image/png", ".webp": "image/webp", ".jpg": "image/jpeg", ".jpeg": "image/jpeg"}
 
 
 def _files(root: str | Path) -> dict[tuple[str, str], str]:
@@ -67,7 +69,11 @@ def asset(root: str | Path, addon: str, name: str) -> tuple[Path, str] | None:
     """The file and its content type, or None for anything not declared by an enabled addon."""
     file = _files(root).get((addon, name))
     kind = TYPES.get(Path(name).suffix)
-    return (Path(file), kind) if file and kind else None
+    if file and kind:
+        return Path(file), kind
+    picture = addon_seam.images(root).get(addon)
+    kind = IMAGE_TYPES.get(Path(name).suffix.lower())
+    return (Path(picture), kind) if picture and kind and Path(picture).name == name else None
 
 
 def respond(root: str | Path, url_path: str, token_ok: bool) -> tuple[int, str, bytes] | None:

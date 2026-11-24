@@ -588,3 +588,9 @@ def test_a_page_with_a_hub_stays_in_the_index_so_its_panels_keep_their_question_
     assert shown["terminal"]["hub"] == "agents-and-coding"
     assert shown["terminal"]["panels"] == ["terminal", "history"]
     assert shown["readme"]["hub"] == ""
+
+
+def test_the_blueprint_is_read_and_asked_about_but_not_listed(box):
+    listed = {e["id"] for t in library.index()["tabs"] for g in t["groups"] for e in g["entries"]}
+    assert "handbook" in listed and "blueprint" not in listed
+    assert library.BY_ID["blueprint"].hidden and library.BY_ID["blueprint"].kind == "html"

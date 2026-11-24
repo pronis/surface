@@ -89,6 +89,9 @@ class Entry:
     #: The id of the main page ("hub") that links this one: the library lists
     #: only pages without one, while a panel's `?` still opens this page itself.
     hub: str = ""
+    #: True for a page the Marketplace's Blueprint tab frames: it is readable and asked about
+    #: by id (`read`, `ask`), but the library does not list it.
+    hidden: bool = False
 
 
 _AGENT = "Coding agents run on"
@@ -271,7 +274,7 @@ MANIFEST: tuple[Entry, ...] = (
           "When it pays, keeping the worker private, the two drop-ins",
           "docs/how-to/pool-laptops.md", HOW_TO, _SHARE),
     Entry("blueprint", "HAI OS — Blueprint", "The whole system on one page",
-          "docs/hai-os-blueprint.html", HOW_TO, _BUILD, kind="html"),
+          "docs/hai-os-blueprint.html", HOW_TO, _BUILD, kind="html", hidden=True),
     Entry("coding-agent", "Work on it with a coding agent", "What an agent loads, where it writes",
           "docs/how-to/work-on-hai-os-with-a-coding-agent.md", HOW_TO, _BUILD),
     Entry("panel-text", "Give a panel text from the local model",
@@ -310,7 +313,7 @@ def index() -> dict:
                        (INSTRUCTIONS, "Instructions")):
         groups: list[dict] = []
         for entry in MANIFEST:
-            if entry.tab != tab or not path_of(entry).is_file():
+            if entry.tab != tab or entry.hidden or not path_of(entry).is_file():
                 continue
             if entry.id == "mail-criteria" and not mail_picks.active():
                 continue  # the note outlives the morning addon; it steers nothing while the addon is off

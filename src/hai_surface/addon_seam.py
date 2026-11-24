@@ -47,29 +47,38 @@ def root_of(jobs_toml: str | Path) -> Path:
 
 def contributions(root: str | Path) -> dict:
     """The enabled addons' contributions, `{}` when `root` carries no addons seam."""
+    return _ask(root, "contributions")
+
+
+def images(root: str | Path) -> dict:
+    """`{addon id: image file}` for every checked-out addon that has one, enabled or not."""
+    return _ask(root, "images")
+
+
+def _ask(root: str | Path, command: str) -> dict:
     script = Path(root) / "machine/addons/addons.py"
     if not script.is_file():
         return {}
     # The state file, catalogue and repos root are all found through these.
-    key = (str(script), *(os.environ.get(n) for n in ("HOME", "HAI_ADDONS_CATALOGUE", "HAI_REPOS")))
+    key = (str(script), command, *(os.environ.get(n) for n in ("HOME", "HAI_ADDONS_CATALOGUE", "HAI_REPOS")))
     now = time.monotonic()
     hit = _cache.get(key)
     if hit and now - hit[0] < TTL:
         return hit[1]
     try:
-        done = subprocess.run([sys.executable, str(script), "contributions"], capture_output=True,
+        done = subprocess.run([sys.executable, str(script), command], capture_output=True,
                               text=True, timeout=TIMEOUT, check=False)
     except (OSError, subprocess.TimeoutExpired) as exc:
-        raise AddonSeamError(f"addons.py contributions did not run: {exc}") from exc
+        raise AddonSeamError(f"addons.py {command} did not run: {exc}") from exc
     if done.returncode != 0:
         detail = (done.stdout.strip() or done.stderr.strip())[:300]
-        raise AddonSeamError(f"addons.py contributions failed ({done.returncode}): {detail}")
+        raise AddonSeamError(f"addons.py {command} failed ({done.returncode}): {detail}")
     try:
         found = json.loads(done.stdout)
     except ValueError as exc:
-        raise AddonSeamError(f"addons.py contributions printed no JSON: {exc}") from exc
+        raise AddonSeamError(f"addons.py {command} printed no JSON: {exc}") from exc
     if not isinstance(found, dict):
-        raise AddonSeamError("addons.py contributions printed no object")
+        raise AddonSeamError(f"addons.py {command} printed no object")
     _cache[key] = (now, found)
     return found
 

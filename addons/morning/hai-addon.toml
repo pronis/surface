@@ -5,6 +5,7 @@ description = "Rates your unread mail against a note of what matters to you, sho
 slots = ["background", "surface"]
 tier = "supported"
 image = "docs/marketplace-card.png"
+docs = "docs/morning.md"
 
 [jobs]
 file = "jobs.toml"

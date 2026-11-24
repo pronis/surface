@@ -11772,7 +11772,10 @@ def main() -> int:
         cdp.click(*drawn["button"])
         drawn = until(lambda: cdp.evaluate(drawn_js), lambda v: v["lines"], 5)
         if not drawn or not drawn["lines"]:
-            return fail(f"pressing 'details' did not open the per-agent lines: {drawn}, the click landed on {hit!r}")
+            state = cdp.evaluate("({expanded: document.getElementById('history-details').getAttribute('aria-expanded'),"
+                                 " w: innerWidth, sw: document.documentElement.scrollWidth,"
+                                 " r: document.getElementById('history-details').getBoundingClientRect().toJSON()})")
+            return fail(f"pressing 'details' did not open the per-agent lines: {drawn}, the click landed on {hit!r}, {state}")
         if moved["gone"] or moved["day"] != "Time spent":
             return fail(f"a folded panel is still on the page, or day kept its old title: {moved}")
         if "gate-said-line" in moved["gateway"] or "waiting for you" in moved["agents"]:

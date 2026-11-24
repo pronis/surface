@@ -427,6 +427,16 @@ class Placement:
             return self.normal_size
         return idle_size(self.anchor_monitor().get_geometry().width)
 
+    def refit_closed(self):
+        """Resize the closed window when the screen under it changed: a TV unplugged
+        puts the orb back at the laptop's size without an open and close."""
+        if self.ui["level"] == 0 and self.closed_size() != self.args.size:
+            self.args.size = self.closed_size()
+            self.ui["orb"] = self.state.orb_edge()
+            self.resize_to(self.args.size)
+            self.tell_pages()
+        return False
+
     def fit_orb(self, was):
         """The closed window takes the small or the normal size after `small()` changed."""
         if self.state.small() != was:

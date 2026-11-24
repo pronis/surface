@@ -123,6 +123,9 @@ from shared import (  # noqa: E402,F401  (re-exported: the tests and checks read
 TALK_ID = re.compile(r"^[0-9a-f]{12}$")
 
 
+SCREEN_SETTLE_MS = 1500  # monitor hotplug to the dpi change that follows it
+
+
 def parse_args(argv=None):
     env = os.environ.get
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
@@ -965,6 +968,17 @@ def main(argv=None):
 
     if args.exit_after > 0:
         GLib.timeout_add(int(args.exit_after * 1000), lambda: (Gtk.main_quit(), False)[1])
+
+    # A TV plugged in or out changes the monitor and, under XWayland, the dpi a moment
+    # later: the closed orb is refitted once both have settled.
+    refit_soon = coalesced(
+        lambda run: GLib.timeout_add(SCREEN_SETTLE_MS, run),
+        guarded(placement.refit_closed, False))
+    for source, signal_name in ((win.get_display(), "monitor-added"),
+                                (win.get_display(), "monitor-removed"),
+                                (screen, "size-changed"),
+                                (Gtk.Settings.get_default(), "notify::gtk-xft-dpi")):
+        source.connect(signal_name, lambda *_: refit_soon())
 
     loaded_at["orb"] = checkout_head()
     orb_view.load_uri(args.url)

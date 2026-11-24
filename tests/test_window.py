@@ -499,6 +499,33 @@ def test_the_closed_orb_follows_the_screen_it_closes_on(monkeypatch):
     assert Placement.closed_size(fake) == (200, 180)
 
 
+def test_unplugging_the_tv_refits_only_a_closed_orb_that_changed(monkeypatch):
+    import types
+    if importlib.util.find_spec("gi") is None:
+        repository = types.ModuleType("gi.repository")
+        repository.Gdk = repository.GLib = None
+        gi = types.ModuleType("gi")
+        gi.repository = repository
+        monkeypatch.setitem(sys.modules, "gi", gi)
+        monkeypatch.setitem(sys.modules, "gi.repository", repository)
+    monkeypatch.delitem(sys.modules, "placement", raising=False)
+    Placement = importlib.import_module("placement").Placement
+
+    sizes = []
+    fake = types.SimpleNamespace(
+        ui={"level": 0, "orb": None}, args=types.SimpleNamespace(size=shared.idle_size(1920)),
+        closed_size=lambda: shared.idle_size(2880), resize_to=sizes.append,
+        state=types.SimpleNamespace(orb_edge=lambda: 1), tell_pages=lambda: None,
+    )
+    fake.ui["level"] = 1  # the open cockpit keeps its own size
+    assert Placement.refit_closed(fake) is False and sizes == []
+    fake.ui["level"] = 0
+    Placement.refit_closed(fake)
+    assert sizes == [shared.idle_size(2880)] and fake.args.size == shared.idle_size(2880)
+    Placement.refit_closed(fake)  # nothing changed since: no resize, the dock keeps its height
+    assert sizes == [shared.idle_size(2880)]
+
+
 def test_zoom_steps_like_a_browser_and_stops_at_the_ends():
     step = shared.step_zoom
     assert step(1.0, 1) == 1.1 and step(1.0, -1) == 0.9

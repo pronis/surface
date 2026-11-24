@@ -19,12 +19,12 @@ export function seedPicks(step) {
   return picked;
 }
 
-/** The "Save and install" button: sends the ticks, then `onSaved` for the caller's own status line. */
-export function saveButton(picked, onSaved) {
+/** The "Save and install" button: sends the ticks (plus `extra` message keys), then `onSaved` for the caller's own status line. */
+export function saveButton(picked, onSaved, extra = {}) {
   const save = node("button", "setup-save", "Save and install");
   save.type = "button";
   save.onclick = () => {
-    if (sendQuiet({ type: "setup.companions", ids: [...picked] })) {
+    if (sendQuiet({ type: "setup.companions", ids: [...picked], ...extra })) {
       save.disabled = true;
       model.setupPickCompanions = false;
       onSaved();

@@ -152,6 +152,8 @@ export function stackChecked(v) {
   cuts = v.error ? [] : v.cuts || [];
   $("head-refresh").classList.toggle("cuts", cuts.length > 0);
   titleRefresh();
+  // The Marketplace shows its own restart control from the same check (marketplace.js).
+  document.dispatchEvent(new CustomEvent("hai:stack", { detail: v }));
 }
 const checkStack = () => {
   if (document.visibilityState === "visible") sendQuiet({ type: "stack.check" });

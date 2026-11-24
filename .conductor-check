@@ -203,10 +203,17 @@ fi
 
 # A task's sandbox bind-mounts /dev/null over denied dotfiles, so `git status`
 # inside one reports untracked entries the runner never sees. Drop char devices,
-# so a task can run this gate itself as RULES.md requires.
+# so a task can run this gate itself as RULES.md requires. Outside it, the same
+# sandbox leaves its mount points behind: empty read-only files under .claude/ (or
+# .mcp.json), made by any session's sandboxed shell in this checkout while the gate
+# runs. Only untracked ones that are empty and read-only are dropped.
 dirty=$(git status --porcelain -uall | while IFS= read -r line; do
   p=${line#???}
-  [ -c "$p" ] || printf '%s\n' "$line"
+  [ -c "$p" ] && continue
+  case "$line" in
+    "?? .claude/"*|"?? .mcp.json") [ -f "$p" ] && [ ! -s "$p" ] && [ ! -w "$p" ] && continue ;;
+  esac
+  printf '%s\n' "$line"
 done)
 if [ -n "$dirty" ]; then
   echo "FAIL: the gate left the tree dirty — $(printf '%s\n' "$dirty" | head -3 | tr '\n' ' ')"; exit 1

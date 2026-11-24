@@ -28,6 +28,7 @@ TIMEOUT_S = 3.0
 SERVICE = "org.kde.kglobalaccel"
 PATH = "/kglobalaccel"
 IFACE = "org.kde.KGlobalAccel"
+BUS = ("org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus")
 # A key khotkeys still holds is dead weight on Plasma 6, the one holder freed here.
 DEAD_COMPONENT = "khotkeys"
 # Qt's modifier bits and function-key base (qnamespace.h).
@@ -79,14 +80,17 @@ def show_keyboard(run=None) -> bool:
 
 def active(run=None) -> bool:
     """True where kglobalaccel answers on the session bus: Plasma's key daemon.
-    The bus, not `XDG_CURRENT_DESKTOP`, which a user unit may not inherit."""
+    The bus, not `XDG_CURRENT_DESKTOP`, which a user unit may not inherit.
+    Asked of the bus itself: a call to kglobalaccel would D-Bus-activate it
+    wherever its service file is installed, outside Plasma too, and the started
+    daemon outlives a private test bus (the window gate hung on it)."""
     if shutil.which(GDBUS) is None:
         return False
     try:
-        _call(run or DEFAULT_RUN, "allMainComponents")
+        owned = _call(run or DEFAULT_RUN, "NameHasOwner", SERVICE, dest=BUS)
     except KdeError:
         return False
-    return True
+    return owned == "(true,)"
 
 
 def qt_key(key: str) -> int:

@@ -109,6 +109,21 @@ def test_inactive_without_kglobalaccel(monkeypatch):
     assert kde.active(gone) is False
 
 
+@pytest.mark.parametrize("owned, want", [("(true,)", True), ("(false,)", False)])
+def test_active_asks_the_bus_and_never_starts_kglobalaccel(monkeypatch, owned, want):
+    # A call to kglobalaccel itself D-Bus-activates it outside Plasma; only the bus is asked.
+    monkeypatch.setattr(kde.shutil, "which", lambda _: "/usr/bin/gdbus")
+    asked = []
+
+    def bus(argv, **kw):
+        asked.append(argv)
+        return subprocess.CompletedProcess(argv, 0, owned + "\n", "")
+
+    assert kde.active(bus) is want
+    assert [a[a.index("--dest") + 1] for a in asked] == ["org.freedesktop.DBus"]
+    assert asked[0][-2:] == ["org.freedesktop.DBus.NameHasOwner", "org.kde.kglobalaccel"]
+
+
 class FakeKwinKeyboard:
     """KWin's /VirtualKeyboard; `will` is what `willShowOnActive` printed on Plasma 6.6.7."""
 

@@ -9,12 +9,13 @@ reaches an argv, and nothing is ever run through a shell.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import os
 import re
 import tempfile
 from pathlib import Path
 
-from .setup import SetupError, _json, command, kill_group
+from .setup import COMPANION_ID, COMPANIONS_COMMAND, SetupError, _json, command, kill_group
 
 #: hai-os's addon CLI, beside this repo. `HAI_ADDONS_CLI` replaces it whole (a test's stand-in).
 ADDONS_COMMAND = "../machine/addons/addons.py"
@@ -31,8 +32,10 @@ LOG_TAIL_BYTES = 8000
 #: companions.sh beside the CLI that stores the ticks; `HAI_SETUP_COMPANIONS_SCRIPT` replaces it (a test's stand-in).
 COMPANIONS_SCRIPT = "../machine/install/companions.sh"
 #: The background runs in this process, one per kind: `state` is idle, running, done or failed. A start
-#: while one runs sets `again`, so the run that follows sees the newest choice.
+#: while one runs sets `again`, so the run that follows sees the newest choice. The companions run also
+#: keeps `queue` of (id, update) entries (id None = the whole-run of every ticked app) and the `current` one.
 _RUNS: dict[str, dict] = {k: {"state": "idle", "error": None, "again": False} for k in ("addons", "companions")}
+_RUNS["companions"].update(queue=[], current=None, failed={})
 _tasks: set[asyncio.Task] = set()
 
 
@@ -48,6 +51,9 @@ def log_path(kind: str = "addons") -> Path:
 def run_state(kind: str, *, log: bool = False) -> dict:
     """One run as the page shows it; with `log`, the tail of its output too."""
     out = {"state": _RUNS[kind]["state"], "error": _RUNS[kind]["error"]}
+    if kind == "companions":
+        out.update(current=_current(), queue=[i for i, _ in _RUNS[kind].get("queue", []) if i],
+                   failed=dict(_RUNS[kind]["failed"]))
     if log:
         try:
             with log_path(kind).open("rb") as handle:
@@ -59,25 +65,56 @@ def run_state(kind: str, *, log: bool = False) -> dict:
     return out
 
 
+def progress_path() -> Path:
+    """Where companions.sh writes its phase (`HAI_COMPANIONS_PROGRESS`): beside the run's log."""
+    return log_path("companions").with_suffix(".progress")
+
+
+def _current() -> dict | None:
+    """The queued install being run: its id, whether it updates, and the phase companions.sh last wrote.
+
+    `bytes` is the size on disk of the download the progress file names, read now; `total` is the
+    server's length or None. Before the script writes anything the app is still starting its download."""
+    cur = _RUNS["companions"].get("current")
+    if not cur:
+        return None
+    out = {**cur, "phase": "download", "bytes": 0, "total": None}
+    try:
+        row = progress_path().read_text(encoding="utf-8").rstrip("\n").split("\t")
+    except OSError:
+        return out
+    if len(row) == 4 and row[0] == cur["id"]:
+        out["phase"] = row[1]
+        if row[1] == "download":
+            with contextlib.suppress(OSError):
+                out["bytes"] = os.stat(row[2]).st_size
+            out["total"] = int(row[3]) if row[3].isdigit() else None
+    return out
+
+
 def run_states() -> dict:
     return {kind: run_state(kind) for kind in _RUNS}
 
 
-def _steps(kind: str) -> list[tuple[str, list[str]]]:
-    """The commands of a run: what `apply.sh` / `companions.sh` do, minus the questions a terminal would ask."""
+def _steps(kind: str, item: tuple[str | None, bool] = (None, False)) -> list[tuple[str, list[str]]]:
+    """The commands of a run: what `apply.sh` / `companions.sh` do, minus the questions a terminal would ask.
+    A companions `item` with an id installs that app alone; its id was matched against the catalogue when queued."""
     if kind == "companions":
-        return [("companions.sh", command(env="HAI_SETUP_COMPANIONS_SCRIPT", default=COMPANIONS_SCRIPT))]
+        script = command(env="HAI_SETUP_COMPANIONS_SCRIPT", default=COMPANIONS_SCRIPT)
+        if item[0]:
+            return [(f"companions.sh --only {item[0]}", [*script, "--only", item[0], *(["--update"] if item[1] else [])])]
+        return [("companions.sh", script)]
     base = _base()
     return [("clone", [*base, "clone"]), ("apply", [*base, "apply"])]
 
 
-async def _step(label: str, argv: list[str], log) -> str | None:
+async def _step(label: str, argv: list[str], log, env: dict | None = None) -> str | None:
     """One command into the log; an error sentence, or None when it succeeded."""
     log.write(f"$ {label}\n".encode())
     log.flush()
     proc = await asyncio.create_subprocess_exec(
         *argv, stdin=asyncio.subprocess.DEVNULL, stdout=log, stderr=asyncio.subprocess.STDOUT,
-        start_new_session=True)
+        start_new_session=True, env=env)
     try:
         code = await asyncio.wait_for(proc.wait(), RUN_TIMEOUT_S)
     except TimeoutError:
@@ -89,22 +126,53 @@ async def _step(label: str, argv: list[str], log) -> str | None:
 
 async def _run(kind: str) -> None:
     run = _RUNS[kind]
+    try:
+        await _drain(kind)
+    except BaseException as exc:  # a bug or a cancel must never leave the card on "running" for good; re-raised
+        error = f"the run stopped unexpectedly: {exc}"
+        if kind == "companions":
+            if app := (run["current"] or {}).get("id"):
+                run["failed"][app] = error
+            run["current"] = None
+        run.update(state="failed", error=run["error"] or error)
+        raise
+
+
+async def _drain(kind: str) -> None:
+    run = _RUNS[kind]
+    # companions: every queued entry runs here, one at a time; one that fails does not stop the rest.
+    queued = kind == "companions"
+    env = {**os.environ, "HAI_COMPANIONS_PROGRESS": str(progress_path())} if queued else None
+    first_error = None
+    fresh = True
     while True:
-        run.update(state="running", error=None)
+        run.update(state="running", error=first_error)
+        item = run["queue"].pop(0) if queued else (None, False)
+        run["current"] = {"id": item[0], "update": item[1]} if queued and item[0] else None
         error = None
         try:
             path = log_path(kind)
             path.parent.mkdir(parents=True, exist_ok=True)
-            with path.open("wb") as log:
-                for label, argv in _steps(kind):
-                    if error := await _step(label, argv, log):
+            if queued:
+                progress_path().unlink(missing_ok=True)
+            with path.open("wb" if fresh else "ab") as log:
+                for label, argv in _steps(kind, item):
+                    if error := await _step(label, argv, log, env):
                         break
         except (OSError, SetupError) as exc:
             error = f"could not run: {exc}"
+        fresh = False
+        first_error = first_error or error
+        if queued and item[0] and error:
+            run["failed"][item[0]] = _reason(item[0]) or error
         if run["again"] and not error:
             run["again"] = False
             continue
-        run.update(state="failed" if error else "done", error=error)
+        if queued and run["queue"]:
+            continue
+        run.update(state="failed" if first_error else "done", error=first_error)
+        if queued:
+            run["current"] = None
         return
 
 
@@ -113,12 +181,45 @@ def start_run(kind: str) -> None:
     terminal; a run already going is asked to go once more."""
     run = _RUNS[kind]
     if run["state"] == "running":
-        run["again"] = True
+        if kind == "companions":  # a whole run waits its turn behind the queued installs, which are never reordered
+            if (None, False) not in run["queue"]:
+                run["queue"].append((None, False))
+        else:
+            run["again"] = True
         return
+    if kind == "companions":
+        run["queue"].append((None, False))
     run.update(state="running", error=None, again=False)
+    _spawn(kind)
+
+
+def _spawn(kind: str) -> None:
     task = asyncio.get_running_loop().create_task(_run(kind))
     _tasks.add(task)
     task.add_done_callback(_tasks.discard)
+
+
+def _reason(app: str) -> str | None:
+    """companions.sh's own words for why `app` failed (its last `FAIL — <id>: ...` line in the log), or None."""
+    prefix = f"hai-companions: FAIL — {app}: "
+    try:
+        lines = log_path("companions").read_text(encoding="utf-8", errors="replace").splitlines()
+    except OSError:
+        return None
+    return next((line[len(prefix):].strip() for line in reversed(lines) if line.startswith(prefix)), None)
+
+
+def queue_install(app: str, update: bool) -> None:
+    """Queue one companion install; the one running, or one already waiting, is not queued twice.
+    Its failure from an earlier try is cleared, so its card shows the new attempt."""
+    run = _RUNS["companions"]
+    run["failed"].pop(app, None)
+    if (run["current"] or {}).get("id") == app or any(i == app for i, _ in run["queue"]):
+        return
+    run["queue"].append((app, update))
+    if run["state"] != "running":
+        run.update(state="running", error=None, again=False)
+        _spawn("companions")
 
 
 async def run(kind: object = "addons", log: object = False) -> dict:
@@ -129,6 +230,23 @@ async def run(kind: object = "addons", log: object = False) -> dict:
     if log is True:
         out[kind] = run_state(kind, log=True)
     return {"run": out}
+
+
+async def install_companion(app: object, update: object, argv: list[str] | None = None) -> dict:
+    """Queue one companion app's install (or update) on the companions run, and answer like `run`.
+
+    The id must be one `companions.py read` lists, matched by equality before it reaches an
+    argv: the client names an app, never a path or a flag. Without `update` the app is ticked
+    first (`companions.py add`), so the installer's plan includes it."""
+    if not isinstance(app, str) or not COMPANION_ID.fullmatch(app) or not isinstance(update, bool):
+        raise SetupError("companions.install needs an app id and update true or false")
+    base = argv or command(env="HAI_SETUP_COMPANIONS_CLI", default=COMPANIONS_COMMAND)
+    if app not in [r["id"] for r in (await _json([*base, "read"])).get("companions", [])]:
+        raise SetupError(f"companions.install: no companion app {app!r}")
+    if not update:
+        await _json([*base, "add", app])
+    queue_install(app, update)
+    return await run("companions")
 
 
 async def read(argv: list[str] | None = None) -> dict:

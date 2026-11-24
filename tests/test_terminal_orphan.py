@@ -69,3 +69,11 @@ def test_a_server_whose_socket_was_unlinked_is_found_again_not_replaced(monkeypa
         assert _started_by_restore(monkeypatch, table) == [], "a second server's worth of tabs started"
     finally:
         os.kill(pid, signal.SIGKILL)
+
+
+def test_a_listing_that_failed_for_another_reason_is_not_an_empty_box(monkeypatch):
+    monkeypatch.setattr(terminal_tmux, "_tmux", lambda *a, **k: subprocess.CompletedProcess(a, 124, "", "tmux: timed out\n"))
+    with pytest.raises(terminal_tmux.TmuxUnreachable):
+        terminal_tmux._listed_sessions()
+    monkeypatch.setattr(terminal_tmux, "_tmux", lambda *a, **k: subprocess.CompletedProcess(a, 1, "", "no server running on /tmp/x/hai\n"))
+    assert terminal_tmux._listed_sessions() == []

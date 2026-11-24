@@ -245,9 +245,6 @@ def _revive_orphan() -> bool:
         inodes = {r[6] for r in rows if len(r) == 8 and r[3] == "00010000" and r[7] == str(path)}
         if not inodes:
             return False
-        with contextlib.suppress(OSError):
-            if str(path.stat().st_ino) in inodes:
-                return False  # the path still reaches a listener: not an orphan
         uid = os.getuid()
         for proc in Path("/proc").glob("[0-9]*"):
             try:
@@ -460,7 +457,9 @@ def _listed_sessions() -> list[tuple[str, str, float | None]]:
     tmux's `session_activity` does not move with output — measured 2026-09-12,
     it tracks the session, not the pane — so this reads `window_activity`,
     which does. A session with no live window, or a server that was never
-    started, is simply absent.
+    started, is simply absent; a tmux that did not answer raises
+    `TmuxUnreachable`, since "no terminals" would let the idle shutdown power
+    off under working agents.
     """
     # A hooked agent reports its session id at start but no state until its
     # first prompt: read as `idle`, or the owner typing into a fresh tab lit
@@ -470,7 +469,9 @@ def _listed_sessions() -> list[tuple[str, str, float | None]]:
         "list-windows", "-a", "-F", f"#{{session_name}}\t#{{window_activity}}\t{state}"
     )
     if result.returncode != 0:
-        return []
+        if _no_server(result):
+            return []
+        raise TmuxUnreachable(f"tmux did not answer: {result.stderr.strip() or result.returncode}")
     out = []
     for line in result.stdout.splitlines():
         name, stamp, state = (line.split("\t", 2) + ["", ""])[:3]

@@ -302,10 +302,15 @@ async def run(watch: Watch, on_poweroff: Callable[[], object] | None = None) -> 
             logger.info("shutdown: scheduled time reached, waiting for every terminal to be quiet")
             arm(watch)
             continue
-        listed = await asyncio.to_thread(terminal._listed_sessions)
+        try:
+            listed = await asyncio.to_thread(terminal._listed_sessions)
+        except terminal.TerminalError:
+            listed = None  # tmux did not answer: its tabs may be working
         background = await asyncio.to_thread(terminal.background_sessions, now=now, seen=watch.ticks)
         wait_limit = idle_minutes(key=WAIT_KEY, default=DEFAULT_WAIT_MINUTES)
-        held = busy(listed, now, background, watch.waited, wait_limit * 60)
+        held = busy(listed or [], now, background, watch.waited, wait_limit * 60)
+        if listed is None:
+            held.append("terminals")
         if desk.in_use():  # someone at the keyboard, mouse or a Moonlight stream
             held.append("desktop")
         if held != watch.busy:

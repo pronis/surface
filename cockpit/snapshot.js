@@ -197,8 +197,8 @@
     fill("board-activity", snap.activity, (host, a) => {
       acrossBoxes(host, (x) => `${x.tracked_hours}h`);
       if (!a.top?.length) {
-        hint(host, "No window activity recorded. ActivityWatch is what the box reads the day from; nothing here means it is not running or has no events yet.",
-             "systemctl --user start hai-senses-activitywatch.service");
+        // The tile reads ActivityWatch's own server, not the senses adapter (an optional addon), so no unit of ours starts it.
+        hint(host, "No window activity recorded. ActivityWatch is what the box reads the day from; nothing here means it is not running or has no events yet.");
         return;
       }
       host.append(node("p", "lede", `${a.tracked_hours} of the last ${a.window_hours} hours tracked`));

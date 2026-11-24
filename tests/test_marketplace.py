@@ -411,6 +411,20 @@ def test_the_whole_run_waits_behind_queued_installs(companions):
     assert [x.split()[:2] for x in companions[1]() if x.startswith("start")] == [["start", "--only"], ["start", "held=1"]]
 
 
+def test_a_whole_run_clears_the_failures_of_earlier_tries(companions):
+    """A whole run installs every ticked app again, so a card must not keep showing an older try's failure."""
+    marketplace._RUNS["companions"]["failed"]["obsidian"] = "download failed"
+
+    async def go():
+        marketplace.start_run("companions")
+        while marketplace.run_state("companions")["state"] == "running":
+            await asyncio.sleep(0.05)
+
+    asyncio.run(go())
+    state = marketplace.run_state("companions")
+    assert state["state"] == "done" and state["failed"] == {}
+
+
 def test_install_is_cockpit_only():
     assert HANDLERS["companions.install"].principal == COCKPIT_ONLY
 

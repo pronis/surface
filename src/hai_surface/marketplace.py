@@ -201,6 +201,8 @@ async def _run_loop(kind: str, run: dict, queued: bool, env: dict | None, first_
         run.update(state="running", error=first_error)
         item = run["queue"].pop(0) if queued else (None, False)
         run["current"] = {"id": item[0], "update": item[1]} if queued and item[0] else None
+        if queued and not item[0]:
+            run["failed"].clear()  # a whole run installs every ticked app again, so older failures no longer hold
         error = None
         try:
             path = log_path(kind)

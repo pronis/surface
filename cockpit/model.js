@@ -101,6 +101,16 @@ window.__cockpit = model;
 
 export const text = (v) => (typeof v === "string" ? v : v === undefined ? "" : JSON.stringify(v));
 export const clip = (v, cap = PREVIEW) => { const s = text(v); return s.length > cap ? s.slice(0, cap) + "…" : s; };
+// The themes the header's theme button steps through, in order. A theme is a token block,
+// html[data-theme="<id>"] in style.css; "dark" is :root's own and sets no attribute.
+// shortcut: the orb (avatar/body.js, avatar/index.html) and the window's notice cards
+// (window/cards.py) know "light-blue" by name, so a second light theme needs a tone there.
+export const THEMES = [
+  { id: "dark", name: "Dark" },
+  { id: "light-blue", name: "Light blue" },
+  { id: "cyberpunk", name: "Cyberpunk" },
+];
+
 export const clock = (ts) => new Date((ts || Date.now() / 1000) * 1000)
   .toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false });
 

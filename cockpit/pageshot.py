@@ -4,7 +4,7 @@ Headless chrome-headless-shell with a throwaway profile, killed on exit; nothing
 desktop. Laid out with the owner's saved layout (~/.config/hai/cockpit-layout.json) when there
 is one, the check's own otherwise or with --gate-layout.
 
-  python3 cockpit/pageshot.py <out-prefix> [<page id>...] [--gate-layout] [--light] [--width=N]
+  python3 cockpit/pageshot.py <out-prefix> [<page id>...] [--gate-layout] [--theme=<id>] [--width=N]
 
 writes <prefix>-<page id>.png for each page (default: morning).
 """
@@ -31,7 +31,7 @@ def main() -> int:
     out = sys.argv[1]
     pages = [a for a in sys.argv[2:] if not a.startswith("--")] or ["morning"]
     width = next((int(a[8:]) for a in sys.argv if a.startswith("--width=")), 1440)
-    theme = "light-blue" if "--light" in sys.argv else ""
+    theme = next((a[8:] for a in sys.argv if a.startswith("--theme=")), "")
     server = st.ThreadingHTTPServer(("127.0.0.1", st.PORT), st.Handler)
     server.daemon_threads = True
     threading.Thread(target=server.serve_forever, daemon=True).start()

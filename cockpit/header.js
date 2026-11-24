@@ -1,7 +1,7 @@
 /* The header's controls: edit, theme, shut down after activity, do not disturb, the GPU dot,
    the confirmation dialog, the window's own buttons and the stop button. */
 
-import { $, el } from "./model.js";
+import { $, el, THEMES } from "./model.js";
 import { sendQuiet } from "./wire.js";
 
 // Edit mode itself is Phase 4's; this is only the seam it lands on — a data
@@ -15,12 +15,21 @@ el.headEdit.onclick = () => {
 // On <html>, not <body>: the head's own inline script (index.html) reads
 // this same flag before <body> exists, to paint the right theme on first
 // frame instead of flashing dark then swapping.
+const themeAt = (i) => THEMES[(i + THEMES.length) % THEMES.length];
+function paintTheme() {
+  const i = Math.max(0, THEMES.findIndex((t) => t.id === (document.documentElement.dataset.theme || "dark")));
+  el.headTheme.title = `Theme: ${themeAt(i).name}. Click for ${themeAt(i + 1).name}`;
+  el.headTheme.setAttribute("aria-label", el.headTheme.title);
+  return i;
+}
 el.headTheme.onclick = () => {
-  const on = document.documentElement.dataset.theme === "light-blue";
-  if (on) delete document.documentElement.dataset.theme;
-  else document.documentElement.dataset.theme = "light-blue";
-  try { localStorage.setItem("hai-theme", on ? "dark" : "light-blue"); } catch (_) { /* no-op */ }
+  const next = themeAt(paintTheme() + 1);
+  if (next.id === "dark") delete document.documentElement.dataset.theme;
+  else document.documentElement.dataset.theme = next.id;
+  try { localStorage.setItem("hai-theme", next.id); } catch (_) { /* no-op */ }
+  paintTheme();
 };
+paintTheme();
 
 // "Shut down after last activity" (index.html #head-power). The gateway keeps
 // the watch; the page only arms it, cancels it and draws what it answers.

@@ -41,6 +41,11 @@ sys.path.insert(0, str(HERE.parent / "src"))
 #: Sources link, and every assertion about them is skipped, never weakened.
 PROSPECTS = Path(os.environ.get("HAI_PROSPECTS_DIR") or HERE.parents[1] / "hai-prospects")
 HAVE_PROSPECTS = (PROSPECTS / "hai-addon.toml").is_file()
+# Every theme the header steps through (model.js THEMES), dark last so the shots after a
+# theme loop are of the page as it boots.
+_THEMES = re.search(r"export const THEMES = \[(.*?)\];", (HERE / "model.js").read_text(), re.S)
+THEME_IDS = [t for t in re.findall(r'id: "([\w-]+)"', _THEMES.group(1)) if t != "dark"] + ["dark"]
+assert len(THEME_IDS) > 1, THEME_IDS
 PROSPECTS_FILES = ("prospects.html", "prospects.js", "prospects.css")
 PROSPECTS_PANEL = {"addon": "prospects", "id": "prospects", "category": "Background",
                    "html": "/addons/prospects/prospects.html",
@@ -6885,10 +6890,15 @@ def main() -> int:
             spot = reachable("#head-theme")
             if not spot:
                 return f"#head-theme left the menu after a held click at step {step}"
-            cdp.click(spot["x"], spot["y"])
+            # The button steps through every theme (model.js THEMES): the rest of the round
+            # brings the first one back.
+            themes = cdp.evaluate("import('./model.js').then((m) => m.THEMES.length)")
+            for _ in range(themes - 1):
+                cdp.click(spot["x"], spot["y"])
+                time.sleep(0.2)
             restored = until(lambda: cdp.evaluate(theme_js), lambda v: v == before_theme, 3)
             if restored != before_theme:
-                return "a second theme click in the menu did not restore the theme"
+                return f"a round of {themes} theme clicks in the menu did not restore the theme"
             for selector in ("#head-theme", "#head-dnd", "#head-power", "#gpu-dot"):
                 if not reachable(selector):
                     return (f"{selector} is not reachable once the menu is open at step {step}:"
@@ -6904,7 +6914,7 @@ def main() -> int:
             # tells the gateway each time.
             theme_js = "document.documentElement.dataset.theme || ''"
             before_theme, sent = cdp.evaluate(theme_js), len(dnd_frames)
-            for n, selector in enumerate(("#head-theme", "#head-theme", "#head-dnd", "#head-dnd")):
+            for n, selector in enumerate(("#head-theme",) * themes + ("#head-dnd", "#head-dnd")):
                 spot = reachable(selector)
                 if not spot:
                     seen = cdp.evaluate("[document.querySelector('header').dataset.tight,"
@@ -6917,7 +6927,7 @@ def main() -> int:
                     return "a theme click in the menu did not flip the theme"
                 time.sleep(0.2)
             if cdp.evaluate(theme_js) != before_theme:
-                return "two theme clicks in the menu did not restore the theme"
+                return f"{themes} theme clicks in the menu did not restore the theme"
             if until(lambda: len(dnd_frames), lambda n: n == sent + 2, 3) != sent + 2:
                 return f"two do-not-disturb clicks in the menu sent {len(dnd_frames) - sent}"
             return None
@@ -7647,12 +7657,17 @@ def main() -> int:
             "(() => { const g = document.querySelector('#market-addons .market-grid');"
             " return g ? getComputedStyle(g).gridTemplateColumns.split(' ').length : 0; })()"),
             lambda v: v == 1, 5)
-        wide = cdp.evaluate("document.documentElement.scrollWidth > innerWidth")
+        # What sticks out, by name, so a red says where to look.
+        wide = cdp.evaluate(
+            "document.documentElement.scrollWidth > innerWidth && [...document.querySelectorAll('body *')]"
+            ".filter((e) => e.checkVisibility() && e.getBoundingClientRect().right > innerWidth + 0.5"
+            " && !e.closest('.panel-body, .market-grid'))"
+            ".map((e) => `${e.id || e.className || e.tagName}:${Math.round(e.getBoundingClientRect().right)}`).slice(0, 12)")
         shot.with_name("cockpit-market-phone.png").write_bytes(
             base64.b64decode(cdp.call("Page.captureScreenshot", format="png")["data"]))
         cdp.call("Emulation.clearDeviceMetricsOverride")
         if wide:
-            return fail("the Marketplace scrolls the page sideways at phone width")
+            return fail(f"the Marketplace scrolls the page sideways at phone width: {wide}")
         # Companions: one card per app of the setup check, its picture from the box's own route.
         companions = {**SETUP_VIEW, "steps": [*SETUP_VIEW["steps"], {
             "id": "companions", "label": "companion apps", "ok": False, "missing": ["obsidian"],
@@ -7698,7 +7713,7 @@ def main() -> int:
             time.sleep(0.5)
             if cdp.evaluate("document.documentElement.scrollWidth > innerWidth"):
                 return fail(f"the details view scrolls sideways at {tab_width} px")
-            for theme in ("light-blue", "dark"):
+            for theme in THEME_IDS:
                 cdp.evaluate(f"document.documentElement.dataset.theme = {json.dumps(theme)}")
                 time.sleep(0.3)
                 shot.with_name(f"cockpit-market-details-{theme}-{tab_width}.png").write_bytes(
@@ -7779,8 +7794,8 @@ def main() -> int:
             return fail(f"the Blueprint tab did not frame the page sandboxed: {framed}")
         if cdp.evaluate("document.getElementById('reader').open"):
             return fail("the Blueprint tab's file answer opened the reader as well")
-        # Looks: every tab at desktop and phone width in both themes, plus the header with its + button.
-        for theme in ("light-blue", "dark"):
+        # Looks: every tab at desktop and phone width in every theme, plus the header with its + button.
+        for theme in THEME_IDS:
             cdp.evaluate(f"document.documentElement.dataset.theme = {json.dumps(theme)}")
             for tab in ("addons", "companions", "blueprint"):
                 cdp.evaluate(f"document.querySelector('#market-tabs [data-tab={tab}]').click()")

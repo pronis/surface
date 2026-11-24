@@ -155,7 +155,8 @@ window.haiShown = () => {
   // The cockpit's #head-theme may have been flipped while this page was hidden,
   // and index.html reads it only at load: the orb kept the old theme until a restart.
   try {
-    if (localStorage.getItem("hai-theme") === "light-blue") document.documentElement.dataset.theme = "light-blue";
+    const theme = localStorage.getItem("hai-theme");
+    if (theme && theme !== "dark") document.documentElement.dataset.theme = theme;
     else delete document.documentElement.dataset.theme;
   } catch (_) { /* blocked storage: keep what load chose */ }
   reportDock(); reportHole(); showAsk();

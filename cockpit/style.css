@@ -50,6 +50,14 @@ html[data-theme="light-blue"] {
   --chip-bad-ink: #8a2317; --approve-ink: #14532d; --deny-ink: #7f1d1d;
   --st-up: #15803d; --st-impaired: #9a5b00; --st-absent: #b91c1c;
 }
+/* Cyberpunk: a night ground of violet-black, magenta for structure (edges, hairlines, layers)
+   and the state hues kept to their meaning: cyan idle, violet thinking, yellow working. */
+html[data-theme="cyberpunk"] {
+  --bg: #0c0716; --panel: #1a0f2b; --line: #55246f; --ink: #f4ecff; --dim: #bba8d8;
+  --layer-1: rgba(26, 15, 43, .92); --layer-2: rgba(255, 46, 196, .07);
+  --layer-3: rgba(255, 46, 196, .13); --hair: rgba(255, 46, 196, .34);
+  --teal: 0, 240, 255; --amber: 255, 214, 10;
+}
 * { box-sizing: border-box; }
 /* Every text box wraps its lines, so it never scrolls sideways: at a fractional zoom (1.2, 1.5)
    WebKit rounds its content a pixel wider than the box and drew a horizontal bar. */
@@ -359,7 +367,7 @@ body[data-edit] #head-edit { color: var(--accent); border-color: rgba(var(--teal
 /* Same keyed-off-a-flag pattern, but the flag lives on <html> (app.js sets it
    before this page's own body exists, to paint the right theme on first
    frame) rather than on body[data-edit]. */
-html[data-theme="light-blue"] #head-theme { color: var(--note); border-color: rgba(var(--blue), .5); background: rgba(var(--blue), .1); }
+html[data-theme] #head-theme { color: var(--note); border-color: rgba(var(--blue), .5); background: rgba(var(--blue), .1); }
 /* What it is doing and what it last said: one row of its own under the strip,
    held at one line's height even while both are empty — a header that grew by
    a line per notification resized every panel below it, and with the row gone

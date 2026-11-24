@@ -65,9 +65,8 @@
 // served from this same origin (hai_window.py swaps one webview between the
 // two URLs) — the same key there picks up this choice with no bridge needed.
 try {
-  if (localStorage.getItem("hai-theme") === "light-blue") {
-    document.documentElement.dataset.theme = "light-blue";
-  }
+  const theme = localStorage.getItem("hai-theme");
+  if (theme && theme !== "dark") document.documentElement.dataset.theme = theme;
 } catch (_) { /* private mode or blocked storage: falls back to dark */ }
 </script>
 </head>
@@ -147,7 +146,7 @@ try {
         <path d="M13 2.5v2.5h-2.5"/>
       </svg>
     </button>
-    <button type="button" id="head-theme" class="head-btn" title="Light blue mode" aria-label="Toggle light blue mode">
+    <button type="button" id="head-theme" class="head-btn" title="Theme" aria-label="Theme">
       <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" fill="none"
            stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round">
         <path d="M8 1.5v1.6M8 12.9v1.6M2.8 8h1.6M11.6 8h1.6M4.3 4.3l1.1 1.1M10.6 10.6l1.1 1.1M4.3 11.7l1.1-1.1M10.6 5.4l1.1-1.1"/>

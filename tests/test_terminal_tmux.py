@@ -29,6 +29,7 @@ from tests.support.terminal_kit import (
 pytestmark = pytest.mark.usefixtures("_terminal_state", "_tmux_test_socket")
 
 
+@pytest.mark.real_scope
 def test_the_tmux_server_runs_outside_this_process_cgroup(table):
     """The one thing that keeps a terminal alive across `systemctl restart`.
 

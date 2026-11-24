@@ -467,7 +467,12 @@ async def serve(
 
             if isinstance(msg.get("stop"), str):
                 name = msg["stop"]
-                if not tmux.SESSION_RE.match(name) or name not in tmux._list_sessions():
+                try:
+                    listed = tmux._list_sessions()
+                except TerminalError as exc:
+                    await connection.send(json.dumps({"error": str(exc)}))
+                    continue
+                if not tmux.SESSION_RE.match(name) or name not in listed:
                     await connection.send(json.dumps({"error": f"{name!r} is not a live session"}))
                     continue
                 if attached == name:
@@ -542,7 +547,12 @@ async def serve(
                     await connection.send(json.dumps({"error": "this socket is already attached"}))
                     continue
                 name = msg["attach"]
-                if not tmux.SESSION_RE.match(name) or name not in tmux._list_sessions():
+                try:
+                    listed = tmux._list_sessions()
+                except TerminalError as exc:
+                    await connection.send(json.dumps({"error": str(exc)}))
+                    continue
+                if not tmux.SESSION_RE.match(name) or name not in listed:
                     await connection.send(json.dumps({"error": f"{name!r} is not a live session"}))
                     continue
                 key = tmux.SESSION_RE.match(name).group("key")
@@ -656,8 +666,10 @@ async def _pump(
         # A server with nothing left is a poweroff or logout stopping the tmux
         # scope before this gateway: keep the record, so the tab comes back.
         # shortcut: a last session killed by hand outside the cockpit also comes back.
-        if tmux._list_sessions():
-            records._forget(name)
+        # An unreachable tmux says nothing: keep the record.
+        with contextlib.suppress(TerminalError):
+            if tmux._list_sessions():
+                records._forget(name)
         # The real exit status lived inside tmux's pane and is gone with the
         # session; null is the honest answer, not a guess at a number.
         await connection.send(json.dumps({"exit": None, "session": name}))

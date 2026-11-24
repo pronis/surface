@@ -1,6 +1,8 @@
 import os
+import shutil
 import socket
 import subprocess
+import tempfile
 import uuid
 from pathlib import Path
 
@@ -178,18 +180,29 @@ def _terminal_state(monkeypatch, tmp_path):
 
 
 @pytest.fixture
-def _tmux_test_socket(monkeypatch):
+def _tmux_test_socket(monkeypatch, request):
     """Every test's tmux traffic goes to a socket of its own, never `-L hai`,
     so a bug here can never reach, or need to clean up, a real session. tmux
     keeps no state between sessions with different `-L` names, so a random
-    one per test is also test isolation for free."""
+    one per test is also test isolation for free.
+
+    The socket directory is private too (`TMUX_TMPDIR`), so no test can unlink or
+    replace a file in the owner's `/tmp/tmux-<uid>/`, and the server starts in no
+    systemd scope: a real scope per test left ~30 "HAI OS terminal tmux server"
+    units in the owner's user manager. `@pytest.mark.real_scope` keeps the scope
+    for the one test whose subject it is.
+    """
     name = f"hai-test-{uuid.uuid4().hex[:10]}"
+    # Short: a unix socket path is capped near 107 bytes, which a pytest tmp_path can exceed.
+    tmux_tmp = Path(tempfile.mkdtemp(prefix="hai-tmux-"))
     monkeypatch.setattr(terminal_tmux, "TMUX_SOCKET", name)
+    monkeypatch.setenv("TMUX_TMPDIR", str(tmux_tmp))
+    if not request.node.get_closest_marker("real_scope"):
+        monkeypatch.setattr(terminal_tmux, "SCOPE_RUN", ())
     yield
-    subprocess.run(["tmux", "-L", name, "kill-server"], capture_output=True, timeout=5)
-    # tmux 3.4 leaves the socket file behind a killed server; one per test adds up.
-    tmux_dir = Path(os.environ.get("TMUX_TMPDIR", "/tmp")) / f"tmux-{os.getuid()}"
-    (tmux_dir / name).unlink(missing_ok=True)
+    subprocess.run(["tmux", "-L", name, "kill-server"], capture_output=True, timeout=5,
+                   env={**os.environ, "TMUX_TMPDIR": str(tmux_tmp)})
+    shutil.rmtree(tmux_tmp, ignore_errors=True)
 
 
 @pytest.fixture

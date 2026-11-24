@@ -40,5 +40,6 @@ ignore = ["E501"]
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
+markers = ["real_scope: keep the systemd scope a tmux server starts in (default: none, so the suite starts no real unit)"]
 # The morning addon's package sits beside its manifest, as it does on a box (its `pythonpath`).
 pythonpath = ["addons/morning"]

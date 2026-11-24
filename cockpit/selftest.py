@@ -4860,7 +4860,8 @@ def main() -> int:
         if crowded or not dnd["w"]:
             return fail(f"the do-not-disturb button overlaps {crowded} or has no size: {dnd}")
         cdp.click(dnd["cx"], dnd["cy"])
-        lit = until(dnd_state, lambda d: d["on"], 5)
+        # Waits for the colour too: buttons fade theirs over --t, so the first lit frame is still grey.
+        lit = until(dnd_state, lambda d: d["on"] and d["color"] == d["amber"], 5)
         if [f.get("on") for f in dnd_frames] != [True] or not lit["on"] or lit["pressed"] != "true":
             return fail(f"pressing do-not-disturb did not turn it on: {dnd_frames} {lit}")
         # Lit amber, not the teal of the other pressed buttons, whose rule outranked it once.
@@ -7159,7 +7160,7 @@ def main() -> int:
                 " return document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2) === x; };"
                 " return {total: xs.length, open: hit(on),"
                 " others: xs.filter(x => x !== on && x.checkVisibility()).length}; })()"),
-                lambda v: v and v["open"] and v["others"] == (0 if tight else v["total"] - 1), 3)
+                lambda v, tight=tight: v and v["open"] and v["others"] == (0 if tight else v["total"] - 1), 3)
             step = int(tight or 0)
             fold_error = window_fold_check(step) or fold_check(step) or palette_check(step)
             # The header and its open fold, graded by eye: the checks above read layout, not pixels.
@@ -7889,8 +7890,15 @@ def main() -> int:
         drawn = "(() => { const s = getComputedStyle(document.querySelector('#market-companions [data-card=obsidian]'));" \
                 " return s.borderTopColor + ' ' + s.boxShadow; })()"
         rest = cdp.evaluate(drawn)
-        cdp.evaluate("document.querySelector('#market-companions [data-card=obsidian] .market-docs').focus()")
+        # Reached with Tab from the card's action, as a keyboard user would: a script's focus() is
+        # :focus-visible only when the last input was a key, which hangs on the checks run before.
+        cdp.evaluate("document.querySelector('#market-companions [data-card=obsidian] .market-install').focus()")
+        for kind in ("rawKeyDown", "keyUp"):
+            cdp.call("Input.dispatchKeyEvent", type=kind, key="Tab", code="Tab", windowsVirtualKeyCode=9)
+        on_docs = cdp.evaluate("document.activeElement?.classList.contains('market-docs')")
         focused = until(lambda: cdp.evaluate(drawn), lambda v: v != rest, 2)
+        if not on_docs:
+            return fail("Tab from a companion card's action did not reach its docs link")
         cdp.evaluate("document.activeElement.blur()")
         if focused == rest or "none" in (focused or "none"):
             return fail(f"focus on a card's docs link did not draw the card: {rest!r} then {focused!r}")

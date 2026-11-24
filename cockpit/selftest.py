@@ -1852,7 +1852,7 @@ class Handler(BaseHTTPRequestHandler):
             if message.get("type") == "addons.doc":
                 DOC_ASKS.append(message)
                 reply = {"type": "CUSTOM", "name": "library.file",
-                         "value": {"id": message.get("id"), "title": "Beta radar", "path": "docs/beta.md",
+                         "value": {"id": f"addon:{message.get('id')}", "title": "Beta radar", "path": "beta documentation",
                                    "kind": "markdown", "editable": False,
                                    "text": "# Beta radar\n\nThe beta radar page says how to read a feed."}}
                 send_frame(self.connection, json.dumps(reply).encode(), mask=False)
@@ -7642,8 +7642,8 @@ def main() -> int:
         shot.with_name("cockpit-market-companions.png").write_bytes(
             base64.b64decode(cdp.call("Page.captureScreenshot", format="png")["data"]))
         # Details and the switch: pressing a card opens its details (and not a switch), the details carry the
-        # description, what it adds, what it needs, the default and a Documentation link that opens the page in the
-        # reader; flipping the switch keeps the Marketplace open, the card says installing then done, and the
+        # description, what it adds, what it needs, the default and the addon's own page read in place (asked for
+        # once, never opening the reader); flipping the switch keeps the Marketplace open, the card says installing then done, and the
         # restart control shows with the gateway's name.
         cdp.evaluate("document.querySelector('#market-tabs [data-tab=addons]').click()")
         cdp.evaluate("window.__terminals = []; window.__realTerm = window.startTerminal;"
@@ -7652,13 +7652,15 @@ def main() -> int:
         details = until(lambda: cdp.evaluate(
             "(() => { const d = document.querySelector('#market-addons .market-detail');"
             " return d ? {text: d.textContent, back: !!d.querySelector('.market-back'),"
-            " docs: !!d.querySelector('.market-docs'), grid: !!document.querySelector('#market-addons .market-grid'),"
-            " focus: document.activeElement?.className} : null; })()"), bool, 5)
-        wanted = ("Watches a feed for you.", "panels: radar", "jobs: radar-scan", "units: hai-radar.service",
-                  "engine tools: radar_search", "addons: alpha", "In a fresh installOn", "Tiercommunity")
+            " page: d.querySelector('.market-page')?.textContent || '', reader: document.getElementById('reader').open, grid: !!document.querySelector('#market-addons .market-grid'),"
+            " focus: document.activeElement?.className} : null; })()"),
+            lambda v: bool(v) and "beta radar page says" in v["page"], 5)
+        wanted = ("Watches a feed for you.", "panels: radar", "jobs: radar-scan", "services: hai-radar.service",
+                  "engine tools: radar_search", "addons: alpha", "In a fresh installOn", "community")
         if not details or not all(w in details["text"] for w in wanted) or not details["back"] \
-                or not details["docs"] or details["grid"] or "market-back" not in (details["focus"] or ""):
-            return fail(f"the details view is incomplete or not focused: {details}")
+                or details["reader"] or details["grid"] or "market-back" not in (details["focus"] or "") \
+                or DOC_ASKS != [{"type": "addons.doc", "id": "beta"}]:
+            return fail(f"the details view is incomplete, its page not read in place, or not focused: {details} {DOC_ASKS}")
         for tab_width in (1400, 390):
             cdp.call("Emulation.setDeviceMetricsOverride", width=tab_width, height=900, deviceScaleFactor=1, mobile=False)
             time.sleep(0.5)
@@ -7670,26 +7672,14 @@ def main() -> int:
                 shot.with_name(f"cockpit-market-details-{theme}-{tab_width}.png").write_bytes(
                     base64.b64decode(cdp.call("Page.captureScreenshot", format="png")["data"]))
             cdp.call("Emulation.clearDeviceMetricsOverride")
-        # Documentation: the gateway is asked for that addon's page, the reader shows it, read-only.
-        cdp.evaluate("document.querySelector('#market-addons .market-docs').click()")
-        doc = until(lambda: cdp.evaluate(
-            "(() => { const r = document.getElementById('reader');"
-            " return r.open ? {title: document.getElementById('reader-title').textContent, body: r.textContent,"
-            " edit: !!r.querySelector('.reader-edit, [data-edit]')} : null; })()"),
-            lambda v: bool(v) and "beta radar page says" in v["body"], 5)
-        if DOC_ASKS != [{"type": "addons.doc", "id": "beta"}] or not doc or doc["edit"]:
-            return fail(f"the Documentation link did not open the page read-only: {DOC_ASKS} {doc}")
-        for width, theme in ((1400, "light-blue"), (390, "dark")):
-            cdp.call("Emulation.setDeviceMetricsOverride", width=width, height=900, deviceScaleFactor=1, mobile=False)
-            cdp.evaluate(f"document.documentElement.dataset.theme = {json.dumps(theme)}")
-            time.sleep(0.5)
-            shot.with_name(f"cockpit-market-doc-{theme}-{width}.png").write_bytes(
-                base64.b64decode(cdp.call("Page.captureScreenshot", format="png")["data"]))
-            cdp.call("Emulation.clearDeviceMetricsOverride")
-        cdp.evaluate("document.getElementById('reader-close').click()")
         # Beta is on: its switch turns it off from the details view; the Marketplace stays open and the
         # state shows installing, then done. No terminal is started and the dialog is not closed.
         STACK_RESTARTING[:] = ["hai-gateway"]
+        # A stale gateway alone (git_sync held its restart back) is not this page's business: no control yet.
+        cdp.evaluate("document.dispatchEvent(new CustomEvent('hai:stack', {detail: {restarting: ['hai-gateway'], cuts: []}}))")
+        time.sleep(0.3)
+        if not cdp.evaluate("document.getElementById('market-restart').hidden"):
+            return fail("the restart control showed before any switch here needed it")
         del RUN_ASKS[:], addons_change_frames[:]
         cdp.evaluate("document.querySelector('#market-addons .market-detail .market-toggle').click()")
         running = until(lambda: cdp.evaluate(
@@ -7700,11 +7690,11 @@ def main() -> int:
             "(() => { const d = document.querySelector('#market-addons .market-detail');"
             " return {run: document.getElementById('market-run').textContent,"
             " on: d && d.querySelector('.market-toggle').getAttribute('aria-pressed'),"
-            " restart: !!document.querySelector('#market-run .market-restart')}; })()"),
-            lambda v: "done" in v["run"] and v["restart"], 8)
+            " restart: document.querySelector('#market-restart:not([hidden])')?.textContent || ''}; })()"),
+            lambda v: "done" in v["run"] and "Beta radar needs an engine restart" in v["restart"], 8)
         still_open = cdp.evaluate("window.haiPanels.isOpen('marketplace')")
         terminals = cdp.evaluate("window.__terminals")
-        if not done or "done" not in done["run"] or done["on"] != "false" or not still_open or terminals != [] \
+        if not done or "done" not in done["run"] or "Beta radar needs" not in done["restart"] or done["on"] != "false" or not still_open or terminals != [] \
                 or addons_change_frames != [{"type": "addons.change", "action": "disable", "ids": ["beta"]}]:
             return fail(f"the switch did not keep the Marketplace open with its result: {done} {still_open} {terminals} {addons_change_frames}")
         del addons_change_frames[:]
@@ -7715,7 +7705,7 @@ def main() -> int:
         if not shown or "units linked" not in shown or RUN_ASKS[-1].get("log") is not True:
             return fail(f"the Log link did not show the output: {shown!r} {RUN_ASKS}")
         del stack_frames[:]
-        cdp.evaluate("document.querySelector('#market-run .market-restart').click()")
+        cdp.evaluate("document.querySelector('#market-restart .market-restart').click()")
         if until(lambda: stack_frames, bool, 5) != [{"type": "stack.refresh"}]:
             return fail(f"the Marketplace restart button did not send stack.refresh: {stack_frames}")
         del stack_frames[:]
@@ -7746,7 +7736,7 @@ def main() -> int:
         cdp.evaluate("window.startTerminal = window.__realTerm")
         send_frame(PAGE_SOCKET[0], json.dumps({"type": "CUSTOM", "name": "setup.read",
                    "value": companions}).encode(), mask=False)
-        print("ok market    card details, Documentation in the reader, a switch that stays in the Marketplace with its result, Log, restart", flush=True)
+        print("ok market    card details with the addon's page in place, a switch that stays in the Marketplace with its result, Log, restart", flush=True)
         # Blueprint: the page framed the way the reader frames it, its Ask an AI reaching the Terminal panel.
         cdp.evaluate("document.querySelector('#market-tabs [data-tab=blueprint]').click()")
         framed = until(lambda: cdp.evaluate(

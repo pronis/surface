@@ -6,8 +6,9 @@
    owner stays here, the card says installing, done or failed (with a Log link), and the
    engine restart apply.sh used to ask about is a button (the header's `stack.refresh`, with
    its busy check). A refusal carries `error`, shown on the card that was clicked.
-   Pressing a card (not its switch) opens its details in place of the grid: the full
-   description, what it adds, what it needs, the switch and a Documentation link (the reader, which opens over the Marketplace).
+   Pressing a card (not its switch) opens its details in place of the grid: the switch in the
+   heading, the picture, the full description, what it adds and needs, and beside them the
+   addon's own page (`addons.doc`), rendered in place so reading it never leaves the Marketplace.
    Companions: one card per companion app of the setup check (the same ticks and the same
    `setup.companions` message the setup card uses, companions.js).
    Blueprint: docs/hai-os-blueprint.html framed the way the reader frames it, its Ask an AI
@@ -18,7 +19,7 @@
 import { model, node } from "./model.js";
 import { sendQuiet } from "./wire.js";
 import { saveButton, seedPicks } from "./companions.js";
-import { renderDocPage } from "./reader.js";
+import { renderDocPage, renderMarkdown } from "./reader.js";
 
 const SURFACE = "marketplace";
 const TABS = ["addons", "companions", "blueprint"];
@@ -31,12 +32,15 @@ let blueprintAsked = false;
 let blueprintLoaded = false;
 let introAsked = false;
 let detail = null;    // { kind: "addon" | "companion", id }: the card whose details replace the grid
+const pages = new Map();  // addon id -> its `addons.doc` answer ({text} or {error}); absent while not asked
+let pageAsked = null;     // the addon whose page the next `library.file` answer is
 let runs = {};        // the gateway's background runs: { addons: {state, error}, companions: {...} }
 let ranKind = null;   // the run this page started, whose result the status line reports
 let waitStart = 0;    // polls still allowed to read "idle" right after a start (the run may not have begun)
 let logText = null;   // the open log: { kind, text }
 let pendingStack = { restarting: [], cuts: [] };  // header.js's last `stack.check`
 let armedUntil = 0;
+const switched = new Set();  // addons whose switch, pressed here, finished: a stale gateway matters only for these
 let pollTimer = null;
 const POLL_MS = 1500;
 const ARM_MS = 6000;
@@ -137,53 +141,69 @@ function fact(label, text) {
   return row;
 }
 
-function detailShell(name, image, chips, description, facts, control, problem, docs) {
+/** The details: heading with the switch, then the picture, description and facts beside the page (if any). */
+function detailShell(name, image, chips, description, facts, control, problem, page) {
   const box = node("article", "market-detail");
   const back = node("button", "chip market-back", "‹ All");
   back.type = "button";
   back.title = "Back to the cards";
   back.onclick = closeDetail;
   const head = node("div", "market-head");
-  head.append(back, node("h3", "market-name", name), ...chips);
+  const act = node("div", "market-act");
+  act.append(...control);
+  head.append(back, node("h3", "market-name", name), ...chips, act);
+  box.append(head);
+  if (problem) box.append(node("p", "market-error", problem));
+  const side = node("div", "market-side");
   const list = node("dl", "market-facts");
   list.append(...facts);
-  const foot = node("div", "market-foot");
-  foot.append(...control);
-  if (docs) foot.append(docs);
-  box.append(head, shot(name, image), node("p", "market-desc", description || "No description yet."), list);
-  if (problem) box.append(node("p", "market-error", problem));
-  box.append(foot);
+  side.append(shot(name, image), node("p", "market-desc", description || "No description yet."), list);
+  const cols = node("div", "market-cols" + (page ? "" : " single"));
+  cols.append(side);
+  if (page) cols.append(page);
+  box.append(cols);
   return box;
 }
 
-const listOr = (items, none) => (items.length ? items.join(", ") : none);
+/** "panels: a, b" for each kind that has something; `none` when no kind has. */
+const kinds = (pairs, none) => {
+  const said = pairs.filter(([, items]) => items.length).map(([label, items]) => `${label}: ${items.join(", ")}`);
+  return said.length ? said.join(" · ") : none;
+};
+
+/** The addon's own page, read in place: asked for once per opening, kept for the next. */
+function addonPage(addon) {
+  const box = node("section", "market-page");
+  box.setAttribute("aria-label", `${addon.name} documentation`);
+  if (!addon.docs) {
+    box.append(node("p", "market-empty", addon.installed ? "This addon has no documentation page yet."
+      : "Its documentation arrives with the download."));
+    return box;
+  }
+  const got = pages.get(addon.id);
+  if (!got) {
+    box.append(node("p", "market-empty", "Reading the documentation…"));
+    if (pageAsked !== addon.id && sendQuiet({ type: "addons.doc", id: addon.id })) pageAsked = addon.id;
+  } else if (got.error) {
+    box.append(node("p", "market-error", got.error));
+  } else {
+    renderMarkdown(box, got.text);
+  }
+  return box;
+}
 
 function addonDetails(addon, failure) {
   const adds = addon.adds;
   const needs = addon.requires;
   const facts = [
-    fact("Adds", adds ? [
-      `panels: ${listOr(adds.panels.map((p) => p.id), "none")}`,
-      `jobs: ${listOr(adds.jobs.map((j) => j.id), "none")}`,
-      `units: ${listOr(adds.units, "none")}`,
-      `engine tools: ${listOr(adds.tools, "none")}`].join(" · ") : "Known once it is downloaded."),
-    fact("Needs", needs ? `addons: ${listOr(needs.addons, "none")} · apps: ${listOr(needs.apps, "none")}`
+    fact("Adds", adds ? kinds([["panels", adds.panels.map((p) => p.id)], ["jobs", adds.jobs.map((j) => j.id)],
+      ["services", adds.units], ["engine tools", adds.tools]], "nothing to switch on") : "Known once it is downloaded."),
+    fact("Needs", needs ? kinds([["addons", needs.addons], ["apps", needs.apps]], "nothing else")
       : "Known once it is downloaded."),
     fact("In a fresh install", addon.default ? "On" : "Off"),
-    fact("Tier", addon.tier || "unknown"),
-    fact("State", stateText(addon)),
   ];
-  let docs = null;
-  if (addon.docs) {
-    docs = node("button", "chip market-docs", "Documentation");
-    docs.type = "button";
-    docs.title = "Read this addon's page in the reader";
-    docs.onclick = () => {
-      sendQuiet({ type: "addons.doc", id: addon.id });
-    };
-  }
   return detailShell(addon.name, addon.image, addonChips(addon), addon.description, facts,
-    [node("span", "market-state", stateText(addon)), toggleButton(addon)], failure || addon.error, docs);
+    [node("span", "market-state", stateText(addon)), toggleButton(addon)], failure || addon.error, addonPage(addon));
 }
 
 function companionDetails(option, picked) {
@@ -207,18 +227,20 @@ function companionDetails(option, picked) {
     label.append(tick, node("span", null, "Install"));
     control = [label];
   }
-  let docs = null;
   if (option.docs) {
-    docs = node("a", "chip market-docs", "Documentation");
+    // Another project's documentation is its own site: it opens in a browser tab, never in here.
+    const docs = node("a", "chip market-docs", "Project docs ↗");
     docs.href = option.docs;
     docs.target = "_blank";
     docs.rel = "noopener noreferrer";
+    control.push(docs);
   }
-  return detailShell(option.label, option.image, chips, option.why, facts, control, null, docs);
+  return detailShell(option.label, option.image, chips, option.why, facts, control, null, null);
 }
 
 function openDetail(kind, id) {
   detail = { kind, id };
+  if (kind === "addon") pages.delete(id);  // each opening reads the page as it is on disk now
   renderAll();
   document.querySelector(`#market-${kind === "addon" ? "addons" : "companions"} .market-back`)?.focus();
 }
@@ -357,6 +379,7 @@ export function marketplaceRun(value) {
     schedulePoll();
   } else if (kind && state) {
     ranKind = null;
+    if (kind === "addons" && state === "done" && clicked) switched.add(clicked);
     marketplaceAsk();             // the rows and the companion check now say what changed
     sendQuiet({ type: "stack.check" });
     $("market-status").textContent = state === "done" ? "Done." : "";
@@ -396,36 +419,48 @@ function renderRun() {
     pre.tabIndex = 0;
     parts.push(pre);
   }
-  if (pendingStack.restarting.includes("hai-gateway") && !Object.values(runs).some((r) => r?.state === "running")) {
-    parts.push(restartControl());
-  }
   box.replaceChildren(...parts);
   box.hidden = parts.length === 0;
+  renderRestart();
+}
+
+/** The addons switched here whose engine tools only load on a gateway restart. */
+function needsEngine() {
+  return (rows?.addons || []).filter((a) => switched.has(a.id) && a.adds?.tools?.length);
+}
+
+/** Beside the tabs, and only when justified: the gateway is stale and a switch made here changed its tools. */
+function renderRestart() {
+  const slot = $("market-restart");
+  if (!slot) return;
+  const names = needsEngine().map((a) => a.name);
+  const show = names.length && pendingStack.restarting.includes("hai-gateway")
+    && !Object.values(runs).some((r) => r?.state === "running");
+  slot.replaceChildren(...(show ? restartControl(names) : []));
+  slot.hidden = !show;
 }
 
 /** The gateway restart apply.sh used to ask about: the header's `stack.refresh`, with its busy check and two-click arm. */
-function restartControl() {
-  const row = node("p", "market-runline restart");
+function restartControl(names) {
   const cuts = pendingStack.cuts || [];
   const armed = Date.now() < armedUntil;
-  row.append(node("span", null, armed
-    ? `Restarting now would cut: ${cuts.join(", ")}. Press again to restart anyway.`
-    : "The gateway has to restart to pick up this change."));
-  const go = node("button", "chip market-restart", armed ? "Restart anyway" : "Restart gateway");
+  const say = node("span", "market-restart-note", armed ? `Would cut: ${cuts.join(", ")}`
+    : `${names.join(", ")} needs an engine restart`);
+  const go = node("button", "chip market-restart", armed ? "Restart anyway" : "Restart engine");
   go.type = "button";
-  go.title = cuts.length ? "Something is running that a restart would cut: the first press only asks" : "Restart the gateway";
+  go.title = cuts.length ? "Something is running that a restart would cut: the first press only asks"
+    : "Restart the gateway, so the engine loads the tools of the addons switched here";
   go.onclick = () => {
     if (cuts.length && !armed) {
       armedUntil = Date.now() + ARM_MS;
-      renderRun();
-      setTimeout(renderRun, ARM_MS + 50);
+      renderRestart();
+      setTimeout(renderRestart, ARM_MS + 50);
       return;
     }
     go.disabled = true;
     sendQuiet({ type: "stack.refresh" });
   };
-  row.append(go);
-  return row;
+  return [say, go];
 }
 
 document.addEventListener("hai:stack", (e) => {
@@ -439,8 +474,18 @@ export function marketplaceAsk() {
   sendQuiet({ type: "setup" });
 }
 
-/** The `library.file` answer for the Blueprint tab; false when the reader asked for it instead. */
-export function marketplaceBlueprint(value) {
+/** A `library.file` answer the Marketplace asked for (an addon's page, the Blueprint tab); false when the reader did. */
+export function marketplaceFile(value) {
+  // An error answer carries no id: it is the page's when one is outstanding, the reader's otherwise.
+  if (pageAsked && (value.id === `addon:${pageAsked}` || (value.error && !value.id))) {
+    const id = pageAsked;
+    pages.set(id, value.error ? { error: value.error } : { text: value.text });
+    pageAsked = null;
+    // Only the page is redrawn, so the focus (on ‹ All, or the switch) stays where the owner left it.
+    const addon = detail?.kind === "addon" && detail.id === id ? rows?.addons?.find((a) => a.id === id) : null;
+    if (addon) document.querySelector("#market-addons .market-page")?.replaceWith(addonPage(addon));
+    return true;
+  }
   if (!blueprintAsked || value.id !== "blueprint") return false;
   blueprintAsked = false;
   const host = $("market-blueprint");

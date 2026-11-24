@@ -31,7 +31,7 @@ import { calendarFrame } from "./drawer.js";
 import { seamFrame, seamOpened, seamType } from "./seam.js";
 import "./overlay.js";
 import "./addons.js";
-import { marketplaceAsk, marketplaceBlueprint, marketplaceIntro, marketplaceRead, marketplaceRun, maybeIntro, renderApps } from "./marketplace.js";
+import { marketplaceAsk, marketplaceFile, marketplaceIntro, marketplaceRead, marketplaceRun, maybeIntro, renderApps } from "./marketplace.js";
 import { gateRead, initGate } from "./gate.js";
 import { initProposals, proposalsRead } from "./proposals.js";
 import { briefAsk, briefRead, dayRead, initMorning, journalSaved, mailConnected, mailRanked, memoryRead,
@@ -403,7 +403,7 @@ function custom(ev) {
   } else if (ev.name === "library.index") {
     libraryIndexRead(value);
   } else if (ev.name === "library.file") {
-    if (!marketplaceBlueprint(value)) libraryFile(value);
+    if (!marketplaceFile(value)) libraryFile(value);
   } else if (ev.name === "library.saved") {
     librarySaved(value);
   } else if (ev.name === "library.asked") {

@@ -1361,8 +1361,10 @@ html[data-theme="light-blue"] .market { --sel: #0b8576; --sel-rgb: 11, 133, 118;
 #market-blueprint .reader-frame { flex: 1; height: 100%; min-height: 360px; border-radius: 8px; }
 .market-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(248px, 1fr)); gap: 16px; align-items: stretch; }
 
-/* A card is one target: its name is the button (the keyboard way in), stretched over the whole card,
-   and the card's own controls sit above that stretch. Hover and focus draw the card, never the title:
+/* A card is one object. An addon card is one target: its name is the button (the keyboard way in), stretched
+   over the whole card, and the card's own controls sit above that stretch. A companion card has no details,
+   so no stretch: its action and its Docs link are the stops, and focus on either draws the card. Hover and
+   focus draw the card, never the title or a lone button:
    the edge turns the selection colour, a second line rings it, and the light the panels catch along
    their top edge turns teal. Only colours and the ring change, so nothing moves. */
 .market-card {
@@ -1374,12 +1376,14 @@ html[data-theme="light-blue"] .market { --sel: #0b8576; --sel-rgb: 11, 133, 118;
   border-color: rgba(var(--sel-rgb), .45);
   background: linear-gradient(180deg, rgba(var(--sel-rgb), .07), transparent 55%), var(--panel);
 }
-.market-card:has(.market-open:focus-visible) {
+.market-card.app { cursor: default; }
+/* :focus-visible, not :focus-within: a mouse press on Install keeps the hover look, a ring is for the keyboard. */
+.market-card:has(.market-open:focus-visible), .market-card.app:has(:focus-visible) {
   border-color: var(--sel);
   box-shadow: 0 0 0 1px var(--sel), 0 0 0 4px rgba(var(--sel-rgb), .16);
   background: linear-gradient(180deg, rgba(var(--sel-rgb), .1), transparent 60%), var(--panel);
 }
-.market-card:has(.market-open:focus-visible) .market-name { color: var(--sel-ink); }
+.market-card:has(.market-open:focus-visible) .market-name, .market-card.app:has(:focus-visible) .market-name { color: var(--sel-ink); }
 .market-open {
   background: none; border: 0; padding: 0; color: inherit; font: inherit; text-align: left; cursor: pointer;
   border-radius: 0;
@@ -1397,7 +1401,7 @@ html[data-theme="light-blue"] .market { --sel: #0b8576; --sel-rgb: 11, 133, 118;
 .market-head { display: flex; align-items: flex-start; gap: 8px; }
 .market-head > .chip { flex: none; font-size: var(--fs-0); padding: 1px 7px; margin-top: 1px; }
 .market-name {
-  flex: 1; min-width: 0; font-size: var(--fs-4); font-weight: 600; line-height: 1.3; color: var(--ink);
+  flex: 1; min-width: 0; margin: 0; font-size: var(--fs-4); font-weight: 600; line-height: 1.3; color: var(--ink);
   transition: color var(--t) var(--ease);
 }
 .market-card .market-name {
@@ -1438,7 +1442,7 @@ html[data-theme="light-blue"] .market { --sel: #0b8576; --sel-rgb: 11, 133, 118;
 }
 .market-progress { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
 .market-progress-words { display: flex; justify-content: space-between; gap: 8px; font-size: var(--fs-1); }
-.market-progress-phase { color: var(--ink); }
+.market-progress-phase { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink); }
 .market-progress-size { color: var(--dim); white-space: nowrap; }
 .market-bar { position: relative; height: 4px; border-radius: 2px; background: var(--layer-3); overflow: hidden; }
 .market-bar-fill {
@@ -1456,7 +1460,6 @@ html[data-theme="light-blue"] .market { --sel: #0b8576; --sel-rgb: 11, 133, 118;
 .market-detail { display: flex; flex-direction: column; gap: 14px; }
 .market-detail > .market-head { align-items: center; flex-wrap: wrap; gap: 8px 10px; padding-bottom: 12px; border-bottom: 1px solid var(--line); }
 .market-detail h3 { flex: 0 1 auto; margin: 0; font-size: var(--fs-5); letter-spacing: var(--track-tight); }
-.market-detail .market-version { font-size: var(--fs-2); padding-top: 4px; }
 .market-detail > .market-error { margin: 0; }
 .market-act { margin-left: auto; display: flex; align-items: center; gap: 10px; }
 .market-act .market-progress { min-width: 220px; }
@@ -1477,9 +1480,17 @@ html[data-theme="light-blue"] .market { --sel: #0b8576; --sel-rgb: 11, 133, 118;
   .market-cols { grid-template-columns: minmax(0, 1fr); }
   .market-page { border-left: 0; border-top: 1px solid var(--line); padding: 14px 0 0; }
 }
-.market-back, .market-docs, .market-log, .market-restart { cursor: pointer; }
-.market-docs { color: var(--ink); text-decoration: none; }
-.market-docs:hover, .market-docs:focus-visible { border-color: rgba(var(--sel-rgb), .5); color: var(--sel-ink); }
+.market-back, .market-log, .market-restart { cursor: pointer; }
+/* A companion's documentation, beside its action: the same height (one baseline), no fill and a dim line, so
+   Install stays the one thing that asks to be pressed; it never wraps, the version above keeps its corner. */
+.market-docs {
+  flex: none; margin-left: auto; padding: 4px 10px; border: 1px solid var(--line); border-radius: var(--r-s);
+  color: var(--dim); font-size: var(--fs-2); text-decoration: none; white-space: nowrap; cursor: pointer;
+  transition: border-color var(--t) var(--ease), color var(--t) var(--ease);
+}
+.market-sudo + .market-docs { margin-left: 0; }
+.market-docs:hover, .market-docs:focus-visible { border-color: rgba(var(--sel-rgb), .5); color: var(--sel-ink); outline: 0; }
+.market-docs:focus-visible { box-shadow: 0 0 0 2px rgba(var(--sel-rgb), .35); }
 .market-back { flex: none; }
 .market-top { display: flex; align-items: flex-end; justify-content: space-between; gap: 6px 16px; flex-wrap: wrap; border-bottom: 1px solid var(--line); }
 .market-top .reader-tabs { border-bottom: 0; margin-bottom: 0; }
@@ -1501,24 +1512,20 @@ html[data-theme="light-blue"] .market { --sel: #0b8576; --sel-rgb: 11, 133, 118;
 /* Companions: the icon on a tile beside the name and version, two lines of why, the action under them. */
 #market-companions .market-grid { grid-template-columns: repeat(auto-fill, minmax(232px, 1fr)); gap: 12px; }
 .market-card.app { display: grid; grid-template-columns: 52px minmax(0, 1fr); grid-template-rows: 1fr auto; }
-.market-card.app .market-shot, .market-detail.app .market-shot {
+.market-card.app .market-shot {
   width: 40px; height: 40px; aspect-ratio: 1; margin: 12px 0 0 14px; padding: 5px; border: 1px solid var(--line);
   border-radius: 9px; background: var(--bg);
 }
-.market-card.app .market-shot img, .market-detail.app .market-shot img { object-fit: contain; object-position: center; }
-.market-card.app .market-shot:not(.none), .market-detail.app .market-shot:not(.none) { background: var(--plate); border-color: transparent; }
-.market-card.app .market-shot.none, .market-detail.app .market-shot.none { padding: 0; border-color: transparent; background: rgba(var(--teal), .1); }
-.market-card.app .market-letter, .market-detail.app .market-letter { font-size: 18px; }
+.market-card.app .market-shot img { object-fit: contain; object-position: center; }
+.market-card.app .market-shot:not(.none) { background: var(--plate); border-color: transparent; }
+.market-card.app .market-shot.none { padding: 0; border-color: transparent; background: rgba(var(--teal), .1); }
+.market-card.app .market-letter { font-size: 18px; }
 .market-card.app .market-body { padding: 12px 14px 0 10px; }
 .market-card.app .market-name { font-size: var(--fs-3); }
 .market-card.app .market-desc { -webkit-line-clamp: 2; line-clamp: 2; margin-top: 4px; font-size: var(--fs-1); color: var(--dim); }
 .market-card.app .market-rating { display: none; }
 .market-card.app > .market-error { grid-column: 1 / -1; margin: 8px 14px 0; }
 .market-card.app .market-foot { grid-column: 1 / -1; margin-top: 10px; padding: 0 14px 12px; border-top: 0; min-height: 40px; }
-.market-detail.app .market-shot { width: 64px; height: 64px; margin: 0; padding: 8px; border-radius: 14px; }
-/* A companion has an icon, not a picture: it sits beside the description, the facts run under both. */
-.market-detail.app .market-side { display: grid; grid-template-columns: 64px minmax(0, 1fr); align-items: center; gap: 16px 18px; }
-.market-detail.app .market-facts { grid-column: 1 / -1; }
 .reader-group {
   margin: 18px 0 6px; color: var(--dim); font-size: var(--fs-0);
   letter-spacing: var(--track); text-transform: uppercase; font-weight: normal;

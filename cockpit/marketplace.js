@@ -6,7 +6,7 @@
    owner stays here, the card says installing, done or failed (with a Log link), and the
    engine restart apply.sh used to ask about is a button (the header's `stack.refresh`, with
    its busy check). A refusal carries `error`, shown on the card that was clicked.
-   Pressing a card (not its switch) opens its details in place of the grid: the switch in the
+   Pressing an addon card (not its switch) opens its details in place of the grid: the switch in the
    heading, the picture, the full description, what it adds and needs, and beside them the
    addon's own page (`addons.doc`), rendered in place so reading it never leaves the Marketplace.
    Companions: one card per companion app of the setup check, its version at the top right and
@@ -15,7 +15,8 @@
    the gateway queues it on the companions run, and while that app is the run's `current` its
    card shows a progress bar (the bytes while downloading, the step in words otherwise), "Waiting"
    while it is in the `queue`, and, from the run's `failed` record, the reason in plain words with a
-   Log link. The setup card keeps its own ticks and "Save and install" (companions.js).
+   Log link. A companion card has no details view: its Docs link opens the project's own documentation
+   in a browser tab. The setup card keeps its own ticks and "Save and install" (companions.js).
    Blueprint: docs/hai-os-blueprint.html framed the way the reader frames it, its Ask an AI
    still reaching the Terminal panel (library.js).
    Ways in: openMarketplace(tab) (the header's "+"), any `data-open-panel`, and
@@ -35,7 +36,7 @@ let pending = null;   // the tab the next opening asks for; none means the Addon
 let blueprintAsked = false;
 let blueprintLoaded = false;
 let introAsked = false;
-let detail = null;    // { kind: "addon" | "companion", id }: the card whose details replace the grid
+let detail = null;    // the addon id whose details replace the grid
 const pages = new Map();  // addon id -> its `addons.doc` answer ({text} or {error}); absent while not asked
 let pageAsked = null;     // the addon whose page the next `library.file` answer is
 let runs = {};        // the gateway's background runs: { addons: {state, error}, companions: {...} }
@@ -78,12 +79,11 @@ function card(id, name, image, description, chips, control, problem, open) {
   li.dataset.card = id;
   const body = node("div", "market-body");
   const head = node("div", "market-head");
-  // The name is the keyboard way in, and its hit area covers the whole card (style.css stretches it under the
-  // card's own controls), so focus and hover draw the card, never just the title.
-  const opener = node("button", "market-name market-open", name);
-  opener.type = "button";
-  opener.onclick = open;
-  head.append(opener, ...chips);
+  // With details to open, the name is the keyboard way in, and its hit area covers the whole card (style.css
+  // stretches it under the card's own controls), so focus and hover draw the card, never just the title.
+  const title = open ? node("button", "market-name market-open", name) : node("h3", "market-name", name);
+  if (open) { title.type = "button"; title.onclick = open; }
+  head.append(title, ...chips);
   body.append(head, node("p", "market-desc", description || "No description yet."));
   // Reviews come later: the line is kept so a card does not change height when they arrive.
   const rating = node("p", "market-rating");
@@ -93,7 +93,7 @@ function card(id, name, image, description, chips, control, problem, open) {
   const foot = node("div", "market-foot");
   foot.append(...control);
   li.append(shot(name, image), body, foot);
-  li.onclick = (e) => { if (e.target instanceof Element && !e.target.closest("button, a, label, input")) open(); };
+  if (open) li.onclick = (e) => { if (e.target instanceof Element && !e.target.closest("button, a, label, input")) open(); };
   return li;
 }
 
@@ -139,7 +139,7 @@ const stateText = (addon) => {
 function addonCard(addon, failure) {
   const state = node("span", "market-state", stateText(addon));
   return card(addon.id, addon.name, addon.image, addon.description, addonChips(addon), [state, toggleButton(addon)],
-    failure || addon.error, () => openDetail("addon", addon.id));
+    failure || addon.error, () => openDetail(addon.id));
 }
 
 /** A labelled row of the details view; nothing when there is nothing to say. */
@@ -223,7 +223,8 @@ function versionTag(option) {
 
 const PHASES = { download: "Downloading", verify: "Checking the download", unpack: "Unpacking",
   setup: "Setting up", done: "Finishing" };
-const megabytes = (n) => (n / 1e6).toFixed(n >= 1e8 ? 0 : 1);
+// Whole megabytes from 10 MB up: the decimal is noise there, and the words share a row with the Docs link.
+const megabytes = (n) => (n / 1e6).toFixed(n >= 1e7 ? 0 : 1);
 
 /** Where an app stands in the companions run: installing (its step), waiting, failed, or nothing to say. */
 function appRun(id) {
@@ -315,37 +316,15 @@ function appProblem(option) {
   return line;
 }
 
-function companionDetails(option) {
-  const facts = [
-    fact("Version", option.outdated ? `${option.version} (the installed copy is older)` : option.version),
-    fact("Needs", option.needs_sudo ? "A sudo command, printed for you to run" : "Nothing beyond the download"),
-    fact("State", option.installed ? "Installed on this box" : "Not installed"),
-  ];
-  const control = appAction(option);
-  if (option.docs) {
-    // Another project's documentation is its own site: it opens in a browser tab, never in here.
-    const docs = node("a", "chip market-docs", "Project docs ↗");
-    docs.href = option.docs;
-    docs.target = "_blank";
-    docs.rel = "noopener noreferrer";
-    control.push(docs);
-  }
-  const box = detailShell(option.label, option.image, [versionTag(option)], option.why, facts, control, null, null);
-  const problem = appProblem(option);
-  if (problem) box.querySelector(".market-head").after(problem);
-  box.classList.add("app");
-  return box;
-}
-
-function openDetail(kind, id) {
-  detail = { kind, id };
-  if (kind === "addon") pages.delete(id);  // each opening reads the page as it is on disk now
+function openDetail(id) {
+  detail = id;
+  pages.delete(id);  // each opening reads the page as it is on disk now
   renderAll();
-  document.querySelector(`#market-${kind === "addon" ? "addons" : "companions"} .market-back`)?.focus();
+  document.querySelector("#market-addons .market-back")?.focus();
 }
 
 function closeDetail() {
-  const id = detail?.id;
+  const id = detail;
   detail = null;
   renderAll();
   // Back on the grid, focus returns to the card it came from.
@@ -363,17 +342,30 @@ function renderAddons() {
   if (!rows) { box.replaceChildren(node("p", "market-empty", "Reading the catalogue…")); return; }
   if (rows.error && !rows.addons) { box.replaceChildren(node("p", "market-error", rows.error)); return; }
   if (!rows.addons.length) { box.replaceChildren(node("p", "market-empty", "No addons in the catalogue yet.")); return; }
-  const open = detail?.kind === "addon" ? rows.addons.find((a) => a.id === detail.id) : null;
+  const open = rows.addons.find((a) => a.id === detail);
   if (open) { box.replaceChildren(addonDetails(open, rows.error && open.id === clicked ? rows.error : null)); return; }
   const grid = node("div", "market-grid");
   grid.append(...rows.addons.map((a) => addonCard(a, rows.error && a.id === clicked ? rows.error : null)));
   box.replaceChildren(grid);
 }
 
+/** The project's own documentation: another site, so a browser tab, never the Marketplace. */
+function docsLink(option) {
+  const docs = node("a", "market-docs", "Docs ↗");
+  docs.href = option.docs;
+  docs.target = "_blank";
+  docs.rel = "noopener noreferrer";
+  docs.setAttribute("aria-label", `${option.label} documentation (opens in browser)`);
+  docs.title = option.docs;
+  return docs;
+}
+
 function companionCard(option) {
-  // An app's picture is its icon: shown at icon size, so many more fit on a screen than addons do.
-  const li = card(option.id, option.label, option.image, option.why, [versionTag(option)], appAction(option),
-    null, () => openDetail("companion", option.id));
+  // An app's picture is its icon: shown at icon size, so many more fit on a screen than addons do. Its details
+  // would hold little beyond the card, so there are none: the action, then the project's docs.
+  const control = appAction(option);
+  if (option.docs) control.push(docsLink(option));
+  const li = card(option.id, option.label, option.image, option.why, [versionTag(option)], control, null, null);
   const problem = appProblem(option);
   if (problem) li.querySelector(".market-foot").before(problem);
   li.classList.add("app");
@@ -392,17 +384,15 @@ export function renderApps() {
     return;
   }
   for (const o of step.options) if (o.installed && !o.outdated) settling.delete(o.id);
-  const open = detail?.kind === "companion" ? step.options.find((o) => o.id === detail.id) : null;
-  if (open) { box.replaceChildren(companionDetails(open)); return; }
   // The focus survives a redraw (each poll redraws the cards): it goes back to the same card's control.
   const focus = document.activeElement?.closest?.("#market-companions [data-card]");
-  const where = focus && { id: focus.dataset.card, opener: document.activeElement.classList.contains("market-open") };
+  const where = focus && { id: focus.dataset.card, docs: document.activeElement.classList.contains("market-docs") };
   const grid = node("div", "market-grid");
   grid.append(...step.options.map((o) => companionCard(o)));
   box.replaceChildren(grid);
   if (where) {
     const again = grid.querySelector(`[data-card="${CSS.escape(where.id)}"]`);
-    (where.opener ? again?.querySelector(".market-open") : again?.querySelector(".market-install, .market-log"))?.focus();
+    again?.querySelector(where.docs ? ".market-docs" : ".market-install, .market-log")?.focus();
   }
 }
 
@@ -589,7 +579,7 @@ export function marketplaceFile(value) {
     pages.set(id, value.error ? { error: value.error } : { text: value.text });
     pageAsked = null;
     // Only the page is redrawn, so the focus (on ‹ All, or the switch) stays where the owner left it.
-    const addon = detail?.kind === "addon" && detail.id === id ? rows?.addons?.find((a) => a.id === id) : null;
+    const addon = detail === id ? rows?.addons?.find((a) => a.id === id) : null;
     if (addon) document.querySelector("#market-addons .market-page")?.replaceWith(addonPage(addon));
     return true;
   }

@@ -7753,7 +7753,8 @@ def main() -> int:
         # the card's top right and one action (no ticks, no Save: those stay on the setup card).
         APP_ROWS[:] = [
             {"id": "obsidian", "label": "Obsidian", "version": "1.9.10", "why": "The vault editor", "chosen": False,
-             "installed": False, "outdated": False, "needs_sudo": False, "image": "/companion-images/obsidian.png"},
+             "installed": False, "outdated": False, "needs_sudo": False, "image": "/companion-images/obsidian.png",
+             "docs": "https://example.invalid/obsidian/docs"},
             {"id": "omp", "label": "oh-my-pi", "version": "18.18.1", "why": "The coding agent", "chosen": True,
              "installed": True, "outdated": True, "needs_sudo": False, "image": None}]
         APP_RUN.update(queue=[], step=0, state="idle", error=None, hold=False, failed={})
@@ -7784,15 +7785,30 @@ def main() -> int:
         if corner.get("text") != "1.9.10" or not 0 <= corner["right"] <= 16 or not 0 <= corner["top"] <= 16 \
                 or not corner["clear"]:
             return fail(f"the companion's version is not at its card's top right: {corner}")
-        # Focus on the card's name draws the whole card: its own edge and ring change, not the title's underline.
+        # No details view for a companion: the card's stops are its action then the project's own docs (a
+        # browser tab, beside the action on one line), and a row without docs has no link.
+        stops = cdp.evaluate(
+            "(() => { const c = (id) => document.querySelector(`#market-companions [data-card=${id}]`);"
+            " const d = c('obsidian').querySelector('.market-docs'), i = c('obsidian').querySelector('.market-install');"
+            " const m = (e) => { const r = e.getBoundingClientRect(); return (r.top + r.bottom) / 2; };"
+            " return {opener: !!document.querySelector('#market-companions .market-open, #market-companions .market-back'),"
+            " stops: [...c('obsidian').querySelectorAll('a[href], button, input, select, [tabindex]')].map(e => e.className),"
+            " href: d?.getAttribute('href'), target: d?.target, rel: d?.rel, name: d?.getAttribute('aria-label'),"
+            " row: !!d && Math.abs(m(d) - m(i)) < 2 && d.getClientRects().length === 1,"
+            " none: !c('omp').querySelector('.market-docs')}; })()")
+        if stops != {"opener": False, "stops": ["market-install", "market-docs"],
+                      "href": "https://example.invalid/obsidian/docs", "target": "_blank", "rel": "noopener noreferrer",
+                      "name": "Obsidian documentation (opens in browser)", "row": True, "none": True}:
+            return fail(f"a companion card is not its action and its docs link: {stops}")
+        # Focus on the docs link draws the whole card: its own edge and ring change, not only the link's.
         drawn = "(() => { const s = getComputedStyle(document.querySelector('#market-companions [data-card=obsidian]'));" \
                 " return s.borderTopColor + ' ' + s.boxShadow; })()"
         rest = cdp.evaluate(drawn)
-        cdp.evaluate("document.querySelector('#market-companions [data-card=obsidian] .market-open').focus()")
+        cdp.evaluate("document.querySelector('#market-companions [data-card=obsidian] .market-docs').focus()")
         focused = until(lambda: cdp.evaluate(drawn), lambda v: v != rest, 2)
         cdp.evaluate("document.activeElement.blur()")
         if focused == rest or "none" in (focused or "none"):
-            return fail(f"focus on a card's name did not draw the card: {rest!r} then {focused!r}")
+            return fail(f"focus on a card's docs link did not draw the card: {rest!r} then {focused!r}")
         shot.with_name("cockpit-market-companions.png").write_bytes(
             base64.b64decode(cdp.call("Page.captureScreenshot", format="png")["data"]))
         # Install: the press sends companions.install, the card shows the download with its size, then Installed
@@ -7800,7 +7816,7 @@ def main() -> int:
         cdp.evaluate("document.querySelector('#market-companions [data-card=obsidian] .market-install').click()")
         loading = until(lambda: cdp.evaluate(
             "document.querySelector('#market-companions [data-card=obsidian] .market-progress')?.textContent || ''"),
-            lambda v: "Downloading" in v and "of 87.5 MB" in v, 8)
+            lambda v: "Downloading" in v and "of 88 MB" in v, 8)
         installed = until(lambda: cdp.evaluate(
             "document.querySelector('#market-companions [data-card=obsidian] .market-installed')?.textContent || ''"),
             lambda v: v == "Installed", 20)

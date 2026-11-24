@@ -16,8 +16,8 @@ one installing, one waiting, one failed), so the pictures show fixture state onl
 The page runs on cockpit/selftest.py's fake gateway, never a real one, and on a
 virtual display only (never the desktop): xdotool moves the virtual pointer for
 the hover picture. Writes PNGs to OUT_DIR, in every theme, at 1440x900 and
-390x844: each tab, an addon's and a companion's details, a keyboard-focused
-card, a hovered card, an installing companion mid-download and an outdated one,
+390x844: each tab, an addon's details, a keyboard-focused card (an addon's
+name, a companion's docs link), a hovered card, an installing companion mid-download and an outdated one,
 and a failed install. Prints the empty space above each grid (pane top to first
 card) and every element that scrolls, so a regression there shows as a number.
 """
@@ -148,11 +148,10 @@ STEPS = [
     ("window.haiPanels.open('marketplace')", 2500, None, None),
     ("", 300, "addons", None),
     (tab("companions"), 900, "companions", None),
-    (f"{card_of('companions', 4)}.querySelector('.market-open').focus()", 400, "companions-focus", None),
-    ("document.activeElement.blur()", 200, None, None),
+    (f"{card_of('companions', 4)}.querySelector('.market-docs').focus()", 400, "companions-focus", None),
+    # Focus scrolled the pane at 390px: back to the top, so the later pictures start from the first card.
+    ("document.activeElement.blur(); document.getElementById('market-companions').scrollTop = 0", 200, None, None),
     ("", 500, "companions-hover", ("companions", 1)),
-    (f"{card_of('companions', 1)}.querySelector('.market-open').click()", 600, "companion-details", "away"),
-    ("document.querySelector('#market-companions .market-back').click()", 300, None, None),
     (tab("addons"), 600, None, None),
     (f"{card_of('addons', 1)}.querySelector('.market-open').focus()", 400, "addons-focus", None),
     ("document.activeElement.blur()", 200, None, None),

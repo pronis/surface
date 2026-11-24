@@ -16,6 +16,7 @@ coding.list
 coding.run
 compact
 compact.set
+companions.install
 dial
 dnd.set
 held.answer

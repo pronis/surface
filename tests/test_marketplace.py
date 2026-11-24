@@ -45,6 +45,8 @@ def fake(tmp_path, monkeypatch):
     monkeypatch.setenv("HAI_MARKETPLACE_LOG_DIR", str(tmp_path / "logs"))
     for kind in marketplace._RUNS:
         monkeypatch.setitem(marketplace._RUNS, kind, {"state": "idle", "error": None, "again": False})
+    monkeypatch.setitem(marketplace._RUNS["companions"], "queue", [])
+    monkeypatch.setitem(marketplace._RUNS["companions"], "current", None)
     return lambda: [json.loads(line) for line in log.read_text().splitlines()] if log.exists() else []
 
 
@@ -56,7 +58,8 @@ def test_default_command_points_at_hai_os_beside_this_repo(monkeypatch):
 
 def test_read_is_the_cli_s_rows(fake):
     state = asyncio.run(marketplace.read())
-    assert state == {**ROWS, "run": {k: {"state": "idle", "error": None} for k in ("addons", "companions")}} and fake() == [[]]
+    idle = {"state": "idle", "error": None}
+    assert state == {**ROWS, "run": {"addons": idle, "companions": {**idle, "current": None, "queue": []}}} and fake() == [[]]
 
 
 @pytest.mark.parametrize("action, ids", [
@@ -227,3 +230,143 @@ def test_switching_through_the_gateway_path_grows_and_restores_the_real_contribu
     assert [r["enabled"] for r in off["addons"]] == [False]
     assert after == before, "disabling returns the contributions byte for byte"
     assert (home / ".config/hai/addons").exists() and not (tmp_path / "x").exists()
+
+
+# ---- companions.install: one app's install queued on the companions run -----------------
+
+#: companions.py's stand-in: `read` lists two apps, every call is logged; `add` prints the rows too.
+COMPANIONS_CLI = """
+import json, sys
+with open(sys.argv[1], "a") as log:
+    log.write(json.dumps(sys.argv[2:]) + "\\n")
+print(json.dumps({"companions": [{"id": "obsidian"}, {"id": "signal-desktop"}]}))
+"""
+
+
+@pytest.fixture
+def companions(fake, tmp_path, monkeypatch):
+    """(cli calls, script calls): a stand-in companions.py and a slow companions.sh that records overlap."""
+    cli, calls = tmp_path / "companions.py", tmp_path / "cli-calls"
+    cli.write_text(COMPANIONS_CLI)
+    sh, ran = tmp_path / "companions.sh", tmp_path / "sh-calls"
+    sh.write_text(f"""#!/bin/bash
+echo "start $*" >> {ran}
+printf '%s\\t%s\\t%s\\t%s\\n' "$2" download {tmp_path}/part 100 > "$HAI_COMPANIONS_PROGRESS"
+head -c 40 /dev/zero > {tmp_path}/part
+sleep 0.3
+echo "end $*" >> {ran}
+""")
+    sh.chmod(0o755)
+    monkeypatch.setenv("HAI_SETUP_COMPANIONS_CLI", f"{sys.executable} {cli} {calls}")
+    monkeypatch.setenv("HAI_SETUP_COMPANIONS_SCRIPT", str(sh))
+    def lines(f):
+        return f.read_text().splitlines() if f.exists() else []
+
+    return lambda: [json.loads(x) for x in lines(calls)], lambda: lines(ran)
+
+
+@pytest.mark.parametrize("bad", ["nope", "-x", "../obsidian", "Obsidian", "", None, 3, ["obsidian"]])
+def test_install_refuses_an_unknown_or_flag_looking_id_before_anything_runs(companions, bad):
+    cli_calls, ran = companions
+    with pytest.raises(setup.SetupError):
+        asyncio.run(marketplace.install_companion(bad, False))
+    assert [c for c in cli_calls() if c[0] != "read"] == [] and ran() == []
+    assert marketplace.run_state("companions")["state"] == "idle"
+
+
+def test_install_ticks_the_app_then_queues_it_and_answers_like_run(companions):
+    cli_calls, ran = companions
+
+    async def go():
+        answer = await marketplace.install_companion("obsidian", False)
+        while marketplace.run_state("companions")["state"] == "running":
+            await asyncio.sleep(0.05)
+        return answer
+
+    answer = asyncio.run(go())
+    assert [c[:2] for c in cli_calls()] == [["read"], ["add", "obsidian"]]
+    assert set(answer) == {"run"} and answer["run"]["companions"]["state"] == "running"
+    assert ran()[0].startswith("start --only obsidian") and "--update" not in ran()[0]
+    assert marketplace.run_state("companions") == {"state": "done", "error": None, "current": None, "queue": []}
+
+
+def test_update_does_not_tick_and_passes_update(companions):
+    cli_calls, ran = companions
+
+    async def go():
+        await marketplace.install_companion("obsidian", True)
+        while marketplace.run_state("companions")["state"] == "running":
+            await asyncio.sleep(0.05)
+
+    asyncio.run(go())
+    assert [c[0] for c in cli_calls()] == ["read"]
+    assert ran()[0] == "start --only obsidian --update"
+
+
+def test_a_running_poll_carries_current_and_the_queue(companions, tmp_path):
+    async def go():
+        await marketplace.install_companion("obsidian", False)
+        answer = await marketplace.install_companion("signal-desktop", True)
+        await marketplace.install_companion("signal-desktop", True)  # a duplicate of a queued id
+        await marketplace.install_companion("obsidian", False)  # a duplicate of the running id
+        for _ in range(100):
+            polled = (await marketplace.run("companions"))["run"]["companions"]
+            if polled["current"] and polled["current"]["phase"] == "download" and polled["current"]["bytes"]:
+                break
+            await asyncio.sleep(0.02)
+        while marketplace.run_state("companions")["state"] == "running":
+            await asyncio.sleep(0.05)
+        return answer, polled
+
+    answer, polled = asyncio.run(go())
+    assert answer["run"]["companions"]["queue"] == ["signal-desktop"]
+    assert polled["current"] == {"id": "obsidian", "update": False, "phase": "download", "bytes": 40, "total": 100}
+    assert polled["queue"] == ["signal-desktop"] and polled["state"] == "running"
+
+
+def test_two_installs_back_to_back_both_run_in_order_never_together(companions):
+    cli_calls, ran = companions
+
+    async def go():
+        await marketplace.install_companion("obsidian", False)
+        await marketplace.install_companion("signal-desktop", False)
+        while marketplace.run_state("companions")["state"] == "running":
+            await asyncio.sleep(0.05)
+
+    asyncio.run(go())
+    assert ran() == ["start --only obsidian", "end --only obsidian",
+                     "start --only signal-desktop", "end --only signal-desktop"]
+    assert marketplace.run_state("companions")["state"] == "done"
+
+
+def test_a_failed_install_does_not_stop_the_queue_and_the_error_is_kept(companions, tmp_path, monkeypatch):
+    sh = tmp_path / "companions.sh"
+    sh.write_text(f"#!/bin/bash\necho \"$*\" >> {tmp_path}/sh-calls\n[ \"$2\" = obsidian ] && exit 3\nexit 0\n")
+
+    async def go():
+        marketplace.queue_install("obsidian", False)  # both queued before the first can finish
+        marketplace.queue_install("signal-desktop", False)
+        while marketplace.run_state("companions")["state"] == "running":
+            await asyncio.sleep(0.05)
+
+    asyncio.run(go())
+    assert companions[1]() == ["--only obsidian", "--only signal-desktop"]
+    state = marketplace.run_state("companions")
+    assert state["state"] == "failed" and "exited 3" in state["error"]
+
+
+def test_the_whole_run_waits_behind_queued_installs(companions):
+    async def go():
+        await marketplace.install_companion("obsidian", False)
+        marketplace.start_run("companions")
+        marketplace.start_run("companions")
+        assert marketplace.run_state("companions")["queue"] == ["obsidian"]  # the whole run has no id to show
+        while marketplace.run_state("companions")["state"] == "running":
+            await asyncio.sleep(0.05)
+
+    asyncio.run(go())
+    assert [x.split()[:2] for x in companions[1]() if x.startswith("start")] == [["start", "--only"], ["start"]]
+
+
+def test_install_is_cockpit_only():
+    assert HANDLERS["companions.install"].principal == COCKPIT_ONLY

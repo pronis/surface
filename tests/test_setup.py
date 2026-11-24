@@ -267,7 +267,7 @@ async def test_background_companions_install_runs_on_the_gateway_not_in_a_termin
     monkeypatch.setenv("HAI_SETUP_CLI", f"{sys.executable} {check}")
     monkeypatch.setenv("HAI_SETUP_COMPANIONS_SCRIPT", str(script))
     monkeypatch.setenv("HAI_MARKETPLACE_LOG_DIR", str(tmp_path / "logs"))
-    monkeypatch.setitem(marketplace._RUNS, "companions", {"state": "idle", "error": None, "again": False})
+    monkeypatch.setitem(marketplace._RUNS, "companions", {"state": "idle", "error": None, "again": False, "queue": [], "current": None})
     tokens = {GATEWAY: "g" * 64, SURFACE: "s" * 64, COCKPIT: "c" * 64}
     gateway = Gateway(Config(tokens=tokens, host="127.0.0.1", port=0))
     async with gateway.serve() as server:
@@ -283,7 +283,7 @@ async def test_background_companions_install_runs_on_the_gateway_not_in_a_termin
                 break
             await asyncio.sleep(0.05)
     assert "companions_chosen" not in frame["value"]
-    assert marketplace.run_state("companions") == {"state": "done", "error": None}
+    assert marketplace.run_state("companions") == {"state": "done", "error": None, "current": None, "queue": []}
     assert (tmp_path / "installed").exists()
 
 

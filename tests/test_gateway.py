@@ -1491,7 +1491,7 @@ GUARDED = (
     "addons.change", "addons.run", "brief", "brief.edit", "brief.model", "brief.switch", "cap", "chat.mode", "clearance", "clearance.cancel", "clearance.cost",
     "clearance.queue", "clearance.remove", "clearance.reset", "clearance.set", "clearance.estimate.cost", "clearance.estimate.start", "compact.set", "day", "dial", "fresh.set",
     "dnd.set",
-    "held.answer", "inbox", "inbox.about", "inbox.done", "inbox.draft", "inbox.open",
+    "companions.install", "held.answer", "inbox", "inbox.about", "inbox.done", "inbox.draft", "inbox.open",
     "inbox.prefs", "inbox.redraft", "inbox.reopen", "jobs.add", "jobs.remove", "jobs.start", "jobs.stop",
     "journal.read", "journal.save", "library.ask", "library.save",
     "mail.connect", "mail.rank", "mail.seen", "marketplace.intro",

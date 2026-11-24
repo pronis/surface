@@ -47,6 +47,16 @@ async def on_addons_run(
     await gw.private_async(connection, "addons.run", lambda: marketplace.run(message.get("kind", "addons"), message.get("log") is True))
 
 
+@handles("companions.install", principal=COCKPIT_ONLY)
+async def on_companions_install(
+    gw, connection: ServerConnection, client: _Client, message: dict
+) -> None:
+    # Installing downloads and unpacks software under the owner's home, so the cockpit's socket alone may ask,
+    # like setup.companions. The answer is an addons.run answer, so the page's run handler takes it.
+    await gw.private_async(connection, "addons.run",
+                           lambda: marketplace.install_companion(message.get("id"), message.get("update") is True))
+
+
 @handles("marketplace.intro", principal=COCKPIT_ONLY)
 async def on_marketplace_intro(
     gw, connection: ServerConnection, client: _Client, message: dict

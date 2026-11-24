@@ -154,7 +154,6 @@ export function renderTrust() {
     + " The usage shares come from Claude's own report after a call and count your interactive Claude Code too;"
     + " they are unknown until a call, and a window that has reset is dropped.";
   if (document.activeElement !== el.trustSubLimit) el.trustSubLimit.value = sub.limit_percent || "";
-  el.trustDay.textContent = b.day ? `· ${b.day}` : "";
 }
 
 export function dialSaved(value) {

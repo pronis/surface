@@ -43,7 +43,7 @@ export const el = { strip: $("strip"), setup: $("setup"), stream: $("stream"), s
   trustDial: $("trust-dial"), trustBar: $("trust-bar"), trustFill: $("trust-fill"),
   trustSoft: $("trust-soft"), trustTokens: $("trust-tokens"), trustMode: $("trust-mode"),
   trustCloud: $("trust-cloud"), trustRuns: $("trust-runs"),
-  trustAgents: $("trust-agents"), trustDay: $("trust-day"),
+  trustAgents: $("trust-agents"),
   trustSpend: $("trust-spend"), trustCaps: $("trust-caps"),
   trustCapsNote: $("trust-caps-note"), trustSubscription: $("trust-subscription"),
   trustSubLimit: $("trust-sub-limit"), trustSharing: $("trust-sharing") };

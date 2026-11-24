@@ -202,11 +202,12 @@ header[data-tight="7"] .modes .palette-open { margin-left: 0; border-left: 0; bo
 .head-btn:hover { color: var(--ink); }
 /* Groups, left to right from this page to the whole box (index.html #head-controls):
    view, system, add and notices, then voice beside the face. */
-.head-controls > :is(#head-refresh, .power-wrap, #head-market, #head-music) { margin-left: 5px; }
+.head-controls > :is(#head-theme-wrap, .power-wrap, #head-dnd, #head-mic) { margin-left: 5px; }
 /* The refresh button while this page is older than the checkout (header.js haiStale). */
-#head-refresh.stale { color: #15803d; border-color: rgba(21,128,61,.6); }
+/* The menu button carries both looks too: the refresh button is out of sight in its menu. */
+:is(#head-refresh, #head-win).stale { color: #15803d; border-color: rgba(21,128,61,.6); }
 /* Pressing it now would cut off work in flight (header.js stackChecked): amber wins over stale. */
-#head-refresh.cuts { color: var(--warn); border-color: rgba(var(--amber), .7); }
+:is(#head-refresh, #head-win).cuts { color: var(--warn); border-color: rgba(var(--amber), .7); }
 /* Armed by a first click while it would cut work off (header.js): what it cuts, under it. */
 #head-refresh { position: relative; }
 #head-refresh.armed::after { content: attr(data-warn); position: absolute; top: calc(100% + 6px); right: 0;
@@ -219,7 +220,8 @@ header[data-tight="7"] .modes .palette-open { margin-left: 0; border-left: 0; bo
 .head-btn.music.playing .glyph-pause { display: inline; }
 .head-btn.music.playing { color: var(--ink); border-color: rgba(var(--teal), .8); }
 .head-btn[hidden] { display: none; }
-.head-btn[aria-pressed="true"]:not(#head-mini) { color: var(--ink); border-color: rgba(var(--teal), .8); }
+/* Not do-not-disturb: its own amber (below) says it is on, and this rule's id outranks it. */
+.head-btn[aria-pressed="true"]:not(#head-mini, #head-dnd) { color: var(--ink); border-color: rgba(var(--teal), .8); }
 /* The small orb says it is on by its icon becoming the small orb, the dot without its
    ring, rather than the lit border the power button uses for armed. */
 #head-mini[aria-pressed="true"] .orb-ring { display: none; }
@@ -236,10 +238,10 @@ header[data-tight="7"] .modes .palette-open { margin-left: 0; border-left: 0; bo
 .confirm-actions button { padding: 5px 12px; border: 1px solid var(--hair); border-radius: var(--r-s);
   background: var(--layer-2); color: var(--ink); font: inherit; }
 .confirm-actions button:hover, .confirm-actions button:focus-visible { border-color: rgba(var(--teal), .6); outline: 0; }
-/* Do not disturb on: lit, and amber like the other "the box is holding something back" state. */
-.head-btn.dnd .glyph-slash { display: none; }
+/* Do not disturb on: the moon filled, and amber like the other "the box is holding
+   something back" state. */
 .head-btn.dnd.on { color: rgb(var(--amber)); border-color: rgba(var(--amber), .6); }
-.head-btn.dnd.on .glyph-slash { display: inline; }
+.head-btn.dnd.on path { fill: currentColor; }
 /* The box is talking: the button stops it, whatever the music is doing. */
 .head-btn.music.speaking .glyph-play, .head-btn.music.speaking .glyph-pause { display: none; }
 .head-btn.music.speaking .glyph-stop { display: inline; }
@@ -249,6 +251,9 @@ header[data-tight="7"] .modes .palette-open { margin-left: 0; border-left: 0; bo
    36px in from the strip's edge: the chat button hangs 38px left of the face at
    this height (28px past the strip's end), and 8px in put the slider over it. */
 .head-deck { position: absolute; top: calc(100% + 6px); right: 36px; display: flex; align-items: center; gap: 8px; }
+/* The play button leads its line, at the line's own height rather than the row's 28px. */
+.head-deck .head-btn.music { width: 20px; height: 20px; }
+.head-deck .head-btn.music svg { width: 11px; height: 11px; }
 .deck-track { max-width: 140px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: var(--fs-1); }
 .deck-track b { font-weight: 500; color: var(--ink); }
 .deck-track span { color: var(--dim); }
@@ -296,22 +301,43 @@ header:has(.dock-say.notice) .deck-read { display: flex; }
   background: var(--panel); box-shadow: 0 0 0 1px var(--edge), 0 8px 24px rgba(0, 0, 0, .45);
   font: var(--fs-1)/1.45 var(--mono); color: #d97757; white-space: nowrap; }
 .head-power-label[hidden] { display: none; }
+/* The power button and its caret, one split button: a shared edge, the outer corners round. */
+.power-split { display: flex; }
+.power-split > .head-btn { position: relative; }
+.power-split > .head-btn:hover, .power-split > .head-btn:focus-visible { z-index: 1; }
+.power-split > .power { border-top-right-radius: 0; border-bottom-right-radius: 0; }
+.power-split > .times-toggle { margin-left: -1px; border-top-left-radius: 0; border-bottom-left-radius: 0; }
 /* The folded controls (header.js fitHeader step 5). Dropped under its button, over the
    page, like the shutdown label; the label sits under its own button in here since
    there is no deck line to hang it from. The dot gets a 28px cell like its neighbours. */
 .head-more { position: relative; display: flex; }
 .head-more[hidden], .head-menu[hidden] { display: none; }
 .head-more > .head-btn[aria-expanded="true"] { color: var(--ink); border-color: rgba(var(--teal), .8); }
+/* 31: over the open page's About line, which edit mode hangs under the strip at narrow widths. */
 .head-menu {
-  position: absolute; top: calc(100% + 4px); right: 0; z-index: 30;
+  position: absolute; top: calc(100% + 4px); right: 0; z-index: 31;
   display: flex; flex-wrap: wrap; align-items: center; gap: 6px; width: max-content; max-width: 200px;
   padding: 6px; border: 1px solid rgba(var(--teal), .3); border-radius: var(--r-s);
   background: var(--panel); box-shadow: 0 0 0 1px var(--edge), 0 8px 24px rgba(0, 0, 0, .45);
 }
+/* Under the window's 480px floor (a phone) the buttons sit too far left for a menu
+   hung from them: it hangs from the right edge of the whole group instead. */
+@media (max-width: 479px) { :is(#head-more-wrap, #head-win-wrap) { position: static; } }
 /* The window's controls open on hover as well as on a click (header.js menus); the
    strip above the menu bridges the 4px gap, so the pointer can travel down into it. */
-#head-win-wrap:hover > .head-menu { display: flex; }
-#head-win-menu::before { content: ""; position: absolute; left: 0; right: 0; top: -6px; height: 6px; }
+:is(#head-win-wrap, #head-theme-wrap):hover > .head-menu { display: flex; }
+:is(#head-win-menu, #head-theme-menu)::before { content: ""; position: absolute; left: 0; right: 0; top: -6px; height: 6px; }
+/* This page's tools on the first line, the window's on the second. */
+.menu-break { flex-basis: 100%; height: 1px; background: var(--hair); }
+/* The themes by name, the one in use ticked (header.js paintTheme). */
+.theme-menu { flex-direction: column; align-items: stretch; gap: 2px; }
+.theme-menu button { padding: 4px 10px 4px 22px; border: 0; border-radius: var(--r-s); background: none;
+  color: var(--dim); font: inherit; font-size: var(--fs-1); text-align: left; white-space: nowrap; position: relative; }
+.theme-menu button:hover, .theme-menu button:focus-visible { color: var(--ink); background: var(--layer-2); outline: 0; }
+.theme-menu button[aria-checked="true"] { color: var(--ink); }
+.theme-menu button[aria-checked="true"]::before { content: "✓"; position: absolute; left: 7px; color: var(--accent); }
+/* Lit while the layout is being edited: the pencil that ends it is in this menu. */
+body[data-edit] #head-win { color: var(--accent); border-color: rgba(var(--teal), .5); background: rgba(var(--teal), .1); }
 .head-menu .gpu-dot { margin: 9px; }
 .head-menu .power-wrap { flex-direction: column; align-items: flex-end; gap: 4px; }
 .head-menu .head-power-label { position: static; order: 1; white-space: normal; max-width: 180px; }
@@ -372,12 +398,6 @@ header:has(.dock-say.notice) .deck-read { display: flex; }
 /* Lives here rather than beside .modes button.active: it lights the same way
    (teal, the running state's colour) but keys off body[data-edit], the flag
    Phase 4's edit mode sets, rather than off a click on the button itself. */
-/* The right-anchored controls have no room for one more button on a phone (the folded menu
-   would open past the left edge: ⌘K and the setup card still open the Marketplace there)
-   nor in edit mode, whose header is already full at its last fit step. */
-@media (max-width: 480px) { #head-market { display: none; } }
-/* Kept in the row, not removed: it is right of the pencil, which must not move under the pointer. */
-body[data-edit] #head-market { visibility: hidden; }
 body[data-edit] #head-edit { color: var(--accent); border-color: rgba(var(--teal), .5); background: rgba(var(--teal), .1); }
 /* Same keyed-off-a-flag pattern, but the flag lives on <html> (app.js sets it
    before this page's own body exists, to paint the right theme on first
@@ -1143,6 +1163,10 @@ select.chat-mode {
   color: var(--dim); font-size: var(--fs-0); letter-spacing: var(--track-tight);
   text-transform: uppercase;
 }
+/* In the Trust heading (index.html), between the name and its "?": as wide as its
+   words, and never taller than the heading's own line. */
+h2 > .dial { margin-block: -3px; letter-spacing: normal; }
+h2 > .dial span { flex: none; padding: 1px 6px; }
 .dial span.lit { color: var(--ok); background: rgba(var(--green), .12); text-shadow: 0 0 8px rgba(var(--green), .6); }
 /* Experimental drops Claude Code's own permission gate (local only, never the
    cloud lane) — lit red rather than green, so the one dial position that

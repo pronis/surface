@@ -1,5 +1,6 @@
 /* The header's controls: edit, theme, shut down after activity, do not disturb, the GPU dot,
-   the confirmation dialog, the window's own buttons and the stop button. */
+   the confirmation dialog, the window menu (this page's tools, the window's own buttons and
+   the stop button). */
 
 import { $, el, THEMES } from "./model.js";
 import { sendQuiet } from "./wire.js";
@@ -16,19 +17,30 @@ el.headEdit.onclick = () => {
 // this same flag before <body> exists, to paint the right theme on first
 // frame instead of flashing dark then swapping.
 const themeAt = (i) => THEMES[(i + THEMES.length) % THEMES.length];
+// Hovering the button lists every theme (style.css #head-theme-wrap:hover); a click on the
+// button itself still steps to the next one.
+const themeMenu = $("head-theme-menu");
 function paintTheme() {
   const i = Math.max(0, THEMES.findIndex((t) => t.id === (document.documentElement.dataset.theme || "dark")));
   el.headTheme.title = `Theme: ${themeAt(i).name}. Click for ${themeAt(i + 1).name}`;
   el.headTheme.setAttribute("aria-label", el.headTheme.title);
+  for (const b of themeMenu.children) b.setAttribute("aria-checked", String(b.dataset.theme === themeAt(i).id));
   return i;
 }
-el.headTheme.onclick = () => {
-  const next = themeAt(paintTheme() + 1);
-  if (next.id === "dark") delete document.documentElement.dataset.theme;
-  else document.documentElement.dataset.theme = next.id;
-  try { localStorage.setItem("hai-theme", next.id); } catch (_) { /* no-op */ }
+function setTheme(theme) {
+  if (theme.id === "dark") delete document.documentElement.dataset.theme;
+  else document.documentElement.dataset.theme = theme.id;
+  try { localStorage.setItem("hai-theme", theme.id); } catch (_) { /* no-op */ }
   paintTheme();
-};
+}
+el.headTheme.onclick = () => setTheme(themeAt(paintTheme() + 1));
+for (const theme of THEMES) {
+  const b = document.createElement("button");
+  Object.assign(b, { type: "button", textContent: theme.name, onclick: () => setTheme(theme) });
+  b.dataset.theme = theme.id;
+  b.setAttribute("role", "menuitemradio");
+  themeMenu.append(b);
+}
 paintTheme();
 
 // "Shut down after last activity" (index.html #head-power). The gateway keeps
@@ -100,7 +112,7 @@ export function renderPackUp(v) {
 const TIMES_OPEN_KEY = "hai.timesOpen";
 const setTimesOpen = (open) => {
   el.timesToggle.setAttribute("aria-expanded", String(open));
-  el.headPower.parentElement.classList.toggle("times-open", open);
+  el.headPower.closest(".power-wrap").classList.toggle("times-open", open);
   try { localStorage.setItem(TIMES_OPEN_KEY, open ? "1" : ""); } catch { /* memory only */ }
 };
 el.timesToggle.onclick = () => setTimesOpen(el.timesToggle.getAttribute("aria-expanded") !== "true");
@@ -152,14 +164,16 @@ function titleRefresh() {
   button.title = label;
   button.setAttribute("aria-label", label);
 }
+// The refresh button sits in the window menu, so the menu's button wears its look too.
+const refreshLooks = (cls, on) => { for (const id of ["head-refresh", "head-win"]) $(id).classList.toggle(cls, on); };
 window.haiStale = (on) => {
   staleNow = !!on;
-  $("head-refresh").classList.toggle("stale", staleNow);
+  refreshLooks("stale", staleNow);
   titleRefresh();
 };
 export function stackChecked(v) {
   cuts = v.error ? [] : v.cuts || [];
-  $("head-refresh").classList.toggle("cuts", cuts.length > 0);
+  refreshLooks("cuts", cuts.length > 0);
   titleRefresh();
   // The Marketplace shows its own restart control from the same check (marketplace.js).
   document.dispatchEvent(new CustomEvent("hai:stack", { detail: v }));
@@ -282,10 +296,11 @@ $("head-stop").onclick = () => askConfirm(
 // window the tabs ran underneath them. Each step is tried in turn until the strip
 // ends left of them — labels but the open page's go, then that one and the model
 // name shrinks, then step 3 folds the controls that are not for every minute (the
-// Marketplace's +, theme, do not disturb, shutdown, the GPU dot) behind one menu button and cuts the model
+// theme, do not disturb, shutdown, the GPU dot) behind one menu button and cuts the model
 // names to their first word, so the digits stay beside the face as long as they can.
 // Step 4 is retired: it folded the window's controls, which now sit behind their own
-// hover menu at every width (index.html #head-win-wrap). Only then does the strip take a row of its own
+// hover menu at every width with refresh, edit and the Marketplace's + (index.html
+// #head-win-wrap). Only then does the strip take a row of its own
 // with its names (5), then only its digits there (6); step 7 folds the pages into the
 // ⌘K button when the digits still wrap. Edit mode takes the same steps but the names'
 // own row: a page's × names its page in its hover and its second-click hint (edit.js),
@@ -298,7 +313,8 @@ const paletteBtn = $("palette-open");
 // Moved, never copied: this file and app.js hold these elements' handlers. A comment
 // node keeps each one's place in the row for the way back.
 const folds = [
-  ["head-more", [$("head-market"), el.headTheme, el.headDnd, el.headPower.parentElement, el.gpuDot]],
+  // The theme's wrap, not its button: its list of themes goes along.
+  ["head-more", [$("head-theme-wrap"), el.headDnd, el.headPower.closest(".power-wrap"), el.gpuDot]],
 ].map(([id, nodes]) => ({
   wrap: $(`${id}-wrap`), btn: $(id), menu: $(`${id}-menu`),
   nodes: nodes.map((node) => ({ node, mark: document.createComment("") })),
@@ -312,6 +328,7 @@ function setMenu(f, open) {
 }
 // One menu open at a time: both drop from the same spot under the controls, the hover too.
 menus[1].wrap.onpointerenter = () => setMenu(folds[0], false);
+$("head-theme-wrap").onpointerenter = () => setMenu(menus[1], false);
 for (const f of menus) {
   f.btn.onclick = () => {
     const open = f.menu.hidden;

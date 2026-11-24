@@ -13,6 +13,9 @@ The owner asked (2026-11-24) for a cockpit that "looks dashing": strong contrast
 
 - The face's state label (IDLE, WORKING…) is gone: the owner tried the header without it (2026-11-24). Under the face it hung past the header onto the first panel's frame. At 1920px headless the deck's genre chip, title, slider and chat button no longer touch.
 
+- The Trust panel's dial sits in its heading, between "Trust" and the "?", as watch / assist / partner / unsafe (hover gives the full level name and what it allows); the saved names and `data-dial` keys are unchanged, and the day the figures count is no longer shown (2026-11-24, the owner's ask).
+- The header regrouped as the owner answered (2026-11-24): the play button leads the deck line; restart what changed, edit the layout and the Marketplace's + join the window menu, whose button is now a small window (lit in edit mode, green or amber when the refresh would be); the theme button lists every theme on hover; power and its caret are one split button; do not disturb is a moon, filled when on; the genre menu's follow-the-page entry reads "Music". The orb's own do-not-disturb glyph (avatar) is still a bell, pending the owner's verdict on the moon.
+
 ## Left
 
 1. **The real window.** Every look above was judged on headless Chrome shots. The owner reloads the cockpit (the restart-what-changed icon) and judges it in the WebKitGTK window; what still crowds there is the next change.

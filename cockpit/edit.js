@@ -750,15 +750,15 @@
     id: "edit-fit", className: "head-btn edit-only", title: "Fit this page to the window",
     text: "⤡", onclick: makeFit,
   });
-  // Before #head-edit, never after: the row is anchored right, so a button
-  // added past it would slide the edit toggle out from under the pointer.
-  const headEdit = document.getElementById("head-edit");
-  headEdit.before(fitBtn);
+  // In the row, before the window menu that holds the pencil: the row is anchored
+  // right, so a button added past the menu would slide it out from under the pointer.
+  const winMenu = document.getElementById("head-win-wrap");
+  winMenu.before(fitBtn);
 
   const restoreBtn = mkEl("button", {
     id: "edit-restore", className: "head-btn edit-only",
     title: "Restore the shipped layout (click twice)",
     text: "↺", onclick: () => armed(restoreBtn, restoreDefaults),
   });
-  headEdit.before(restoreBtn);
+  winMenu.before(restoreBtn);
 })();

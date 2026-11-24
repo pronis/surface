@@ -2951,7 +2951,14 @@ SUMMARY = """(() => {
       agents: document.getElementById('trust-agents').textContent,
       subscription: document.getElementById('trust-subscription').textContent,
       subLimit: document.getElementById('trust-sub-limit').value,
-      day: document.getElementById('trust-day').textContent,
+      // The dial sits in the heading, clear of its "?", and the heading names no day.
+      head: (() => {
+        const h = document.querySelector('.trust-panel > h2'), d = document.getElementById('trust-dial');
+        const q = h.querySelector('.doc-btn'), dr = d.getBoundingClientRect();
+        return {inHead: h.contains(d), words: [...d.children].map(s => s.textContent),
+                clear: !q || dr.right <= q.getBoundingClientRect().left,
+                dated: /[0-9]{4}-[0-9]{2}-[0-9]{2}/.test(h.textContent)};
+      })(),
       spend: document.getElementById('trust-spend').textContent,
       softHidden: document.getElementById('trust-soft').hidden,
       caps: [...document.querySelectorAll('#trust-caps input[data-cap]')].map(
@@ -3390,17 +3397,34 @@ HEAD_RECTS = """(() => {
   };
   const mode = document.querySelector('#modes button[data-mode]');
   const m = mode && mode.getBoundingClientRect();
-  return {edit: rectOf('head-edit'), mic: rectOf('head-mic'), dock: rectOf('dock'),
+  // The pencil is in the window menu: the row's own button is the menu's.
+  return {win: rectOf('head-win'), mic: rectOf('head-mic'), dock: rectOf('dock'),
           mode: m && {y: m.y, height: m.height}};
 })()"""
 HEAD_MIC_CENTER = """(() => {
   const r = document.getElementById('head-mic').getBoundingClientRect();
   return {x: r.x + r.width / 2, y: r.y + r.height / 2};
 })()"""
+# The pencil lives in the window menu (index.html #head-win-menu): opened by a click, as
+# the hover would, before its place is read.
 HEAD_EDIT_CENTER = """(() => {
+  if (document.getElementById('head-win-menu').hidden) document.getElementById('head-win').click();
   const r = document.getElementById('head-edit').getBoundingClientRect();
   return {x: r.x + r.width / 2, y: r.y + r.height / 2};
 })()"""
+HEAD_MENU_CLOSE = """(() => {
+  if (!document.getElementById('head-win-menu').hidden) document.getElementById('head-win').click();
+})()"""
+
+
+def press_pencil(cdp) -> dict:
+    """Edit mode's pencil pressed where the owner presses it: the menu opened, the pencil
+    clicked, the menu closed and the pointer moved off it, so its hover holds nothing open."""
+    pos = cdp.evaluate(HEAD_EDIT_CENTER)
+    cdp.click(pos["x"], pos["y"])
+    cdp.evaluate(HEAD_MENU_CLOSE)
+    cdp.call("Input.dispatchMouseEvent", type="mouseMoved", x=0, y=0)
+    return pos
 POWER_STATE = """(() => {
   const b = document.getElementById('head-power'), l = document.getElementById('head-power-label');
   const br = b.getBoundingClientRect(), lr = l.getBoundingClientRect();
@@ -3422,6 +3446,8 @@ DND_STATE = """(() => {
     return r.left < o.right && o.left < r.right && r.top < o.bottom && o.top < r.bottom; };
   return {cx: r.x + r.width / 2, cy: r.y + r.height / 2, w: r.width,
           on: b.classList.contains('on'), pressed: b.getAttribute('aria-pressed'),
+          color: getComputedStyle(b).color, amber: (p => { p.style.color = 'rgb(var(--amber))';
+            document.body.append(p); const c = getComputedStyle(p).color; p.remove(); return c; })(document.createElement('i')),
           touches: {music: hit('head-music'), power: hit('head-power')}};
 })()"""
 HEAD_MIC_STATE = ("(() => ({recording: document.getElementById('head-mic')"
@@ -4582,7 +4608,7 @@ def main() -> int:
         rects = cdp.evaluate(HEAD_RECTS)
         head_problems = []
         dock_rect = rects.get("dock")
-        for name in ("edit", "mic"):
+        for name in ("win", "mic"):
             r = rects.get(name)
             if not r:
                 head_problems.append(f"#head-{name} not found")
@@ -4601,7 +4627,7 @@ def main() -> int:
             head_problems.append("no #modes button to align the head controls against")
         else:
             mid = mode_rect["y"] + mode_rect["height"] / 2
-            for name in ("edit", "mic"):
+            for name in ("win", "mic"):
                 r = rects.get(name)
                 if r and abs(r["y"] + r["height"] / 2 - mid) > 1.5:
                     head_problems.append(
@@ -4837,6 +4863,9 @@ def main() -> int:
         lit = until(dnd_state, lambda d: d["on"], 5)
         if [f.get("on") for f in dnd_frames] != [True] or not lit["on"] or lit["pressed"] != "true":
             return fail(f"pressing do-not-disturb did not turn it on: {dnd_frames} {lit}")
+        # Lit amber, not the teal of the other pressed buttons, whose rule outranked it once.
+        if lit["color"] != lit["amber"]:
+            return fail(f"do-not-disturb on is not amber: {lit}")
         # The header with the button lit, graded by eye: overlap is not text.
         head = cdp.evaluate("(() => { const r = document.querySelector('header')"
                             ".getBoundingClientRect(); return {x: r.x, y: r.y, width: r.width,"
@@ -4847,6 +4876,42 @@ def main() -> int:
         unlit = until(dnd_state, lambda d: not d["on"], 5)
         if [f.get("on") for f in dnd_frames] != [True, False] or unlit["on"]:
             return fail(f"pressing do-not-disturb again did not turn it off: {dnd_frames} {unlit}")
+        # Hovering the theme button lists every theme, ticks the one in use, and keeps the
+        # button's help off the list (it once covered the first name); a name is that theme.
+        def theme_menu():
+            return cdp.evaluate(
+                "(() => { const m = document.getElementById('head-theme-menu');"
+                " return {shown: getComputedStyle(m).display !== 'none',"
+                " items: [...m.children].map(b => { const r = b.getBoundingClientRect();"
+                " return [b.dataset.theme, b.getAttribute('aria-checked'), r.x + r.width / 2, r.y + r.height / 2]; }),"
+                " tip: !!document.getElementById('tip')?.classList.contains('on'),"
+                " theme: document.documentElement.dataset.theme || 'dark'}; })()")
+        spot = cdp.evaluate("(() => { const b = document.getElementById('head-theme'), r = b.getBoundingClientRect();"
+                            " const x = r.x + r.width / 2, y = r.y + r.height / 2;"
+                            " return b.contains(document.elementFromPoint(x, y)) ? {x, y} : null; })()")
+        if not spot:
+            return fail("the theme button is covered at the full width")
+        cdp.call("Input.dispatchMouseEvent", type="mouseMoved", x=spot["x"], y=spot["y"])
+        time.sleep(0.8)  # past tip.js's 450 ms delay
+        listed = theme_menu()
+        if (not listed["shown"] or listed["tip"]
+                or sorted(i[0] for i in listed["items"]) != sorted(THEME_IDS)
+                or [i[0] for i in listed["items"] if i[1] == "true"] != [listed["theme"]]):
+            return fail(f"hovering the theme button did not list the themes clear of its help: {listed}")
+        (Path(tempfile.gettempdir()) / "cockpit-header-themes.png").write_bytes(base64.b64decode(
+            cdp.call("Page.captureScreenshot", format="png", clip={
+                "x": listed["items"][0][2] - 110, "y": 0, "width": 220,
+                "height": listed["items"][-1][3] + 24, "scale": 2})["data"]))
+        start_theme = listed["theme"]
+        other = next(i for i in listed["items"] if i[0] != start_theme)
+        cdp.click(other[2], other[3])
+        if until(lambda: theme_menu()["theme"], lambda t: t == other[0], 3) != other[0]:
+            return fail(f"clicking {other[0]} in the theme list did not switch to it: {theme_menu()}")
+        back = next(i for i in theme_menu()["items"] if i[0] == start_theme)
+        cdp.click(back[2], back[3])
+        if until(lambda: theme_menu()["theme"], lambda t: t == start_theme, 3) != start_theme:
+            return fail(f"clicking {start_theme} in the theme list did not switch back: {theme_menu()}")
+        cdp.call("Input.dispatchMouseEvent", type="mouseMoved", x=0, y=400)
 
         # The GPU dot (gpu.py): one frame per state, as the gateway would send it. It sits
         # left of the model picker, moves with the state, and its aria-label is its hover text.
@@ -4908,8 +4973,7 @@ def main() -> int:
             return fail(f"a loaded box and a working box draw the same ring: {rings!r}")
         cdp.evaluate("window.__renderGpu({type: 'gpu.state', card: 'suspended', holders: []})")
 
-        edit_pos = cdp.evaluate(HEAD_EDIT_CENTER)
-        cdp.click(edit_pos["x"], edit_pos["y"])
+        edit_pos = press_pencil(cdp)
         edit_on = cdp.evaluate(EDIT_STATE)
         if edit_on != "on":
             return fail(f"clicking #head-edit did not set body[data-edit]: {edit_on!r}")
@@ -5234,7 +5298,15 @@ def main() -> int:
             return fail(f"the strip's + added no page: {added}")
         new_page = added[-1]
         page_x = f'#modes button[data-mode="{new_page}"] .edit-del-page'
-        x_at = center_of(page_x)
+        # The new page can tip the header into a fit step a frame later (six pages at 1440 have
+        # room for every ×, seven do not), which moves the ×: it is read once it holds still.
+        x_at, settled = center_of(page_x), time.monotonic() + 3
+        while time.monotonic() < settled:
+            time.sleep(0.2)
+            again = center_of(page_x)
+            if again == x_at:
+                break
+            x_at = again
         cdp.click(x_at["x"], x_at["y"])
         armed_x = cdp.evaluate(f"(() => {{ const x = document.querySelector({json.dumps(page_x)});"
                                f" return {{ids: {page_ids}, armed: x?.classList.contains('armed'),"
@@ -6823,26 +6895,26 @@ def main() -> int:
             lambda v: v and v[0] and v[1].startswith('"Gate Mono"'), 5)
         if not gate_font or not gate_font[0] or not gate_font[1].startswith('"Gate Mono"'):
             return fail(f"the gate's font did not load, so the header fit is the box's: {gate_font}")
-        # (840 normal moved from 2 to 3 when the Marketplace "+" joined the header.)
-        # The fit step each width reaches, measured on the gate's seven pages (six without the prospecting addon). Edit mode has
-        # more buttons beside the face and in the strip, so it gives way a step sooner at some
-        # widths; 1100 is where both pick step 1, 760 to 880 are where
-        # the settings fold so the digits stay beside the face (step 3, before
-        # any row of their own), and 400 (under the window's 480 floor) is where the digits
-        # wrap and the pages fold in normal mode, but never in edit mode. Step 4 is retired:
+        # The fit step each width reaches, measured on the gate's seven pages (six without the
+        # prospecting addon), re-measured on 2026-11-24 when refresh, the pencil and the Marketplace's +
+        # left the row for the window menu: every step now arrives at a narrower width. Edit mode
+        # has its fit and restore buttons beside the menu, so it gives way a step sooner at some
+        # widths; 680 to 840 are where the settings fold so the digits stay beside the face (step
+        # 3, before any row of their own), and 320 (under the window's 480 floor, a phone) is the
+        # one width where the pages fold in normal mode, never in edit mode. Step 4 is retired:
         # the window's controls sit behind their own menu at every width.
-        FIT = {(False, 1440): "", (False, 1100): "1", (False, 1000): "1", (False, 880): "2",
-               (False, 840): "3", (False, 800): "3", (False, 760): "3", (False, 680): "6",
-               (False, 600): "6", (False, 540): "6", (False, 450): "7", (False, 400): "7",
-               (True, 1440): "1", (True, 1100): "1", (True, 1000): "2", (True, 880): "3",
-               (True, 840): "3", (True, 800): "6", (True, 760): "6", (True, 680): "6",
-               (True, 600): "6", (True, 540): "6", (True, 450): "6", (True, 400): "6"}
+        FIT = {(False, 1440): "", (False, 1100): "1", (False, 1000): "1", (False, 880): "1",
+               (False, 840): "1", (False, 800): "2", (False, 760): "2", (False, 680): "3",
+               (False, 600): "6", (False, 540): "6", (False, 450): "6", (False, 400): "6",
+               (False, 320): "7",
+               (True, 1440): "1", (True, 1100): "1", (True, 1000): "1", (True, 880): "2",
+               (True, 840): "3", (True, 800): "3", (True, 760): "3", (True, 680): "6",
+               (True, 600): "6", (True, 540): "6", (True, 450): "6", (True, 400): "6",
+               (True, 320): "6"}
         if not HAVE_PROSPECTS:
-            # Six pages, no Prospects button in the strip: the normal-mode steps arrive at
-            # narrower widths; edit mode, one page button fewer, still folds only its settings at 800.
-            # The Marketplace's + in the header takes back 800, where the settings fold again.
-            FIT.update({(False, 880): "2", (False, 840): "2", (False, 800): "3",
-                        (False, 760): "3", (False, 540): "6", (False, 680): "6", (True, 800): "3"})
+            # Six pages, no Prospects button in the strip: some steps arrive at narrower widths,
+            # and edit mode needs no step at all at 1440.
+            FIT.update({(False, 800): "1", (False, 600): "3", (True, 840): "2", (True, 1440): ""})
         def hit_state(selector):
             """Centre of `selector` hit-tested: is the element (or a child) what a click hits."""
             return cdp.evaluate(
@@ -6865,11 +6937,10 @@ def main() -> int:
             state = cdp.evaluate(
                 "(() => { const q = id => document.getElementById(id);"
                 " return {wrapHidden: q('head-win-wrap').hidden,"
-                " inMenu: ['head-full', 'head-mini', 'head-minimise', 'head-stop']"
-                ".map(i => q('head-win-menu').contains(q(i))),"
-                " refreshIn: q('head-win-menu').contains(q('head-refresh'))}; })()")
-            if state["wrapHidden"] or not all(state["inMenu"]) or state["refreshIn"]:
-                return f"the window menu at step {step} does not hold its four controls: {state!r}"
+                " inMenu: ['head-refresh', 'head-edit', 'head-market', 'head-full', 'head-mini',"
+                " 'head-minimise', 'head-stop'].map(i => q('head-win-menu').contains(q(i)))}; })()")
+            if state["wrapHidden"] or not all(state["inMenu"]):
+                return f"the window menu at step {step} does not hold its seven controls: {state!r}"
             button = reachable("#head-win")
             if not button:
                 return f"the window menu button is missing or covered at step {step}"
@@ -7077,8 +7148,9 @@ def main() -> int:
             plus = cdp.evaluate(
                 "(() => { const a = document.querySelector('#modes .edit-page-add');"
                 " return a && a.checkVisibility() ? getComputedStyle(a).fontSize : null; })()")
-            # Edit mode keeps only the open page's ×, so a page is deleted by opening it first;
-            # a × on every page is what once pushed edit mode a step past normal mode.
+            # Once the header is tight, edit mode keeps only the open page's ×, so a page is deleted
+            # by opening it first; a × on every page is what once pushed edit mode a step past
+            # normal mode. With room to spare (six pages at 1440) every page keeps its ×.
             dels = None if not edit else until(lambda: cdp.evaluate(
                 "(() => { const xs = [...document.querySelectorAll('#modes .edit-del-page')];"
                 " const on = document.querySelector('#modes button.active .edit-del-page');"
@@ -7087,7 +7159,7 @@ def main() -> int:
                 " return document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2) === x; };"
                 " return {total: xs.length, open: hit(on),"
                 " others: xs.filter(x => x !== on && x.checkVisibility()).length}; })()"),
-                lambda v: v and v["open"] and not v["others"], 3)
+                lambda v: v and v["open"] and v["others"] == (0 if tight else v["total"] - 1), 3)
             step = int(tight or 0)
             fold_error = window_fold_check(step) or fold_check(step) or palette_check(step)
             # The header and its open fold, graded by eye: the checks above read layout, not pixels.
@@ -7117,9 +7189,10 @@ def main() -> int:
                             f" are drawn over each other: {squeezed!r} (step {tight!r})")
             if fold_error:
                 return fail(fold_error)
-            if edit and (not dels or dels["total"] < 2 or not dels["open"] or dels["others"]):
-                return fail(f"at {narrow}px in edit mode (step {tight!r}) only the open page"
-                            f" should show a reachable ×: {dels!r}")
+            if edit and (not dels or dels["total"] < 2 or not dels["open"]
+                         or dels["others"] != (0 if tight else dels["total"] - 1)):
+                return fail(f"at {narrow}px in edit mode (step {tight!r}) the open page's × is not"
+                            f" reachable, or the others' are {'shown' if tight else 'hidden'}: {dels!r}")
             if strip is not None and (not strip or not all(
                     k and (not edit or page == name and hit) for k, page, name, hit in strip)):
                 return fail(f"at {narrow}px{' in edit mode' if edit else ''} the page strip is"
@@ -7307,8 +7380,7 @@ def main() -> int:
         # moved, so the tail rows would exist to the arithmetic and nowhere on
         # the page.
         for _ in range(2):
-            pencil = cdp.evaluate(HEAD_EDIT_CENTER)
-            cdp.click(pencil["x"], pencil["y"])
+            press_pencil(cdp)
         cycled = tail_room()
         if (not cycled or cycled["rows"] <= cycled["deep"]
                 or cycled["h"] < cycled["rows"] * cycled["cell"]):
@@ -7516,8 +7588,7 @@ def main() -> int:
         # own to follow, has to bring the tail too: without it the owner
         # could not scroll until a page switch refit the grid.
         for _ in range(2):
-            pencil = cdp.evaluate(HEAD_EDIT_CENTER)
-            cdp.click(pencil["x"], pencil["y"])
+            press_pencil(cdp)
         reentered = until(
             lambda: cdp.evaluate("(() => { const m = document.querySelector('main');"
                                  " return {edit: document.body.dataset.edit || null,"
@@ -7530,12 +7601,11 @@ def main() -> int:
         until(lambda: cdp.evaluate(MODE_STATE), lambda st: st.get("mode") == "cockpit", 5)
 
         # edit.js's own buttons (.edit-only) join #head-controls on the left
-        # of #head-edit, so the button that left edit mode is still under the
+        # of the window menu, so the pencil that left edit mode is still under the
         # pointer that entered it.
-        edit_pos_now = cdp.evaluate(HEAD_EDIT_CENTER)
+        edit_pos_now = press_pencil(cdp)
         if edit_pos_now != edit_pos:
             return fail(f"#head-edit moved in edit mode: {edit_pos} -> {edit_pos_now}")
-        cdp.click(edit_pos_now["x"], edit_pos_now["y"])
         edit_off = cdp.evaluate(EDIT_STATE)
         if edit_off is not None:
             return fail(f"clicking #head-edit again did not clear body[data-edit]: {edit_off!r}")
@@ -8023,6 +8093,8 @@ def main() -> int:
             cdp.click(at["x"], at["y"])
             return ""
         for selector, tab in (("#head-market", "addons"),):
+            # The + sits in the window menu: opened first, as the owner opens it.
+            cdp.evaluate("document.getElementById('head-win-menu').hidden && document.getElementById('head-win').click()")
             problem = press(selector)
             if problem:
                 return fail(problem)
@@ -8032,6 +8104,7 @@ def main() -> int:
             if on != tab:
                 return fail(f"{selector} did not open the Marketplace on {tab}: {on!r}")
             cdp.evaluate("window.haiPanels.close('marketplace')")
+            cdp.evaluate(HEAD_MENU_CLOSE)
         # The menu opens itself once: a setup check with nothing blocking sends marketplace.intro, an
         # open:true answer opens the Addons tab, and a page that already asked never asks again.
         del INTRO_FRAMES[:]
@@ -11440,13 +11513,14 @@ def main() -> int:
         if not win_ui or not all(win_ui.values()):
             return fail(f"a header control for the window or the stack is not drawn: {win_ui}")
         overlapping = cdp.evaluate(OVERLAPPING % json.dumps(
-            "#head-full, #head-mini, #head-minimise, #head-stop"))
-        if not overlapping or overlapping["seen"] < 4 or overlapping["out"]:
+            "#head-refresh, #head-edit, #head-market, #head-full, #head-mini, #head-minimise,"
+            " #head-stop"))
+        if not overlapping or overlapping["seen"] < 7 or overlapping["out"]:
             return fail(f"a control in the window menu overlaps another: {overlapping!r}")
         cdp.evaluate("document.getElementById('head-win').click()")
         overlapping = cdp.evaluate(OVERLAPPING % json.dumps(
-            "#head-win, #head-refresh, #head-theme, #head-edit, #head-dnd, "
-            "#head-power, #head-music"))
+            "#head-win, #head-theme, #head-dnd, #head-power, #head-music, #head-mic, "
+            "#deck-genre"))
         if not overlapping or overlapping["seen"] < 5 or overlapping["out"]:
             return fail(f"a window control overlaps a header control: {overlapping!r}")
         DIALOG = """(() => { const d = document.getElementById('confirm');
@@ -12380,8 +12454,9 @@ def check_render(s: dict) -> list[str]:
             or trust["subLimit"] != "80":
         bad.append(f"trust subscription line wrong: {trust['subscription']!r} "
                    f"limit {trust['subLimit']!r}")
-    if trust["day"] != "· 2026-09-07":
-        bad.append(f"trust day wrong: {trust['day']!r}")
+    if trust["head"] != {"inHead": True, "words": ["watch", "assist", "partner", "unsafe"],
+                         "clear": True, "dated": False}:
+        bad.append(f"trust heading wrong: {trust['head']!r}")
     # The owner's control: the level's three caps, editable, with the one he
     # set himself marked as his (the dial alone would say nothing about money).
     if trust["caps"] != [["per_task_usd", "0.25", False, False],

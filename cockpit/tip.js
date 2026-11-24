@@ -33,6 +33,9 @@
 
   const show = () => {
     if (!host?.isConnected) return release();
+    // A header button whose menu opened on the hover shows the menu: the help would cover it.
+    const menu = host.nextElementSibling;
+    if (menu?.classList.contains("head-menu") && getComputedStyle(menu).display !== "none") return;
     tip.textContent = host.dataset.tip;
     if (!tip.isConnected) document.body.append(tip);
     if (tip.showPopover) { if (!tip.matches(":popover-open")) tip.showPopover(); }

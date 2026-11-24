@@ -109,8 +109,9 @@ try {
        the open window too rather than left reachable from only one of them.
        Immediately left of the face, mic nearest it, because the gesture "talk
        to the box" belongs beside the thing that is listening. Outwards from
-       the face, as the owner ordered them: the mic, the music, notifications,
-       edit, the look and the window, then shutting down. -->
+       the face, as the owner ordered them (2026-11-24): the mic, do not disturb,
+       the menu of this page's and the window's tools, shutting down, the look.
+       The music's play button leads the deck line under them, beside its track. -->
   <div id="head-controls" class="head-controls">
     <!-- Which model answers, in the header rather than in a panel: it applies to
          every thread on the page and to the orb's own turns, so it belongs where
@@ -134,31 +135,18 @@ try {
         <option value="">model…</option>
       </select>
     </span>
-    <!-- Brings the running interface up to the code on disk: the gateway asks git_sync
-         which units are stale and restarts those alone (stack.refresh), then the page
-         reloads, which is all a cockpit/ change needs. It forces past work in flight, turns
-         amber (.cuts, header.js stackChecked) while it would cut some, and then takes two clicks. -->
-    <button type="button" id="head-refresh" class="head-btn"
-            title="Restart what changed and reload" aria-label="Restart what changed and reload">
-      <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" fill="none"
-           stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round">
-        <path d="M13 8a5 5 0 1 1-1.5-3.6"/>
-        <path d="M13 2.5v2.5h-2.5"/>
-      </svg>
-    </button>
-    <button type="button" id="head-theme" class="head-btn" title="Theme" aria-label="Theme">
-      <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" fill="none"
-           stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round">
-        <path d="M8 1.5v1.6M8 12.9v1.6M2.8 8h1.6M11.6 8h1.6M4.3 4.3l1.1 1.1M10.6 10.6l1.1 1.1M4.3 11.7l1.1-1.1M10.6 5.4l1.1-1.1"/>
-        <circle cx="8" cy="8" r="3"/>
-      </svg>
-    </button>
-    <button type="button" id="head-edit" class="head-btn" title="Edit the layout" aria-label="Edit layout">
-      <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" fill="none"
-           stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round">
-        <path d="M10.5 2.5l3 3-8 8-3.5 1 1-3.5z"/>
-      </svg>
-    </button>
+    <!-- The look: a click steps to the next theme, hovering lists them all (header.js
+         paintTheme fills the list from model.js THEMES). -->
+    <span id="head-theme-wrap" class="head-more">
+      <button type="button" id="head-theme" class="head-btn" title="Theme" aria-label="Theme">
+        <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" fill="none"
+             stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M8 1.5v1.6M8 12.9v1.6M2.8 8h1.6M11.6 8h1.6M4.3 4.3l1.1 1.1M10.6 10.6l1.1 1.1M4.3 11.7l1.1-1.1M10.6 5.4l1.1-1.1"/>
+          <circle cx="8" cy="8" r="3"/>
+        </svg>
+      </button>
+      <div id="head-theme-menu" class="head-menu theme-menu" role="menu" aria-label="Themes" hidden></div>
+    </span>
     <!-- "Shut down after last activity": the first click asks, inline (a
          confirm() freezes WebKitGTK's renderer); the second arms the gateway's
          watch (src/hai_surface/shutdown.py), which powers the box off once
@@ -178,6 +166,8 @@ try {
       <label id="time-soft-row" title="From this hour, Claude Code sessions finish what they are on, store what they learned and start nothing new" hidden>Soft shutdown at <input type="time" id="time-soft" step="3600" aria-label="Soft shutdown every day at"><span class="time-state"></span><button type="button" class="time-clear" data-for="time-soft" title="Turn off">Turn off</button></label>
       <span id="time-note" class="time-note" hidden></span>
     </span>
+    <!-- One split button, as a toolbar draws one: the action, then its caret. -->
+    <span class="power-split">
     <button type="button" id="head-power" class="head-btn power" title="Shut down after last activity"
             aria-label="Shut down after last activity">
       <!-- Cut on the diagonal: Claude's spark in the top-left half (the tabs
@@ -204,12 +194,13 @@ try {
       </svg>
     </button>
     </span>
-    <!-- The fold (header.js fitHeader step 3): in a small window the Marketplace's +, the theme button, do not
+    </span>
+    <!-- The fold (header.js fitHeader step 3): in a small window the theme button, do not
          disturb, the shutdown button with its label and the GPU dot move into this menu,
          the very elements, so every handler and tooltip stays theirs. Hidden otherwise. -->
     <span id="head-more-wrap" class="head-more" hidden>
       <button type="button" id="head-more" class="head-btn" aria-expanded="false"
-              aria-controls="head-more-menu" title="More controls: Marketplace, theme, do not disturb, shut down after activity, GPU"
+              aria-controls="head-more-menu" title="More controls: theme, do not disturb, shut down after activity, GPU"
               aria-label="More controls">
         <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" fill="currentColor">
           <circle cx="3" cy="8" r="1.4"/><circle cx="8" cy="8" r="1.4"/><circle cx="13" cy="8" r="1.4"/>
@@ -217,22 +208,52 @@ try {
       </button>
       <div id="head-more-menu" class="head-menu" hidden></div>
     </span>
-    <!-- The window's controls, always grouped behind one button that opens on hover (and on
-         a click, for touch and keyboard): fullscreen and the small orb (toggles) and hiding the window, only
-         where the page runs inside the always-on window (app.js windowHost), and shutting the
-         whole interface down (gateway stack.down -> haictl down), in a browser tab too.
+    <!-- The tools used now and then, behind one button that opens on hover (and on a click,
+         for touch and keyboard): this page's (restart what changed, edit the layout, the
+         Marketplace), then the window's: fullscreen and the small orb (toggles) and hiding the
+         window, only where the page runs inside the always-on window (app.js windowHost), and
+         shutting the whole interface down (gateway stack.down -> haictl down), in a browser
+         tab too. A window, not three lines: three lines read as a site's navigation menu.
          docs/window-options.md. -->
     <span id="head-win-wrap" class="head-more">
       <button type="button" id="head-win" class="head-btn" aria-expanded="false"
               aria-controls="head-win-menu"
-              title="Window controls: fullscreen, small orb, hide, shut down HAI OS"
-              aria-label="Window controls">
+              title="Window and page: restart what changed, edit the layout, Marketplace, fullscreen, small orb, hide, shut down HAI OS"
+              aria-label="Window and page controls">
         <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" fill="none"
-             stroke="currentColor" stroke-width="1.4" stroke-linecap="round">
-          <path d="M3 4.5h10M3 8h10M3 11.5h10"/>
+             stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="1.8" y="2.5" width="12.4" height="11" rx="1.6"/>
+          <path d="M1.8 5.9h12.4"/>
+          <circle cx="4.1" cy="4.2" r=".5" fill="currentColor"/>
+          <circle cx="5.9" cy="4.2" r=".5" fill="currentColor"/>
         </svg>
       </button>
       <div id="head-win-menu" class="head-menu" hidden>
+        <!-- Brings the running interface up to the code on disk: the gateway asks git_sync
+             which units are stale and restarts those alone (stack.refresh), then the page
+             reloads, which is all a cockpit/ change needs. It forces past work in flight, turns
+             amber (.cuts, header.js stackChecked) while it would cut some, and then takes two clicks. -->
+        <button type="button" id="head-refresh" class="head-btn"
+                title="Restart what changed and reload" aria-label="Restart what changed and reload">
+          <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" fill="none"
+               stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M13 8a5 5 0 1 1-1.5-3.6"/>
+            <path d="M13 2.5v2.5h-2.5"/>
+          </svg>
+        </button>
+        <button type="button" id="head-edit" class="head-btn" title="Edit the layout" aria-label="Edit layout">
+          <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" fill="none"
+               stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M10.5 2.5l3 3-8 8-3.5 1 1-3.5z"/>
+          </svg>
+        </button>
+        <button type="button" id="head-market" class="head-btn" title="Marketplace" aria-label="Marketplace">
+          <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" fill="none"
+               stroke="currentColor" stroke-width="1.3" stroke-linecap="round">
+            <path d="M8 3v10M3 8h10"/>
+          </svg>
+        </button>
+        <span class="menu-break" aria-hidden="true"></span>
         <button type="button" id="head-full" class="head-btn" hidden aria-pressed="false"
                 title="Fullscreen (F11)" aria-label="Fullscreen">
           <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" fill="none"
@@ -265,20 +286,14 @@ try {
         </button>
       </div>
     </span>
-    <button type="button" id="head-market" class="head-btn" title="Marketplace" aria-label="Marketplace">
-      <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" fill="none"
-           stroke="currentColor" stroke-width="1.3" stroke-linecap="round">
-        <path d="M8 3v10M3 8h10"/>
-      </svg>
-    </button>
     <!-- Do not disturb: no popup and no orange line, only the Activity rows.
-         The gateway keeps the switch (src/hai_surface/dnd.py); on, the button is lit. -->
+         The gateway keeps the switch (src/hai_surface/dnd.py). A moon, as macOS, GNOME and
+         Slack draw it: an outline while off, filled and lit while on. -->
     <button type="button" id="head-dnd" class="head-btn dnd" title="Do not disturb: no popups, no orange line"
             aria-label="Do not disturb" aria-pressed="false">
       <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" fill="none"
            stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round">
-        <path d="M8 2.2a3.6 3.6 0 0 0-3.6 3.6c0 3-1.4 4.2-1.4 4.2h10s-1.4-1.2-1.4-4.2A3.6 3.6 0 0 0 8 2.2zM6.7 12.4a1.4 1.4 0 0 0 2.6 0"/>
-        <path class="glyph-slash" d="M2.2 2.2l11.6 11.6"/>
+        <path d="M13.3 10.1A5.7 5.7 0 0 1 5.9 2.7a5.7 5.7 0 1 0 7.4 7.4z"/>
       </svg>
     </button>
     <span id="deck" class="head-deck">
@@ -293,9 +308,20 @@ try {
            move with the notice's length, so it can be clicked again and again. -->
       <button type="button" id="deck-read" class="deck-read" title="Mark the orange notice read"
               aria-label="Mark the orange notice read">×</button>
-      <!-- Which playlist plays: Auto follows the page (morning.js trackFor). -->
+      <!-- The music, on every page: play/pause leads its own line, beside the track and
+           its volume, as every player keeps them. The window plays it (window/music.py),
+           so it outlives the page. While the box talks it is a stop square instead, as
+           the orb's button is (morning.js setMusicSpeaking). -->
+      <button type="button" id="head-music" class="head-btn music" title="Play the music" aria-label="Play the music">
+        <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" fill="currentColor">
+          <rect class="glyph-stop" x="3.5" y="3.5" width="9" height="9" rx="1"/>
+          <path class="glyph-play" d="M5 3.2v9.6l7.6-4.8z"/>
+          <path class="glyph-pause" d="M4.5 3h2.4v10H4.5zM9.1 3h2.4v10H9.1z"/>
+        </svg>
+      </button>
+      <!-- Which playlist plays: "Music" (no pick) follows the page (morning.js trackFor). -->
       <select id="deck-genre" class="deck-genre" title="Which music plays" aria-label="Which music plays">
-        <option value="">Auto</option>
+        <option value="">Music</option>
         <option value="morning">Lofi</option>
         <option value="coding">Synth</option>
         <option value="research">Space</option>
@@ -303,17 +329,6 @@ try {
       <span class="deck-track"><b id="deck-title"></b> <span id="deck-artist"></span></span>
       <input id="deck-volume" class="deck-volume" type="range" min="0" max="1" step="0.01" aria-label="Volume">
     </span>
-    <!-- The music, on every page: play/pause in this row, the track and its
-         volume on a line under it. The window plays it (window/music.py), so
-         it outlives the page. While the box talks it is a stop square instead,
-         as the orb's button is (morning.js setMusicSpeaking). -->
-    <button type="button" id="head-music" class="head-btn music" title="Play the music" aria-label="Play the music">
-      <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" fill="currentColor">
-        <rect class="glyph-stop" x="3.5" y="3.5" width="9" height="9" rx="1"/>
-        <path class="glyph-play" d="M5 3.2v9.6l7.6-4.8z"/>
-        <path class="glyph-pause" d="M4.5 3h2.4v10H4.5zM9.1 3h2.4v10H9.1z"/>
-      </svg>
-    </button>
     <!-- Drawn, not an emoji: this box has no emoji font, so a glyph here is a
          tofu box (avatar/index.html's #mic carries the same note). Copied from
          there rather than redrawn, so the two mic buttons stay one glyph. -->
@@ -618,17 +633,19 @@ try {
        ledger, all read off state.budget: the gateway polls hai-context, the
        page fetches nothing itself. -->
   <section class="panel trust-panel" data-surface="trust" data-category="Trust and spend">
-    <!-- The day counted rides in the heading: it qualifies every figure in the
-         panel, and the side column has no row to spare for a line that says
-         one date. -->
-    <h2>Trust <span id="trust-day"></span></h2>
+    <!-- The dial rides in the heading, between the name and the "?": the side
+         column has no row to spare. Short words there; each position's own name
+         (what dream.local.toml stores) and what it allows are in its hover. -->
+    <h2>Trust
+      <span id="trust-dial" class="dial">
+        <span data-dial="observer" title="Observer: agents run nothing without asking">watch</span>
+        <span data-dial="assistant" title="Assistant: agents only read without asking">assist</span>
+        <span data-dial="partner" title="Partner: agents read and write files without asking">partner</span>
+        <span data-dial="experimental" class="experimental"
+              title="Experimental: partner, and your Claude Code terminal runs without its permission prompts">unsafe</span>
+      </span>
+    </h2>
     <div class="trust">
-      <div id="trust-dial" class="dial">
-        <span data-dial="observer">observer</span>
-        <span data-dial="assistant">assistant</span>
-        <span data-dial="partner">partner</span>
-        <span data-dial="experimental" class="experimental">experimental</span>
-      </div>
       <!-- The lit level's money, in the three periods the owner thinks in.
            Each level presets all three; typing over one holds only that one
            and an emptied box hands it back to the preset. The bar below is

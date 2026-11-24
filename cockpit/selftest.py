@@ -44,6 +44,7 @@ HAVE_PROSPECTS = (PROSPECTS / "hai-addon.toml").is_file()
 # Every theme the header steps through (model.js THEMES), dark last so the shots after a
 # theme loop are of the page as it boots.
 _THEMES = re.search(r"export const THEMES = \[(.*?)\];", (HERE / "model.js").read_text(), re.S)
+assert _THEMES, "model.js lost its THEMES list"
 THEME_IDS = [t for t in re.findall(r'id: "([\w-]+)"', _THEMES.group(1)) if t != "dark"] + ["dark"]
 assert len(THEME_IDS) > 1, THEME_IDS
 PROSPECTS_FILES = ("prospects.html", "prospects.js", "prospects.css")
@@ -7657,12 +7658,13 @@ def main() -> int:
             "(() => { const g = document.querySelector('#market-addons .market-grid');"
             " return g ? getComputedStyle(g).gridTemplateColumns.split(' ').length : 0; })()"),
             lambda v: v == 1, 5)
-        # What sticks out, by name, so a red says where to look.
-        wide = cdp.evaluate(
+        # What sticks out, by name, so a red says where to look; polled, as the page behind the
+        # dialog reflows a beat after the grid does.
+        wide = until(lambda: cdp.evaluate(
             "document.documentElement.scrollWidth > innerWidth && [...document.querySelectorAll('body *')]"
             ".filter((e) => e.checkVisibility() && e.getBoundingClientRect().right > innerWidth + 0.5"
             " && !e.closest('.panel-body, .market-grid'))"
-            ".map((e) => `${e.id || e.className || e.tagName}:${Math.round(e.getBoundingClientRect().right)}`).slice(0, 12)")
+            ".map((e) => `${e.id || e.className || e.tagName}:${Math.round(e.getBoundingClientRect().right)}`).slice(0, 12)"), lambda v: not v, 5)
         shot.with_name("cockpit-market-phone.png").write_bytes(
             base64.b64decode(cdp.call("Page.captureScreenshot", format="png")["data"]))
         cdp.call("Emulation.clearDeviceMetricsOverride")

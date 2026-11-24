@@ -222,7 +222,7 @@ export function renderSetup() {
   const companions = short.find((s) => s.id === "companions" && s.options?.length)
     || (pickCompanions ? companionsStep : null);
   if (companions) {
-    // The picker is shared with the Marketplace's Apps tab (companions.js); the button opens that tab's panel.
+    // The ticks are the setup card's own (companions.js); the button opens the Marketplace, where each app installs from its card.
     const [box, save] = companionPicker(companions, () => {
       model.setupNote = "saving…";
       noteLine.textContent = model.setupNote;

@@ -1,8 +1,7 @@
-/* The companion-app picker: one copy for the setup card and the Marketplace's Companions tab.
+/* The setup card's companion-app picker (the Marketplace's Companions tab installs per card instead).
 
    `step` is the `companions` step of the setup check (its `options` and the ids already
-   `chosen`); the ticks live in `model.setupCompanions`, so the card and the tab show the
-   same selection. Returns the option rows and the save button for the caller to place;
+   `chosen`); the ticks live in `model.setupCompanions`, so they survive the card redrawing. Returns the option rows and the save button for the caller to place;
    `onSaved` runs once the choice went out, for the caller's own "saving…" line. */
 
 import { model, node } from "./model.js";

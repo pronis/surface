@@ -366,6 +366,54 @@ def current_rows() -> list[dict]:
     return [{**r, "enabled": BETA["on"]} if r["id"] == "beta" else r for r in ADDON_ROWS]
 
 
+#: The companion apps as the fake gateway plays them (companions.py `read` rows): while non-empty, the
+#: `setup` answer carries a companions step offering them, and a `companions.install` changes them.
+APP_ROWS: list[dict] = []
+#: Every `companions.install` the page sent.
+APP_INSTALLS: list[dict] = []
+#: The companions run (marketplace.py `_RUNS["companions"]`, plan 9e-A): `queue` holds (id, update) in
+#: order, the head being installed; each `addons.run` poll moves it one step through STEPS, and past the
+#: last the app is installed and current. `hold` freezes it where it stands (window/marketshot.py's pictures).
+APP_RUN = {"queue": [], "step": 0, "state": "idle", "error": None, "hold": False}
+APP_STEPS = [("download", 0.0), ("download", 0.45), ("download", 0.9), ("unpack", None), ("setup", None)]
+APP_TOTAL = 87_500_000
+
+
+def app_run_value() -> dict:
+    """The companions run as an `addons.run` answer carries it: state, error, `current` and `queue`."""
+    current = None
+    if APP_RUN["queue"] and APP_RUN["state"] == "running":
+        app, update = APP_RUN["queue"][0]
+        phase, part = APP_STEPS[APP_RUN["step"]]
+        current = {"id": app, "update": update, "phase": phase,
+                   "bytes": int(APP_TOTAL * part) if part is not None else None,
+                   "total": APP_TOTAL if phase == "download" else None}
+    return {"state": APP_RUN["state"], "error": APP_RUN["error"], "current": current,
+            "queue": [a for a, _ in APP_RUN["queue"][1:]]}
+
+
+def app_poll() -> None:
+    """One poll's worth of the companions run: the next step, or the head app installed."""
+    if APP_RUN["hold"] or APP_RUN["state"] != "running" or not APP_RUN["queue"]:
+        return
+    if APP_RUN["step"] + 1 < len(APP_STEPS):
+        APP_RUN["step"] += 1
+        return
+    app, _ = APP_RUN["queue"].pop(0)
+    for row in APP_ROWS:
+        if row["id"] == app:
+            row.update(installed=True, outdated=False)
+    APP_RUN["step"] = 0
+    if not APP_RUN["queue"]:
+        APP_RUN["state"] = "done"
+
+
+def apps_step() -> dict:
+    return {"id": "companions", "label": "companion apps", "ok": all(r["installed"] for r in APP_ROWS),
+            "missing": [r["id"] for r in APP_ROWS if not r["installed"]], "detail": "", "blocking": False,
+            "fix": None, "chosen": [r["id"] for r in APP_ROWS if r["installed"]], "options": APP_ROWS}
+
+
 #: Mirrors setup_state._new_addons: only the rows this box never addressed. Added to the card
 #: inside its own check, not in SETUP_VIEW: the card sits absolute under the header, and with this
 #: step open from the start it grew past the viewport and scrolled the header away from every
@@ -1844,16 +1892,26 @@ class Handler(BaseHTTPRequestHandler):
                 send_frame(self.connection, json.dumps(reply).encode(), mask=False)
                 continue
             if message.get("type") == "addons":
-                reply = {"type": "CUSTOM", "name": "addons.read", "value": {"addons": current_rows()}}
+                # Like marketplace.read: the rows and where the background runs stand.
+                reply = {"type": "CUSTOM", "name": "addons.read", "value": {"addons": current_rows(), **(
+                    {"run": {"addons": {"state": "idle", "error": None}, "companions": app_run_value()}}
+                    if APP_RUN["state"] == "running" else {})}}
                 send_frame(self.connection, json.dumps(reply).encode(), mask=False)
                 continue
             if message.get("type") == "addons.run":
                 RUN_ASKS.append(message)
-                BETA["polls"] += 1
-                state = "done" if BETA["polls"] >= 3 else "running"
+                if message.get("kind") == "companions":
+                    app_poll()
+                    state = "idle"
+                else:
+                    BETA["polls"] += 1
+                    state = "done" if BETA["polls"] >= 3 else "running"
+                companions = app_run_value()
+                if message.get("log") and message.get("kind") == "companions":
+                    companions["log"] = "$ companions.sh --only obsidian\nobsidian: checksum mismatch\n"
                 value = {"run": {"addons": {"state": state, "error": None,
                                             **({"log": "$ clone\n$ apply\nbeta radar: units linked\n"} if message.get("log") else {})},
-                                 "companions": {"state": "idle", "error": None}}}
+                                 "companions": companions}}
                 reply = {"type": "CUSTOM", "name": "addons.run", "value": value}
                 send_frame(self.connection, json.dumps(reply).encode(), mask=False)
                 continue
@@ -1886,6 +1944,17 @@ class Handler(BaseHTTPRequestHandler):
                              if message.get("action") == "dismiss"
                              else {"addons": current_rows(), "error": "alpha: no hai-addon.toml in /box/hai-alpha"})
                 reply = {"type": "CUSTOM", "name": "addons.read", "value": value}
+                send_frame(self.connection, json.dumps(reply).encode(), mask=False)
+                continue
+            if message.get("type") == "companions.install":
+                # marketplace.py's install: a known id only, queued on the companions run, answered with the runs.
+                APP_INSTALLS.append(message)
+                if any(r["id"] == message.get("id") for r in APP_ROWS):
+                    if APP_RUN["state"] != "running":
+                        APP_RUN.update(state="running", error=None, step=0, queue=[])
+                    APP_RUN["queue"].append((message["id"], message.get("update") is True))
+                reply = {"type": "CUSTOM", "name": "addons.run",
+                         "value": {"run": {"addons": {"state": "idle", "error": None}, "companions": app_run_value()}}}
                 send_frame(self.connection, json.dumps(reply).encode(), mask=False)
                 continue
             if message.get("type") == "setup.companions":
@@ -2022,6 +2091,8 @@ class Handler(BaseHTTPRequestHandler):
                             "options": [{"id": "obsidian", "label": "Obsidian", "version": "1.9.10",
                                          "why": "the vault editor", "chosen": False,
                                          "installed": False, "needs_sudo": False}]}]
+                if APP_ROWS:
+                    view = {**view, "steps": [*view["steps"], apps_step()]}
                 reply = {"type": "CUSTOM", "name": "setup.read", "value": view}
                 send_frame(self.connection, json.dumps(reply).encode(), mask=False)
                 continue
@@ -7670,26 +7741,72 @@ def main() -> int:
         cdp.call("Emulation.clearDeviceMetricsOverride")
         if wide:
             return fail(f"the Marketplace scrolls the page sideways at phone width: {wide}")
-        # Companions: one card per app of the setup check, its picture from the box's own route.
-        companions = {**SETUP_VIEW, "steps": [*SETUP_VIEW["steps"], {
-            "id": "companions", "label": "companion apps", "ok": False, "missing": ["obsidian"],
-            "detail": "1 not installed", "blocking": False, "fix": None, "chosen": [],
-            "options": [{"id": "obsidian", "label": "Obsidian", "version": "1.9.10",
-                         "why": "The vault editor", "chosen": False, "installed": False,
-                         "needs_sudo": False, "image": "/companion-images/obsidian.png"}]}]}
+        # Companions: one card per app of the setup check, its icon from the box's own route, its version at
+        # the card's top right and one action (no ticks, no Save: those stay on the setup card).
+        APP_ROWS[:] = [
+            {"id": "obsidian", "label": "Obsidian", "version": "1.9.10", "why": "The vault editor", "chosen": False,
+             "installed": False, "outdated": False, "needs_sudo": False, "image": "/companion-images/obsidian.png"},
+            {"id": "omp", "label": "oh-my-pi", "version": "18.18.1", "why": "The coding agent", "chosen": True,
+             "installed": True, "outdated": True, "needs_sudo": False, "image": None}]
+        APP_RUN.update(queue=[], step=0, state="idle", error=None, hold=False)
+        del APP_INSTALLS[:]
+        companions = {**SETUP_VIEW, "steps": [*SETUP_VIEW["steps"], apps_step()]}
         send_frame(PAGE_SOCKET[0], json.dumps({"type": "CUSTOM", "name": "setup.read",
                    "value": companions}).encode(), mask=False)
         cdp.evaluate("document.querySelector('#market-tabs [data-tab=companions]').click()")
         companion = until(lambda: cdp.evaluate(
             "(() => { const c = document.querySelector('#market-companions [data-card=obsidian]');"
-            " return c ? {w: c.querySelector('img')?.naturalWidth, tick: !!c.querySelector('input[data-companion=obsidian]'),"
+            " const p = document.getElementById('market-companions');"
+            " return c ? {w: c.querySelector('img')?.naturalWidth, tick: !!p.querySelector('input[data-companion]'),"
+            " save: !!p.querySelector('.market-save'), action: c.querySelector('.market-install')?.textContent,"
+            " update: p.querySelector('[data-card=omp] .market-install')?.textContent,"
             " icon: Math.round(c.querySelector('.market-shot').getBoundingClientRect().width)} : null; })()"),
             lambda v: bool(v) and v.get("w", 0) > 0, 5)
         # An app's picture is its icon, drawn at icon size, not as a card-wide banner.
-        if companion != {"w": 64, "tick": True, "icon": 40}:
-            return fail(f"the Companions tab did not draw the app's card: {companion}")
+        if companion != {"w": 64, "tick": False, "save": False, "action": "Install", "update": "Update to 18.18.1", "icon": 40}:
+            return fail(f"the Companions tab did not draw the app's card with its one action: {companion}")
+        # The version box ends at the card's top right (inside its padding), clear of the name.
+        corner = cdp.evaluate(
+            "(() => { const c = document.querySelector('#market-companions [data-card=obsidian]');"
+            " const v = c.querySelector('.market-version'), n = c.querySelector('.market-name');"
+            " const r = (e) => e.getBoundingClientRect();"
+            " return {text: v?.textContent, right: Math.round(r(c).right - r(v).right), top: Math.round(r(v).top - r(c).top),"
+            " clear: r(n).right <= r(v).left}; })()")
+        if corner.get("text") != "1.9.10" or not 0 <= corner["right"] <= 16 or not 0 <= corner["top"] <= 16 \
+                or not corner["clear"]:
+            return fail(f"the companion's version is not at its card's top right: {corner}")
+        # Focus on the card's name draws the whole card: its own edge and ring change, not the title's underline.
+        drawn = "(() => { const s = getComputedStyle(document.querySelector('#market-companions [data-card=obsidian]'));" \
+                " return s.borderTopColor + ' ' + s.boxShadow; })()"
+        rest = cdp.evaluate(drawn)
+        cdp.evaluate("document.querySelector('#market-companions [data-card=obsidian] .market-open').focus()")
+        focused = until(lambda: cdp.evaluate(drawn), lambda v: v != rest, 2)
+        cdp.evaluate("document.activeElement.blur()")
+        if focused == rest or "none" in (focused or "none"):
+            return fail(f"focus on a card's name did not draw the card: {rest!r} then {focused!r}")
         shot.with_name("cockpit-market-companions.png").write_bytes(
             base64.b64decode(cdp.call("Page.captureScreenshot", format="png")["data"]))
+        # Install: the press sends companions.install, the card shows the download with its size, then Installed
+        # once the run ends and the check is read again. No terminal opens.
+        cdp.evaluate("document.querySelector('#market-companions [data-card=obsidian] .market-install').click()")
+        loading = until(lambda: cdp.evaluate(
+            "document.querySelector('#market-companions [data-card=obsidian] .market-progress')?.textContent || ''"),
+            lambda v: "Downloading" in v and "of 87.5 MB" in v, 8)
+        installed = until(lambda: cdp.evaluate(
+            "document.querySelector('#market-companions [data-card=obsidian] .market-installed')?.textContent || ''"),
+            lambda v: v == "Installed", 20)
+        if APP_INSTALLS != [{"type": "companions.install", "id": "obsidian", "update": False}] \
+                or "Downloading" not in (loading or "") or installed != "Installed":
+            return fail(f"Install did not show its progress and then Installed: {APP_INSTALLS} {loading!r} {installed!r}")
+        # Update on an outdated app sends update: true and ends Installed too.
+        cdp.evaluate("document.querySelector('#market-companions [data-card=omp] .market-install').click()")
+        updated = until(lambda: cdp.evaluate(
+            "document.querySelector('#market-companions [data-card=omp] .market-installed')?.textContent || ''"),
+            lambda v: v == "Installed", 20)
+        if APP_INSTALLS[1:] != [{"type": "companions.install", "id": "omp", "update": True}] or updated != "Installed":
+            return fail(f"Update did not send update: true or did not end Installed: {APP_INSTALLS} {updated!r}")
+        APP_ROWS[:] = []
+        APP_RUN.update(queue=[], step=0, state="idle", error=None)
         # Details and the switch: pressing a card opens its details (and not a switch), the details carry the
         # description, what it adds, what it needs, the default and the addon's own page read in place (asked for
         # once, never opening the reader); flipping the switch keeps the Marketplace open, the card says installing then done, and the
@@ -7766,22 +7883,6 @@ def main() -> int:
         if back != {"grid": True, "focus": "beta"}:
             return fail(f"Back did not return to the grid and its card: {back}")
         BETA["on"] = True
-        # Companions: "Save and install" asks the gateway for a background install (no terminal) and the run
-        # line shows it; the details of a companion link the project's documentation.
-        send_frame(PAGE_SOCKET[0], json.dumps({"type": "CUSTOM", "name": "setup.read",
-                   "value": companions}).encode(), mask=False)
-        cdp.evaluate("document.querySelector('#market-tabs [data-tab=companions]').click()")
-        until(lambda: cdp.evaluate("!!document.querySelector('#market-companions [data-card=obsidian]')"), bool, 5)
-        del setup_companions_frames[:]
-        cdp.evaluate("document.querySelector('#market-companions input[data-companion=obsidian]').click()")
-        cdp.evaluate("document.querySelector('#market-companions .market-save').click()")
-        sent = until(lambda: list(setup_companions_frames), bool, 5)
-        line = until(lambda: cdp.evaluate("document.getElementById('market-run').textContent"),
-                     lambda v: "Companions: installing" in v, 5)
-        if not sent or sent[0].get("background") is not True or "obsidian" not in sent[0].get("ids", []) \
-                or "Companions: installing" not in (line or "") or cdp.evaluate("window.__terminals.length") != 0:
-            return fail(f"Save and install did not run in the background: {sent} {line!r} "
-                        + cdp.evaluate("document.getElementById('market-companions').innerHTML.slice(-400)"))
         cdp.evaluate("window.startTerminal = window.__realTerm")
         send_frame(PAGE_SOCKET[0], json.dumps({"type": "CUSTOM", "name": "setup.read",
                    "value": companions}).encode(), mask=False)

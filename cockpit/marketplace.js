@@ -9,8 +9,13 @@
    Pressing a card (not its switch) opens its details in place of the grid: the switch in the
    heading, the picture, the full description, what it adds and needs, and beside them the
    addon's own page (`addons.doc`), rendered in place so reading it never leaves the Marketplace.
-   Companions: one card per companion app of the setup check (the same ticks and the same
-   `setup.companions` message the setup card uses, companions.js).
+   Companions: one card per companion app of the setup check, its version at the top right and
+   one action: Install, "Update to <version>" when the installed copy is older than its pin
+   (`outdated`), or a quiet Installed. A press sends `companions.install` (one id, never a list);
+   the gateway queues it on the companions run, and while that app is the run's `current` its
+   card shows a progress bar (the bytes while downloading, the step in words otherwise), "Waiting"
+   while it is in the `queue`, and the reason with a Log link if the run failed on it. The setup
+   card keeps its own ticks and "Save and install" (companions.js).
    Blueprint: docs/hai-os-blueprint.html framed the way the reader frames it, its Ask an AI
    still reaching the Terminal panel (library.js).
    Ways in: openMarketplace(tab) (the header's "+"), any `data-open-panel`, and
@@ -18,7 +23,6 @@
 
 import { model, node } from "./model.js";
 import { sendQuiet } from "./wire.js";
-import { saveButton, seedPicks } from "./companions.js";
 import { renderDocPage, renderMarkdown } from "./reader.js";
 
 const SURFACE = "marketplace";
@@ -42,6 +46,11 @@ let pendingStack = { restarting: [], cuts: [] };  // header.js's last `stack.che
 let armedUntil = 0;
 const switched = new Set();  // addons whose switch, pressed here, finished: a stale gateway matters only for these
 let pollTimer = null;
+const asked = new Set();     // companion ids pressed here whose install has not finished: "Starting" until the run names them
+let lastApp = null;          // the companion the run last named `current`: a failure belongs to its card
+const ran = new Set();       // every companion this run named `current`
+const settling = new Set();  // installed by a run that just ended, until the re-read setup check says so (or SETTLE_MS)
+const SETTLE_MS = 8000;
 const POLL_MS = 1500;
 const ARM_MS = 6000;
 
@@ -70,10 +79,10 @@ function card(id, name, image, description, chips, control, problem, open) {
   li.dataset.card = id;
   const body = node("div", "market-body");
   const head = node("div", "market-head");
-  // The name is the keyboard way in; a press anywhere else on the card (not on its own controls) opens it too.
+  // The name is the keyboard way in, and its hit area covers the whole card (style.css stretches it under the
+  // card's own controls), so focus and hover draw the card, never just the title.
   const opener = node("button", "market-name market-open", name);
   opener.type = "button";
-  opener.title = `Details of ${name}`;
   opener.onclick = open;
   head.append(opener, ...chips);
   body.append(head, node("p", "market-desc", description || "No description yet."));
@@ -206,27 +215,105 @@ function addonDetails(addon, failure) {
     [node("span", "market-state", stateText(addon)), toggleButton(addon)], failure || addon.error, addonPage(addon));
 }
 
-function companionDetails(option, picked) {
-  const chips = [node("span", "chip", option.version)];
-  if (option.needs_sudo) chips.push(node("span", "chip warn", "sudo"));
+/** The version, kept at the card's top right whatever the name's length. */
+function versionTag(option) {
+  const tag = node("span", "market-version", option.version);
+  tag.title = `Version ${option.version}`;
+  return tag;
+}
+
+const PHASES = { download: "Downloading", verify: "Checking the download", unpack: "Unpacking",
+  setup: "Setting up", done: "Finishing" };
+const megabytes = (n) => (n / 1e6).toFixed(n >= 1e8 ? 0 : 1);
+
+/** Where an app stands in the companions run: installing (its step), waiting, failed, or nothing to say. */
+function appRun(id) {
+  const run = runs.companions;
+  if (run?.state === "running") {
+    if (run.current?.id === id) return { kind: "current", ...run.current };
+    if ((run.queue || []).includes(id)) return { kind: "waiting" };
+    if (asked.has(id)) return { kind: "starting" };
+  }
+  if (settling.has(id)) return { kind: "current", phase: "done" };
+  if (run?.state === "failed" && (run.current?.id || lastApp) === id) return { kind: "failed", error: run.error };
+  return null;
+}
+
+/** The bar and its words: bytes while downloading (when the size is known), the step in words otherwise. */
+function progress(option, at) {
+  const box = node("div", "market-progress");
+  const words = node("div", "market-progress-words");
+  const known = at.kind === "current" && at.phase === "download" && at.total > 0 && at.bytes !== null && at.bytes !== undefined;
+  const label = at.kind === "waiting" ? "Waiting" : at.kind === "starting" ? "Starting"
+    : (at.update && at.phase === "download" ? "Downloading the update" : PHASES[at.phase] || "Installing");
+  words.append(node("span", "market-progress-phase", label));
+  if (known) words.append(node("span", "market-progress-size", `${megabytes(at.bytes)} of ${megabytes(at.total)} MB`));
+  const bar = node("div", "market-bar" + (known ? "" : at.kind === "waiting" ? " waiting" : " busy"));
+  bar.setAttribute("role", "progressbar");
+  bar.setAttribute("aria-label", `${option.label}: ${label}`);
+  if (known) {
+    const done = Math.min(1, at.bytes / at.total);
+    bar.setAttribute("aria-valuemin", "0");
+    bar.setAttribute("aria-valuemax", "100");
+    bar.setAttribute("aria-valuenow", String(Math.round(done * 100)));
+    bar.style.setProperty("--done", done.toFixed(3));
+  }
+  bar.append(node("span", "market-bar-fill"));
+  box.append(words, bar);
+  return box;
+}
+
+/** A companion's one action: its progress while the run holds it, else Install, Update to X, or Installed. */
+function appAction(option) {
+  const at = appRun(option.id);
+  if (at && at.kind !== "failed") return [progress(option, at)];
+  const parts = [];
+  if (option.installed && !option.outdated) {
+    parts.push(node("span", "market-installed", "Installed"));
+  } else {
+    const go = node("button", "market-install" + (option.outdated ? " update" : ""),
+      at ? "Try again" : option.outdated ? `Update to ${option.version}` : "Install");
+    go.type = "button";
+    go.dataset.install = option.id;
+    go.title = option.outdated ? `Replace the installed copy with version ${option.version}`
+      : `Download and install ${option.label} ${option.version}`;
+    go.onclick = () => {
+      if (!sendQuiet({ type: "companions.install", id: option.id, update: !!option.outdated })) return;
+      asked.add(option.id);
+      lastApp = null;
+      beginRun("companions");
+      renderApps();
+    };
+    parts.push(go);
+  }
+  if (option.needs_sudo) {
+    const sudo = node("span", "chip warn market-sudo", "sudo");
+    sudo.title = "Its last step is a sudo command, printed in the log for you to run";
+    parts.push(sudo);
+  }
+  return parts;
+}
+
+/** The failure under the action: the run's reason and its Log, the same output the run line shows. */
+function appProblem(option) {
+  const at = appRun(option.id);
+  if (at?.kind !== "failed") return null;
+  const line = node("p", "market-error");
+  const log = node("button", "chip market-log", "Log");
+  log.type = "button";
+  log.title = "Show the output of that install";
+  log.onclick = () => askLog("companions");
+  line.append(node("span", null, `Not installed: ${at.error || "the install stopped"}.`), log);
+  return line;
+}
+
+function companionDetails(option) {
   const facts = [
+    fact("Version", option.outdated ? `${option.version} (the installed copy is older)` : option.version),
     fact("Needs", option.needs_sudo ? "A sudo command, printed for you to run" : "Nothing beyond the download"),
     fact("State", option.installed ? "Installed on this box" : "Not installed"),
   ];
-  let control;
-  if (option.installed) {
-    control = [node("span", "market-state", "Installed")];
-  } else {
-    const tick = document.createElement("input");
-    tick.type = "checkbox";
-    tick.role = "switch";
-    tick.dataset.companion = option.id;
-    tick.checked = picked.has(option.id);
-    tick.onchange = () => { if (tick.checked) picked.add(option.id); else picked.delete(option.id); };
-    const label = node("label", "market-pick");
-    label.append(tick, node("span", null, "Install"));
-    control = [label];
-  }
+  const control = appAction(option);
   if (option.docs) {
     // Another project's documentation is its own site: it opens in a browser tab, never in here.
     const docs = node("a", "chip market-docs", "Project docs ↗");
@@ -235,7 +322,9 @@ function companionDetails(option, picked) {
     docs.rel = "noopener noreferrer";
     control.push(docs);
   }
-  const box = detailShell(option.label, option.image, chips, option.why, facts, control, null, null);
+  const box = detailShell(option.label, option.image, [versionTag(option)], option.why, facts, control, null, null);
+  const problem = appProblem(option);
+  if (problem) box.querySelector(".market-head").after(problem);
   box.classList.add("app");
   return box;
 }
@@ -273,28 +362,14 @@ function renderAddons() {
   box.replaceChildren(grid);
 }
 
-function companionCard(option, picked) {
-  const chips = [node("span", "chip", option.version)];
-  if (option.needs_sudo) chips.push(node("span", "chip warn", "sudo"));
-  let control;
-  if (option.installed) {
-    control = [node("span", "market-state", "Installed"), node("span", "chip ok", "On this box")];
-  } else {
-    // The same ticks as the setup card's picker; "Save and install" below the grid sends them.
-    const tick = document.createElement("input");
-    tick.type = "checkbox";
-    tick.role = "switch";
-    tick.dataset.companion = option.id;
-    tick.checked = picked.has(option.id);
-    tick.onchange = () => { if (tick.checked) picked.add(option.id); else picked.delete(option.id); };
-    const label = node("label", "market-pick");
-    label.append(tick, node("span", null, "Install"));
-    control = [node("span", "market-state", "Not installed"), label];
-  }
+function companionCard(option) {
   // An app's picture is its icon: shown at icon size, so many more fit on a screen than addons do.
-  const li = card(option.id, option.label, option.image, option.why, chips, control, null,
-    () => openDetail("companion", option.id));
+  const li = card(option.id, option.label, option.image, option.why, [versionTag(option)], appAction(option),
+    null, () => openDetail("companion", option.id));
+  const problem = appProblem(option);
+  if (problem) li.querySelector(".market-foot").before(problem);
   li.classList.add("app");
+  if (appRun(option.id)?.kind === "current") li.classList.add("busy");
   return li;
 }
 
@@ -304,21 +379,22 @@ export function renderApps() {
   if (!box) return;
   const step = model.setup && !model.setup.error ? (model.setup.steps || []).find((s) => s.id === "companions") : null;
   if (!step?.options?.length) {
-    box.replaceChildren(node("p", "market-empty", model.setup?.error || "No companion apps to offer."));
+    box.replaceChildren(node("p", "market-empty", model.setup?.error || (model.setup ? "No companion apps to offer."
+      : "Reading the companion apps…")));
     return;
   }
-  const picked = seedPicks(step);
+  for (const o of step.options) if (o.installed && !o.outdated) settling.delete(o.id);
   const open = detail?.kind === "companion" ? step.options.find((o) => o.id === detail.id) : null;
-  if (open) { box.replaceChildren(companionDetails(open, picked)); return; }
+  if (open) { box.replaceChildren(companionDetails(open)); return; }
+  // The focus survives a redraw (each poll redraws the cards): it goes back to the same card's control.
+  const focus = document.activeElement?.closest?.("#market-companions [data-card]");
+  const where = focus && { id: focus.dataset.card, opener: document.activeElement.classList.contains("market-open") };
   const grid = node("div", "market-grid");
-  grid.append(...step.options.map((o) => companionCard(o, picked)));
+  grid.append(...step.options.map((o) => companionCard(o)));
   box.replaceChildren(grid);
-  if (step.options.some((o) => !o.installed)) {
-    // `background`: the install runs on the gateway and shows on the cards, never taking the page to a terminal.
-    const save = saveButton(picked, () => { $("market-status").textContent = "saving…"; beginRun("companions"); },
-      { background: true });
-    save.classList.add("market-save");
-    box.append(save);
+  if (where) {
+    const again = grid.querySelector(`[data-card="${CSS.escape(where.id)}"]`);
+    (where.opener ? again?.querySelector(".market-open") : again?.querySelector(".market-install, .market-log"))?.focus();
   }
 }
 
@@ -359,7 +435,7 @@ function beginRun(kind) {
   ranKind = kind;
   waitStart = Date.now();
   logText = null;
-  runs = { ...runs, [kind]: { state: "running", error: null } };
+  runs = { ...runs, [kind]: { ...runs[kind], state: "running", error: null } };
   renderRun();
   schedulePoll();
 }
@@ -381,6 +457,20 @@ function pollRuns() {
 export function marketplaceRun(value) {
   const kind = ranKind;
   runs = value.run || runs;
+  const apps = runs.companions;
+  if (apps?.current?.id) { lastApp = apps.current.id; ran.add(lastApp); }
+  for (const id of [apps?.current?.id, ...(apps?.queue || [])]) asked.delete(id);
+  // An idle answer in the first seconds after a press is the run not begun yet, not its end.
+  const begun = !(apps?.state === "idle" && kind === "companions" && Date.now() - waitStart < 5000);
+  if (apps && apps.state !== "running" && begun) {
+    // Between the run's end and the re-read check, a finished card says Finishing, not Install again.
+    if (apps.state === "done") {
+      for (const id of ran) settling.add(id);
+      setTimeout(() => { settling.clear(); renderApps(); }, SETTLE_MS);
+    }
+    asked.clear();
+    ran.clear();
+  }
   if (kind && runs[kind]?.log !== undefined) logText = { kind, text: runs[kind].log };
   const state = kind ? runs[kind]?.state : null;
   // The run may not have begun when the first poll lands: idle just after a start is not "finished".
@@ -410,7 +500,8 @@ function renderRun() {
   const parts = [];
   for (const kind of ["addons", "companions"]) {
     const run = runs[kind];
-    if (!run || run.state === "idle") continue;
+    // A companion's install shows on its own card: the line speaks only for a failure no card claims.
+    if (!run || run.state === "idle" || (kind === "companions" && (run.state !== "failed" || run.current?.id || lastApp))) continue;
     const what = kind === "addons" ? "Addons" : "Companions";
     const line = node("p", "market-runline " + run.state);
     line.append(node("span", null, run.state === "running" ? `${what}: installing…`

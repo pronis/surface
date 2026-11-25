@@ -11837,6 +11837,21 @@ def main() -> int:
         look = until(lambda: cdp.evaluate(refresh_look), lambda v: not v["cuts"], 5)
         if look["cuts"] or "cuts off" in look["title"]:
             return fail(f"restart button kept its warning with nothing to cut: {look}")
+        # git_sync would restart a unit (new code, or surface.env edited after it started): the button
+        # wears the stale look even where no window says the checkout moved, and drops it once nothing would.
+        stale_look = ("(() => { const b = document.getElementById('head-refresh');"
+                      " return {stale: b.classList.contains('stale'), title: b.title}; })()")
+        STACK_RESTARTING[:] = ["hai-surface"]
+        cdp.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
+        look = until(lambda: cdp.evaluate(stale_look), lambda v: v["stale"], 5)
+        if not look["stale"] or "settings not loaded yet" not in look["title"]:
+            return fail(f"restart button did not light for a unit git_sync would restart: {look}")
+        STACK_RESTARTING.clear()
+        cdp.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
+        look = until(lambda: cdp.evaluate(stale_look), lambda v: not v["stale"], 5)
+        STACK_RESTARTING[:] = ["hai-surface"]
+        if look["stale"]:
+            return fail(f"restart button stayed lit with nothing to restart: {look}")
         # Restart what changed sends at once, with no dialog: nothing is lost by it.
         # The fake gateway never answers, so the page is not reloaded under the legs after.
         stack_frames.clear()

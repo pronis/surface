@@ -154,11 +154,15 @@ $("head-refresh").onclick = () => {
 // before it is pressed: the gateway's `stack.check` (git_sync's dry run) every few seconds.
 const CHECK_MS = 10000;
 let staleNow = false;
+// git_sync's dry run would restart a unit: its code or a settings file it reads at start
+// (surface.env) changed after it started. The window's check sees only new commits.
+let restartingNow = false;
 let cuts = [];
 function titleRefresh() {
   const button = $("head-refresh");
   if (button.disabled) return;
   const base = staleNow ? "Newer code on disk: restart what changed and reload"
+    : restartingNow ? "Changed code or settings not loaded yet: restart what changed and reload"
     : "Restart what changed and reload";
   const label = cuts.length ? `${base}. Pressing it now cuts off: ${cuts.join("; ")}` : base;
   button.title = label;
@@ -168,12 +172,14 @@ function titleRefresh() {
 const refreshLooks = (cls, on) => { for (const id of ["head-refresh", "head-win"]) $(id).classList.toggle(cls, on); };
 window.haiStale = (on) => {
   staleNow = !!on;
-  refreshLooks("stale", staleNow);
+  refreshLooks("stale", staleNow || restartingNow);
   titleRefresh();
 };
 export function stackChecked(v) {
   cuts = v.error ? [] : v.cuts || [];
+  restartingNow = !v.error && (v.restarting || []).length > 0;
   refreshLooks("cuts", cuts.length > 0);
+  refreshLooks("stale", staleNow || restartingNow);
   titleRefresh();
   // The Marketplace shows its own restart control from the same check (marketplace.js).
   document.dispatchEvent(new CustomEvent("hai:stack", { detail: v }));

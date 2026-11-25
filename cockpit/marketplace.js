@@ -75,7 +75,7 @@ function shot(name, src) {
   return box;
 }
 
-/** The common card: picture, name and chips, a few plain words, a line kept for a rating, and the control. */
+/** The common card: picture, name and chips, a few plain words, and the control (in a footer, when given). */
 function card(id, name, image, description, chips, control, problem, open) {
   const li = node("article", "market-card");
   li.dataset.card = id;
@@ -87,14 +87,14 @@ function card(id, name, image, description, chips, control, problem, open) {
   if (open) { title.type = "button"; title.onclick = open; }
   head.append(title, ...chips);
   body.append(head, node("p", "market-desc", description || "No description yet."));
-  // Reviews come later: the line is kept so a card does not change height when they arrive.
-  const rating = node("p", "market-rating");
-  rating.setAttribute("aria-hidden", "true");
-  body.append(rating);
   if (problem) body.append(typeof problem === "string" ? node("p", "market-error", problem) : problem);
-  const foot = node("div", "market-foot");
-  foot.append(...control);
-  li.append(shot(name, image), body, foot);
+  li.append(shot(name, image), body);
+  // An addon's switch sits in the head, so its card has no footer and ends with its text.
+  if (control.length) {
+    const foot = node("div", "market-foot");
+    foot.append(...control);
+    li.append(foot);
+  }
   if (open) li.onclick = (e) => { if (e.target instanceof Element && !e.target.closest("button, a, label, input")) open(); };
   return li;
 }
@@ -140,18 +140,35 @@ function addonSwitch(addon) {
   return toggle;
 }
 
-/** Beside the switch, only what the switch cannot say: what the press is doing, or that on means a download. */
+/** Under the card's text, only what the switch cannot say: what the press is doing, or that on means a download. */
 function addonState(addon) {
   const run = runs.addons?.state;
   const text = run === "running" && switching?.id === addon.id ? switching.words
     : run === "failed" && addon.id === clicked ? ""
+    // `download`: the size of the apps it needs that are not on the box yet (the Voice engines, 1.7 GB).
+    : addon.download && !addon.enabled ? `Downloads ${addon.download} when switched on`
     : addon.installed ? "" : "Downloads when switched on";
   return text ? [node("span", "market-state", text)] : [];
 }
 
-/** A failed switch: the run's reason in plain words and its Log, under the card's text like a companion's. */
+/** A failed switch: the run's reason in plain words and its Log, under the card's text like a companion's.
+ *  An app the addon brings (the Voice engines) has no Companions card, so its download shows here: its bar while
+ *  the companions run holds it, its failure after. */
 function addonProblem(addon, failure) {
   if (failure || addon.error) return failure || addon.error;
+  for (const id of addon.missing_apps || []) {
+    const at = appRun(id);
+    if (!at) continue;
+    if (at.kind !== "failed") return progress({ label: addon.name }, at);
+    const line = node("p", "market-error");
+    const log = node("button", "chip market-log", "Log");
+    log.type = "button";
+    log.title = "Show the output of that download";
+    log.onclick = () => askLog("companions");
+    line.title = at.error || "";
+    line.append(node("span", null, failureWords(at.error, "The download")), log);
+    return line;
+  }
   const run = runs.addons;
   if (run?.state !== "failed" || addon.id !== clicked) return null;
   const line = node("p", "market-error");
@@ -166,8 +183,11 @@ function addonProblem(addon, failure) {
 
 function addonCard(addon, failure) {
   // The card shows the addon's illustration (one style for all, there before a download); the details its screenshot.
-  return card(addon.id, addon.name, addon.art || addon.image, addon.description, addonChips(addon),
-    [...addonState(addon), addonSwitch(addon)], addonProblem(addon, failure), () => openDetail(addon.id));
+  // The switch at the top right, beside the name it switches; its words, when it has any, under the text.
+  const li = card(addon.id, addon.name, addon.art || addon.image, addon.description,
+    [...addonChips(addon), addonSwitch(addon)], [], addonProblem(addon, failure), () => openDetail(addon.id));
+  li.querySelector(".market-desc").after(...addonState(addon));
+  return li;
 }
 
 /** A labelled row of the details view; nothing when there is nothing to say. */
@@ -185,18 +205,36 @@ function detailShell(name, image, chips, description, facts, control, problem, p
   back.title = "Back to the cards";
   back.onclick = closeDetail;
   const head = node("div", "market-head");
-  // The switch sits beside the name it switches, its words after it.
+  // ‹ All at the left; the name and its switch at the right, the switch last, where the cards keep it.
   head.append(back, node("h3", "market-name", name), ...chips, ...control);
   box.append(head);
   if (problem) box.append(typeof problem === "string" ? node("p", "market-error", problem) : problem);
   const side = node("div", "market-side");
   const list = node("dl", "market-facts");
   list.append(...facts);
-  side.append(shot(name, image), node("p", "market-desc", description || "No description yet."), list);
+  side.append(zoomable(shot(name, image), name), node("p", "market-desc", description || "No description yet."), list);
   const cols = node("div", "market-cols" + (page ? "" : " single"));
   cols.append(side);
   if (page) cols.append(page);
   box.append(cols);
+  return box;
+}
+
+/** The details' picture opens over the whole Marketplace on a click (or Enter), and a second click shrinks it back. */
+function zoomable(box, name) {
+  if (!box.querySelector("img")) return box;
+  box.classList.add("zoomable");
+  box.tabIndex = 0;
+  box.setAttribute("role", "button");
+  const set = (on) => {
+    box.classList.toggle("zoomed", on);
+    box.setAttribute("aria-expanded", String(on));
+    box.setAttribute("aria-label", on ? `Shrink the picture of ${name}` : `Show the picture of ${name} full size`);
+    box.title = on ? "Click to shrink" : "Click to see it full size";
+  };
+  set(false);
+  box.onclick = () => set(!box.classList.contains("zoomed"));
+  box.onkeydown = (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); box.click(); } };
   return box;
 }
 
@@ -238,7 +276,7 @@ function addonDetails(addon, failure) {
     fact("In a fresh install", addon.default ? "On" : "Off"),
   ];
   return detailShell(addon.name, addon.image || addon.art, addonChips(addon), addon.description, facts,
-    [addonSwitch(addon), ...addonState(addon)], addonProblem(addon, failure), addonPage(addon));
+    [...addonState(addon), addonSwitch(addon)], addonProblem(addon, failure), addonPage(addon));
 }
 
 /** The version, kept at the card's top right whatever the name's length. */
@@ -423,11 +461,21 @@ export function renderApps() {
   // The focus survives a redraw (each poll redraws the cards): it goes back to the same card's control.
   const focus = document.activeElement?.closest?.("#market-companions [data-card]");
   const where = focus && { id: focus.dataset.card, docs: document.activeElement.classList.contains("market-docs") };
+  // An app that belongs to an addon (the Voice engines) is installed by switching that addon on, so it has no card
+  // here; the AI apps and models come last, under their own heading.
+  const shown = step.options.filter((o) => !o.addon);
   const grid = node("div", "market-grid");
-  grid.append(...step.options.map((o) => companionCard(o)));
-  box.replaceChildren(grid);
+  grid.append(...shown.filter((o) => o.section !== "ai").map((o) => companionCard(o)));
+  const ai = shown.filter((o) => o.section === "ai");
+  const parts = [grid];
+  if (ai.length) {
+    const aiGrid = node("div", "market-grid");
+    aiGrid.append(...ai.map((o) => companionCard(o)));
+    parts.push(node("h3", "market-group", "AI apps and models"), aiGrid);
+  }
+  box.replaceChildren(...parts);
   if (where) {
-    const again = grid.querySelector(`[data-card="${CSS.escape(where.id)}"]`);
+    const again = box.querySelector(`[data-card="${CSS.escape(where.id)}"]`);
     again?.querySelector(where.docs ? ".market-docs" : ".market-install, .market-log")?.focus();
   }
 }

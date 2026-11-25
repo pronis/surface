@@ -35,7 +35,9 @@ export function companionPicker(step, onSaved) {
   const picked = seedPicks(step);
   const box = node("div", "setup-options setup-companions");
   box.append(node("p", "setup-note", "Companion apps — tick what to install:"));
-  for (const option of step.options.filter((o) => !o.installed)) {
+  // An app that belongs to an addon (the Voice engines) is not offered here: switching the addon on installs it. Its
+  // tick, if any, stays in `picked` (seeded from `chosen`), so saving never unticks it.
+  for (const option of step.options.filter((o) => !o.installed && !o.addon)) {
     const row = node("label", "setup-option");
     const tick = document.createElement("input");
     tick.type = "checkbox";

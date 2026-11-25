@@ -350,7 +350,7 @@ ADDON_ROWS = [
      "requires": {"addons": ["alpha"], "apps": []}},
     {"id": "gamma", "name": "Gamma desk", "description": None,
      "default": False, "enabled": False, "new": False, "installed": True, "slots": ["surface"],
-     "tier": "supported", "error": None, "image": None, "art": None},
+     "tier": "supported", "error": None, "image": None, "art": None, "download": "1.7 GB"},
 ]
 
 #: The Marketplace's background apply (marketplace.py `_RUNS`) as the fake gateway plays it: the beta addon
@@ -7796,17 +7796,25 @@ def main() -> int:
         # A card shows the addon's illustration (32 wide here) over its screenshot (64), or its letter without either.
         if pictures != {"alpha": 32, "gamma": "G", "none": True}:
             return fail(f"a card's picture or its initial-letter placeholder is wrong: {pictures}")
-        # Every addon is supported, so only the exception carries a badge; the switch is a real switch.
+        # Every addon is supported, so only the exception carries a badge; the switch is a real switch, at the card's
+        # top right (its 1px border and 14px padding in from the edge, level with the name), and the card has no footer.
         badges = cdp.evaluate(
             "(() => { const p = document.getElementById('market-addons'), c = p.querySelector('[data-card=beta]');"
-            " const t = c.querySelector('.market-tier'), w = c.querySelector('.market-foot .market-switch');"
+            " const t = c.querySelector('.market-tier'), w = c.querySelector('.market-head .market-switch');"
             " return {supported: /supported/i.test(p.textContent), tier: t?.textContent, why: t?.title,"
             " others: p.querySelectorAll('.market-tier').length, role: w?.getAttribute('role'),"
             " checked: w?.getAttribute('aria-checked'), name: w?.getAttribute('aria-label'),"
-            " words: c.querySelector('.market-foot').textContent}; })()")
+            " words: c.querySelector('.market-state')?.textContent || '', foot: !!c.querySelector('.market-foot'),"
+            " right: Math.round(c.getBoundingClientRect().right - w.getBoundingClientRect().right),"
+            " top: Math.round(w.getBoundingClientRect().top - c.querySelector('.market-body').getBoundingClientRect().top)}; })()")
         if badges != {"supported": False, "tier": "Community", "why": "Made by its community: HAI OS does not maintain it",
-                      "others": 1, "role": "switch", "checked": "true", "name": "Beta radar on this box", "words": ""}:
+                      "others": 1, "role": "switch", "checked": "true", "name": "Beta radar on this box", "words": "",
+                      "foot": False, "right": 15, "top": 13}:
             return fail(f"the addon cards' badges or switch are wrong: {badges}")
+        # An addon whose apps are not on the box says their size before the press (the Voice engines, 1.7 GB).
+        size = cdp.evaluate("document.querySelector('#market-addons [data-card=gamma] .market-body > .market-state')?.textContent")
+        if size != "Downloads 1.7 GB when switched on":
+            return fail(f"an addon that needs a download does not say its size under its text: {size!r}")
         market_shot = shot.with_name("cockpit-market-addons.png")
         market_shot.write_bytes(base64.b64decode(cdp.call("Page.captureScreenshot", format="png")["data"]))
         # A long description stops at five lines on its card (a throwaway copy, so the real card is untouched).
@@ -7842,7 +7850,11 @@ def main() -> int:
              "installed": False, "outdated": False, "needs_sudo": False, "image": "/companion-images/obsidian.png",
              "docs": "https://example.invalid/obsidian/docs"},
             {"id": "omp", "label": "oh-my-pi", "version": "18.18.1", "why": "The coding agent", "chosen": True,
-             "installed": True, "outdated": True, "needs_sudo": False, "image": None}]
+             "installed": True, "outdated": True, "needs_sudo": False, "image": None},
+            {"id": "anneal", "label": "anneal-memory", "version": "0.4.0", "why": "Memory for agents", "chosen": True,
+             "installed": True, "outdated": False, "needs_sudo": False, "image": None, "section": "ai"},
+            {"id": "voice", "label": "Voice", "version": "1.7 GB", "why": "Speech in and out", "chosen": True,
+             "installed": False, "outdated": False, "needs_sudo": False, "image": None, "addon": "voice"}]
         APP_RUN.update(queue=[], step=0, state="idle", error=None, hold=False, failed={})
         APP_FAILS.clear()
         del APP_INSTALLS[:]
@@ -7858,6 +7870,13 @@ def main() -> int:
             " update: p.querySelector('[data-card=omp] .market-install')?.textContent,"
             " icon: Math.round(c.querySelector('.market-shot').getBoundingClientRect().width)} : null; })()"),
             lambda v: bool(v) and v.get("w", 0) > 0, 5)
+        # The AI apps sit apart, under their own heading below the others; an app an addon installs has no card.
+        groups = cdp.evaluate(
+            "(() => { const p = document.getElementById('market-companions');"
+            " return [...p.children].map((e) => e.classList.contains('market-group') ? 'h:' + e.textContent"
+            " : [...e.querySelectorAll('[data-card]')].map((c) => c.dataset.card).join(',')); })()")
+        if groups != ["obsidian,omp", "h:AI apps and models", "anneal"]:
+            return fail(f"the Companions tab does not keep the AI apps apart, or shows an addon's app: {groups}")
         # An app's picture is its icon, drawn at icon size, not as a card-wide banner.
         if companion != {"w": 64, "tick": False, "save": False, "action": "Install", "update": "Update to 18.18.1", "icon": 40}:
             return fail(f"the Companions tab did not draw the app's card with its one action: {companion}")
@@ -7949,6 +7968,35 @@ def main() -> int:
         # once, never opening the reader); flipping the switch keeps the Marketplace open, the card says installing then done, and the
         # restart control shows with the gateway's name.
         cdp.evaluate("document.querySelector('#market-tabs [data-tab=addons]').click()")
+        # An app an addon brings (the Voice engines) has no Companions card: its download shows on the addon's
+        # own card, a bar while the companions run holds it, then its failure with the Log.
+        gamma = next(r for r in ADDON_ROWS if r["id"] == "gamma")
+        gamma["missing_apps"] = ["voice"]
+        APP_RUN.update(queue=[("voice", False)], step=1, state="running", error=None, hold=True, failed={})
+        send_frame(PAGE_SOCKET[0], json.dumps({"type": "CUSTOM", "name": "addons.read", "value": {
+            "addons": current_rows(), "run": {"addons": {"state": "idle", "error": None},
+                                              "companions": app_run_value()}}}).encode(), mask=False)
+        bar = "(() => { const c = document.querySelector('#market-addons [data-card=gamma]');" \
+              " const b = c?.querySelector('.market-body > .market-progress'), e = c?.querySelector('.market-error');" \
+              " return {bar: b?.querySelector('[role=progressbar]')?.getAttribute('aria-label') || null," \
+              " words: b?.textContent || null, error: e?.querySelector('span')?.textContent || null," \
+              " log: !!e?.querySelector('.market-log')}; })()"
+        pulling = until(lambda: cdp.evaluate(bar), lambda v: bool(v["bar"]), 5)
+        if pulling != {"bar": "Gamma desk: Downloading", "words": "Downloading39 of 88 MB", "error": None, "log": False}:
+            return fail(f"an addon's own app download does not show on the addon's card: {pulling}")
+        APP_RUN.update(queue=[], step=0, state="failed", error="companions.sh --only voice exited 1",
+                       hold=False, failed={"voice": "companions.sh --only voice exited 1"})
+        send_frame(PAGE_SOCKET[0], json.dumps({"type": "CUSTOM", "name": "addons.read", "value": {
+            "addons": current_rows(), "run": {"addons": {"state": "idle", "error": None},
+                                              "companions": app_run_value()}}}).encode(), mask=False)
+        broke = until(lambda: cdp.evaluate(bar), lambda v: bool(v["error"]), 5)
+        if broke != {"bar": None, "words": None, "error": "The download did not finish.", "log": True}:
+            return fail(f"an addon's own app that failed to download does not say so on the addon's card: {broke}")
+        del gamma["missing_apps"]
+        APP_RUN.update(queue=[], step=0, state="idle", error=None, hold=False, failed={})
+        send_frame(PAGE_SOCKET[0], json.dumps({"type": "CUSTOM", "name": "addons.read", "value": {
+            "addons": current_rows(), "run": {"addons": {"state": "idle", "error": None},
+                                              "companions": app_run_value()}}}).encode(), mask=False)
         cdp.evaluate("window.__terminals = []; window.__realTerm = window.startTerminal;"
                      " window.startTerminal = (k) => window.__terminals.push(k); 0")
         cdp.evaluate("document.querySelector('#market-addons [data-card=beta] .market-desc').click()")
@@ -7965,6 +8013,33 @@ def main() -> int:
                 or details["reader"] or details["grid"] or "market-back" not in (details["focus"] or "") \
                 or DOC_ASKS != [{"type": "addons.doc", "id": "beta"}]:
             return fail(f"the details view is incomplete, its page not read in place, or not focused: {details} {DOC_ASKS}")
+        # The name and its switch sit at the head's right, the switch last; the picture is shown whole (its box
+        # takes the picture's own shape), and a click opens it over the whole window, a second click shrinks it.
+        head = cdp.evaluate(
+            "(() => { const d = document.querySelector('#market-addons .market-detail'), h = d.querySelector('.market-head');"
+            " const r = (e) => e.getBoundingClientRect(), s = d.querySelector('.market-switch'), n = d.querySelector('.market-name');"
+            " const pad = parseFloat(getComputedStyle(h).paddingRight) || 0;"
+            " return {switch_right: Math.round(r(h).right - pad - r(s).right), name_before: r(n).right <= r(s).left,"
+            " name_right_half: r(n).left > (r(h).left + r(h).right) / 2}; })()")
+        if head != {"switch_right": 0, "name_before": True, "name_right_half": True}:
+            return fail(f"the details' name and switch are not at the head's right: {head}")
+        shape = "(() => { const b = document.querySelector('#market-addons .market-detail .market-shot'), i = b.querySelector('img');" \
+                " const r = b.getBoundingClientRect(), q = i.getBoundingClientRect();" \
+                " return {zoomed: b.classList.contains('zoomed'), expanded: b.getAttribute('aria-expanded')," \
+                " whole: Math.abs(q.width / q.height - i.naturalWidth / i.naturalHeight) < 0.02," \
+                " w: Math.round(r.width), h: Math.round(r.height), vw: innerWidth, vh: innerHeight}; })()"
+        small = cdp.evaluate(shape)
+        cdp.evaluate("document.querySelector('#market-addons .market-detail .market-shot').click()")
+        big = until(lambda: cdp.evaluate(shape), lambda v: v["zoomed"], 3)
+        shot.with_name("cockpit-market-zoomed.png").write_bytes(
+            base64.b64decode(cdp.call("Page.captureScreenshot", format="png")["data"]))
+        cdp.evaluate("document.querySelector('#market-addons .market-detail .market-shot').click()")
+        back_small = until(lambda: cdp.evaluate(shape), lambda v: not v["zoomed"], 3)
+        if small["zoomed"] or not small["whole"] or small["expanded"] != "false" \
+                or not big["zoomed"] or big["expanded"] != "true" or not big["whole"] \
+                or big["w"] != big["vw"] or big["h"] != big["vh"] \
+                or back_small["zoomed"] or (back_small["w"], back_small["h"]) != (small["w"], small["h"]):
+            return fail(f"the details' picture is cropped or does not open full size and back: {small} {big} {back_small}")
         for tab_width in (1400, 390):
             cdp.call("Emulation.setDeviceMetricsOverride", width=tab_width, height=900, deviceScaleFactor=1, mobile=False)
             time.sleep(0.5)

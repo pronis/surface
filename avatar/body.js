@@ -90,6 +90,9 @@
   const SELF = document.currentScript;
   const CANVAS_ID = (SELF && SELF.dataset.canvas) || "avatar-canvas";
   const OUT_ID = SELF && SELF.dataset.out !== undefined ? SELF.dataset.out : "out";
+  // The cockpit's badge clips the raster to a circle, so the margin the standalone
+  // window keeps for the glow is empty pixels there: it zooms in on the orb instead.
+  const ZOOM = (SELF && Number(SELF.dataset.zoom)) || 1;
 
   let canvas, ctx, outEl;
   let state = "idle";
@@ -699,10 +702,15 @@
 
   function draw(ts, vT) {
     ctx.clearRect(0, 0, W, H);
+    ctx.save();
+    ctx.translate(CX, CY);
+    ctx.scale(ZOOM, ZOOM);
+    ctx.translate(-CX, -CY);
     drawRing(ts / 1000);
     drawOrb(vT);
     // Last: the face sits on the orb it is painted on, over the highlight.
     drawFace(ts / 1000, vT);
+    ctx.restore();
   }
 
   // A timer, not requestAnimationFrame: chrome-headless-shell's --dump-dom

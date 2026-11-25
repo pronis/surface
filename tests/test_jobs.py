@@ -763,3 +763,14 @@ def test_crontab_reads_the_users_table_and_tells_none_from_unreadable(tmp_path, 
     fake.chmod(0o755)
     monkeypatch.setenv("PATH", str(tmp_path))
     assert _REAL_CRONTAB() == expected
+
+
+def test_read_carries_what_a_jobs_own_change_check_waits_for(files):
+    """The `change` chip's tooltip names the job's own check (bridges-update polls releases)."""
+    jobs, dream = files
+    text = open(jobs).read().replace(
+        "[jobs.observe]\n", '[jobs.observe]\nchange_check = ["--check"]\nchange_help = "a new release"\n')
+    open(jobs, "w").write(text)
+    by_id = {j["id"]: j for j in read(jobs, dream)["jobs"]}
+    assert by_id["observe"]["change_help"] == "a new release"
+    assert by_id["dream-tick"]["change_help"] == ""

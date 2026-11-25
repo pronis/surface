@@ -242,6 +242,8 @@ def read(jobs_toml: str, dream_toml: str, runs: str | Path | None = None) -> dic
             "priority": _priority(spec.get("priority")),
             # Absent for a job that calls no model; the panel offers no picker then.
             "description": spec["description"] if isinstance(spec.get("description"), str) else "",
+            # What `change` waits for on a job with its own change check (runner `change_check`).
+            "change_help": spec["change_help"] if isinstance(spec.get("change_help"), str) else "",
             "model": spec.get("model") if isinstance(spec.get("model"), str) else None,
             # Absent (None) for a job that reads no folder; "" for one not set on this box.
             "folder": _folder(spec),

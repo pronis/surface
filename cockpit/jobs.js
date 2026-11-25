@@ -67,8 +67,9 @@ const GATE_HELP = {
   "soft-budget": () => "today's cloud dollars and tokens are still under the trust dial's daily cap",
 };
 
-function gateTip(g, on) {
-  const asks = GATE_HELP[g]?.(last) ?? `the "${g}" gate says yes`;
+// `job` is the row: a job with its own change check says what its `change` waits for.
+function gateTip(g, on, job) {
+  const asks = (g === "change" && job?.change_help) || (GATE_HELP[g]?.(last) ?? `the "${g}" gate says yes`);
   return on ? `Waits until ${asks}.\nClick to stop waiting for it.`
     : `Not waiting for this. Click to make it wait until ${asks}.`;
 }
@@ -148,7 +149,7 @@ function jobRow(job, gates, tiers, index, ids) {
     const chip = node("button", "chip" + (on ? " ok" : ""), g);
     chip.type = "button";
     chip.setAttribute("aria-pressed", String(on));
-    chip.title = gateTip(g, on);
+    chip.title = gateTip(g, on, job);
     chip.onclick = () => save({
       job: job.id,
       gates: on ? job.gates.filter((x) => x !== g) : [...job.gates, g],
@@ -641,12 +642,12 @@ function drawForm() {
     const chip = node("button", "chip" + (picked.has(g) ? " ok" : ""), g);
     chip.type = "button";
     chip.setAttribute("aria-pressed", String(picked.has(g)));
-    chip.title = gateTip(g, picked.has(g));
+    chip.title = gateTip(g, picked.has(g), editing);
     chip.onclick = () => {
       if (picked.has(g)) picked.delete(g); else picked.add(g);
       chip.classList.toggle("ok", picked.has(g));
       chip.setAttribute("aria-pressed", String(picked.has(g)));
-      chip.title = gateTip(g, picked.has(g));
+      chip.title = gateTip(g, picked.has(g), editing);
     };
     gates.append(chip);
   }

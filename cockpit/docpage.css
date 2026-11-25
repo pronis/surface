@@ -1,0 +1,103 @@
+/* A documentation page built into the reader (docpage.js): the handbook, and
+   any library page written as an HTML fragment. Only cockpit tokens, so the
+   page follows the theme; share.js inlines this file into a shared copy. */
+
+.doc-page {
+  display: grid; grid-template-columns: minmax(150px, 190px) minmax(0, 74ch);
+  gap: 48px; justify-content: center; align-items: start;
+  padding: 28px 24px 64px;
+}
+@media (max-width: 760px) {
+  .doc-page { grid-template-columns: minmax(0, 1fr); gap: 16px; padding: 16px; }
+  .doc-nav { position: static; }
+}
+
+/* The section list: where the reader is, and a jump to the rest. */
+.doc-nav { position: sticky; top: 0; padding-top: 6px; }
+.doc-nav ol { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+.doc-nav a {
+  display: block; padding: 5px 10px; border-radius: var(--r-s);
+  color: var(--dim); font-size: var(--fs-2); text-decoration: none;
+  transition: color var(--t) var(--ease), background var(--t) var(--ease);
+}
+.doc-nav a:hover { color: var(--ink); background: var(--layer-2); }
+.doc-nav a[aria-current] { color: var(--link); background: rgba(var(--teal), .1); }
+.doc-nav a:focus-visible, .doc a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/* The article: prose at a reading measure, one size step per level. */
+/* --link: the accent pulled toward the ink, so it reads on a light theme's
+   ground as well as a dark one's (the bare teal is 1.6:1 on light-blue; 40% there is 4.7:1). */
+.doc-page { --link: color-mix(in srgb, var(--accent) 62%, var(--ink)); }
+html[data-theme="light-blue"] .doc-page { --link: color-mix(in srgb, var(--accent) 40%, var(--ink)); }
+.doc { font-size: var(--fs-3); line-height: 1.7; color: var(--ink); }
+.doc ::selection { background: rgba(var(--teal), .3); color: var(--ink); }
+.doc section + section { margin-top: 56px; padding-top: 40px; border-top: 1px solid var(--hair); }
+.doc h2 {
+  margin: 0 0 14px; font-size: var(--fs-5); line-height: 1.25; font-weight: 600;
+  letter-spacing: var(--track-tight); text-transform: none; color: var(--ink); text-wrap: balance;
+  display: block;
+}
+/* Not the panels' engraved label (style.css h2): a page heading, the same in a shared copy. */
+.doc h2::before, .doc h2::after { content: none; }
+.doc h3 {
+  margin: 28px 0 8px; font-size: var(--fs-4); line-height: 1.35; font-weight: 600;
+  letter-spacing: 0; text-transform: none; color: var(--ink);
+}
+.doc p { margin: 0 0 14px; }
+.doc p.lede { font-size: var(--fs-4); line-height: 1.6; color: var(--ink); margin-bottom: 18px; }
+.doc p:not(.lede), .doc li { color: color-mix(in srgb, var(--ink) 88%, var(--dim)); }
+.doc ul, .doc ol { margin: 0 0 14px; padding-left: 22px; }
+.doc li { margin: 5px 0; }
+.doc li::marker { color: var(--dim); }
+.doc strong { color: var(--ink); font-weight: 600; }
+.doc a { color: var(--link); text-decoration: underline; text-decoration-color: rgba(var(--teal), .35); text-underline-offset: 3px; }
+.doc a:hover { text-decoration-color: var(--link); }
+.doc code, .doc kbd {
+  font-family: var(--mono); font-size: .92em; padding: 1px 5px;
+  background: var(--layer-3); border-radius: 3px; color: var(--ink);
+  -webkit-box-decoration-break: clone; box-decoration-break: clone;
+}
+.doc kbd { border: 1px solid var(--hair); }
+.doc pre {
+  margin: 0 0 16px; padding: 10px 12px; overflow-x: auto;
+  background: var(--layer-2); border: 1px solid var(--hair); border-radius: var(--r-s);
+  font-size: var(--fs-2); line-height: 1.55;
+}
+.doc pre code { padding: 0; background: none; }
+
+.doc table { width: 100%; margin: 4px 0 18px; border-collapse: collapse; font-size: var(--fs-2); line-height: 1.5; }
+.doc th, .doc td { padding: 8px 10px; text-align: left; vertical-align: top; border-bottom: 1px solid var(--hair); }
+.doc th { color: var(--dim); font-weight: 500; letter-spacing: var(--track-tight); border-bottom-color: var(--line); }
+.doc td:first-child { color: var(--ink); white-space: nowrap; }
+
+/* Cards: a handful of subjects side by side, each one heading and a line or
+   two, ruled like a contents list rather than boxed. */
+.doc .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 22px 32px; margin: 22px 0; }
+.doc .card { padding-top: 12px; border-top: 1px solid var(--line); }
+.doc .card h3 { margin: 0 0 6px; font-size: var(--fs-3); }
+.doc .card p { margin: 0; font-size: var(--fs-2); line-height: 1.6; }
+
+.doc aside.note {
+  margin: 18px 0; padding: 10px 14px; font-size: var(--fs-2);
+  background: rgba(var(--blue), .07); border: 1px solid rgba(var(--blue), .3); border-radius: var(--r-s);
+}
+.doc aside.note p { margin: 0; color: var(--ink); }
+.doc aside.note p + p { margin-top: 8px; }
+
+/* Diagrams: drawn in currentColor, each class a theme colour. */
+.doc figure { margin: 24px 0; }
+.doc figure svg { display: block; width: 100%; height: auto; max-height: 460px; font-family: var(--mono); }
+.doc svg text { fill: currentColor; font-size: 12px; }
+.doc svg text.ink { font-size: 13px; font-weight: 600; }
+.doc figcaption { margin-top: 8px; color: var(--dim); font-size: var(--fs-2); }
+.doc svg .ink { color: var(--ink); }
+.doc svg .dim { color: var(--dim); }
+.doc svg .line { color: var(--line); }
+.doc svg .accent { color: var(--accent); }
+.doc svg .think { color: var(--think); }
+.doc svg .warn { color: var(--warn); }
+.doc svg .ok { color: var(--ok); }
+
+@media (prefers-reduced-motion: reduce) {
+  .doc-nav a { transition: none; }
+}

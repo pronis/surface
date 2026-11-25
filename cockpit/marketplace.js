@@ -18,14 +18,15 @@
    while it is in the `queue`, and, from the run's `failed` record, the reason in plain words with a
    Log link. A companion card has no details view: its Docs link opens the project's own documentation
    in a browser tab. The setup card keeps its own ticks and "Save and install" (companions.js).
-   Blueprint: docs/hai-os-blueprint.html framed the way the reader frames it, its Ask an AI
-   still reaching the Terminal panel (library.js).
+   Blueprint: docs/hai-os-blueprint.json drawn by blueprint.js in its own pane, the way the
+   reader draws it (library.js mountBlueprintPage): library links, Ask an AI and Share.
    Ways in: openMarketplace(tab) (the header's "+"), any `data-open-panel`, and
    `maybeIntro`, which asks the gateway once per box whether to open by itself. */
 
 import { model, node } from "./model.js";
 import { sendQuiet } from "./wire.js";
-import { renderDocPage, renderMarkdown } from "./reader.js";
+import { renderMarkdown } from "./reader.js";
+import { mountBlueprintPage } from "./library.js";
 
 const SURFACE = "marketplace";
 const TABS = ["addons", "companions", "blueprint"];
@@ -681,7 +682,10 @@ export function marketplaceFile(value) {
     host.replaceChildren(node("p", "market-error", value.error));
     return true;
   }
-  renderDocPage(host, value.text, value.id, false);
+  try { mountBlueprintPage(host, value); } catch (err) {
+    host.replaceChildren(node("p", "market-error", `The blueprint data does not parse: ${err.message}`));
+    return true;
+  }
   blueprintLoaded = true;
   return true;
 }

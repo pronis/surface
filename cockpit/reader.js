@@ -17,6 +17,8 @@
    somebody's transcript, somebody's vault — and is put in the document as a
    text node. There is no innerHTML in this file, on purpose. */
 
+import { renderPage } from "./docpage.js";
+
 const $ = (id) => document.getElementById(id);
 
 const node = (tag, cls, text) => {
@@ -459,17 +461,25 @@ export function renderEditor(host, { text, max, drift, note, emptyOk }, onSave) 
    dashboard, and a URL change would take the page out from under it. */
 /* A document that was written as a page rather than as prose.
 
-   The two files under `docs/` are self-contained HTML — their own type scale,
-   their own navigation — and running them through the Markdown renderer would
-   show their tags. They go in a frame with `sandbox="allow-scripts"` and no
-   `allow-same-origin`: their own scripts run, and the frame sits on an opaque
-   origin, so nothing in the document can reach this page, its socket or its
-   storage. `srcdoc` rather than a URL because the text arrived over the socket;
-   the cockpit's static root does not serve the repo. */
-/* `full: false` frames the page inside a box that is already sized (the Marketplace's Blueprint tab). */
-let onDoc = null; // the listener of the docs page on screen: at most one, the last opened
+   A fragment (one `<article class="doc">`, the handbook) is rebuilt into this
+   page's DOM by docpage.js, element by allowed element, so it wears the
+   theme and opens without a frame; it returns true then.
+
+   A whole HTML document with its own styles and scripts (the guest guide) goes
+   in a frame with `sandbox="allow-scripts"` and no `allow-same-origin`: its own
+   scripts run, and the frame sits on an opaque origin, so nothing in the
+   document can reach this page, its socket or its storage. `srcdoc` rather
+   than a URL because the text arrived over the socket; the cockpit's static
+   root does not serve the repo. */
+/* `full: false` draws the page inside a box that is already sized. */
+let onDoc = null; // the listener of the framed page on screen: at most one, the last opened
+
+const openDoc = (id, title) =>
+  document.dispatchEvent(new CustomEvent("hai:library", { detail: { id, title: String(title || id), follow: true } }));
 
 export function renderDocPage(host, text, id, full = true) {
+  if (full) host.closest("dialog")?.classList.add("full");
+  if (renderPage(host, text, { onDoc: openDoc, scroller: host })) return true;
   const frame = node("iframe", "reader-frame");
   frame.setAttribute("sandbox", "allow-scripts");
   frame.setAttribute("referrerpolicy", "no-referrer");
@@ -477,8 +487,6 @@ export function renderDocPage(host, text, id, full = true) {
   frame.setAttribute("allow", "fullscreen");
   frame.srcdoc = text;
   host.replaceChildren(frame);
-  // A page was laid out for a screen, not for an overlay's box.
-  if (full) host.closest("dialog")?.classList.add("full");
   // The page's two ways back in: a link carrying a library id asks for that
   // entry, and an ask hands Markdown for an agent to read (the gateway saves it
   // under this page's own id, never one the page names). Only this frame's own
@@ -489,12 +497,13 @@ export function renderDocPage(host, text, id, full = true) {
     if (!frame.isConnected) { window.removeEventListener("message", onDoc); return; }
     if (e.source !== frame.contentWindow) return;
     if (e.data?.hai === "doc" && typeof e.data.id === "string") {
-      document.dispatchEvent(new CustomEvent("hai:library", { detail: { id: e.data.id, title: String(e.data.title || e.data.id), follow: true } }));
+      openDoc(e.data.id, e.data.title);
     } else if (e.data?.hai === "ask" && typeof e.data.text === "string" && id) {
       document.dispatchEvent(new CustomEvent("hai:ask", { detail: { id, text: e.data.text } }));
     }
   };
   window.addEventListener("message", onDoc);
+  return false;
 }
 
 export function renderLibrary(host, data, onPick, tabId) {
@@ -539,8 +548,9 @@ export function renderLibrary(host, data, onPick, tabId) {
 /** A way back from a file (to the file a link was followed from, else the index), put above whatever was rendered,
     and an Edit beside it when the file is shown rendered rather than as source.
     A page filling the window gets them in the heading row instead, so the page
-    keeps the height a row of its own would take. */
-export function readerBack(host, onBack, onEdit, toFile = false) {
+    keeps the height a row of its own would take. `extra` joins them there (a
+    page's Share). */
+export function readerBack(host, onBack, onEdit, toFile = false, extra = []) {
   const back = node("button", "reader-back", toFile ? "‹ Back" : "‹ All files");
   back.type = "button";
   back.onclick = onBack;
@@ -560,6 +570,7 @@ export function readerBack(host, onBack, onEdit, toFile = false) {
     edit.onclick = onEdit;
     bar.append(edit);
   }
+  bar.append(...extra);
   if (!head) return host.prepend(bar);
   bar.classList.add("reader-nav");
   head.querySelector(".reader-nav")?.remove(); // Edit on a page renders again in place

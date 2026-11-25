@@ -1,0 +1,174 @@
+/* The blueprint module (blueprint.js). Every rule sits under .blueprint and takes its colour, type
+   and spacing from the cockpit tokens, so the four themes carry it with no palette of its own. */
+
+.blueprint{position:relative;display:flex;flex-direction:column;flex:1;min-height:0;min-width:0;height:100%;
+  background:var(--bg);color:var(--ink);font-size:var(--fs-2);line-height:1.5;overflow:hidden}
+/* On light-blue the bright state hues are text on a pale ground (teal 1.4:1, amber 1.9:1): pulled
+   toward the ink there, each reads at 4.5:1 or more and keeps its hue. */
+html[data-theme="light-blue"] .blueprint{--accent:color-mix(in srgb,rgb(var(--teal)) 40%,var(--ink));
+  --warn:color-mix(in srgb,rgb(var(--amber)) 50%,var(--ink));--ok:color-mix(in srgb,rgb(var(--green)) 45%,var(--ink))}
+.blueprint *,.blueprint *::before,.blueprint *::after{box-sizing:border-box}
+.blueprint ul,.blueprint p{margin:0;padding:0}
+.blueprint.max{position:fixed;inset:0;z-index:50;height:auto}
+
+/* ── tab strip: presets on the left, view tools on the right (the reader's tab look, copied) ── */
+.blueprint .bp-bar{display:flex;align-items:flex-end;justify-content:space-between;gap:var(--sp-3, 12px);flex-wrap:wrap;
+  padding:8px 14px 0;border-bottom:1px solid var(--line);flex:none}
+.blueprint .bp-presets{display:flex;gap:18px;flex-wrap:wrap}
+.blueprint .bp-tab{padding:4px 0 8px;border:0;border-radius:0;background:transparent;color:var(--dim);
+  font-size:var(--fs-2);letter-spacing:var(--track);text-transform:uppercase;cursor:pointer;transition:color var(--t) var(--ease),box-shadow var(--t) var(--ease)}
+.blueprint .bp-tab:hover{color:var(--ink)}
+.blueprint .bp-tab.on{color:var(--accent);box-shadow:inset 0 -1px 0 var(--accent)}
+.blueprint .bp-tools{display:flex;gap:6px;align-items:center;padding-bottom:6px}
+.blueprint .bp-tool{padding:2px 10px;font-size:var(--fs-1, var(--fs-2))}
+.blueprint .bp-tool.active{border-color:var(--accent);color:var(--accent);background:rgba(var(--teal),.12)}
+.blueprint .bp-fs{display:inline-flex;align-items:center;justify-content:center;width:26px;height:24px;padding:0;color:var(--dim)}
+.blueprint .bp-fs:hover{color:var(--ink)}
+.blueprint .bp-fs svg{fill:none;stroke:currentColor;stroke-width:1.4;stroke-linecap:round;stroke-linejoin:round}
+.blueprint .bp-fs .in{display:none}
+.blueprint.max .bp-fs .ex{display:none}
+.blueprint.max .bp-fs .in{display:inline}
+
+/* ── stage: plate and inspector side by side; each scrolls inside, the page never does ── */
+.blueprint .bp-stage{flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,1fr) minmax(300px,380px);gap:14px;padding:14px}
+.blueprint .bp-main{min-width:0;min-height:0;overflow:auto;display:flex;flex-direction:column;gap:12px}
+.blueprint .bp-insp{min-width:0;min-height:0;overflow:auto;padding:14px 16px;border:1px solid var(--line);border-radius:var(--r);
+  background:linear-gradient(180deg,var(--layer-3),transparent 28%),var(--layer-1)}
+.blueprint .bp-insp.start{border-color:rgba(var(--teal),.5)}
+@media (max-width:820px){
+  .blueprint .bp-stage{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr) minmax(0,1fr)}
+}
+
+.blueprint .bp-sheet{position:relative;flex:none;border:1px solid var(--line);border-radius:var(--r);background:var(--layer-1);padding:8px 10px 10px}
+.blueprint .bp-name{font-family:var(--mono);font-size:var(--fs-1, var(--fs-2));letter-spacing:var(--track-wide);color:var(--dim)}
+.blueprint .bp-svg svg{display:block;width:100%;height:auto;max-height:calc(100vh - 220px);margin:0 auto}
+.blueprint.max .bp-svg svg{max-height:none}
+.blueprint .bp-note{margin-top:6px;color:var(--dim);font-size:var(--fs-1, var(--fs-2))}
+.blueprint .bp-note b{color:var(--ink);font-weight:600}
+
+/* ── the drawing ── */
+.blueprint .bp-svg .frame{fill:none;stroke:var(--line);stroke-width:1}
+.blueprint .bp-svg .axis{stroke:var(--line);stroke-width:1;stroke-dasharray:2 5;fill:none}
+.blueprint .part{cursor:pointer}
+.blueprint .part .sh{fill:rgba(var(--teal),.07);stroke:var(--ink);stroke-width:1.4;stroke-linejoin:round;transition:fill var(--t) var(--ease),stroke var(--t) var(--ease)}
+.blueprint .part .det{fill:none;stroke:var(--ink);stroke-width:1;opacity:.6;stroke-linecap:round;transition:stroke var(--t) var(--ease)}
+.blueprint .part .ring{fill:none;stroke:var(--accent);stroke-width:1;opacity:.35}   /* a static ring: nothing moves at rest */
+.blueprint .part.empty .sh{stroke:var(--dim);stroke-dasharray:4 4;fill:transparent}
+.blueprint .part.empty .det{opacity:.3}
+.blueprint .part.weak .sh{stroke:var(--hair);fill:transparent;stroke-dasharray:3 4}
+.blueprint .part.weak .det{opacity:.22}
+.blueprint .cl.weak .l1,.blueprint .cl.weak .l3{fill:var(--hair)}
+.blueprint .cl.weak .l2{fill:var(--dim);font-weight:500}
+.blueprint .cl.weak .lead,.blueprint .cl.weak .dot{stroke:var(--hair)}
+.blueprint .part.bad .sh{stroke:var(--bad);fill:rgba(var(--red),.14)}
+.blueprint .cl.bad .l2{fill:var(--bad)}
+.blueprint .part.hot .sh,.blueprint .part.on .sh{fill:rgba(var(--teal),.18);stroke:var(--accent)}
+.blueprint .part.hot .det,.blueprint .part.on .det{stroke:var(--accent);opacity:.9}
+.blueprint .part.on{filter:drop-shadow(0 0 6px rgba(var(--teal),.6))}
+.blueprint .part.multi .sh{filter:drop-shadow(4px 4px 0 rgba(var(--teal),.28))}   /* more than one option on: a stack */
+.blueprint .part.multi.hot .sh,.blueprint .part.multi.on .sh{filter:drop-shadow(4px 4px 0 rgba(var(--teal),.4))}
+.blueprint .cl{cursor:pointer;outline:none}
+.blueprint .cl .hit{fill:transparent;stroke:none}
+.blueprint .cl .lead{fill:none;stroke:var(--dim);stroke-width:1;transition:stroke var(--t) var(--ease)}
+.blueprint .cl .dot{fill:var(--bg);stroke:var(--dim);stroke-width:1.2;transition:fill var(--t) var(--ease),stroke var(--t) var(--ease)}
+.blueprint .cl .l1{font-family:var(--mono);font-size:10px;letter-spacing:.18em;fill:var(--dim);transition:fill var(--t) var(--ease)}
+.blueprint .cl .l2{font-size:13.5px;font-weight:600;fill:var(--ink)}
+.blueprint .cl .l2.none{fill:var(--bad);font-weight:500}
+.blueprint .cl .l3{font-family:var(--mono);font-size:9.5px;fill:var(--dim)}
+.blueprint .cl.hot .lead,.blueprint .cl.on .lead{stroke:var(--accent)}
+.blueprint .cl.hot .dot,.blueprint .cl.on .dot{fill:var(--accent);stroke:var(--accent)}
+.blueprint .cl.hot .l1,.blueprint .cl.on .l1{fill:var(--accent)}
+.blueprint .cl:focus-visible .hit,.blueprint .cl:focus-visible .sh{stroke:var(--accent);stroke-dasharray:3 3}
+.blueprint .edge{fill:none;stroke:var(--dim);stroke-width:1.2}
+.blueprint .bus{fill:none;stroke:var(--dim);stroke-width:1.2}
+.blueprint .arrow{fill:var(--dim)}
+.blueprint .elbl{font-family:var(--mono);font-size:9.5px;letter-spacing:.08em;fill:var(--dim)}
+.blueprint .part .wrap{fill:none;stroke:var(--dim);stroke-dasharray:6 5;pointer-events:none;opacity:.8;transition:stroke var(--t) var(--ease)}
+.blueprint .part.hot .wrap,.blueprint .part.on .wrap{stroke:var(--accent)}
+
+/* ── research and gaps, under the plate ── */
+.blueprint .bp-research{flex:none;border:1px solid var(--line);border-radius:var(--r);background:var(--layer-1);padding:12px 14px}
+.blueprint .bp-rs-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:14px}
+.blueprint .bp-rs p{color:var(--ink);margin-top:2px}
+.blueprint .bp-lbl{font-family:var(--mono);font-size:var(--fs-1, var(--fs-2));letter-spacing:var(--track-wide);text-transform:uppercase;color:var(--dim)}
+.blueprint .bp-lbl.warn{color:var(--warn)}
+.blueprint .bp-r-hd{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:10px}
+.blueprint .bp-r-title{font-size:var(--fs-4, var(--fs-3));font-weight:600;line-height:1.25}
+.blueprint .bp-r-must{color:var(--dim)}
+.blueprint .bp-r-links{display:flex;gap:12px;flex-wrap:wrap;align-items:flex-start}
+.blueprint a{color:var(--accent);text-decoration:none}
+.blueprint a:hover{text-decoration:underline}
+.blueprint .bp-list{list-style:none;margin-top:6px;display:flex;flex-direction:column;gap:3px}
+.blueprint .bp-list li{padding-left:12px;position:relative;color:var(--ink)}
+.blueprint .bp-list li::before{content:"";position:absolute;left:0;top:.7em;width:5px;height:1px;background:var(--dim)}
+.blueprint .bp-list li.gap{color:var(--warn)}
+.blueprint .bp-list li.gap::before{background:var(--warn)}
+.blueprint .bp-posture{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px}
+.blueprint .bp-post{padding:1px 8px;border:1px solid var(--hair);border-radius:var(--r-s);font-size:var(--fs-1, var(--fs-2));background:var(--layer-1)}
+.blueprint .bp-post.on{color:var(--ok);border-color:rgba(var(--green),.5)}
+.blueprint .bp-post.off{color:var(--bad);border-color:rgba(var(--red),.5)}
+
+/* legend: the small-screen way to reach a part when the drawing's labels are hidden */
+.blueprint .bp-legend{display:none;flex-wrap:wrap;gap:6px}
+.blueprint .bp-lg{display:flex;flex-direction:column;align-items:flex-start;padding:4px 10px;text-align:left}
+.blueprint .bp-lg.on{border-color:var(--accent);color:var(--accent)}
+.blueprint .bp-lg.weak .lg-v{color:var(--dim)}
+.blueprint .lg-k{font-family:var(--mono);font-size:var(--fs-1, var(--fs-2));letter-spacing:var(--track);color:var(--dim);text-transform:uppercase}
+.blueprint .lg-v.none{color:var(--bad)}
+@media (max-width:680px){.blueprint .bp-svg .cl text{display:none}.blueprint .bp-legend{display:flex}}
+
+/* ── inspector ── */
+.blueprint .bp-i-title{font-size:var(--fs-5, var(--fs-4));font-weight:600;margin:4px 0 2px;line-height:1.2}
+.blueprint .bp-i-what{margin:6px 0 4px;color:var(--ink)}
+.blueprint .bp-i-must{color:var(--dim);margin-bottom:12px}
+.blueprint .bp-i-then{margin-top:12px;padding-top:10px;border-top:1px solid var(--line);color:var(--dim)}
+.blueprint .bp-i-then b{color:var(--ink)}
+.blueprint .bp-rows{display:flex;flex-direction:column;gap:6px}
+.blueprint .bp-row{display:grid;grid-template-columns:14px minmax(0,1fr) auto;gap:9px;align-items:center;width:100%;padding:8px 10px;
+  text-align:left;border:1px solid var(--hair);border-radius:var(--r-s);background:var(--layer-1);transition:border-color var(--t) var(--ease),background var(--t) var(--ease)}
+.blueprint .bp-row:hover{border-color:rgba(var(--teal),.6)}
+.blueprint .bp-row.on{border-color:var(--accent);background:rgba(var(--teal),.12)}
+.blueprint .bp-row.no{opacity:.65}
+.blueprint .bp-row.no.on{opacity:1;border-color:var(--bad);background:rgba(var(--red),.12)}
+.blueprint .bp-r-mark{width:14px;height:14px;border-radius:50%;border:1.5px solid var(--dim);display:inline-block}
+.blueprint .bp-row.multi .bp-r-mark{border-radius:3px}
+.blueprint .bp-row.on .bp-r-mark{border-color:var(--accent);background:var(--accent);box-shadow:inset 0 0 0 2.5px var(--layer-1)}
+.blueprint .bp-row.no.on .bp-r-mark{border-color:var(--bad);background:var(--bad)}
+.blueprint .bp-r-name{font-weight:600;line-height:1.3;min-width:0}
+.blueprint .bp-r-proto{font-family:var(--mono);font-size:var(--fs-1, var(--fs-2));color:var(--dim);font-weight:400;white-space:nowrap}
+.blueprint .bp-r-plain{display:block;font-weight:400;color:var(--dim);margin-top:2px}
+.blueprint .bp-r-tag{font-size:var(--fs-0, var(--fs-1));font-weight:700;letter-spacing:var(--track);text-transform:uppercase;padding:1px 7px;border-radius:var(--r-s);border:1px solid var(--hair);color:var(--dim)}
+.blueprint .bp-r-tag.default{color:var(--accent);border-color:rgba(var(--teal),.5);background:rgba(var(--teal),.1)}
+.blueprint .bp-r-tag.alt{color:var(--think);border-color:rgba(var(--violet),.5)}
+.blueprint .bp-r-tag.watch{color:var(--warn);border-color:rgba(var(--amber),.5)}
+.blueprint .bp-r-tag.no{color:var(--bad);border-color:rgba(var(--red),.5)}
+.blueprint .bp-i-tags{margin-top:10px;color:var(--dim);font-size:var(--fs-1, var(--fs-2))}
+.blueprint .bp-i-tags b{font-weight:700;letter-spacing:var(--track);text-transform:uppercase;color:var(--ink)}
+.blueprint .bp-i-docs{margin-top:10px;display:flex;flex-wrap:wrap;gap:6px 10px;align-items:baseline}
+.blueprint .bp-i-fact{margin-top:10px;font-size:var(--fs-2);line-height:1.5;color:var(--ink)}
+.blueprint .bp-i-fact .bp-lbl{margin-right:8px}
+.blueprint .bp-i-fact code{font-family:var(--mono);font-size:.92em;overflow-wrap:anywhere}
+.blueprint .bp-i-why{display:inline-flex;gap:6px;flex-wrap:wrap;align-items:baseline}
+.blueprint .bp-link{padding:0;border:0;background:transparent;color:var(--accent);font:inherit;cursor:pointer;text-align:left}
+.blueprint .bp-link:hover{text-decoration:underline}
+.blueprint .bp-link.plain{color:var(--dim);cursor:default}
+.blueprint .bp-link.plain:hover{text-decoration:none}
+.blueprint .bp-i-foot{margin-top:12px;color:var(--dim);display:flex;justify-content:space-between;align-items:center;gap:8px}
+
+/* ── tooltip: inside the host, so it shows in full screen too ── */
+.blueprint .bp-tip{position:absolute;z-index:5;max-width:340px;padding:10px 12px;border:1px solid var(--line);border-radius:var(--r);
+  background:var(--panel);color:var(--ink);box-shadow:0 8px 24px rgba(0,0,0,.35);pointer-events:none;opacity:0;
+  transition:opacity var(--t) var(--ease)}
+.blueprint .bp-tip.show{opacity:1}
+.blueprint .bp-tip.dock{max-width:440px}
+.blueprint .bp-tip.wide{max-width:620px}
+.blueprint .bp-tip .t-what{margin:4px 0 6px}
+.blueprint .bp-tip .t-k{font-family:var(--mono);font-size:var(--fs-1, var(--fs-2));letter-spacing:var(--track-wide);text-transform:uppercase;color:var(--dim)}
+.blueprint .bp-tip .t-n{font-weight:700;margin:1px 0 3px}
+.blueprint .bp-tip .t-p{color:var(--dim)}
+.blueprint .bp-tip .t-g{color:var(--ok);margin-top:5px}
+.blueprint .bp-tip .t-x{color:var(--warn);margin-top:3px}
+
+@media (prefers-reduced-motion:reduce){
+  .blueprint *{transition:none !important;animation:none !important}
+}

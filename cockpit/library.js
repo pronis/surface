@@ -4,6 +4,9 @@
 import { openReader, readerBack, readerMessage, renderDocPage, outline, renderEditor, renderLibrary, renderMarkdown } from "./reader.js";
 import { $, el } from "./model.js";
 import { send } from "./wire.js";
+import { mountBlueprint } from "./blueprint.js";
+import { renderPage } from "./docpage.js";
+import { blueprintDocument, shareButton, standalone } from "./share.js";
 
 // A note is read here rather than handed to Obsidian: snapshot.js draws the
 // vault tile with no socket of its own (it must render with the gateway down),
@@ -91,8 +94,9 @@ document.addEventListener("hai:library-tab", (e) => openLibrary(e.detail));
 // A button carrying `data-doc` (a library.py id) opens that file the same way.
 document.addEventListener("click", (e) => {
   const btn = e.target.closest?.("[data-doc]");
-  if (btn) e.preventDefault();
-  if (!btn) return;
+  // A page that opens its own links (docpage.js, blueprint.js) has done so: following it again lost the Back trail.
+  if (!btn || e.defaultPrevented) return;
+  e.preventDefault();
   const entry = { id: btn.dataset.doc, title: btn.textContent, blurb: btn.title || btn.dataset.tip };
   // A link inside the reader is followed; a button on the page starts afresh.
   (btn.closest("#reader") ? follow : openGoverning)(entry);
@@ -163,13 +167,57 @@ export function libraryFile(value) {
     if (value.max_chars || value.kind === "text") edit();
     else {
       // A page keeps its own layout: it was written as one, and the Markdown
-      // renderer would only show its tags.
-      if (value.kind === "html") renderDocPage(host, value.text, value.id);
-      else { renderMarkdown(host, value.text, value.rel ?? null); outline(host); }
+      // renderer would only show its tags. One drawn natively can be shared.
+      let share = null;
+      if (value.kind === "blueprint") readerBlueprint(host, value);
+      else if (value.kind === "html") {
+        if (renderDocPage(host, value.text, value.id)) share = shareButton(value.id, () => handbookDocument(value));
+      } else { renderMarkdown(host, value.text, value.rel ?? null); outline(host); }
       // A document opened from a link is read-only: it has no save path.
-      readerBack(host, () => back(value.id), value.editable === false ? undefined : edit, trail.length > 0);
+      readerBack(host, () => back(value.id), value.editable === false ? undefined : edit, trail.length > 0,
+                 share ? [share] : []);
     }
   }
+}
+
+/* A fragment page as a shared file: rebuilt without the cockpit's link handling,
+   so a library link reads as the page's name and the section list as anchors. */
+function handbookDocument(value) {
+  const box = document.createElement("div");
+  renderPage(box, value.text);
+  return standalone({ title: value.title, body: box.innerHTML, css: ["docpage.css"] });
+}
+
+/* The blueprint opened in the reader (an "Open the details" link back to it, or
+   its ask): the same module the Marketplace's tab mounts. Its Share, or null
+   when its data does not parse. */
+function readerBlueprint(host, value) {
+  host.closest("dialog")?.classList.add("full");
+  // Its own box: the module marks the element it is given, and the reader's body outlives this page.
+  const box = document.createElement("div");
+  box.className = "reader-blueprint";
+  host.replaceChildren(box);
+  try {
+    mountBlueprintPage(box, value);
+  } catch (err) {
+    readerMessage(`The blueprint's data does not parse: ${err.message}`);
+  }
+}
+
+/** The blueprint's `library.file` answer drawn in `host`, as the reader and the Marketplace's
+    tab both show it: library links open in the reader, Ask an AI reaches the Terminal panel, and
+    a Share in its bar saves the selection on the plate. Throws when the data does not parse. */
+export function mountBlueprintPage(host, value) {
+  const data = JSON.parse(value.text);
+  let view = null;
+  const share = shareButton(value.id, () => blueprintDocument(value.title || "HAI OS blueprint", data, view.state()));
+  view = mountBlueprint(host, {
+    data,
+    tools: [share],
+    onDoc: (id, title) => document.dispatchEvent(new CustomEvent("hai:library", { detail: { id, title: title || id, follow: true } })),
+    onAsk: (text) => document.dispatchEvent(new CustomEvent("hai:ask", { detail: { id: value.id, text } })),
+  });
+  return view;
 }
 
 export function librarySaved(value) {

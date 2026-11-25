@@ -12,6 +12,9 @@
 <link rel="modulepreload" href="avatar/state.js">
 <link rel="modulepreload" href="avatar/mic.js">
 <link rel="modulepreload" href="reader.js">
+<link rel="modulepreload" href="docpage.js">
+<link rel="modulepreload" href="share.js">
+<link rel="modulepreload" href="blueprint.js">
 <link rel="modulepreload" href="talk.js">
 <link rel="modulepreload" href="research.js">
 <link rel="modulepreload" href="seam.js">
@@ -59,6 +62,8 @@
 <link rel="stylesheet" href="proposals.css">
 <link rel="stylesheet" href="inbox.css">
 <link rel="stylesheet" href="drawer.css">
+<link rel="stylesheet" href="docpage.css">
+<link rel="stylesheet" href="blueprint.css">
 <script>
 // Applied before the body paints, so a reload never flashes the wrong theme.
 // localStorage is per-origin, and the avatar page (avatar/index.html) is
@@ -824,7 +829,7 @@ try {
        builds one for each `text-…` surface a page places. -->
   <h2 class="band" data-surface="band-running"></h2>
   <!-- The Marketplace: a menu on top of the page with three tabs. Addons and Companions are card grids
-       (marketplace.js draws them); Blueprint frames docs/hai-os-blueprint.html. Opened by the header's
+       (marketplace.js draws them); Blueprint draws docs/hai-os-blueprint.json (blueprint.js). Opened by the header's
        "+" (Addons), the setup card, the add picker, ⌘K, and once by itself when the box is installed. -->
   <section class="panel" data-surface="marketplace" data-category="System">
     <h2>Marketplace</h2>

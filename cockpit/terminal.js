@@ -166,6 +166,24 @@
     status.title = tip || msg;
     status.classList.toggle("err", Boolean(bad));
   };
+  // Each tab keeps its own line, so the chip always speaks for the tab on screen,
+  // and a one-off result (opened, resumed, a refusal) shows a moment, then gives way.
+  const FLASH_MS = 4000;
+  let flashTimer = 0;
+  const restore = () => {
+    clearTimeout(flashTimer);
+    if (!activeTab) say("pick a launcher");
+    else say(...(activeTab.line || ["connecting"]));
+  };
+  const sayTab = (tab, msg, bad, tip) => {
+    tab.line = [msg, bad, tip];
+    if (tab === activeTab) restore();
+  };
+  const flash = (msg, bad) => {
+    say(msg, bad);
+    clearTimeout(flashTimer);
+    flashTimer = setTimeout(restore, FLASH_MS);
+  };
 
   const tabTip = (name, title) =>
     `${name} runs ${title}. What you type goes to it; the tab row or Ctrl+1–9 switches tabs, ` +
@@ -410,6 +428,7 @@
     remember(tab);
     tab.host.hidden = false;
     paint(tab);
+    restore();
     // app.js fades the notices this terminal sent once it is on screen.
     screenHost.dataset.tab = tab.name || "";
     document.dispatchEvent(new CustomEvent("hai:terminal-shown"));
@@ -539,7 +558,7 @@
       if (next) { select(next, typing); return; }
       stopBtn.hidden = true;
       paintSave();
-      say("pick a launcher");
+      restore();
     }
   }
 
@@ -995,7 +1014,7 @@
         remember(tab);
         tab.title = msg.title;
         paint(tab);
-        if (tab === activeTab) say(`running ${msg.started}`, false, tabTip(msg.session, msg.title));
+        sayTab(tab, `running ${msg.session}`, false, tabTip(msg.session, msg.title));
         // The socket is open now, which it was not when this tab was first
         // shown: whatever size it settled at in the meantime has never
         // reached the session behind it.
@@ -1014,7 +1033,7 @@
         tab.key = msg.key;
         tab.title = msg.title;
         paint(tab);
-        if (tab === activeTab) say(`attached ${msg.attached}`, false, tabTip(msg.attached, msg.title));
+        sayTab(tab, `attached ${msg.attached}`, false, tabTip(msg.attached, msg.title));
         // Same as `started`: a reopened cockpit fits its terminal before the
         // socket exists, so the session is still the size it was left at.
         tab.refit();
@@ -1025,7 +1044,7 @@
       if (msg.output !== undefined) { write(tab, msg.output); return; }
       if (msg.exit !== undefined) {
         tab.term.writeln(`\r\n\x1b[2m[exited ${msg.exit}]\x1b[0m`);
-        if (tab === activeTab) say(`exited ${msg.exit}`, msg.exit !== 0);
+        sayTab(tab, `exited ${msg.exit}`, msg.exit !== 0);
         // The session is gone; the row drops it once the gateway's own
         // `sessions` push says so, not from this frame alone.
         return;
@@ -1033,7 +1052,7 @@
       if (msg.stopped !== undefined) return; // same: the row follows `sessions`, not this ack
       if (msg.error) {
         tab.term?.writeln(`\r\n\x1b[31m${msg.error}\x1b[0m`);
-        if (tab === activeTab) say(msg.error, true);
+        sayTab(tab, msg.error, true);
         // A launcher whose program a companion app installs (omp): offer it here,
         // through the gateway's companions run, whose progress the button shows.
         if (msg.install && tab.host && !tab.host.querySelector(".term-install")) {
@@ -1056,17 +1075,17 @@
     s.onclose = (e) => {
       if (tab.socket !== s || !openTabs.includes(tab)) return;
       if (e.code === 1008 || !tab.name) {
-        if (tab === activeTab) say("the gateway closed this terminal", true);
+        sayTab(tab, "the gateway closed this terminal", true);
         return;
       }
-      if (tab === activeTab) say("gateway gone — reattaching", true);
+      sayTab(tab, "gateway gone — reattaching", true);
       tab.retry = Math.min((tab.retry || 500) * 2, 10000);
       setTimeout(() => {
         if (tab.socket === s && openTabs.includes(tab)) attach(tab);
       }, tab.retry);
     };
     s.onerror = () => {
-      if (tab === activeTab) say("cannot reach the gateway on /terminal", true);
+      sayTab(tab, "cannot reach the gateway on /terminal", true);
     };
   }
 
@@ -1081,14 +1100,14 @@
       if (handleCommon(msg)) return;
       if (msg.resumed) {
         const skipped = msg.idle - msg.resumed.length;
-        say(`resumed ${msg.resumed.length}${skipped ? `, ${skipped} skipped (no empty Claude input box)` : ""}`);
+        flash(`resumed ${msg.resumed.length}${skipped ? `, ${skipped} skipped (no empty Claude input box)` : ""}`);
         return;
       }
       // Only an add_custom/remove_custom or open refusal lands here unhandled — a
       // tab socket's own launch/attach errors are written into its xterm
       // instead (connectTab's own onmessage), never through this path.
-      if (msg.opened) { say(`opened ${msg.opened.replace(/^\/home\/[^/]+/, "~")}`); return; }
-      if (msg.error) say(msg.error, true);
+      if (msg.opened) { flash(`opened ${msg.opened.replace(/^\/home\/[^/]+/, "~")}`); return; }
+      if (msg.error) flash(msg.error, true);
     };
     controlSocket.onerror = () => say("cannot reach the gateway on /terminal", true);
     // Same restart as a tab's: without it the launchers, the directory row and
@@ -1180,7 +1199,7 @@
       : "Self-compaction is off; click to switch it back on";
   }
   document.addEventListener("hai:compact", (e) => {
-    if (e.detail.error) say(e.detail.error, true);
+    if (e.detail.error) flash(e.detail.error, true);
     else compact = e.detail;
     if (compact) paintCompact();
   });

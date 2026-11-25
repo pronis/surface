@@ -9930,12 +9930,17 @@ def main() -> int:
                     return fail(f"Ctrl+click on a file in the terminal did not ask once to open "
                                 f"it at its line: {opened}")
 
+                # The chip says what the click did for a moment, then speaks for the tab again.
+                chip_js = ("(() => { const s = document.getElementById('terminal-status');"
+                           " return {text: s.textContent, tip: s.title || s.dataset.tip || ''}; })()")
+                flashed = until(lambda: cdp.evaluate(chip_js),
+                                lambda v: v["text"].startswith("opened "), 5)
+                if not flashed["text"].endswith("/src/routes/(app)/+page.svelte"):
+                    return fail(f"the chip did not say what the Ctrl+click opened: {flashed}")
                 # The status chip names only what it did and the tab; the launcher's
                 # description and what to do with the tab are in its hover.
-                chip = until(lambda: cdp.evaluate(
-                    "(() => { const s = document.getElementById('terminal-status');"
-                    " return {text: s.textContent, tip: s.title || s.dataset.tip || ''}; })()"),
-                    lambda v: v["text"].startswith(("running ", "attached ")), 5)
+                chip = until(lambda: cdp.evaluate(chip_js),
+                             lambda v: v["text"].startswith(("running ", "attached ")), 8)
                 if not (chip["text"].startswith(("running ", "attached ")) and " — " not in chip["text"]
                         and "What you type goes to it" in chip["tip"]):
                     return fail(f"the terminal status chip still carries the description, "
@@ -10338,6 +10343,15 @@ def main() -> int:
                                    lambda v, w=want: v == w, 5)
                     if picked != want:
                         return fail(f"Ctrl+{digit} did not show tab {want}: {picked}")
+                    # The chip follows the tab on screen, never the one left behind.
+                    spoke = until(lambda: cdp.evaluate(
+                        "(() => { const b = document.querySelector('#terminal-tabs button.active');"
+                        " return {chip: document.getElementById('terminal-status').textContent,"
+                        " name: (b.title || b.dataset.tip || '').split(' — ')[0]}; })()"),
+                        lambda v: v["name"] and v["chip"].endswith(" " + v["name"]), 5)
+                    if not (spoke["name"] and spoke["chip"].endswith(" " + spoke["name"])):
+                        return fail(f"after Ctrl+{digit} the terminal chip still speaks for "
+                                    f"another tab: {spoke}")
                 # Off the terminal the same chord is the page key.
                 here = cdp.evaluate("document.body.dataset.mode")
                 if here == "board":

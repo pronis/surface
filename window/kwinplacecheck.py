@@ -33,6 +33,7 @@ from shared import MIN_DASHBOARD, TITLE, TOAST_TITLE, anchored  # noqa: E402
 # `unpin` publishes, KWin grows the window to it once it catches up.
 SIZE = (MIN_DASHBOARD[0] + 80, MIN_DASHBOARD[1] + 60)
 GROWN = (SIZE[0] + 40, SIZE[1] + 20)
+ORB = (120, 188)
 INSET = (16, 16)
 OTHER = "kwinplacecheck other window"
 LOG = os.environ["KWIN_LOG"]
@@ -149,6 +150,15 @@ def main():
     mine = probe(folder).get(win.get_title())
     grade("a hide and show comes back at the anchor", mine is not None and mine["frame"] == want,
           (want, mine))
+
+    # Down from the cockpit to the orb, as closing it does: the live window kept the
+    # cockpit's left edge (2026-11-25), KWin holding it to the cockpit's pinned width.
+    state.ui["level"] = 0
+    placement.resize_to(ORB)
+    settle(1.0)
+    mine = probe(folder)[win.get_title()]
+    want = [*anchored(placement.workarea(), ORB, state.ui["inset"]), *ORB]
+    grade("shrunk to the orb, it stays at the anchor", mine["frame"] == want, (want, mine["frame"]))
 
     stack = Gtk.Window(title=TOAST_TITLE)
     stack.set_decorated(False)

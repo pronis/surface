@@ -1429,7 +1429,11 @@ html[data-theme="light-blue"] .market { --sel: #0b8576; --sel-rgb: 11, 133, 118;
 }
 .market-state { color: var(--dim); font-size: var(--fs-1); }
 .market-body > .market-state { display: block; margin-top: 8px; }
-.market-head > .market-switch { margin-top: 1px; }
+/* On a card the switch sits on the picture's top right corner, the card's own corner, a shadow keeping it readable
+   on a light picture; the details keep it in their head. */
+.market-card > .market-body > .market-head > .market-switch {
+  position: absolute; top: 12px; right: 12px; z-index: 1; box-shadow: 0 1px 8px rgba(0, 0, 0, .45);
+}
 /* An addon's switch: a track and a knob in the theme's accent, at the card's top right, beside the name (also in
    the details). 44x26 drawn, its hit area grown to 44px tall so a finger finds it; the knob slides, nothing else moves. */
 .market-switch {

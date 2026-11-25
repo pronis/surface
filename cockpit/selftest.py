@@ -7796,8 +7796,8 @@ def main() -> int:
         # A card shows the addon's illustration (32 wide here) over its screenshot (64), or its letter without either.
         if pictures != {"alpha": 32, "gamma": "G", "none": True}:
             return fail(f"a card's picture or its initial-letter placeholder is wrong: {pictures}")
-        # Every addon is supported, so only the exception carries a badge; the switch is a real switch, at the card's
-        # top right (its 1px border and 14px padding in from the edge, level with the name), and the card has no footer.
+        # Every addon is supported, so only the exception carries a badge; the switch is a real switch on the card's own
+        # top right corner, over the picture (12px in from the card's 1px border), and the card has no footer.
         badges = cdp.evaluate(
             "(() => { const p = document.getElementById('market-addons'), c = p.querySelector('[data-card=beta]');"
             " const t = c.querySelector('.market-tier'), w = c.querySelector('.market-head .market-switch');"
@@ -7806,10 +7806,11 @@ def main() -> int:
             " checked: w?.getAttribute('aria-checked'), name: w?.getAttribute('aria-label'),"
             " words: c.querySelector('.market-state')?.textContent || '', foot: !!c.querySelector('.market-foot'),"
             " right: Math.round(c.getBoundingClientRect().right - w.getBoundingClientRect().right),"
-            " top: Math.round(w.getBoundingClientRect().top - c.querySelector('.market-body').getBoundingClientRect().top)}; })()")
+            " top: Math.round(w.getBoundingClientRect().top - c.getBoundingClientRect().top),"
+            " over: w.getBoundingClientRect().bottom <= c.querySelector('.market-shot').getBoundingClientRect().bottom}; })()")
         if badges != {"supported": False, "tier": "Community", "why": "Made by its community: HAI OS does not maintain it",
                       "others": 1, "role": "switch", "checked": "true", "name": "Beta radar on this box", "words": "",
-                      "foot": False, "right": 15, "top": 13}:
+                      "foot": False, "right": 13, "top": 13, "over": True}:
             return fail(f"the addon cards' badges or switch are wrong: {badges}")
         # An addon whose apps are not on the box says their size before the press (the Voice engines, 1.7 GB).
         size = cdp.evaluate("document.querySelector('#market-addons [data-card=gamma] .market-body > .market-state')?.textContent")

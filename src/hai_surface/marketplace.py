@@ -311,6 +311,9 @@ async def read(argv: list[str] | None = None) -> dict:
 async def change(action: object, ids: object, argv: list[str] | None = None) -> dict:
     """Enable, disable, switch or dismiss addons, and answer with the rows again.
 
+    Enabling (or switching to) an addon queues the install of each app it requires that is not
+    installed yet, named by the row's `missing_apps`.
+
     A refusal (an unknown id, a missing requirement, a failed clone) still answers with the
     rows, carrying `error`: the tab keeps showing every addon with the reason beside it. A
     success carries `changed` and starts the apply in the background (no terminal opens: the
@@ -333,6 +336,14 @@ async def change(action: object, ids: object, argv: list[str] | None = None) -> 
     if action != "dismiss":
         start_run("addons")
     state = await read(argv)
+    if action in ("enable", "switch"):
+        # The addon's own apps come with it (the CLI ticked them): queue their install so the card shows the download.
+        entered = ids[-1]
+        for row in state["addons"]:
+            if row["id"] == entered:
+                for app in row.get("missing_apps") or []:
+                    queue_install(app, False)
+        state["run"] = run_states()
     state["dismissed" if action == "dismiss" else "changed"] = (
         list(ids) if action == "dismiss" else {"action": action, "ids": list(ids)})
     return state

@@ -482,3 +482,47 @@ def test_the_lock_is_held_for_the_whole_run_and_freed_after_it(companions, tmp_p
     free = _try_flock(lock)
     assert free is not None, "the run released the lock"
     free.close()
+
+
+# ---- change(): an addon's own apps are installed when it is switched on ---------------------
+
+def _needy_cli(tmp_path, missing):
+    """An addons.py stand-in whose `needy` row names `missing` as its not-installed required apps."""
+    rows = {"addons": [{"id": "needy", "missing_apps": missing, "download": "1.7 GB" if missing else None},
+                       {"id": "old", "missing_apps": ["unrelated"]}]}
+    cli = tmp_path / "needy.py"
+    cli.write_text(f"import json\nprint(json.dumps({rows!r}))\n")
+    return [sys.executable, str(cli)]
+
+
+@pytest.mark.parametrize("action, ids", [("enable", ["needy"]), ("switch", ["old", "needy"])])
+def test_enabling_an_addon_queues_the_install_of_its_missing_app(companions, tmp_path, action, ids):
+    _, ran = companions
+
+    async def go():
+        state = await marketplace.change(action, ids, _needy_cli(tmp_path, ["voice"]))
+        while marketplace.run_state("companions")["state"] == "running":
+            await asyncio.sleep(0.05)
+        return state
+
+    state = asyncio.run(go())
+    assert state["run"]["companions"]["state"] == "running"
+    assert [r.split()[:3] for r in ran() if r.startswith("start")] == [["start", "--only", "voice"]]
+
+
+def test_an_addon_whose_apps_are_installed_queues_nothing(companions, tmp_path):
+    _, ran = companions
+    async def go():
+        await marketplace.change("enable", ["needy"], _needy_cli(tmp_path, []))
+        while marketplace.run_state("companions")["state"] == "running":
+            await asyncio.sleep(0.05)
+
+    asyncio.run(go())
+    assert ran() == [] and marketplace.run_state("companions")["state"] == "idle"
+
+
+def test_a_refused_enable_and_a_disable_queue_nothing(companions, tmp_path):
+    _, ran = companions
+    asyncio.run(marketplace.change("enable", ["refused"]))
+    asyncio.run(marketplace.change("disable", ["needy"], _needy_cli(tmp_path, ["voice"])))
+    assert ran() == [] and marketplace.run_state("companions")["state"] == "idle"

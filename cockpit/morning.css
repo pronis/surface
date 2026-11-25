@@ -19,10 +19,12 @@
 
 /* The stage is three columns under the heading: the quote, the time in the middle,
    the drawer's handles; the day line spans all three under them. The block starts under
-   the heading and the day's note box takes the height left (2026-11-25: centred, a short
-   block left an empty band over the time and another under the box); a day with no box
-   centres the block instead. */
+   the heading and the day's note box sits at the foot, about six lines tall; the height
+   left is split over and under the greeting and brief, so they sit between the day line
+   and the box (2026-11-25: a box filling the rest was too big and kept the brief high).
+   A day with no box centres the block instead. */
 .dawn > .panel-body:has(> .journal[hidden]) { justify-content: center; }
+.dawn > .panel-body:has(> .journal:not([hidden])) > .day-nav { margin-top: auto; }
 .dawn-stage {
   display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center;
   column-gap: 40px; row-gap: 8px; align-self: stretch; padding: 10px 12px 0;
@@ -164,18 +166,18 @@ body[data-phase="dusk"] .phase-moon, body:not([data-phase="dusk"]) .phase-sun { 
 #reflection { align-self: stretch; margin: 0 12px 8px; text-align: left; max-width: none; }
 
 /* -- the evening (from 17:00, morning.js phase) ------------------------------
-   The horizon turns violet; the journal box takes the space under the brief. */
+   The horizon turns violet; the journal box sits under the brief. */
 body[data-phase="dusk"] .dawn {
   background:
     radial-gradient(70% 38% at 50% 108%, rgba(var(--violet), .18), transparent 70%),
     radial-gradient(60% 50% at 50% 42%, rgba(var(--teal), .04), transparent 70%),
     var(--layer-1);
 }
-.journal { align-self: stretch; flex: 1 0 auto; display: flex; flex-direction: column; gap: 6px; margin: 4px 12px 10px; text-align: left; }
+.journal { align-self: stretch; flex: 0 1 auto; display: flex; flex-direction: column; gap: 6px; margin: auto 12px 10px; padding-top: 4px; text-align: left; }
 .journal[hidden] { display: none; }
 .journal-ask { font: 300 var(--fs-4) var(--sans); color: var(--ink); }
 .journal textarea {
-  flex: 1; resize: none; min-height: 84px; padding: 8px 10px; border: 1px solid var(--hair); border-radius: var(--r-s);
+  flex: 0 1 auto; height: 9.5em; resize: none; min-height: 84px; padding: 8px 10px; border: 1px solid var(--hair); border-radius: var(--r-s);
   background: var(--layer-2); color: var(--ink); font: 400 var(--fs-3)/1.5 var(--sans);
 }
 .journal textarea:focus-visible { outline: 1px solid rgba(var(--violet), .7); outline-offset: 1px; }

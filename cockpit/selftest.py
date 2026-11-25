@@ -8570,7 +8570,7 @@ def main() -> int:
                 or card["right"] > card["stage"][1] or card["bottom"] < card["stage"][2]):
             return fail(f"the day line's card is not above the line inside its stage: {card} {block}")
         # The whole Today panel with the card up, graded by eye: the card over its block,
-        # and the journal box filling the panel under the time.
+        # and the journal box at the panel's foot, the greeting and brief midway above it.
         panel = cdp.evaluate("(() => { const r = document.querySelector('.dawn-stage')"
                              ".closest('section').getBoundingClientRect(); return {x: r.x, y: r.y,"
                              " width: r.width, height: r.height, scale: 1}; })()")
@@ -9371,8 +9371,16 @@ def main() -> int:
             "(() => { const f = " + DAWN_FIT + ", j = document.getElementById('journal')"
             " .getBoundingClientRect(),"
             " p = document.getElementById('dawn').getBoundingClientRect();"
-            " return {...f, journal: j.height >= 84 && j.bottom <= p.bottom + 1}; })()")
-        if not all(dusk_fit[k] for k in ("line", "centred", "journal")):
+            " return {...f, journal: j.height >= 84 && j.bottom <= p.bottom + 1,"
+            " box: Math.round(document.querySelector('#journal textarea').getBoundingClientRect().height),"
+            # The room left over goes over and under the greeting and brief, not into the box.
+            " above: Math.round(document.querySelector('.day-nav').getBoundingClientRect().top"
+            " - document.querySelector('.dawn-stage').getBoundingClientRect().bottom),"
+            " below: (() => { let e = document.getElementById('journal').previousElementSibling;"
+            " while (e && !e.getClientRects().length) e = e.previousElementSibling;"
+            " return Math.round(j.top - e.getBoundingClientRect().bottom); })()}; })()")
+        if not all(dusk_fit[k] for k in ("line", "centred", "journal")) or not 84 <= dusk_fit["box"] <= 200 \
+                or abs(dusk_fit["above"] - dusk_fit["below"]) > 10:
             return fail(f"the evening's day line or journal does not fit the Today panel: {dusk_fit}")
         time.sleep(0.3)
         (shot.with_name("cockpit-selftest-dusk.png")).write_bytes(

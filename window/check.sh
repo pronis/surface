@@ -53,14 +53,14 @@ sub keep env XVFB_FROM=150 ./keepcheck.sh
 sub options env XVFB_FROM=170 ./optionscheck.sh
 # A notification's app brought forward by a KWin script (kwinfocuscheck.sh).
 sub kwinfocus ./kwinfocuscheck.sh
-# The window pinned against KWin's drag-to-edge tiling, unpinned for the grip (kwintilecheck.sh).
-sub kwintile ./kwintilecheck.sh
+# The native window placed, kept above and pinned against tiling by KWin scripts (kwinplacecheck.sh).
+sub kwinplace ./kwinplacecheck.sh
 # The cockpit terminal inside this same window: wheel, copy and paste through
 # tmux to a program and the clipboard (termcheck.py).
 sub term env XVFB_FROM=190 ./termcheck.sh
 wait
 failed=""
-for name in music window keep options kwinfocus kwintile term; do
+for name in music window keep options kwinfocus kwinplace term; do
   [ -f "$out/$name.log" ] || continue
   cat "$out/$name.log"
   [ "$(cat "$out/$name.rc" 2>/dev/null)" = 0 ] || failed="$failed $name"

@@ -1282,6 +1282,12 @@ body:has(> .reader:not(.lift)[open]) > .reader.lift { visibility: hidden; }
 .reader.full .reader-body { flex: 1; min-height: 0; height: auto; }
 .reader.full .reader-body:has(> .reader-frame) { padding: 0; overflow: hidden; }
 .reader.full .reader-frame { height: 100%; border-radius: 0; }
+/* The blueprint fills the page; it scrolls inside its own parts. */
+.reader.full .reader-body:has(> .reader-blueprint) { padding: 0; overflow: hidden; }
+.reader-blueprint { height: 100%; }
+/* A page's Share and what became of it, on the heading row. */
+.share { display: inline-flex; align-items: center; gap: 8px; min-width: 0; }
+.share-status { color: var(--dim); font-size: var(--fs-1); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 46ch; }
 .reader::backdrop { background: rgba(var(--teal), .08); backdrop-filter: blur(2px); }
 .reader-head {
   display: flex; align-items: flex-start; justify-content: space-between; gap: 16px;

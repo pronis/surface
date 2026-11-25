@@ -5,13 +5,17 @@ with a throwaway profile, the same URL the window builds, and prints when each
 stage landed: the page's scripts, the socket going live, the stored layout
 arriving, the panels being placed, and the page's {placed} post the window
 waits on before it shows itself (window/hai_window.py's `unblank`), then what
-entering and leaving edit mode costs. One cold load, then warm reloads in the
+entering and leaving edit mode costs. `--doc handbook` (or `blueprint`) then
+times opening that library page in the reader instead: from the request to
+the page painted, the frame's load included when the page is framed. One cold load, then warm reloads in the
 same profile, since the window keeps its cache between opens.
 
     python3 cockpit/loadtime.py [--runs 3] [--url http://127.0.0.1:18704/index.html]
 
 Reads the cockpit's token file itself (window/hai_window.py's default) and
-hands the URL over devtools, so the token never reaches a command line.
+hands it to the page as `window.haiToken` over devtools, the way the window's
+user script does (window/shared.py `token_script`), so the token never reaches
+a command line or a URL.
 """
 import argparse
 import json
@@ -30,7 +34,7 @@ sys.path.insert(0, str(HERE))
 from selftest import CDP, chrome_binary, free_port  # noqa: E402
 
 sys.path.insert(0, str(HERE.parent / "window"))
-from hai_window import default_token_file, read_token, with_token  # noqa: E402
+from shared import default_token_file, own_origin, read_token, token_script  # noqa: E402
 
 DEBUG_PORT = free_port()
 # Seconds to wait after the layout for late answers; --settle sets it.
@@ -138,6 +142,37 @@ COLLECT = """
 }))()
 """
 
+# Opening a library page in the reader, from the request to the page painted:
+# a framed page counts its frame's load, a native one its root element, then
+# two frames so the paint itself is in the figure. Closes the reader after.
+DOC_TIMING = """
+((id) => new Promise((done) => {
+  const body = document.getElementById("reader-body");
+  const start = performance.now();
+  const painted = () => requestAnimationFrame(() => requestAnimationFrame(() => {
+    const ms = Math.round(performance.now() - start);
+    document.getElementById("reader").close();
+    done(ms);
+  }));
+  const seen = new MutationObserver(() => {
+    const frame = body.querySelector("iframe");
+    if (body.querySelector(".doc, .blueprint")) { seen.disconnect(); painted(); }
+    else if (frame) { seen.disconnect(); frame.addEventListener("load", painted, { once: true }); }
+  });
+  seen.observe(body, { childList: true, subtree: true });
+  document.dispatchEvent(new CustomEvent("hai:library", { detail: { id, title: id } }));
+  setTimeout(() => done(-1), 15000);
+}))
+"""
+
+
+def time_doc(cdp, doc, runs):
+    """Open library page `doc` once cold and `runs` times warm on the page as it loaded."""
+    for run in range(runs + 1):
+        ms = cdp.evaluate(f"{DOC_TIMING}({json.dumps(doc)})")
+        print(f"== {doc} {'cold' if run == 0 else f'warm {run}'}: open-to-paint={ms}ms")
+        time.sleep(0.3)
+
 
 def target(port):
     with urllib.request.urlopen(f"http://127.0.0.1:{port}/json/list", timeout=2) as r:
@@ -158,7 +193,7 @@ def measure(cdp, url):
     return cdp.evaluate(COLLECT)
 
 
-def webkit(url, runs):
+def webkit(url, runs, hand_token):
     """The same stages in WebKitGTK, the engine the real window runs.
 
     `finished` is the load-changed FINISHED the window un-hides itself on,
@@ -172,7 +207,7 @@ def webkit(url, runs):
 
     content = WebKit2.UserContentManager()
     content.add_script(WebKit2.UserScript(
-        RECORDER, WebKit2.UserContentInjectedFrames.TOP_FRAME,
+        hand_token + RECORDER, WebKit2.UserContentInjectedFrames.TOP_FRAME,
         WebKit2.UserScriptInjectionTime.START, None, None))
     view = WebKit2.WebView.new_with_user_content_manager(content)
     win = Gtk.Window()
@@ -236,11 +271,13 @@ def main():
                    help="time WebKitGTK instead of headless Chrome (run under xvfb-run -a)")
     p.add_argument("--settle", type=float, default=SETTLE,
                    help="seconds to wait after the layout for the panels' content to arrive")
+    p.add_argument("--doc", help="time opening this library page (handbook, blueprint) instead")
     args = p.parse_args()
     SETTLE = args.settle
-    url = with_token(args.url, read_token(default_token_file()))
+    url = args.url
+    hand_token = token_script(read_token(default_token_file()), [own_origin(url)]) or ""
     if args.webkit:
-        return webkit(url, args.runs)
+        return webkit(url, args.runs, hand_token)
 
     profile = tempfile.mkdtemp(prefix="cockpit-loadtime-")
     browser = subprocess.Popen(
@@ -259,7 +296,10 @@ def main():
                 time.sleep(0.1)
         cdp.call("Page.enable")
         cdp.call("Runtime.enable")
-        cdp.call("Page.addScriptToEvaluateOnNewDocument", source=RECORDER)
+        cdp.call("Page.addScriptToEvaluateOnNewDocument", source=hand_token + RECORDER)
+        if args.doc:
+            measure(cdp, url)
+            return time_doc(cdp, args.doc, args.runs)
         for run in range(args.runs + 1):
             result = measure(cdp, url)
             label = "cold" if run == 0 else f"warm {run}"

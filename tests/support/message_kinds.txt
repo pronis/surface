@@ -39,7 +39,9 @@ layout.save
 library
 library.ask
 library.read
+library.reveal
 library.save
+library.share
 mail.connect
 mail.rank
 mail.seen

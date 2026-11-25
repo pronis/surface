@@ -13,6 +13,7 @@ import os
 import sys
 
 import hypr
+import kwin
 from gi.repository import Gdk, GLib
 from shared import (
     MIN_DASHBOARD,
@@ -42,10 +43,12 @@ class Placement:
     `css_scale`, `shown`, `tell_pages`, `set_rules`, `bind_voice`, `bind_summon`,
     `stack`, `restack`."""
 
-    def __init__(self, win, state, on_hyprland, normal_size):
+    def __init__(self, win, state, on_hyprland, normal_size, kwin_session=None):
         self.win = win
         self.state = state
         self.on_hyprland = on_hyprland
+        # KDE's native Wayland window, placed by KWin scripts (`kwin.Session`); None elsewhere.
+        self.kwin = kwin_session
         self.normal_size = normal_size
         self.args = state.args
         self.ui = state.ui
@@ -69,21 +72,45 @@ class Placement:
         area = self.anchor_monitor().get_workarea()
         return area.x, area.y, area.width, area.height
 
+    def compositor(self):
+        """Who places the window: `hypr` or the KWin session, both answering `place` and
+        `geometry`; None on X11, where the window places itself."""
+        return hypr if self.on_hyprland else self.kwin
+
+    def workarea(self):
+        """The anchor monitor's usable area as KWin last reported it, else GDK's: a native
+        Wayland client is told only the monitor's whole geometry, panels included."""
+        if self.kwin is not None:
+            g = self.anchor_monitor().get_geometry()
+            area = self.kwin.workarea((g.x, g.y, g.width, g.height))
+            if area is not None:
+                return area
+        return self.workarea_x11()
+
+    def compositor_workarea(self):
+        return hypr.workarea(self.args.monitor) if self.on_hyprland else self.workarea()
+
     def adopt_drag(self):
         """Make wherever the owner dropped the window the new anchor.
 
         Read before anything resizes, so both numbers are settled: after a drag
-        the window has been standing still since the button came up. X11 only —
-        a Wayland client is not told where it is, so on Hyprland a dragged
-        window returns to the anchor at the next resize.
+        the window has been standing still since the button came up. Not on
+        Hyprland, where a dragged window returns to the anchor at the next
+        resize; on KDE the frame is the one KWin last reported.
         """
         if not self.ui["dragged"] or self.on_hyprland:
             self.ui["dragged"] = False
             return
         self.ui["dragged"] = False
-        ax, ay, aw, _ah = self.workarea_x11()
-        x, y = self.win.get_position()
-        w, _h = self.win.get_size()
+        if self.kwin is not None:
+            frame = self.kwin.geometry(os.getpid(), TITLE)
+            if frame is None:
+                return
+            x, y, w, _h = frame
+        else:
+            x, y = self.win.get_position()
+            w, _h = self.win.get_size()
+        ax, ay, aw, _ah = self.workarea()
         self.ui["inset"] = (ax + aw - (x + w), y - ay)
 
     def anchor_x11(self, size):
@@ -133,11 +160,13 @@ class Placement:
         if gdk_win is not None:
             gdk_win.set_geometry_hints(hints, mask)
             self.pinned = size
+        self.commit_hints()
 
     def unpin(self):
         """Let the WM resize the window again, down to the cockpit's floor: called
-        right before the grip hands its gesture over, so the X server delivers the
-        new hints to KWin ahead of the resize request."""
+        right before the grip hands its gesture over, so the hints reach KWin ahead
+        of the resize request: through the X server, or natively with the frame
+        the grip waits for (`after_commit`)."""
         if self.on_hyprland:
             return
         self.pinned = None
@@ -147,32 +176,60 @@ class Placement:
             hints = Gdk.Geometry()
             hints.min_width, hints.min_height = MIN_DASHBOARD
             gdk_win.set_geometry_hints(hints, Gdk.WindowHints.MIN_SIZE)
+        self.commit_hints()
 
-    def anchor_hyprland(self, size):
-        """Ask the compositor to float, pin and corner the window at `size`.
+    def commit_hints(self):
+        """A native Wayland window's size hints reach KWin only with its next frame, and a
+        window at rest draws none: unpinned, KWin still read it as not resizable."""
+        if self.kwin is not None:
+            self.win.queue_draw()
+
+    def after_commit(self, then):
+        """Run `then` once the window's next frame has reached the compositor, at once
+        where hints are not held back (X11, Hyprland, which ignores them)."""
+        clock = self.win.get_frame_clock() if self.kwin is not None else None
+        if clock is None:
+            then()
+            return
+        handler = []
+
+        def painted(_clock):
+            # After GDK's own after-paint handler, connected at realize, which commits.
+            clock.disconnect(handler[0])
+            then()
+
+        handler.append(clock.connect("after-paint", painted))
+        self.win.queue_draw()
+
+    def anchor_compositor(self, size):
+        """Ask the compositor to corner the window at `size` (Hyprland also floats and pins it).
 
         Hyprland maps a window a beat after the client shows it, and refuses to
         place one it has not mapped, so this retries on its own timer instead of
-        hanging off `map-event` — GTK considers the window mapped first.
+        hanging off `map-event` — GTK considers the window mapped first. KWin's
+        script waits for the map itself and answers True at once.
         """
         tries = [PLACEMENT_TRIES]
+        self.pin(size)  # KWin holds a native window to its size hints: the new size's first
 
         def attempt():
             tries[0] -= 1
             try:
                 if self.ui["full"]:
                     # A placement would re-pin the window and leave fullscreen. Mapped again
-                    # after a takeover hid it, the popup rule pinned it and GTK had dropped the
-                    # fullscreen the takeover took: it stayed at the 480x320 floor.
+                    # after a takeover hid it, Hyprland's popup rule pinned it and GTK had
+                    # dropped the fullscreen the takeover took: it stayed at the 480x320 floor.
+                    if not self.on_hyprland:
+                        return False
                     if hypr.unpin(os.getpid(), TITLE):
                         self.win.fullscreen()
                         return False
                 else:
-                    x, y = anchored(hypr.workarea(self.args.monitor), size, self.ui["inset"])
-                    if hypr.place(os.getpid(), x, y, size, title=TITLE):
+                    x, y = anchored(self.compositor_workarea(), size, self.ui["inset"])
+                    if self.compositor().place(os.getpid(), x, y, size, title=TITLE):
                         return False
-            except hypr.HyprError as exc:
-                print(f"hai-window: hyprland placement failed: {exc}", file=sys.stderr)
+            except (hypr.HyprError, kwin.KWinError) as exc:
+                print(f"hai-window: placement failed: {exc}", file=sys.stderr)
                 return isinstance(exc, hypr.HyprTimeout) and tries[0] > 0  # busy, not refused
             if tries[0] <= 0:
                 print("hai-window: hyprland never mapped the window", file=sys.stderr)
@@ -184,8 +241,8 @@ class Placement:
     def anchor(self, *_):
         # `ui["size"]`, never `win.get_size()`: the size this window means to
         # be is state it keeps, and the toolkit's answer lags a resize.
-        if self.on_hyprland:
-            self.anchor_hyprland(self.ui["size"])
+        if self.compositor() is not None:
+            self.anchor_compositor(self.ui["size"])
         else:
             self.anchor_x11(self.ui["size"])
         return False
@@ -258,10 +315,10 @@ class Placement:
         popup.resize(1, 1)  # down to the cards' own height
         popup.move(x, y)
 
-    def place_beside_hyprland(self, popup):
-        """Hyprland: the same spot, asked of the compositor, which alone knows
-        where the orb is. The popup maps floating and pinned by `popup_rule`;
-        this moves it, retrying like `anchor_hyprland` until it has mapped.
+    def place_beside_compositor(self, popup):
+        """Wayland: the same spot, asked of the compositor, which alone knows
+        where the orb is. On Hyprland the popup maps floating and pinned by
+        `popup_rule`; this moves it, retrying like `anchor_compositor` until it has mapped.
         """
         tries = [PLACEMENT_TRIES]
 
@@ -270,19 +327,19 @@ class Placement:
                 return False  # emptied and hidden before it ever mapped
             tries[0] -= 1
             try:
-                frame = hypr.geometry(os.getpid(), TITLE)
+                wm = self.compositor()
+                frame = wm.geometry(os.getpid(), TITLE)
                 if frame is None and self.cover["hidden"]:
                     # Hidden under a fullscreen window, the orb has no frame to
                     # ask for; unplaced, Hyprland centres the stack on screen.
-                    x, y = anchored(
-                        hypr.workarea(self.args.monitor), self.ui["size"], self.ui["inset"])
+                    x, y = anchored(self.compositor_workarea(), self.ui["size"], self.ui["inset"])
                     frame = (x, y, *self.ui["size"])
                 if frame is not None:
-                    x, y, height = self.spot_beside(popup, hypr.workarea(self.args.monitor), frame)
-                    if hypr.place(os.getpid(), x, y, (self.card_metrics["width"], height),
-                                  title=popup.get_title()):
+                    x, y, height = self.spot_beside(popup, self.compositor_workarea(), frame)
+                    if wm.place(os.getpid(), x, y, (self.card_metrics["width"], height),
+                                title=popup.get_title()):
                         return False
-            except hypr.HyprError as exc:
+            except (hypr.HyprError, kwin.KWinError) as exc:
                 print(f"hai-window: notification placement failed: {exc}", file=sys.stderr)
                 return isinstance(exc, hypr.HyprTimeout) and tries[0] > 0  # busy, not refused
             if tries[0] <= 0:
@@ -352,8 +409,8 @@ class Placement:
         # read in or grabbed back from.
         if self.ui["level"] == 1:
             self.win.set_size_request(*MIN_DASHBOARD)
-        if self.on_hyprland:
-            self.anchor_hyprland(size)
+        if self.compositor() is not None:
+            self.anchor_compositor(size)
         else:
             self.anchor_x11(size)
 
@@ -399,7 +456,7 @@ class Placement:
     def dashboard_target(self):
         """The size the cockpit opens at on this screen: `fitted_size` of the dragged one."""
         return fitted_size(self.args.dashboard_size, self.args.dashboard_scale,
-                           self.css_scale(), self.workarea_x11()[2:])
+                           self.css_scale(), self.workarea()[2:])
 
     def set_full(self, on):
         """Fill the screen with the cockpit, scaled up rather than reflowed."""
@@ -420,8 +477,8 @@ class Placement:
             self.zoom(self.dashboard_target()[0])
             self.win.unfullscreen()
             self.pin(self.ui["size"])
-            if self.on_hyprland:
-                self.anchor_hyprland(self.ui["size"])  # floats and pins it again
+            if self.compositor() is not None:
+                self.anchor_compositor(self.ui["size"])  # Hyprland floats and pins it again
 
     def closed_size(self):
         """The closed window's size for the screen as it is now, read at every close: a

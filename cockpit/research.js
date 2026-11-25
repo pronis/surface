@@ -23,7 +23,7 @@
    nothing here uses innerHTML; every string lands as a text node or as
    textContent. */
 
-import { openReader, renderMarkdown, shortWhen } from "./reader.js";
+import { openReader, outline, renderMarkdown, shortWhen } from "./reader.js";
 
 const $ = (id) => document.getElementById(id);
 
@@ -150,7 +150,9 @@ export function initResearch(sendMessage, panelRenderer) {
   });
   e.readFull.addEventListener("click", () => {
     if (!selected.markdown) return;
-    renderMarkdown(openReader(selected.title, selected.sub), selected.markdown);
+    const host = openReader(selected.title, selected.sub);
+    renderMarkdown(host, selected.markdown);
+    outline(host);
   });
 }
 

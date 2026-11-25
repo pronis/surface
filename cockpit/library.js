@@ -1,7 +1,7 @@
 /* The library: the files every agent here is handed, opened in the reader, and the doc
    buttons on the panels they explain. Also a note read, and a memory tier opened. */
 
-import { openReader, readerBack, readerMessage, renderDocPage, renderEditor, renderLibrary, renderMarkdown } from "./reader.js";
+import { openReader, readerBack, readerMessage, renderDocPage, outline, renderEditor, renderLibrary, renderMarkdown } from "./reader.js";
 import { $, el } from "./model.js";
 import { send } from "./wire.js";
 
@@ -165,7 +165,7 @@ export function libraryFile(value) {
       // A page keeps its own layout: it was written as one, and the Markdown
       // renderer would only show its tags.
       if (value.kind === "html") renderDocPage(host, value.text, value.id);
-      else renderMarkdown(host, value.text, value.rel ?? null);
+      else { renderMarkdown(host, value.text, value.rel ?? null); outline(host); }
       // A document opened from a link is read-only: it has no save path.
       readerBack(host, () => back(value.id), value.editable === false ? undefined : edit, trail.length > 0);
     }
@@ -200,5 +200,9 @@ export function libraryAsked(value) {
 
 export function noteRead(value) {
   if (value.error) readerMessage(value.error);
-  else renderMarkdown(openReader(value.title, value.path, value.href), value.text);
+  else {
+    const host = openReader(value.title, value.path, value.href);
+    renderMarkdown(host, value.text);
+    outline(host);
+  }
 }

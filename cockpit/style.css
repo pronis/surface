@@ -1648,6 +1648,50 @@ html[data-theme="light-blue"] .market { --sel: #0b8576; --sel-rgb: 11, 133, 118;
 .md-table { border-collapse: collapse; font-size: var(--fs-2); }
 .md-table th, .md-table td { border: 1px solid var(--hair); padding: 4px 8px; text-align: left; vertical-align: top; }
 .md-table th { background: var(--layer-2); color: var(--ink); }
+/* A long page's outline (reader.js `outline`): what the page covers, then each section folding under its heading. */
+.md-toc {
+  margin: 12px 0 18px; padding: 10px 14px; max-width: 640px;
+  background: var(--layer-2); border: 1px solid var(--hair); border-radius: var(--r-s);
+}
+.md-toc-title { margin: 0 0 6px; color: var(--dim); font-size: var(--fs-1); letter-spacing: .06em; text-transform: uppercase; }
+.md-toc-list { margin: 0; padding-left: 20px; font-size: var(--fs-3); }
+.md-toc-list .md-toc-list { padding-left: 16px; font-size: var(--fs-2); }
+.md-toc-list li { margin: 3px 0; }
+.reader-body :is(.md-toc, .md-p, .md-list, .md-table) a { color: var(--read); text-decoration: none; }
+.reader-body :is(.md-toc, .md-p, .md-list, .md-table) a:hover { text-decoration: underline; }
+.md-section { border-top: 1px solid var(--hair); }
+.md-section > summary {
+  display: flex; align-items: baseline; gap: 8px; padding: 12px 0 2px; cursor: pointer; list-style: none;
+}
+.md-section > summary::-webkit-details-marker { display: none; }
+.md-section > summary::before {
+  content: "▸"; flex: none; width: 1em; color: var(--dim); font-size: var(--fs-3); transform: rotate(90deg);
+}
+.md-section:not([open]) > summary::before { transform: none; }
+.md-section > summary > .md-h { margin: 0; }
+.md-section > summary:hover > .md-h { color: var(--ink); }
+.md-section > summary:focus-visible { outline: 2px solid rgba(var(--teal), .55); outline-offset: 2px; border-radius: var(--r-s); }
+.md-section:not([open]) > summary { padding-bottom: 12px; }
+/* Colour for reading, from the theme's own hues so every theme keeps its look: a section's
+   heading in the accent, bold in a warm highlight, code in violet, each mixed with the ink
+   so it holds its contrast on a dark and a light ground alike. */
+/* The accent as text: mixed with the ink, it is pale teal on a dark ground and deep teal on a light one. */
+.reader-body { --read: color-mix(in srgb, var(--accent) 60%, var(--ink)); }
+.reader-body .md-section .md-h, .reader-body h3.md-h { color: var(--read); }
+.reader-body h4.md-h, .reader-body h5.md-h {
+  color: var(--read); font-size: var(--fs-3);
+  padding-left: 8px; border-left: 2px solid rgba(var(--teal), .45);
+}
+.reader-body .md-section > summary::before { color: var(--read); }
+.reader-body strong { color: color-mix(in srgb, rgb(var(--amber)) 70%, var(--ink)); font-weight: 600; }
+.reader-body .md-inline {
+  color: color-mix(in srgb, rgb(var(--violet)) 45%, var(--ink)); background: rgba(var(--violet), .14);
+}
+.reader-body .md-list li::marker { color: var(--read); }
+.reader-body .md-p, .reader-body .md-list { line-height: 1.6; }
+.reader-body .md-table th { color: var(--read); background: rgba(var(--teal), .08); }
+.reader-body .md-table tbody tr:nth-child(even) { background: var(--layer-2); }
+.reader-body .md-quote { border-left-color: rgba(var(--teal), .6); background: rgba(var(--teal), .05); padding: 6px 10px; }
 
 /* Past sessions: a list of things to open, so each row is a target and reads
    title-first — the agent and the project are how you tell two apart, not what

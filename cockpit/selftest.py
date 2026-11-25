@@ -717,7 +717,9 @@ DREAMING_VIEW = {
     "id": "dreaming", "editable": True, "path": "/tmp/dreaming.md", "rel": "docs/dreaming.md",
     "title": "Dreaming", "max_chars": 0, "drift": False, "kind": "markdown",
     "text": "# Dreaming\n\nWhile the owner is away from the machine, HAI OS can do quiet work.\n\n"
-            "On Windows, see [the WSL page](windows.md#on-windows-use-wsl2).\n",
+            "On Windows, see [the WSL page](windows.md#on-windows-use-wsl2).\n\n"
+            "## What it does\n\nIt files notes; see [when it runs](#when-it-runs).\n\n### Notes\n\nA page a night.\n\n"
+            "## When it runs\n\nAfter an hour away.\n",
 }
 #: A document no library entry names, opened from the link above: read-only (library._linked).
 LINKED_VIEW = {
@@ -6576,6 +6578,29 @@ def main() -> int:
             lambda t: bool(t) and "quiet work" in t, 5)
         if not explained or "quiet work" not in explained:
             return fail(f"How dreaming works did not open the dreaming page: {explained!r}")
+        # A page with sections opens on a contents list of its headings; each section
+        # folds under its own, and a contents link or a `#heading` link unfolds and shows it.
+        outlined = cdp.evaluate(
+            "(() => { const r = document.getElementById('reader-body');"
+            " const secs = [...r.querySelectorAll(':scope > details.md-section')];"
+            " const toc = [...r.querySelectorAll('.md-toc a')];"
+            " const out = {toc: toc.map((a) => a.textContent), open: secs.map((d) => d.open),"
+            "  first: r.querySelector(':scope > .md-toc + details') === secs[0]};"
+            " if (secs.length !== 2) return out;"
+            " secs[0].querySelector('summary').click(); out.folded = !secs[0].open;"
+            " toc[0].click(); out.reopened = secs[0].open;"
+            # Room below the last section, so the link can bring it to the top of the reader.
+            " r.style.paddingBottom = '2000px';"
+            " secs[1].open = false; [...r.querySelectorAll('.md-p a')].find((a) => a.textContent === 'when it runs').click();"
+            " out.anchored = secs[1].open; out.top = Math.round(secs[1].querySelector('summary')"
+            "  .getBoundingClientRect().top - r.getBoundingClientRect().top);"
+            " r.style.paddingBottom = ''; r.scrollTop = 0; return out; })()")
+        if outlined.get("toc") != ["What it does", "Notes", "When it runs"] or outlined.get("open") != [True, True] \
+                or not outlined.get("first"):
+            return fail(f"a page with sections did not open on its contents and unfolded sections: {outlined!r}")
+        if not (outlined.get("folded") and outlined.get("reopened") and outlined.get("anchored")) \
+                or abs(outlined.get("top", 99)) > 2:
+            return fail(f"a section did not fold, or a contents or #heading link did not unfold and show it: {outlined!r}")
         # A relative link to a document the library does not list opens it in the
         # same reader, resolved against the page's own path, with no Edit.
         cdp.evaluate("document.querySelector('#reader-body a[data-doc]').click()")

@@ -261,7 +261,9 @@ export function renderMarkdown(host, text, base = null) {
 
     const heading = /^(#{1,6})\s+(.*)$/.exec(line);
     if (heading) {
-      host.append(node(`h${Math.min(heading[1].length + 1, 6)}`, "md-h", heading[2]));
+      const h = node(`h${Math.min(heading[1].length + 1, 6)}`, "md-h", heading[2]);
+      h.dataset.slug = slug(heading[2]);
+      host.append(h);
       continue;
     }
     if (/^\s*>/.test(line)) {
@@ -275,6 +277,58 @@ export function renderMarkdown(host, text, base = null) {
     host.append(p);
   }
   if (fence) host.append(fence);
+}
+
+/* A heading's anchor as GitHub writes it, so a `[..](#on-a-mac)` written for the
+   repo's web view lands on the same heading here. */
+const slug = (text) => text.toLowerCase().trim().replace(/[^\p{L}\p{N}\s_-]/gu, "").replace(/\s/g, "-");
+
+/* Show a heading: unfold every section around it, then scroll it to the top. */
+function reveal(heading) {
+  for (let d = heading.closest("details"); d; d = d.parentElement?.closest("details")) d.open = true;
+  (heading.closest("summary") || heading).scrollIntoView({ block: "start" });
+}
+
+/* -- a long page's outline --------------------------------------------------
+   A documentation page runs to a dozen sections and is read one part at a time.
+   Each `##` section folds under its heading, and the page opens on a contents
+   list linking every `##` and `###` heading, so the reader sees what the page
+   covers and lands on the part they came for. A page with one section stays
+   as written: a contents list of one line says nothing. */
+export function outline(host) {
+  const tops = [...host.children].filter((el) => el.matches("h3.md-h"));
+  if (tops.length < 2) return;
+  const contents = node("nav", "md-toc");
+  const list = node("ol", "md-toc-list");
+  contents.append(node("p", "md-toc-title", "On this page"), list);
+  const entry = (heading) => {
+    const li = node("li");
+    const a = node("a", null, heading.textContent);
+    a.href = "#";
+    a.onclick = (e) => { e.preventDefault(); reveal(heading); };
+    li.append(a);
+    return li;
+  };
+  for (const heading of tops) {
+    const section = node("details", "md-section");
+    section.open = true;
+    heading.before(section);
+    const summary = node("summary");
+    summary.append(heading);
+    section.append(summary);
+    while (section.nextElementSibling && !section.nextElementSibling.matches("h3.md-h")) {
+      section.append(section.nextElementSibling);
+    }
+    const li = entry(heading);
+    const subs = [...section.children].filter((el) => el.matches("h4.md-h"));
+    if (subs.length) {
+      const sub = node("ol", "md-toc-list");
+      sub.append(...subs.map(entry));
+      li.append(sub);
+    }
+    list.append(li);
+  }
+  host.querySelector(":scope > .md-section").before(contents);
 }
 
 /* A library document's path from the composition root, set for one synchronous
@@ -312,6 +366,19 @@ function inline(text) {
         a.href = href;
         a.target = "_blank";
         a.rel = "noreferrer";
+        out.append(a);
+      } else if (href.startsWith("#")) {
+        // A link to a heading on this page: the nearest render around the link holds it.
+        const a = node("a", null, label);
+        a.href = "#";
+        a.onclick = (e) => {
+          e.preventDefault();
+          const want = `.md-h[data-slug="${CSS.escape(href.slice(1).toLowerCase())}"]`;
+          for (let p = a.parentElement; p; p = p.parentElement) {
+            const heading = p.querySelector(want);
+            if (heading) { reveal(heading); return; }
+          }
+        };
         out.append(a);
       } else if (docLink(href)) {
         const a = node("a", null, label);

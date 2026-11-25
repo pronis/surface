@@ -45,8 +45,7 @@ def test_the_script_activates_the_nearest_normal_window(tmp_path):
     kwin.focus_nearest([900, 800], run=run, script_dir=str(tmp_path))
     assert [method(c) for c in run.calls] == [
         "org.kde.kwin.Scripting.unloadScript", "org.kde.kwin.Scripting.loadScript",
-        "org.kde.kwin.Script.run"]
-    assert run.calls[2][run.calls[2].index("--object-path") + 1] == "/Scripting/Script7"
+        "org.kde.kwin.Scripting.start"]
     script = pathlib.Path(run.calls[1][-2]).read_text()
     assert "const rank = {900: 0, 800: 1};" in script
     assert "w.normalWindow && r !== undefined && r < at" in script
@@ -103,3 +102,86 @@ def test_kde_focuses_only_an_app_that_took_the_click(cards, monkeypatch):
     assert card.focus_source([900, 800]) is False
     assert card.focus_source("900") is False
     assert asked == [[900, 800]]
+
+
+# The window's own placement on KDE (`kwin.Session`); `window/kwinplacecheck.sh`
+# runs the same scripts in a private KWin with the real window.
+
+TITLES = ["HAI OS avatar", "HAI OS toast"]
+
+
+def test_the_watcher_reports_to_the_window_alone():
+    script = kwin.watch_js(4242, ":1.57", TITLES)
+    assert script.startswith('const pid = 4242, me = ":1.57", titles = ["HAI OS avatar", "HAI OS toast"];')
+    assert '"/hai/window/Frames", "hai.window.Frames", "Report"' in script
+    assert "w.noBorder = true; w.keepAbove = true; w.skipTaskbar = true; w.skipPager = true;" in script
+    assert "workspace.activeWindow = before;" in script
+
+
+def test_no_value_escapes_into_the_scripts():
+    for bad in ("org.kde.KWin", ':1.5"); evil(); ("', ":1.5\n", 15):
+        with pytest.raises(kwin.KWinError):
+            kwin.watch_js(4242, bad, TITLES)
+    for bad in ("4242", True, 1, 7.0):
+        with pytest.raises(kwin.KWinError):
+            kwin.watch_js(bad, ":1.5", TITLES)
+    for bad in ("0", True, 7.0, None):
+        with pytest.raises(kwin.KWinError):
+            kwin.place_js(4242, bad, 0, (10, 10), "HAI OS avatar")
+    for bad in ([], [""], [None], ""):
+        with pytest.raises(kwin.KWinError):
+            kwin.watch_js(4242, ":1.5", bad)
+    with pytest.raises(kwin.KWinError):
+        kwin.place_js(4242, 0, 0, (10,), "HAI OS avatar")
+    # A quote in a title stays inside its JSON string.
+    assert 'titles = ["a\\"); evil(); (\\""]' in kwin.place_js(4242, 0, 0, (1, 1), 'a"); evil(); ("')
+
+
+def test_a_placement_moves_the_window_now_and_whenever_it_maps(tmp_path):
+    run = FakeRun()
+    session = kwin.Session(TITLES, run=run, script_dir=str(tmp_path))
+    assert session.place(4242, 1500, 40, (320, 400), "HAI OS toast") is True
+    assert [method(c) for c in run.calls] == [
+        "org.kde.kwin.Scripting.unloadScript", "org.kde.kwin.Scripting.loadScript",
+        "org.kde.kwin.Scripting.start"]
+    assert run.calls[0][-1] == "hai-window-place-1"  # one name per title: the stack's never drops the avatar's
+    script = pathlib.Path(run.calls[1][-2]).read_text()
+    assert "w.frameGeometry = {x: 1500, y: 40, width: 320, height: 400};" in script
+    assert "workspace.windowAdded.connect(put);" in script
+
+
+def test_reports_fill_the_cache_the_placement_reads():
+    session = kwin.Session(TITLES)
+    assert session.geometry(4242, "HAI OS avatar") is None
+    assert session.take('{"kind": "frame", "title": "HAI OS avatar", "frame": [1400, 40, 200, 300]}')[0] == "frame"
+    assert session.geometry(4242, "HAI OS avatar") == (1400, 40, 200, 300)
+    session.take('{"kind": "frame", "title": "HAI OS avatar", "frame": null}')
+    assert session.geometry(4242, "HAI OS avatar") is None
+    assert session.workarea((0, 0, 1536, 960)) is None
+    assert session.take('{"kind": "areas", "screens": [{"geometry": [0, 0, 1536, 960],'
+                        ' "area": [0, 0, 1536, 916]}]}')[0] == "areas"
+    assert session.workarea((0, 0, 1536, 960)) == (0, 0, 1536, 916)
+    assert session.workarea((1536, 0, 1920, 1080)) is None
+    for bad in ("", "[]", '{"kind": "frame", "title": "x", "frame": [1, 2]}',
+                '{"kind": "frame", "title": "x", "frame": [1, 2, 3, "4"]}', '{"kind": "other"}'):
+        with pytest.raises(kwin.KWinError):
+            session.take(bad)
+
+
+def test_a_report_from_anyone_but_kwin_is_ignored():
+    changes = []
+    session = kwin.Session(TITLES, on_change=changes.append)
+    session.kwin_owner = ":1.3"
+
+    class Params:
+        def unpack(self):
+            return ('{"kind": "frame", "title": "HAI OS avatar", "frame": [0, 0, 9, 9]}',)
+
+    class Invocation:
+        def return_value(self, _value):
+            pass
+
+    session._on_call(None, ":1.99", "", "", "Report", Params(), Invocation())
+    assert changes == [] and session.frames == {}
+    session._on_call(None, ":1.3", "", "", "Report", Params(), Invocation())
+    assert changes == [("frame", "HAI OS avatar", (0, 0, 9, 9))] and session.frames == {"HAI OS avatar": (0, 0, 9, 9)}

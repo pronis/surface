@@ -1,6 +1,6 @@
 # The window native on KDE Wayland
 
-Status: in progress (2026-11-25). Owner chose option A: a KWin script places the window, the way `hypr.py` asks Hyprland.
+Status: built and checked in a private KWin (2026-11-25, 13ff97b, 8397ba9, 4e4d654; D.162 in hai-os). Left: the look at the live window after the owner restarts hai-window. Script loads use `Scripting.start`: `Script<n>.run` could rerun another script once one was unloaded.
 
 ## Why
 

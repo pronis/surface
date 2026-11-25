@@ -554,17 +554,26 @@ def test_a_hand_edited_zoom_out_of_range_reads_as_the_default(tmp_path):
         assert shared.read_window_zoom(str(path)) is None, bad
 
 
-def test_a_wayland_session_that_is_not_hyprland_goes_through_xwayland():
-    """KDE on Wayland: a native window cannot place itself or stay on top.
+def test_a_wayland_session_neither_hyprland_nor_kde_goes_through_xwayland(monkeypatch):
+    """A native window cannot place itself or stay on top where no script asks the compositor.
 
     Reported 2026-09-30, after the Plasma 6 upgrade took the X11 session away:
     other windows covered the orb and the cockpit opened off the right edge.
     """
-    kde = {"WAYLAND_DISPLAY": "wayland-0", "DISPLAY": ":0"}
-    assert hai_window.gdk_backend(kde) == "x11,wayland"
+    monkeypatch.setattr(hai_window.kwin.shutil, "which", lambda _name: "/usr/bin/gdbus")
+    gnome = {"WAYLAND_DISPLAY": "wayland-0", "DISPLAY": ":0", "XDG_CURRENT_DESKTOP": "GNOME"}
+    assert hai_window.gdk_backend(gnome) == "x11,wayland"
     # An X11 session and an explicit choice are both left alone.
     assert hai_window.gdk_backend({"DISPLAY": ":0"}) is None
-    assert hai_window.gdk_backend({**kde, "GDK_BACKEND": "wayland"}) is None
+    assert hai_window.gdk_backend({**gnome, "GDK_BACKEND": "wayland"}) is None
+
+
+def test_kde_keeps_a_native_wayland_window(monkeypatch):
+    """KWin scripts place it (`kwin.Session`); through XWayland every frame was a CPU
+    copy at the desktop's fractional scale (2026-11-25)."""
+    monkeypatch.setattr(hai_window.kwin.shutil, "which", lambda _name: "/usr/bin/gdbus")
+    kde = {"WAYLAND_DISPLAY": "wayland-0", "DISPLAY": ":0", "XDG_CURRENT_DESKTOP": "KDE"}
+    assert hai_window.gdk_backend(kde) is None
 
 
 def test_a_wayland_session_without_display_yet_waits_for_xwayland():

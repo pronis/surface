@@ -50,9 +50,9 @@ class Cards:
         # every click meant for the desktop under it. The page posts them
         # (avatar/index.html's `showToast`) because only this side knows where the
         # orb is on screen.
-        # Under XWayland (KDE) GTK lengths are device pixels and CSS `px` is not
-        # dpi-scaled, so the cards draw at 1/scale of the desktop: grow them by
-        # Xft.dpi/96. Hyprland is native Wayland, where GTK scales for us. Read
+        # Under X11 GTK lengths are device pixels and CSS `px` is not dpi-scaled,
+        # so the cards draw at 1/scale of the desktop: grow them by Xft.dpi/96.
+        # Hyprland and KDE run the window natively on Wayland, where GTK scales for us. Read
         # again at every card, never once at start: the dpi is not yet set when the
         # window starts at login, and a scale change later has to reach the cards.
         self.style_css = Gtk.CssProvider()
@@ -110,9 +110,9 @@ class Cards:
         if not self.stack.get_children():
             self.notif_win.hide()
             return False
-        if self.on_hyprland:
+        if self.placement.compositor() is not None:
             self.notif_win.show()  # a Wayland window is placed once it has mapped
-            self.placement.place_beside_hyprland(self.notif_win)
+            self.placement.place_beside_compositor(self.notif_win)
             return False
         self.placement.place_beside(self.notif_win)
         self.notif_win.show()

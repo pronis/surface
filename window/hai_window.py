@@ -6,7 +6,7 @@ One undecorated, always-on-top, skip-taskbar window holding two WebKit2 views
 of a monitor's work area and transparent wherever the toolkit allows it (an RGBA
 visual under a running compositor, plus a transparent WebKit background).
 
-Two placement backends, picked from the session rather than from a flag:
+Three placement backends, picked from the session rather than from a flag:
 
 * **X11** — `_NET_WM_STATE_ABOVE` and `gtk_window_move`, which KDE/X11 honours.
   The hints go on the window before it is mapped, so they hold even with no
@@ -15,13 +15,13 @@ Two placement backends, picked from the session rather than from a flag:
   position itself or ask to stay on top. `hypr.py` asks the compositor for the
   equivalent instead, `float` + `pin` + a move dispatch. Every X11 call below
   is left in place and is simply inert there.
+* **KWin** (KDE Plasma 6, Wayland only) — the same, asked of KWin through
+  scripts (`kwin.Session`): it keeps the window above and borderless, moves it,
+  and reports back where it is. Through XWayland, as it ran until 2026-11-25,
+  every frame took a CPU copy at the desktop's fractional scale.
 
-Another Wayland compositor (KDE's, the only session Plasma 6 installs) is given
-the X11 backend through XWayland, where the window manager honours the same
-calls as on a real X server (`gdk_backend`). As a native Wayland window it
-opened wherever the compositor put it, under other windows, and grew off the
-right edge. `gtk-layer-shell` is the native answer and is a package to install
-(`extra/gtk-layer-shell` on Arch); neither route here needs one.
+Any other Wayland compositor is given the X11 backend through XWayland, where
+the window manager honours the same calls as on a real X server (`gdk_backend`).
 
     python3 window/hai_window.py --url http://127.0.0.1:18704/avatar/index.html
 """
@@ -45,6 +45,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import cinnamon  # noqa: E402  (the path above has to be set first)
 import hypr  # noqa: E402
 import kde  # noqa: E402
+import kwin  # noqa: E402
 import tray  # noqa: E402
 from shared import (  # noqa: E402,F401  (re-exported: the tests and checks read these off this module)
     ASK_TITLE,
@@ -191,10 +192,11 @@ def parse_args(argv=None):
 def gdk_backend(env):
     """The GDK backend to ask for, or None to leave GTK's own choice alone.
 
-    A Wayland session that is not Hyprland goes through XWayland: a native
-    Wayland client cannot position itself or stay on top, and only Hyprland has
-    `hypr.py` to ask the compositor instead. `wayland` stays as the fallback for
-    a session with no XWayland; an explicit `GDK_BACKEND` always wins.
+    A Wayland session that is neither Hyprland nor KDE goes through XWayland: a
+    native Wayland client cannot position itself or stay on top, and only
+    Hyprland (`hypr.py`) and KWin (`kwin.py`) are asked to instead. `wayland`
+    stays as the fallback for a session with no XWayland; an explicit
+    `GDK_BACKEND` always wins.
 
     A Wayland session with no `DISPLAY` yet (the unit started before Plasma
     exported it) asks for x11 alone: GTK would otherwise find `wayland-0` by
@@ -202,7 +204,7 @@ def gdk_backend(env):
     systemd with the full environment.
     """
     wayland = env.get("WAYLAND_DISPLAY") or env.get("XDG_SESSION_TYPE") == "wayland"
-    if env.get("GDK_BACKEND") or not wayland or hypr.active(env):
+    if env.get("GDK_BACKEND") or not wayland or hypr.active(env) or kwin.active(env):
         return None
     return "x11,wayland" if env.get("DISPLAY") else "x11"
 
@@ -272,6 +274,7 @@ def main(argv=None):
         # while typing in Messages and the keys queued behind it; shared memory
         # measured 5-30%. Inherited by the web processes; an explicit value wins.
         os.environ.setdefault("WEBKIT_DISABLE_DMABUF_RENDERER", "1")
+    if backend or kwin.active():
         mesa = mesa_egl_vendor("/sys", ("/etc/glvnd/egl_vendor.d", "/usr/share/glvnd/egl_vendor.d"))
         if mesa:
             os.environ.setdefault("__EGL_VENDOR_LIBRARY_FILENAMES", mesa)
@@ -423,6 +426,18 @@ def main(argv=None):
     # page as `visibilityState: "hidden"`: that is how the cockpit knows nobody
     # is looking (notifications dim only when seen).
     on_hyprland = hypr.active()
+    # KDE's native window: placed and kept above by KWin scripts, which report its frame back.
+    kwin_session = None
+    if not on_hyprland and kwin.active() and "Wayland" in type(screen.get_display()).__name__:
+        kwin_session = kwin.Session((TITLE, TOAST_TITLE, ASK_TITLE),
+                                    on_change=lambda report: on_kwin_report(report))
+        try:
+            kwin_session.start()
+        except kwin.KWinError as exc:
+            # Unplaced, the window opens mid-screen under other windows: a failed start
+            # is retried by systemd (`Restart=on-failure`) once KWin answers.
+            print(f"hai-window: KWin did not take the window's scripts: {exc}", file=sys.stderr)
+            return 1
     pages = Pages(win, wstate, context, page_origins, hand_token, token_pages, on_hyprland)
     orb_view = pages.make_view()
     cockpit_view = pages.make_view()
@@ -434,7 +449,7 @@ def main(argv=None):
     overlay.add(holder)
     win.add(overlay)
 
-    placement = Placement(win, wstate, on_hyprland, normal_size)
+    placement = Placement(win, wstate, on_hyprland, normal_size, kwin_session)
     messages = Messages(win, wstate, context, overlay)
 
     if on_hyprland:
@@ -783,9 +798,10 @@ def main(argv=None):
             # SOUTH_WEST: the grip sits at the bottom-left, and the corner
             # this window is anchored from — the top-right — must not move
             # under a resize the way it would if the WM picked any other edge.
-            win.begin_resize_drag(
-                Gdk.WindowEdge.SOUTH_WEST, 1, int(event.x_root), int(event.y_root), event.time
-            )
+            # After the frame that carries the lifted hints to KWin.
+            x, y, time_ = int(event.x_root), int(event.y_root), event.time
+            placement.after_commit(lambda: win.begin_resize_drag(
+                Gdk.WindowEdge.SOUTH_WEST, 1, x, y, time_))
         else:
             ui["dragged"] = True
             win.begin_move_drag(1, int(event.x_root), int(event.y_root), event.time)
@@ -956,6 +972,19 @@ def main(argv=None):
     messages.cards = cards
     if on_hyprland:
         threading.Thread(target=placement.watch_fullscreen, daemon=True).start()
+
+    restack_soon = coalesced(GLib.idle_add, cards.restack)
+
+    def on_kwin_report(report):
+        """KWin's word on where the window is. A work area known or changed puts the
+        window back at its anchor (the first one arrives after the map, which was
+        placed against the whole monitor); the orb moving, as under a drag, carries
+        the notification stack with it, as `on_configure` does on X11."""
+        if report[0] == "areas":
+            if not ui["full"]:
+                placement.anchor()
+        elif report[1] == TITLE and report[2] is not None and cards.stack.get_children():
+            restack_soon()
 
     cockpit_view.connect("load-failed", pages.on_load_failed)
     pages.wire(orb_view)

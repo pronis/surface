@@ -165,10 +165,16 @@ def shared_options(listed: list[dict]) -> list[dict]:
     picker cannot run is (D.90); the Sharing panel says why (`shared_status`). An own box is a
     group of its own, every installed chat model in it: picking one loads it there."""
     out = []
+    # An own box's door names its `local` after the box model answering it (hai-context
+    # own.py): that model already has its box row, so the `local` row would list it twice.
+    on_boxes = {(_remote(e), str(e.get("id") or "").rsplit("/", 1)[-1]) for e in listed
+                if f"/{BOX}" in str(e.get("id") or "")}
     for entry in listed:
         if not _lent(entry).get("available"):
             continue
         remote, ident = _remote(entry), str(entry.get("id") or "")
+        if (remote, str(_lent(entry).get("label") or "")) in on_boxes:
+            continue
         if _lent(entry).get("own"):
             out.append(_own_option(entry, remote, ident))
             continue

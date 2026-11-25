@@ -654,6 +654,14 @@ def test_another_own_box_is_a_group_of_its_own_beside_the_friends():
          "group": "shared", "hint": "answers on a friend's box", "modes": both}]
 
 
+def test_the_other_boxs_own_model_is_not_listed_twice_when_its_tiiny_serves_it():
+    """hai's door names its `local` after the box model answering it: that is the Tiiny row
+    already listed, so the menu shows the model once, on the Tiiny row (owner, 2026-11-25)."""
+    served = {**OWN_LISTED[0], "hai_shared": {**OWN_LISTED[0]["hai_shared"], "label": "Ornith"}}
+    rows = [o["id"] for o in choices.shared_options([served, *OWN_LISTED[1:]])]
+    assert rows == [OWN_TIINY, "shared/hai/box/tiiny/Ornith"]
+
+
 def test_another_own_box_says_who_waits_and_a_declared_busy_until_on_its_row():
     """Omarchy's menu row for a model on the owner's other box: the label gains only what calls
     for attention, the hover hint says it whole; a box with no `hai_load` reads as before."""

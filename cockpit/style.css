@@ -1802,8 +1802,10 @@ html[data-theme="light-blue"] .market { --sel: #0b8576; --sel-rgb: 11, 133, 118;
 
 /* -- the observability board ------------------------------------------------
    Dense by design: these tiles exist because the page used to be empty, so a
-   row is three cells and no padding to spare. */
+   row is three cells and little padding to spare. */
 .board-panel { font-size: var(--fs-2); }
+/* The rows' only inset: a grid panel has none, and at 1px they touched the border Talk and Mail keep 11px from. */
+.board-panel > .panel-body { padding-inline: 10px; }
 .board-panel h3 {
   margin: 10px 0 4px; font-size: var(--fs-1); letter-spacing: var(--track-wide);
   text-transform: uppercase; color: var(--dim); font-weight: 600;

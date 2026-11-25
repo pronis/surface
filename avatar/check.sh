@@ -140,6 +140,14 @@ run d dumpAsk "$ASK_Q" 700
 run d dumpAsk "$ASK_Q" 14000
 run d dumpToast "$ASK_Q" 700
 run d dumpAsk "$ASK2_Q" 900
+# Every face draws every state: a branch only one face takes is only proved by
+# a dump that asks for that face.
+for f in axela lantern; do
+  for s in idle listening thinking research speaking working; do run d dump "face=$f&state=$s" 1200; done
+  run d dump "face=$f&state=speaking" 300
+  run d dump "face=$f&state=speaking" 900
+done
+run d dump 'face=nonsense&state=idle' 600
 for s in idle listening thinking research working speaking; do run s shoot "$s" "state=$s"; done
 run s shoot notification "$NOTIF_Q"
 run s shoot notification2 "$NOTIF2_Q"
@@ -212,6 +220,21 @@ a3 = json.loads(sys.argv[18])
 assert a3["waiting"] == 1 and a3["id"] == "r2", ("a queued approval was lost or not promoted", a3)
 print("ok ask       second queues behind the first, resolving the first promotes it")
 
+for i, face in enumerate(["axela", "lantern"]):
+    base = 19 + i * 8
+    for j, name in enumerate(names):
+        d = json.loads(sys.argv[base + j])
+        assert d["ready"] and not d["error"], (face, name, d)
+        assert d["face"] == face and d["state"] == name, (face, name, d)
+        assert d["frames"] > 0, (face, name, "canvas did not advance", d)
+    v1, v2 = json.loads(sys.argv[base + 6]), json.loads(sys.argv[base + 7])
+    assert v1["viseme"] != v2["viseme"], (face, "viseme did not change while speaking", v1, v2)
+    print(f"ok face      {face}: 6 states drawn, viseme {v1['viseme']} -> {v2['viseme']}")
+
+u = json.loads(sys.argv[35])
+assert u["face"] == "classic" and u["ready"] and not u["error"], ("an unknown face is not the classic one", u)
+print("ok face      an unknown name draws the classic face")
+
 names = names + ["notification", "notification2", "approval"]
 floor = 8000
 for name in names:
@@ -220,5 +243,5 @@ for name in names:
     assert size > floor, (name, "screenshot too small, looks blank", size, path)
     print(f"ok shot      {path} {size}B")
 
-print("OK: code-built body offline, 6 states + viseme change + cue lifecycle + notification toast + shots")
+print("OK: code-built body offline, 3 faces x 6 states + viseme change + cue lifecycle + notification toast + shots")
 PY

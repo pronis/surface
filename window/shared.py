@@ -510,6 +510,18 @@ def write_window_options(options, path=WINDOW_STATE_FILE):
                   "options": {name: options.get(name) is True for name in OPTION_NAMES}}, path)
 
 
+# The orb's look on this box: `face` in window.json, set by hand (`"face": "axela"`).
+# avatar/body.js draws each one; anything else draws the classic face, so a box that
+# never chose keeps the look it had.
+FACE_NAMES = ("classic", "axela", "lantern")
+
+
+def face_script(path=WINDOW_STATE_FILE):
+    """Page script naming the saved face as `window.haiFace`, or None for the classic one."""
+    face = _read_state(path).get("face")
+    return f"window.haiFace = {json.dumps(face)};" if face in FACE_NAMES else None
+
+
 def mini_size(scale):
     """The mini orb's window: the face's width at `scale` window pixels per CSS
     pixel, and the canvas's own 320x256 ratio tall. No dock, so nothing else."""

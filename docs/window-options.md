@@ -28,6 +28,16 @@ The **Restart what changed** icon (a circular arrow), first in the window menu, 
 
 Small orb is saved per box in `~/.local/state/hai/window.json` under `options`, beside the cockpit's saved size, so each machine keeps its own. It applies immediately and needs no restart. F11's fullscreen is saved there too, under `options` as `full`: once you press F11 or the fullscreen icon in the cockpit, every later open of the cockpit, after a restart included, fills the screen, until F11 or the icon takes it out again. Escape back to the orb does not clear it. (A saved `still`, from the retired "Orb stays put" option, is ignored: a drag already snaps back on Hyprland and nothing else moved the orb, so it did almost nothing.)
 
+## The orb's face
+
+The orb can wear one of three faces. Whichever is chosen, the ring keeps its colour for each state, so you can still tell at a glance what it is doing:
+
+- **classic**, the default: two glowing lamp eyes and a mouth that changes shape with each state.
+- **axela**: almond eyes with a cat-eye flick. At rest they close into smiling crescents, and while it thinks the ring stays whole and a band of light circles round it.
+- **lantern**: the look the local model asked for when it was shown the classic face. It is a glass orb shading from indigo to a sunset glow, rippling at the edge. The eyes shimmer under arched brows, the mouth moves as a soft wave, and starlight dots replace the ring. While it listens, neon ivy grows up its left edge, and a small keyhole glows low on the left.
+
+The face is saved for each computer separately, as `"face"` in `~/.local/state/hai/window.json` (for example `"face": "axela"`). Nothing in the interface sets it yet, so to change it you edit that file by hand and then restart the window with `systemctl --user restart hai-window`. A name the window does not recognise falls back to the classic face. A cockpit opened in a plain browser tab, outside the window, always shows the classic face.
+
 ## Moving the window
 
 Drag the orb, or the cockpit's header, to move the window. Dropped against a screen edge or corner on KDE, it stays the size it was: it never snaps into half or a quarter of the screen, and never fills the screen when dropped at the top. Only the cockpit's resize grip, in edit mode, changes its size. The size it is left at is the one the cockpit reopens at; anything else that resizes the window (Hyprland across a lid close or the lock screen, say) lasts only until the cockpit next opens.

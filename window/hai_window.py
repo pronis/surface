@@ -96,6 +96,7 @@ from shared import (  # noqa: E402,F401  (re-exported: the tests and checks read
     derive_cockpit_url,
     dock_height,
     external_url,
+    face_script,
     fitted_size,
     guarded,
     has_other_account,
@@ -412,6 +413,8 @@ def main(argv=None):
     # this window's own, so neither a frame inside the cockpit nor a page on another
     # port of the same host (the pattern below ignores ports) can read the token.
     hand_token = token_script(read_token(args.token_file), sorted(page_origins))
+    # The face rides the same top-frame script, read once: a change takes a restart.
+    hand_token = "\n".join(filter(None, (hand_token, face_script()))) or None
     token_pages = own_pages(args.url, args.cockpit_url or derive_cockpit_url(args.url))
 
     # Two views, one shown at a time: the orb's page and the cockpit's. Closing

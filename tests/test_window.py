@@ -741,6 +741,23 @@ def test_f11_fullscreen_is_saved_beside_the_size(tmp_path):
     assert hai_window.read_window_size(path=path) == (1400, 900)
 
 
+def test_the_saved_face_reaches_the_page_and_survives_an_options_write(tmp_path):
+    path = str(tmp_path / "window.json")
+    assert hai_window.face_script(path) is None  # never chosen: the classic face
+    (tmp_path / "window.json").write_text('{"face": "axela"}', encoding="utf-8")
+    assert hai_window.face_script(path) == 'window.haiFace = "axela";'
+    hai_window.write_window_options({"mini": True}, path)
+    hai_window.write_window_size((1400, 900), path=path)
+    assert hai_window.face_script(path) == 'window.haiFace = "axela";'
+
+
+def test_an_unknown_face_hands_the_page_nothing(tmp_path):
+    path = tmp_path / "window.json"
+    for face in ('"</script>"', '"Axela"', "true", "null"):
+        path.write_text(f'{{"face": {face}}}', encoding="utf-8")
+        assert hai_window.face_script(str(path)) is None, face
+
+
 def test_the_mini_orb_is_the_headers_face_at_the_screens_scale():
     assert hai_window.mini_size(1.0) == (51, 41)
     assert hai_window.mini_size(1.5) == (76, 61)

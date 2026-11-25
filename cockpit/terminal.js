@@ -260,6 +260,7 @@
     const fit = new window.FitAddon.FitAddon();
     term.loadAddon(fit);
     term.open(host);
+    term.registerLinkProvider(fileLinks(term, tab));
     term.onData((data) => sendOn(tab, { input: data }));
     // An image pasted in a browser other than hai-window's (the cockpit
     // opened from another machine, whose clipboard the pane's `xclip` cannot
@@ -852,6 +853,44 @@
     key.focus();
   }
 
+  // The path itself opens the folder in the file manager; the gateway holds it to the home.
+  here.onclick = () => cwd && sendCtl({ open_dir: cwd });
+  here.onkeydown = (e) => {
+    if (e.key === "Enter" || e.key === " ") { e.preventDefault(); here.click(); }
+  };
+
+  // A file a tab's output names (`src/app.py:12`, `~/notes.md`, `/home/…/x.ts`) opens in
+  // the editor at that line on Ctrl+click. The page only proposes: the gateway checks it is
+  // a file under the home and picks the editor (desktop.editor_argv). A relative path is
+  // read against the tab's own folder, where the agent in it started.
+  const FILE_REF = /(?:~|\.{1,2})?\/?(?:[\w.@+-]+\/)*[\w@+-][\w.@+-]*\.[A-Za-z]\w{0,9}(?::(\d+))?/g;
+  function fileLinks(term, tab) {
+    return {
+      provideLinks(y, callback) {
+        // shortcut: one row at a time and string index as column, so a path wrapped over two
+        // rows, or after a wide glyph on its row, is not linked; join `isWrapped` rows if it bites.
+        const text = term.buffer.active.getLine(y - 1)?.translateToString(true) || "";
+        const links = [];
+        for (const m of text.matchAll(FILE_REF)) {
+          // A bare `name.ext` is too often a word ("e.g.", a version); a URL's path is no file.
+          if (!m[0].includes("/") && !m[1]) continue;
+          if (/[\w:/.~-]/.test(text[m.index - 1] || "")) continue;
+          const ref = m[1] ? m[0].slice(0, -m[1].length - 1) : m[0];
+          const path = /^[~/]/.test(ref) ? ref : `${tab.cwd || cwd}/${ref}`;
+          links.push({
+            text: m[0],
+            range: { start: { x: m.index + 1, y }, end: { x: m.index + m[0].length, y } },
+            decorations: { underline: true, pointerCursor: false },
+            activate: (e) => {
+              if (e.ctrlKey || e.metaKey) sendCtl({ open_file: path, line: m[1] ? Number(m[1]) : null });
+            },
+          });
+        }
+        callback(links.length ? links : undefined);
+      },
+    };
+  }
+
   // The directory row: the path, the way back, and one hop per directory under
   // it. Clicking asks the gateway, which answers with the row for wherever it
   // decided we actually are — so an impossible hop corrects the page instead of
@@ -1043,9 +1082,10 @@
         say(`resumed ${msg.resumed.length}${skipped ? `, ${skipped} skipped (no empty Claude input box)` : ""}`);
         return;
       }
-      // Only an add_custom/remove_custom refusal lands here unhandled — a
+      // Only an add_custom/remove_custom or open refusal lands here unhandled — a
       // tab socket's own launch/attach errors are written into its xterm
       // instead (connectTab's own onmessage), never through this path.
+      if (msg.opened) { say(`opened ${msg.opened.replace(/^\/home\/[^/]+/, "~")}`); return; }
       if (msg.error) say(msg.error, true);
     };
     controlSocket.onerror = () => say("cannot reach the gateway on /terminal", true);

@@ -26,7 +26,7 @@ from typing import Any
 
 from websockets.exceptions import ConnectionClosed
 
-from hai_surface import favorites, transcripts
+from hai_surface import desktop, favorites, transcripts
 from hai_surface.terminals import records, tmux
 from hai_surface.terminals.table import (
     DEFAULT_TABLE,
@@ -114,6 +114,43 @@ def _inside(here: Path) -> Path | None:
         if (here == BROWSE_ROOT or BROWSE_ROOT in here.parents) and here.is_dir():
             return here
     return None
+
+
+#: A line number past this is a misread, not a place in a file.
+MAX_OPEN_LINE = 10_000_000
+
+
+def _open_on_desktop(msg: dict[str, Any]) -> dict[str, Any]:
+    """`open_dir` in the file manager, or `open_file` in the editor at `line`.
+
+    The page sends a path read off its own row or a tab's output, so it is held
+    to the browse root like a `cd`: an absolute directory or file under the home,
+    after symlinks. The answer is `{opened}` or `{error}`, for the page's status.
+    """
+    folder = msg.get("open_dir")
+    raw = folder if isinstance(folder, str) else msg["open_file"]
+    path: Path | None = None
+    with contextlib.suppress(OSError, RuntimeError):  # RuntimeError: `~nobody`
+        path = Path(raw).expanduser()
+        # Absolute first: `resolve` of a relative path would anchor it at the gateway's cwd.
+        path = path.resolve() if path.is_absolute() else None
+    if path is None or not (path == BROWSE_ROOT or BROWSE_ROOT in path.parents):
+        return {"error": f"{raw} is not under the home directory"}
+    if isinstance(folder, str):
+        if not path.is_dir():
+            return {"error": f"{raw} is not a directory"}
+        argv = ["xdg-open", str(path)]
+    else:
+        if not path.is_file():
+            return {"error": f"{raw} is not a file"}
+        line = msg.get("line")
+        ok = isinstance(line, int) and not isinstance(line, bool) and 0 < line <= MAX_OPEN_LINE
+        argv = desktop.editor_argv(path, line if ok else None)
+    try:
+        desktop.launch(argv)
+    except RuntimeError as exc:
+        return {"error": str(exc)}
+    return {"opened": str(path)}
 
 
 def _recent_cwds() -> list[str]:
@@ -430,6 +467,10 @@ async def serve(
                 # chosen now is where the next launcher starts.
                 cwd = _resolve(msg["cd"])
                 await connection.send(json.dumps(_listing(cwd)))
+                continue
+
+            if isinstance(msg.get("open_dir"), str) or isinstance(msg.get("open_file"), str):
+                await connection.send(json.dumps(await asyncio.to_thread(_open_on_desktop, msg)))
                 continue
 
             if isinstance(msg.get("add_custom"), dict):

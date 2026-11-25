@@ -39,6 +39,11 @@ CUSTOM_KEY_RE = re.compile(r"^[a-z][a-z0-9_-]{0,31}\Z")
 SHELLS = frozenset({"sh", "bash", "zsh", "dash", "fish", "ksh"})
 
 
+#: Shipped launchers that reach a shell from inside (`nvim`'s `:!` and `:terminal`;
+#: 0.12 has no `-Z` restricted mode), dropped from the table like `shell` itself.
+OPT_IN_LAUNCHERS = ("shell", "nvim")
+
+
 def shell_opted_in() -> bool:
     return os.environ.get("HAI_TERMINAL_SHELL") == "1"
 
@@ -157,8 +162,9 @@ def load_table(path: Path | None = None) -> dict[str, dict[str, Any]]:
     table.update({k: v for k, v in user_terms.items() if k not in table})
     # `shell` runs a login shell with no allowlist inside it (`SHELLS`): it
     # stays in the table only when the owner has opted in for this run.
-    if "shell" in table and not shell_opted_in():
-        del table["shell"]
+    if not shell_opted_in():
+        for key in OPT_IN_LAUNCHERS:
+            table.pop(key, None)
     return table
 
 

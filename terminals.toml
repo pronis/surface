@@ -205,6 +205,15 @@ title = "shell — a login shell, nothing asks before it runs a command"
 argv = ["/usr/bin/zsh", "-l"]
 cwd = "~"
 
+# Neovim on the folder the directory row reached, to read the code an agent is
+# changing beside it: the owner's own config (LazyVim here), nothing of ours.
+# `:!` and `:terminal` make it a shell by another name (0.12 has no restricted
+# `-Z`), so it is gated with `shell` (table.OPT_IN_LAUNCHERS).
+[terminals.nvim]
+title = "Neovim — read and edit the code in this folder"
+argv = ["nvim", "."]
+cwd = "~"
+
 # The installer itself, so the cockpit's setup banner has somewhere to send a
 # box that is not finished. It is the same idempotent script the owner would
 # run by hand — it writes only under $HOME, mints nothing twice, and prints the

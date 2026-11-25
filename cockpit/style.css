@@ -46,9 +46,11 @@
    page and the face keep meaning the same thing by them regardless of mode. */
 html[data-theme="light-blue"] {
   color-scheme: light;
-  --bg: #eaf3fb; --panel: #ffffff; --line: #c9dcee; --ink: #16324a; --dim: #5c7690;
+  --bg: #eaf3fb; --panel: #ffffff; --line: #c9dcee; --ink: #16324a; --dim: #465d74;
   --layer-1: rgba(255, 255, 255, .82); --layer-2: rgba(22, 50, 74, .04);
   --layer-3: rgba(22, 50, 74, .08); --hair: rgba(22, 50, 74, .12);
+  /* Accent is text here too (links, the active page): the ring's teal on white read 1.6:1. */
+  --accent: #0a6b60;
   --chip-bad-ink: #8a2317; --approve-ink: #14532d; --deny-ink: #7f1d1d;
   --st-up: #15803d; --st-impaired: #9a5b00; --st-absent: #b91c1c;
   --frame: rgba(22, 50, 74, .18); --head: rgba(40, 120, 200, .08); --shade: rgba(22, 50, 74, .14);
@@ -1146,10 +1148,9 @@ select.chat-mode {
 #talk-list .session-del:disabled { display: none; }
 #talk-list .session-answering {
   display: inline-block; width: 7px; height: 7px; margin-right: 6px; border-radius: 50%;
-  background: rgb(var(--teal)); vertical-align: middle; animation: session-answering 1.4s ease-in-out infinite;
+  /* Still, told from the unread dot by colour: violet is the avatar ring's "thinking". */
+  background: rgb(var(--violet)); vertical-align: middle;
 }
-@keyframes session-answering { 50% { opacity: .35; } }
-@media (prefers-reduced-motion: reduce) { #talk-list .session-answering { animation: none; } }
 #talk-list .session-unread {
   display: inline-block; width: 7px; height: 7px; margin-right: 6px; border-radius: 50%;
   background: rgb(var(--teal)); vertical-align: middle;

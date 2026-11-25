@@ -92,9 +92,10 @@ html.mini #dock,html.mini #hush,html.mini #dnd,html.mini #toast{display:none}
   display:flex;align-items:center;padding:5px 8px;border-radius:6px;font:inherit;color:#d9e1e8;
   border:1px solid rgba(255,255,255,.14);background:#0d1117;opacity:0;transition:opacity .15s}
 body:hover #dnd,#dnd.on{opacity:1}
-#dnd .glyph-slash{display:none}
 #dnd.on{color:#f59e0b;border-color:rgba(245,158,11,.5)}
-#dnd.on .glyph-slash{display:inline}
+/* The phones' do-not-disturb sign, as the cockpit's: on, the disc fills and the bar is cut out. */
+#dnd.on .dnd-disc{fill:currentColor}
+#dnd.on .dnd-bar{stroke:#0d1117}
 /* On the orb's own top-right, sat on the ring at 45 degrees: the link is a
    property of the face, not of the compose row it used to sit in. Percentages
    of #face, so they hold at any window size: the orb's radius is 86, and
@@ -171,8 +172,7 @@ try {
           aria-label="Do not disturb" aria-pressed="false">
     <svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true" fill="none"
          stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round">
-      <path d="M8 2.2a3.6 3.6 0 0 0-3.6 3.6c0 3-1.4 4.2-1.4 4.2h10s-1.4-1.2-1.4-4.2A3.6 3.6 0 0 0 8 2.2zM6.7 12.4a1.4 1.4 0 0 0 2.6 0"/>
-      <path class="glyph-slash" d="M2.2 2.2l11.6 11.6"/>
+      <circle class="dnd-disc" cx="8" cy="8" r="6"/><path class="dnd-bar" d="M5 8h6"/>
     </svg>
   </button>
 </div>

@@ -18,15 +18,41 @@
 .dawn.playing { box-shadow: inset 0 1px 0 rgba(255, 255, 255, .05), inset 0 -40px 60px -40px rgba(var(--amber), .18); }
 
 /* The stage is three columns under the heading: the quote, the time in the middle,
-   the drawer's handles; the day line spans all three under them. The panel centres
-   the block, and the evening's journal takes its room from the space around it. */
-.dawn > .panel-body { justify-content: center; }
+   the drawer's handles; the day line spans all three under them. The block starts under
+   the heading and the day's note box takes the height left (2026-11-25: centred, a short
+   block left an empty band over the time and another under the box); a day with no box
+   centres the block instead. */
+.dawn > .panel-body:has(> .journal[hidden]) { justify-content: center; }
 .dawn-stage {
   display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center;
   column-gap: 40px; row-gap: 8px; align-self: stretch; padding: 10px 12px 0;
 }
 .dawn-core { grid-column: 2; grid-row: 1; display: flex; flex-direction: column; align-items: center; gap: 2px; }
 .day-line { grid-column: 1 / -1; grid-row: 2; display: block; width: 100%; height: 56px; }
+/* The hover card over a block: a small lit panel on the line, its caret on the block, the
+   title in the page's sans, the times in mono, how far from now in the accent. */
+.dawn-stage { position: relative; }
+.day-card {
+  position: absolute; z-index: 2; display: flex; flex-direction: column; gap: 1px; max-width: 280px;
+  padding: 7px 11px 8px; text-align: left; pointer-events: none; white-space: nowrap;
+  background: var(--panel); border: 1px solid rgba(var(--teal), .55); border-radius: var(--r);
+  box-shadow: 0 0 0 1px var(--bg), 0 8px 24px var(--shade), 0 0 18px rgba(var(--teal), .18);
+  animation: day-card-in var(--t) var(--ease) both;
+}
+.day-card[hidden] { display: none; }
+.day-card::before {
+  content: ""; position: absolute; left: 10px; right: 10px; top: -1px; height: 1px;
+  background: linear-gradient(90deg, transparent, rgba(var(--teal), .9), transparent);
+}
+.day-card::after {
+  content: ""; position: absolute; left: calc(var(--caret, 50%) - 5px); bottom: -6px; width: 9px; height: 9px;
+  background: var(--panel); border: solid rgba(var(--teal), .55); border-width: 0 1px 1px 0; transform: rotate(45deg);
+}
+.day-card-title { overflow: hidden; text-overflow: ellipsis; color: var(--ink); font: 500 var(--fs-3)/1.35 var(--sans); }
+.day-card-when, .day-card-where { color: var(--dim); font-size: var(--fs-1); letter-spacing: var(--track-tight); }
+.day-card-where { overflow: hidden; text-overflow: ellipsis; }
+.day-card-rel { margin-top: 2px; color: var(--accent); font-size: var(--fs-1); letter-spacing: var(--track-tight); }
+@keyframes day-card-in { from { opacity: 0; transform: translateY(3px); } }
 /* The clock is the button that replays the sequence, so it is dressed as type,
    not as a control, until it is focused. */
 .dawn-clock {
@@ -145,11 +171,11 @@ body[data-phase="dusk"] .dawn {
     radial-gradient(60% 50% at 50% 42%, rgba(var(--teal), .04), transparent 70%),
     var(--layer-1);
 }
-.journal { align-self: stretch; display: flex; flex-direction: column; gap: 6px; margin: 0 12px 10px; text-align: left; }
+.journal { align-self: stretch; flex: 1 0 auto; display: flex; flex-direction: column; gap: 6px; margin: 4px 12px 10px; text-align: left; }
 .journal[hidden] { display: none; }
 .journal-ask { font: 300 var(--fs-4) var(--sans); color: var(--ink); }
 .journal textarea {
-  resize: vertical; min-height: 84px; padding: 8px 10px; border: 1px solid var(--hair); border-radius: var(--r-s);
+  flex: 1; resize: none; min-height: 84px; padding: 8px 10px; border: 1px solid var(--hair); border-radius: var(--r-s);
   background: var(--layer-2); color: var(--ink); font: 400 var(--fs-3)/1.5 var(--sans);
 }
 .journal textarea:focus-visible { outline: 1px solid rgba(var(--violet), .7); outline-offset: 1px; }

@@ -533,6 +533,9 @@ function askJournal() {
 const line = {
   canvas: null, ctx: null, shown: false, w: 0, h: 0, levels: new Float32Array(BARS),
   events: [], sunset: null, colours: null, drawn: "", resized: false,
+  // The events as morning.read sent them, in line.events' order, for the hover card;
+  // where the last frame put things (draw), for hit-testing the pointer; what it is over.
+  items: [], geom: null, hover: null,
 };
 const DAY_END = 24 * 60;
 
@@ -565,13 +568,84 @@ function sizeLine() {
 // Timed events only: an all-day one has no start (agenda.py) and no place on the line,
 // and a suggestion is not on the calendar yet. One ending past midnight stops at the line's end.
 function lineEvents(events) {
-  line.events = (events || []).filter((e) => !e.suggested && e.start && e.end)
+  line.items = (events || []).filter((e) => !e.suggested && e.start && e.end);
+  line.events = line.items
     .map((e) => { const from = minutes(e.start), to = minutes(e.end); return { from, to: to > from ? to : DAY_END }; });
+  setHover(null);
   line.resized = true;
 }
 
+// -- the day line's hover card: what a block or the sunset arc is, and how far from now
+
+const lineX = (m) => { const g = line.geom; return g.pad + (line.w - 2 * g.pad) * (m - g.start) / (DAY_END - g.start); };
+const hhmm = (m) => `${String(Math.floor(m / 60) % 24).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
+const span = (mins) => {
+  const h = Math.floor(mins / 60), m = mins % 60;
+  return h && m ? `${h} h ${m} min` : h ? `${h} h` : `${m} min`;
+};
+
+// What the pointer is over: an event block (its index), the sunset arc ("sunset"), or null.
+function lineHit(px, py) {
+  const g = line.geom;
+  if (!g || py < g.base - 16 || py > g.base + 6) return null;
+  // The last block drawn is on top, so it wins where two overlap.
+  for (let i = line.events.length - 1; i >= 0; i--) {
+    const e = line.events[i];
+    const x0 = lineX(e.from), x1 = Math.max(x0 + 6, lineX(e.to));
+    if (px >= x0 - 3 && px <= x1 + 3) return i;
+  }
+  if (line.sunset !== null && Math.abs(px - lineX(line.sunset)) <= 8) return "sunset";
+  return null;
+}
+
+// "in 2 h 10 min", "now, 20 min left", "ended 1 h ago": an earlier day has no now.
+function fromNow(from, to) {
+  if (viewDate) return "";
+  const d = new Date(), now = d.getHours() * 60 + d.getMinutes();
+  if (now < from) return `in ${span(from - now)}`;
+  if (to !== null && now < to) return `now, ${span(to - now)} left`;
+  return `${to === null ? "" : "ended "}${span(now - (to ?? from))} ago`;
+}
+
+function setHover(hit) {
+  if (hit === line.hover) return;
+  line.hover = hit;
+  line.resized = true;
+  const card = $("day-card");
+  if (!card) return;
+  line.canvas.style.cursor = typeof hit === "number" ? "pointer" : "";
+  if (hit === null) { card.hidden = true; return; }
+  const rows = [];
+  let at;
+  if (hit === "sunset") {
+    rows.push(["day-card-title", "Sunset"], ["day-card-when", hhmm(line.sunset)], ["day-card-rel", fromNow(line.sunset, null)]);
+    at = lineX(line.sunset);
+  } else {
+    const e = line.items[hit], { from, to } = line.events[hit];
+    const where = e.place || (e.online ? "Online" : "");
+    rows.push(["day-card-title", e.title || "(no title)"],
+      ["day-card-when", `${e.start}–${e.end} · ${span(to - from)}`],
+      ["day-card-where", where], ["day-card-rel", fromNow(from, to)]);
+    at = (lineX(from) + Math.max(lineX(from) + 6, lineX(to))) / 2;
+  }
+  card.replaceChildren(...rows.filter(([, t]) => t).map(([cls, t]) => node("span", cls, t)));
+  card.hidden = false;
+  // Over the block, centred on it, kept inside the stage; the caret still points at the block.
+  const stage = card.parentElement.getBoundingClientRect(), box = line.canvas.getBoundingClientRect();
+  const cx = box.left - stage.left + at, w = card.offsetWidth;
+  const left = Math.min(Math.max(cx - w / 2, 4), stage.width - w - 4);
+  card.style.left = `${left}px`;
+  card.style.top = `${box.top - stage.top + line.geom.base - 18 - card.offsetHeight}px`;
+  card.style.setProperty("--caret", `${cx - left}px`);
+}
+
+function hoverLine(ev) {
+  const r = line.canvas.getBoundingClientRect();
+  setHover(lineHit(ev.clientX - r.left, ev.clientY - r.top));
+}
+
 // What the line was handed, for the checks (selftest.py).
-export const dayLineState = () => ({ events: line.events, sunset: line.sunset, playing });
+export const dayLineState = () => ({ events: line.events, sunset: line.sunset, playing, geom: line.geom, w: line.w });
 
 const ease = (t) => 1 - Math.pow(1 - Math.min(1, Math.max(0, t)), 3);
 
@@ -612,6 +686,7 @@ function draw(now) {
   const start = Math.min(6 * 60, ...line.events.map((e) => e.from));
   const x = (m) => pad + (w - 2 * pad) * (m - start) / (DAY_END - start);
   const base = Math.round(h * 0.55) + 0.5;
+  line.geom = { pad, start, base };
   const sweep = reduced || !bootAt ? 1 : ease((now - bootAt) / 1400);
   const warm = document.body.dataset.phase === "dusk" ? k.violet : k.amber;
   const clock = new Date();
@@ -676,24 +751,31 @@ function draw(now) {
 
   // shortcut: overlapping events draw over each other; give them lanes if a day often has them.
   ctx.lineWidth = 1;
-  for (const e of line.events) {
+  line.events.forEach((e, i) => {
     const x0 = Math.round(x(e.from)) + 0.5;
     const x1 = Math.max(x0 + 6, Math.round(x(e.to)) + 0.5);
     const past = e.to <= gone;
+    // The hovered block stands taller and glows, under its card.
+    const lift = line.hover === i ? 4 : 0;
+    ctx.save();
+    if (lift) { ctx.shadowColor = `rgba(${k.teal}, .8)`; ctx.shadowBlur = 12; }
     // Standing on the line, so a block reads as time taken out of it.
-    ctx.fillStyle = `rgba(${k.teal}, ${past ? 0.16 : 0.38})`;
-    ctx.strokeStyle = `rgba(${k.teal}, ${past ? 0.35 : 0.9})`;
-    ctx.fillRect(x0, base - 11, x1 - x0, 10);
-    ctx.strokeRect(x0, base - 11, x1 - x0, 10);
-  }
+    ctx.fillStyle = `rgba(${k.teal}, ${lift ? 0.6 : past ? 0.16 : 0.38})`;
+    ctx.strokeStyle = `rgba(${k.teal}, ${lift ? 1 : past ? 0.35 : 0.9})`;
+    ctx.fillRect(x0, base - 11 - lift, x1 - x0, 10 + lift);
+    ctx.strokeRect(x0, base - 11 - lift, x1 - x0, 10 + lift);
+    ctx.restore();
+  });
 
   // Sunset: a half sun on the line.
   if (line.sunset !== null) {
     ctx.strokeStyle = `rgba(${warm}, .9)`;
     ctx.lineWidth = 1.5;
     ctx.beginPath();
-    ctx.arc(x(line.sunset), base - 1, 5, Math.PI, 0);
+    if (line.hover === "sunset") { ctx.shadowColor = `rgba(${warm}, .9)`; ctx.shadowBlur = 10; }
+    ctx.arc(x(line.sunset), base - 1, line.hover === "sunset" ? 7 : 5, Math.PI, 0);
     ctx.stroke();
+    ctx.shadowBlur = 0;
   }
 
   // Now: a bright tick through the line.
@@ -1616,6 +1698,14 @@ export function initMorning(sendFn) {
   line.canvas = $("day-line");
   line.ctx = line.canvas.getContext("2d");
   new ResizeObserver(sizeLine).observe(line.canvas);
+  line.canvas.addEventListener("pointermove", hoverLine);
+  line.canvas.addEventListener("pointerleave", () => setHover(null));
+  // A block opens its event as its Agenda row does.
+  line.canvas.addEventListener("click", (ev) => {
+    hoverLine(ev);
+    const i = line.hover;
+    if (typeof i === "number") openEvent(line.items[i], `${line.items[i].start}–${line.items[i].end}`);
+  });
   sizeLine();
   // A theme switch repaints it in the new theme's colours.
   new MutationObserver(() => { lineColours(); line.resized = true; })

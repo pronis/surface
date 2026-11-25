@@ -799,7 +799,7 @@ def main():
         g = geometry(wid)
         check(still_closed(g), f"a click on the stop square left the orb closed: {g['WIDTH']}x{g['HEIGHT']}")
 
-        # The do not disturb bell mirrors the stop square in the ring's
+        # The do-not-disturb sign mirrors the stop square in the ring's
         # bottom-left corner, over the orb too: its click is the page's, and
         # it asks the gateway to turn the switch on.
         answered = len(gateway.answers)
@@ -810,10 +810,10 @@ def main():
         while time.time() < deadline and len(gateway.answers) == answered:
             time.sleep(0.2)
         check(gateway.answers[answered:] == [{"type": "dnd.set", "on": True}],
-              f"the bell sent dnd.set on: {gateway.answers[answered:]}")
+              f"the do-not-disturb sign sent dnd.set on: {gateway.answers[answered:]}")
         time.sleep(2)
         g = geometry(wid)
-        check(still_closed(g), f"a click on the bell left the orb closed: {g['WIDTH']}x{g['HEIGHT']}")
+        check(still_closed(g), f"a click on the do-not-disturb sign left the orb closed: {g['WIDTH']}x{g['HEIGHT']}")
         if shutil.which("import"):
             run("import", "-window", "root", str(shots / "window-dnd.png"))
 

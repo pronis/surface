@@ -7119,6 +7119,10 @@ def main() -> int:
             return None
 
         for edit, narrow in sorted(FIT):
+            # The pointer leaves the header first: the last width's clicks left it on the fold's
+            # button, where the theme button lands once unfolded, and its hover list then hung
+            # over the deck's line (the intermittent "drawn over each other" at 760px).
+            cdp.call("Input.dispatchMouseEvent", type="mouseMoved", x=0, y=400)
             cdp.evaluate("document.body.dataset.edit = 'on'" if edit
                          else "delete document.body.dataset.edit")
             cdp.call("Emulation.setDeviceMetricsOverride", width=narrow, height=700,
@@ -8503,6 +8507,40 @@ def main() -> int:
             return fail(f"the day line was not handed the timed event and sunset: {handed}")
         if handed["playing"]:
             return fail(f"music is playing before the day line's draw counts: {handed}")
+        # Pointing at the event's block shows a card over it: its title as text, its
+        # hours and length, above the line and inside the stage; pointing away hides it.
+        block = cdp.evaluate("""import('./morning.js').then((m) => {
+          const s = m.dayLineState(), g = s.geom, r = document.getElementById('day-line')
+            .getBoundingClientRect(), e = s.events[0];
+          const x = (v) => g.pad + (s.w - 2 * g.pad) * (v - g.start) / (24 * 60 - g.start);
+          return {x: r.left + (x(e.from) + Math.max(x(e.from) + 6, x(e.to))) / 2,
+                  y: r.top + g.base - 4, line: r.top + g.base}; })""")
+        card_state = ("(() => { const c = document.getElementById('day-card'),"
+                      " b = c.getBoundingClientRect(), s = c.parentElement.getBoundingClientRect();"
+                      " return {shown: !c.hidden && b.height > 0, text: c.innerText,"
+                      " markup: !!c.querySelector('i'), bottom: b.bottom, left: b.left,"
+                      " right: b.right, stage: [s.left, s.right, s.top]}; })()")
+        cdp.call("Input.dispatchMouseEvent", type="mouseMoved", x=block["x"], y=block["y"])
+        card = until(lambda: cdp.evaluate(card_state), lambda c: c["shown"], 5)
+        if (not card["shown"] or "<i>Standup</i>" not in card["text"] or card["markup"]
+                or "09:00–09:15 · 15 min" not in card["text"]):
+            return fail(f"pointing at the day line's event did not show its card: {card}")
+        if (card["bottom"] > block["line"] or card["left"] < card["stage"][0]
+                or card["right"] > card["stage"][1] or card["bottom"] < card["stage"][2]):
+            return fail(f"the day line's card is not above the line inside its stage: {card} {block}")
+        # The whole Today panel with the card up, graded by eye: the card over its block,
+        # and the journal box filling the panel under the time.
+        panel = cdp.evaluate("(() => { const r = document.querySelector('.dawn-stage')"
+                             ".closest('section').getBoundingClientRect(); return {x: r.x, y: r.y,"
+                             " width: r.width, height: r.height, scale: 1}; })()")
+        (Path(tempfile.gettempdir()) / "cockpit-day-card.png").write_bytes(base64.b64decode(
+            cdp.call("Page.captureScreenshot", format="png", clip=panel)["data"]))
+        cdp.call("Input.dispatchMouseEvent", type="mouseMoved", x=block["x"], y=block["line"] + 60)
+        gone = until(lambda: cdp.evaluate(card_state), lambda c: not c["shown"], 5)
+        if gone["shown"]:
+            return fail(f"pointing away from the day line's event left its card up: {gone}")
+        # Hiding it redraws the block lowered: let that frame land before counting.
+        cdp.evaluate("new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))")
         # At rest the line shows nothing that moves faster than a minute, so it presents
         # at most one frame in 2s: under XWayland each presented frame copies the whole
         # window whatever it draws.

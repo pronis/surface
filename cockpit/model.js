@@ -107,6 +107,7 @@ export const clip = (v, cap = PREVIEW) => { const s = text(v); return s.length >
 export const THEMES = [
   { id: "dark", name: "Dark" },
   { id: "light-blue", name: "Light blue" },
+  { id: "synthwave", name: "Synthwave" },
   { id: "cyberpunk", name: "Cyberpunk" },
 ];
 

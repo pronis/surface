@@ -53,14 +53,27 @@ html[data-theme="light-blue"] {
   --st-up: #15803d; --st-impaired: #9a5b00; --st-absent: #b91c1c;
   --frame: rgba(22, 50, 74, .18); --head: rgba(40, 120, 200, .08); --shade: rgba(22, 50, 74, .14);
 }
-/* Cyberpunk: a night ground of violet-black, magenta for structure (edges, hairlines, layers)
-   and the state hues kept to their meaning: cyan idle, violet thinking, yellow working. */
-html[data-theme="cyberpunk"] {
+/* Synthwave (the first "Cyberpunk", renamed 2026-11-25 when the owner asked for a green one):
+   a night ground of violet-black, magenta for structure (edges, hairlines, layers) and the
+   state hues kept to their meaning: cyan idle, violet thinking, yellow working. */
+html[data-theme="synthwave"] {
   --bg: #0c0716; --panel: #1a0f2b; --line: #55246f; --ink: #f4ecff; --dim: #bba8d8;
   --layer-1: rgba(26, 15, 43, .92); --layer-2: rgba(255, 46, 196, .07);
   --layer-3: rgba(255, 46, 196, .13); --hair: rgba(255, 46, 196, .34);
   --teal: 0, 240, 255; --amber: 255, 214, 10;
   --frame: rgba(255, 46, 196, .55); --head: rgba(255, 46, 196, .12); --shade: rgba(0, 0, 0, .6);
+}
+/* Cyberpunk: phosphor green on a blue-teal black, the Matrix's monitor green and Ghost in the
+   Shell's (docs/plans/cyberpunk-theme.md has the sources and the contrast table). The accent is
+   a green-cyan (hue 160); success moves to a lime (hue 95) so it still reads apart from it, and
+   amber stays a warning. */
+html[data-theme="cyberpunk"] {
+  --bg: #040a0c; --panel: #0b1618; --line: #1d3b38; --ink: #d6f7e6; --dim: #8aaea3;
+  --layer-1: rgba(11, 22, 24, .92); --layer-2: rgba(0, 255, 170, .06);
+  --layer-3: rgba(0, 255, 170, .12); --hair: rgba(0, 255, 170, .28);
+  --teal: 0, 240, 160; --amber: 255, 190, 0; --green: 140, 255, 60; --red: 255, 70, 90;
+  --st-up: #8cff3c;
+  --frame: rgba(0, 240, 160, .45); --head: rgba(0, 240, 160, .10); --shade: rgba(0, 0, 0, .65);
 }
 * { box-sizing: border-box; }
 /* Every text box wraps its lines, so it never scrolls sideways: at a fractional zoom (1.2, 1.5)
@@ -97,6 +110,12 @@ header {
   /* 4px at the bottom: the always-there dock-lines row is the last thing in it. */
   padding: 9px 16px 4px; background: var(--layer-2);
 }
+/* The page's own header (not a reader's) is tall enough for what hangs off the face (.dock,
+   absolute, so it never sizes the header): the tailnet dots and an addon's button beside them
+   (Messages' chat button, 38px down and 24px tall in hai-texting's messages.css) end 64px down;
+   they hung over the line under it. Its rows stay packed at the top, where the buttons line up
+   with the mode strip; the extra height is under them. */
+body > header { min-height: 68px; align-content: flex-start; }
 header::after {
   content: ""; position: absolute; left: 0; right: 0; bottom: -1px; height: 1px;
   background: linear-gradient(90deg, rgba(var(--teal), .55), var(--hair) 30%, var(--hair) 85%, rgba(var(--teal), .25));
@@ -238,10 +257,12 @@ header[data-tight="7"] .modes .palette-open { margin-left: 0; border-left: 0; bo
 .confirm-actions button { padding: 5px 12px; border: 1px solid var(--hair); border-radius: var(--r-s);
   background: var(--layer-2); color: var(--ink); font: inherit; }
 .confirm-actions button:hover, .confirm-actions button:focus-visible { border-color: rgba(var(--teal), .6); outline: 0; }
-/* Do not disturb on: the moon filled, and amber like the other "the box is holding
+/* Do not disturb on: the sign filled, and amber like the other "the box is holding
    something back" state. */
 .head-btn.dnd.on { color: rgb(var(--amber)); border-color: rgba(var(--amber), .6); }
-.head-btn.dnd.on path { fill: currentColor; }
+/* The phones' do-not-disturb sign: on, the disc fills and the bar is cut out of it. */
+.head-btn.dnd.on .dnd-disc { fill: currentColor; }
+.head-btn.dnd.on .dnd-bar { stroke: var(--bg); }
 /* The box is talking: the button stops it, whatever the music is doing. */
 .head-btn.music.speaking .glyph-play, .head-btn.music.speaking .glyph-pause { display: none; }
 .head-btn.music.speaking .glyph-stop { display: inline; }

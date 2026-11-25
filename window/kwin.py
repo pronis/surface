@@ -100,7 +100,10 @@ def _run_script(code: str, plugin: str, run, script_dir: str | None) -> None:
     number = reply.strip("(),").split(",")[0].strip()
     if not number.lstrip("-").isdigit() or int(number) < 0:
         raise KWinError(f"KWin did not load the {plugin} script: {reply}")
-    _call(run, f"/Scripting/Script{number}", "org.kde.kwin.Script.run")
+    # `start` runs every loaded script that has not run, never `Script<n>.run`: KWin
+    # numbers a script by how many are loaded, so after an unload the new one can be
+    # given the number of one still loaded, and `run` reran that one instead (KWin 6.6).
+    _call(run, "/Scripting", "org.kde.kwin.Scripting.start")
 
 
 def focus_nearest(pids: list[int], run=None, script_dir: str | None = None) -> None:
@@ -244,8 +247,9 @@ class Session:
     """The window's side of the watcher, with `hypr`'s placement calls (`place`,
     `geometry`, `workarea`) answered from what the watcher last reported.
 
-    `on_change(kind)` runs on the GLib main loop after each report: "areas" when a
-    screen's work area is known or changed, "frame" when a window moved or mapped.
+    `on_change(report)` runs on the GLib main loop after each report, with
+    `parse_report`'s tuple: ("areas", ...) when a screen's work area is known or
+    changed, ("frame", title, frame) when a window moved, mapped or went away.
     """
 
     def __init__(self, titles, on_change=None, run=None, script_dir=None):
@@ -285,8 +289,8 @@ class Session:
         except KWinError as exc:
             print(f"hai-window: {exc}", file=sys.stderr)
 
-    def take(self, text: str) -> str:
-        """Fold one report into the cache; its kind."""
+    def take(self, text: str):
+        """Fold one report into the cache; the report."""
         report = parse_report(text)
         if report[0] == "frame":
             _kind, title, frame = report
@@ -296,7 +300,7 @@ class Session:
                 self.frames[title] = frame
         else:
             self.screens = report[1]
-        return report[0]
+        return report
 
     def place(self, pid: int, x: int, y: int, size, title: str) -> bool:
         """Always True: the script itself waits for the window to map."""

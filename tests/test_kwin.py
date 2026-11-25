@@ -45,8 +45,7 @@ def test_the_script_activates_the_nearest_normal_window(tmp_path):
     kwin.focus_nearest([900, 800], run=run, script_dir=str(tmp_path))
     assert [method(c) for c in run.calls] == [
         "org.kde.kwin.Scripting.unloadScript", "org.kde.kwin.Scripting.loadScript",
-        "org.kde.kwin.Script.run"]
-    assert run.calls[2][run.calls[2].index("--object-path") + 1] == "/Scripting/Script7"
+        "org.kde.kwin.Scripting.start"]
     script = pathlib.Path(run.calls[1][-2]).read_text()
     assert "const rank = {900: 0, 800: 1};" in script
     assert "w.normalWindow && r !== undefined && r < at" in script
@@ -144,7 +143,7 @@ def test_a_placement_moves_the_window_now_and_whenever_it_maps(tmp_path):
     assert session.place(4242, 1500, 40, (320, 400), "HAI OS toast") is True
     assert [method(c) for c in run.calls] == [
         "org.kde.kwin.Scripting.unloadScript", "org.kde.kwin.Scripting.loadScript",
-        "org.kde.kwin.Script.run"]
+        "org.kde.kwin.Scripting.start"]
     assert run.calls[0][-1] == "hai-window-place-1"  # one name per title: the stack's never drops the avatar's
     script = pathlib.Path(run.calls[1][-2]).read_text()
     assert "w.frameGeometry = {x: 1500, y: 40, width: 320, height: 400};" in script
@@ -154,13 +153,13 @@ def test_a_placement_moves_the_window_now_and_whenever_it_maps(tmp_path):
 def test_reports_fill_the_cache_the_placement_reads():
     session = kwin.Session(TITLES)
     assert session.geometry(4242, "HAI OS avatar") is None
-    assert session.take('{"kind": "frame", "title": "HAI OS avatar", "frame": [1400, 40, 200, 300]}') == "frame"
+    assert session.take('{"kind": "frame", "title": "HAI OS avatar", "frame": [1400, 40, 200, 300]}')[0] == "frame"
     assert session.geometry(4242, "HAI OS avatar") == (1400, 40, 200, 300)
     session.take('{"kind": "frame", "title": "HAI OS avatar", "frame": null}')
     assert session.geometry(4242, "HAI OS avatar") is None
     assert session.workarea((0, 0, 1536, 960)) is None
     assert session.take('{"kind": "areas", "screens": [{"geometry": [0, 0, 1536, 960],'
-                        ' "area": [0, 0, 1536, 916]}]}') == "areas"
+                        ' "area": [0, 0, 1536, 916]}]}')[0] == "areas"
     assert session.workarea((0, 0, 1536, 960)) == (0, 0, 1536, 916)
     assert session.workarea((1536, 0, 1920, 1080)) is None
     for bad in ("", "[]", '{"kind": "frame", "title": "x", "frame": [1, 2]}',
@@ -185,4 +184,4 @@ def test_a_report_from_anyone_but_kwin_is_ignored():
     session._on_call(None, ":1.99", "", "", "Report", Params(), Invocation())
     assert changes == [] and session.frames == {}
     session._on_call(None, ":1.3", "", "", "Report", Params(), Invocation())
-    assert changes == ["frame"] and session.frames == {"HAI OS avatar": (0, 0, 9, 9)}
+    assert changes == [("frame", "HAI OS avatar", (0, 0, 9, 9))] and session.frames == {"HAI OS avatar": (0, 0, 9, 9)}

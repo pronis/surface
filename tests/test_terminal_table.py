@@ -15,20 +15,21 @@ from tests.support.terminal_kit import TABLE
 pytestmark = pytest.mark.usefixtures("_terminal_state", "_tmux_test_socket")
 
 
-def test_the_shell_launcher_is_gated_on_the_environment_variable(tmp_path, monkeypatch):
-    """`shell` runs with no allowlist inside it, so it exists in the table
-    only for a run that has deliberately opted in with HAI_TERMINAL_SHELL=1."""
+@pytest.mark.parametrize("key", terminal_table.OPT_IN_LAUNCHERS)
+def test_the_shell_launcher_is_gated_on_the_environment_variable(tmp_path, monkeypatch, key):
+    """`shell` runs with no allowlist inside it, and `nvim` reaches one, so each
+    exists in the table only for a run that opted in with HAI_TERMINAL_SHELL=1."""
     path = tmp_path / "terminals.toml"
-    path.write_text('[terminals.shell]\nargv = ["/usr/bin/zsh", "-l"]\ncwd = "~"\n')
+    path.write_text(f'[terminals.{key}]\nargv = ["/usr/bin/zsh", "-l"]\ncwd = "~"\n')
 
     monkeypatch.delenv("HAI_TERMINAL_SHELL", raising=False)
-    assert "shell" not in terminal_table.load_table(path)
+    assert key not in terminal_table.load_table(path)
 
     monkeypatch.setenv("HAI_TERMINAL_SHELL", "0")
-    assert "shell" not in terminal_table.load_table(path), 'only "1" may opt in'
+    assert key not in terminal_table.load_table(path), 'only "1" may opt in'
 
     monkeypatch.setenv("HAI_TERMINAL_SHELL", "1")
-    assert "shell" in terminal_table.load_table(path)
+    assert key in terminal_table.load_table(path)
 
 
 def test_a_custom_shell_is_gated_like_the_shipped_one(tmp_path, monkeypatch):

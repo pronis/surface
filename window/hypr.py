@@ -211,15 +211,17 @@ def _unpin_lua(pid: int, title: str | None) -> str:
     return (
         _find_lua(pid, title)
         + "local w = find() "
-        "if w and w.pinned then hl.dispatch(hl.dsp.window.pin({action = 'set', window = w})) end "
+        "if not w then return 'pending' end "
+        "if w.pinned then hl.dispatch(hl.dsp.window.pin({action = 'set', window = w})) end "
         "return 'ok'"
     )
 
 
-def unpin(pid: int, title: str | None = None, run=None) -> None:
+def unpin(pid: int, title: str | None = None, run=None) -> bool:
     """Unpin `pid`'s window titled `title`: Hyprland ignores a pinned window's
-    fullscreen request, so F11 did nothing on the floating, pinned cockpit."""
-    lua(_unpin_lua(pid, title), run=run)
+    fullscreen request, so F11 did nothing on the floating, pinned cockpit.
+    False means the compositor has not mapped the window yet, as for `place`."""
+    return lua(_unpin_lua(pid, title), run=run) != "pending"
 
 
 def _geometry_lua(pid: int, title: str) -> str:

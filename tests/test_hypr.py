@@ -162,10 +162,12 @@ def test_unpin_is_guarded_and_names_the_avatar_by_pid_and_title():
     # the cockpit until it was unpinned (2026-11-23). `pin` toggles, so the
     # dispatch only runs on a pinned window.
     run = FakeRun(stdout="ok")
-    hypr.unpin(4242, "HAI OS avatar", run=run)
+    assert hypr.unpin(4242, "HAI OS avatar", run=run) is True
     code = run.calls[0][-1]
     assert "c.pid == 4242 and string.sub(c.title or '', -13) == 'HAI OS avatar'" in code
-    assert "if w and w.pinned then hl.dispatch(hl.dsp.window.pin(" in code
+    assert "if w.pinned then hl.dispatch(hl.dsp.window.pin(" in code
+    # Before the map there is no window to unpin: the caller retries, as for `place`.
+    assert hypr.unpin(4242, "HAI OS avatar", run=FakeRun(stdout="pending")) is False
 
 
 def test_the_blur_opt_out_is_a_rule_and_names_the_class():

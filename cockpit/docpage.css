@@ -2,14 +2,19 @@
    any library page written as an HTML fragment. Only cockpit tokens, so the
    page follows the theme; share.js inlines this file into a shared copy. */
 
+/* The page uses the window: the section list, then content up to 1120px.
+   Prose keeps a reading measure; the pictures (hero, panels, preview, day,
+   dial, diagrams, tables) take the whole content width. */
+/* Said here too: a shared copy carries this sheet without style.css. */
+.doc-page, .doc-page * { box-sizing: border-box; }
 .doc-page {
-  display: grid; grid-template-columns: minmax(150px, 190px) minmax(0, 74ch);
-  gap: 48px; justify-content: center; align-items: start;
-  padding: 28px 24px 64px;
+  display: grid; grid-template-columns: minmax(150px, 180px) minmax(0, 1120px);
+  gap: 56px; justify-content: center; align-items: start;
+  padding: 32px 40px 80px;
 }
 @media (max-width: 760px) {
   .doc-page { grid-template-columns: minmax(0, 1fr); gap: 16px; padding: 16px; }
-  .doc-nav { position: static; }
+  .doc-page > .doc-nav { position: static; } /* outranks the sticky rule below */
 }
 
 /* The section list: where the reader is, and a jump to the rest. */
@@ -44,6 +49,7 @@ html[data-theme="light-blue"] .doc-page { --link: color-mix(in srgb, var(--accen
   letter-spacing: 0; text-transform: none; color: var(--ink);
 }
 .doc p { margin: 0 0 14px; }
+.doc section > :is(p, ul, ol:not(.steps, .day), h3, aside) { max-width: 74ch; }
 .doc p.lede { font-size: var(--fs-4); line-height: 1.6; color: var(--ink); margin-bottom: 18px; }
 .doc p:not(.lede), .doc li { color: color-mix(in srgb, var(--ink) 88%, var(--dim)); }
 .doc ul, .doc ol { margin: 0 0 14px; padding-left: 22px; }
@@ -70,12 +76,169 @@ html[data-theme="light-blue"] .doc-page { --link: color-mix(in srgb, var(--accen
 .doc th { color: var(--dim); font-weight: 500; letter-spacing: var(--track-tight); border-bottom-color: var(--line); }
 .doc td:first-child { color: var(--ink); white-space: nowrap; }
 
-/* Cards: a handful of subjects side by side, each one heading and a line or
-   two, ruled like a contents list rather than boxed. */
-.doc .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 22px 32px; margin: 22px 0; }
-.doc .card { padding-top: 12px; border-top: 1px solid var(--line); }
-.doc .card h3 { margin: 0 0 6px; font-size: var(--fs-3); }
-.doc .card p { margin: 0; font-size: var(--fs-2); line-height: 1.6; }
+/* A state hue per block, as the avatar ring means it: accent (teal) idle and
+   core, think (violet) thinking, warn (amber) working or spending, ok (green)
+   success. --hue is the channel triple; --hue-ink the same hue pulled toward
+   the ink so it reads as text on every theme's ground. */
+.doc-page { --hue: var(--teal); }
+.doc :is(.accent) { --hue: var(--teal); }
+.doc :is(.think) { --hue: var(--violet); }
+.doc :is(.warn) { --hue: var(--amber); }
+.doc :is(.ok) { --hue: var(--green); }
+.doc * { --hue-ink: color-mix(in srgb, rgb(var(--hue)) 70%, var(--ink)); }
+html[data-theme="light-blue"] .doc * { --hue-ink: color-mix(in srgb, rgb(var(--hue)) 45%, var(--ink)); }
+
+/* The opening: the avatar's face, the name, the lede and what it stands on. */
+.doc .intro {
+  display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 8px 36px; align-items: center;
+  margin: 0 0 28px; padding: 28px 32px;
+  background: linear-gradient(180deg, rgba(var(--teal), .07), transparent 70%), var(--layer-2);
+  border: 1px solid var(--frame); border-radius: var(--r);
+}
+.doc .intro svg.face { width: 132px; height: 132px; color: var(--accent); grid-row: span 3; }
+.doc .intro h2 { margin: 0; font-size: 44px; line-height: 1.05; letter-spacing: -.01em; font-weight: 700; }
+.doc .intro p.lede { margin: 4px 0 0; max-width: 62ch; }
+.doc .chips { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0 0; padding: 0; list-style: none; }
+.doc .chips li {
+  margin: 0; padding: 3px 10px; font-size: var(--fs-2); color: var(--ink);
+  border: 1px solid var(--hair); border-radius: 999px; background: var(--layer-2);
+}
+
+/* Cards are cockpit panels: a bezel, the heading band tinted in the card's
+   hue with the engraved tick, and the text under it. */
+.doc .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 18px; margin: 24px 0; }
+.doc .card {
+  display: flex; flex-direction: column; overflow: hidden;
+  background: linear-gradient(180deg, var(--layer-3), transparent 40%), var(--layer-2);
+  border: 1px solid var(--line); border-radius: var(--r);
+  box-shadow: 0 0 0 3px var(--bg), 0 0 0 4px rgba(var(--hue), .28);
+}
+.doc .card h3 {
+  display: flex; align-items: center; gap: 8px; margin: 0; padding: 7px 12px 6px;
+  font-size: var(--fs-1); font-weight: 600; letter-spacing: var(--track-wide); text-transform: uppercase;
+  color: var(--ink); background: rgba(var(--hue), .1); border-bottom: 1px solid rgba(var(--hue), .3);
+}
+.doc .card h3::before {
+  content: ""; flex: none; width: 5px; height: 5px; margin-left: 2px;
+  border: 1px solid rgb(var(--hue)); transform: rotate(45deg);
+}
+.doc .card h3 .badge { margin-left: auto; }
+.doc .card p { margin: 0; padding: 12px 14px 14px; font-size: var(--fs-2); line-height: 1.6; }
+/* Two wide cards a row, for subjects that take a paragraph each. */
+.doc .cards.pair { grid-template-columns: repeat(auto-fill, minmax(420px, 1fr)); }
+.doc .cards.pair .card p { font-size: var(--fs-3); line-height: 1.65; }
+
+/* What a part is in a fresh install: core, an addon on, an addon off. */
+.doc .badge {
+  display: inline-block; padding: 1px 7px; border-radius: 999px; white-space: nowrap;
+  font-size: var(--fs-0); font-weight: 500; letter-spacing: var(--track); text-transform: uppercase;
+  color: var(--dim); border: 1px solid var(--hair);
+}
+.doc .badge.on { --hue: var(--green); color: var(--hue-ink); border-color: rgba(var(--hue), .45); background: rgba(var(--hue), .1); }
+.doc .badge.off { border-style: dashed; }
+
+/* The cockpit, drawn small from plain blocks: an illustration, never live data. */
+.doc figure.mock {
+  margin: 28px 0; padding: 14px; border-radius: 10px;
+  background: var(--bg); border: 1px solid var(--line);
+}
+.doc .pv-head {
+  display: flex; align-items: center; gap: 12px; padding: 4px 6px 12px;
+  border-bottom: 1px solid var(--hair); margin-bottom: 14px; font-size: var(--fs-2);
+}
+.doc .pv-head svg.face { width: 34px; height: 34px; color: var(--accent); flex: none; }
+.doc .pv-head .pv-status { color: var(--dim); }
+.doc .pv-head .pv-status strong { color: var(--ink); font-weight: 500; }
+.doc .pv-ask {
+  margin-left: auto; min-width: 34%; padding: 5px 10px; color: var(--dim);
+  border: 1px solid var(--line); border-radius: var(--r-s); background: var(--layer-2);
+}
+.doc .pv-grid { display: grid; grid-template-columns: 1.15fr 1fr 1fr; gap: 14px; }
+.doc .pv {
+  min-width: 0; border: 1px solid var(--line); border-radius: var(--r);
+  background: linear-gradient(180deg, var(--layer-3), transparent 30%), var(--layer-2);
+  box-shadow: 0 0 0 2px var(--bg), 0 0 0 3px var(--frame);
+}
+.doc .pv h3 {
+  display: flex; align-items: center; gap: 7px; margin: 0; padding: 5px 10px;
+  font-size: var(--fs-0); font-weight: 600; letter-spacing: var(--track-wide); text-transform: uppercase;
+  color: var(--ink); background: var(--head); border-bottom: 1px solid var(--line);
+}
+.doc .pv h3::before { content: ""; width: 4px; height: 4px; border: 1px solid var(--accent); transform: rotate(45deg); }
+.doc .pv ul { list-style: none; margin: 0; padding: 6px 10px 10px; }
+.doc .pv li { display: flex; gap: 10px; margin: 0; padding: 5px 0; font-size: var(--fs-1); line-height: 1.45; border-bottom: 1px solid var(--hair); }
+.doc .pv li:last-child { border-bottom: 0; }
+.doc .pv li code { flex: none; padding: 0; background: none; color: var(--dim); font-size: inherit; }
+.doc .pv li strong { font-weight: 500; }
+.doc .pv .ok code, .doc .pv .think code, .doc .pv .warn code { color: var(--hue-ink); }
+.doc .pv p { margin: 0; padding: 8px 10px 0; font-size: var(--fs-1); line-height: 1.5; }
+.doc .pv p.them, .doc .pv p.me {
+  margin: 8px 10px 0; padding: 6px 9px; border-radius: 8px; width: fit-content; max-width: 88%;
+  background: var(--layer-3); color: var(--ink);
+}
+.doc .pv p.me { margin-left: auto; background: rgba(var(--teal), .1); border: 1px dashed rgba(var(--teal), .45); }
+.doc .pv p.me .badge { margin-right: 6px; }
+.doc .pv p.answer { padding-bottom: 10px; color: color-mix(in srgb, var(--ink) 88%, var(--dim)); }
+.doc .pv-span { grid-column: span 2; }
+.doc figure.mock figcaption { margin: 12px 6px 0; }
+@media (max-width: 1100px) {
+  .doc .pv-grid { grid-template-columns: 1fr 1fr; }
+  .doc .pv-span { grid-column: auto; }
+}
+
+/* A day, as a line across the page: one stop per moment, a dot in its hue. */
+.doc ol.day {
+  list-style: none; margin: 26px 0 30px; padding: 0;
+  display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 0 18px; position: relative;
+}
+.doc ol.day::before {
+  content: ""; position: absolute; left: 6px; right: 6px; top: 6px; height: 1px; background: var(--line);
+}
+.doc ol.day li { position: relative; margin: 0; padding-top: 24px; font-size: var(--fs-2); line-height: 1.55; }
+.doc ol.day li::before {
+  content: ""; position: absolute; top: 0; left: 0; width: 11px; height: 11px; border-radius: 50%;
+  background: var(--bg); border: 2px solid rgb(var(--hue)); box-shadow: 0 0 0 3px var(--bg);
+}
+.doc ol.day li strong { display: block; margin-bottom: 4px; color: var(--hue-ink); font-weight: 600; }
+
+/* The trust dial: four positions as one segmented control, the fresh install's lit. */
+.doc .positions { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); margin: 24px 0; border: 1px solid var(--line); border-radius: var(--r); overflow: hidden; }
+.doc .positions > div { padding: 12px 14px 14px; background: var(--layer-2); }
+.doc .positions > div + div { border-left: 1px solid var(--line); }
+.doc .positions h3 { margin: 0 0 8px; font-size: var(--fs-3); display: flex; align-items: center; gap: 8px; }
+.doc .positions p { margin: 0; font-size: var(--fs-1); line-height: 1.5; color: var(--dim); }
+.doc .positions p strong { display: block; color: var(--ink); font-weight: 500; font-size: var(--fs-2); }
+.doc .positions p + p { margin-top: 8px; }
+.doc .positions > .lit { background: rgba(var(--teal), .09); box-shadow: inset 0 0 0 1px rgba(var(--teal), .55); }
+.doc .positions > .lit h3 { color: var(--link); }
+.doc .positions > .warn h3 { color: var(--hue-ink); }
+
+/* A line said once and meant: larger, between two rules, no quote marks drawn. */
+.doc section > p.pull {
+  max-width: 40ch; margin: 8px 0 26px; padding: 16px 0; font-size: 20px; line-height: 1.45; font-weight: 500;
+  color: var(--ink); border-block: 1px solid var(--line); text-wrap: balance;
+}
+
+/* Getting started: numbered because it is an order. */
+.doc ol.steps { list-style: none; counter-reset: step; margin: 20px 0 22px; padding: 0; display: grid; gap: 0; max-width: 86ch; }
+.doc ol.steps li {
+  counter-increment: step; position: relative; margin: 0; padding: 4px 0 18px 48px;
+  color: var(--ink);
+}
+.doc ol.steps li::before {
+  content: counter(step); position: absolute; left: 0; top: 0; width: 30px; height: 30px;
+  display: grid; place-items: center; border-radius: var(--r-s);
+  font-weight: 600; color: var(--link); background: rgba(var(--teal), .1); border: 1px solid rgba(var(--teal), .45);
+}
+.doc ol.steps li:not(:last-child)::after {
+  content: ""; position: absolute; left: 15px; top: 34px; bottom: 2px; width: 1px; background: var(--line);
+}
+@media (max-width: 900px) {
+  .doc ol.day, .doc .positions { grid-template-columns: 1fr 1fr; }
+  .doc .positions > div + div { border-left: 0; }
+  .doc .intro { grid-template-columns: minmax(0, 1fr); }
+  .doc .intro svg.face { grid-row: auto; width: 84px; height: 84px; }
+}
 
 .doc aside.note {
   margin: 18px 0; padding: 10px 14px; font-size: var(--fs-2);
@@ -86,7 +249,8 @@ html[data-theme="light-blue"] .doc-page { --link: color-mix(in srgb, var(--accen
 
 /* Diagrams: drawn in currentColor, each class a theme colour. */
 .doc figure { margin: 24px 0; }
-.doc figure svg { display: block; width: 100%; height: auto; max-height: 460px; font-family: var(--mono); }
+/* At most 1.25 times their drawn size, so their text stays the size of the page's. */
+.doc figure svg { display: block; width: 100%; max-width: 800px; height: auto; max-height: 460px; font-family: var(--mono); }
 .doc svg text { fill: currentColor; font-size: 12px; }
 .doc svg text.ink { font-size: 13px; font-weight: 600; }
 .doc figcaption { margin-top: 8px; color: var(--dim); font-size: var(--fs-2); }
@@ -97,6 +261,9 @@ html[data-theme="light-blue"] .doc-page { --link: color-mix(in srgb, var(--accen
 .doc svg .think { color: var(--think); }
 .doc svg .warn { color: var(--warn); }
 .doc svg .ok { color: var(--ok); }
+/* A diagram's boxes are panels: a faint fill in their hue under the outline. */
+.doc svg rect:is(.accent, .think, .warn, .ok) { fill: rgba(var(--hue), .09); }
+.doc svg rect.line { fill: var(--layer-2); }
 
 @media (prefers-reduced-motion: reduce) {
   .doc-nav a { transition: none; }

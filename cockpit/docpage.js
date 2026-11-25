@@ -15,7 +15,7 @@
 const HTML_TAGS = new Set([
   "article", "section", "h2", "h3", "p", "ul", "ol", "li", "table", "thead", "tbody", "tr",
   "th", "td", "pre", "code", "figure", "figcaption", "div", "aside", "a", "strong", "em",
-  "kbd", "br",
+  "kbd", "br", "span",
 ]);
 const SVG_TAGS = new Set([
   "svg", "g", "path", "rect", "circle", "ellipse", "line", "polyline", "polygon", "text",

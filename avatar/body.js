@@ -301,16 +301,6 @@
     ctx.scale(b, b);
     ctx.translate(-CX, -CY);
 
-    // The prototype's two faint inner circles: they read as the orb's own
-    // depth behind the face rather than as anything anatomical.
-    ctx.strokeStyle = `rgba(${rgb},0.14)`;
-    ctx.lineWidth = 0.8 * S;
-    for (const r of [23 * S, 15 * S]) {
-      ctx.beginPath();
-      ctx.arc(CX, CY, r, 0, Math.PI * 2);
-      ctx.stroke();
-    }
-
     const ey = CY + C_EYE_DY + gaze.y * GAZE_PX;
     const ry = C_EYE_RY * blinkScale(t);
     const lid = 0.55 + 0.45 * (0.5 - 0.5 * Math.cos((t % 3.2) / 3.2 * 2 * Math.PI));

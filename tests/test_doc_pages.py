@@ -19,14 +19,18 @@ DOCS = Path(__file__).parents[2] / "docs"
 ALLOWED_TAGS = {
     "article", "section", "h2", "h3", "p", "ul", "ol", "li", "table", "thead", "tbody", "tr",
     "th", "td", "pre", "code", "figure", "figcaption", "div", "aside", "a", "strong", "em",
-    "kbd", "br",
+    "kbd", "br", "span",
     # Inline diagrams.
     "svg", "g", "path", "rect", "circle", "ellipse", "line", "polyline", "polygon", "text",
     "tspan", "title", "desc", "defs", "marker",
 }
 FORBIDDEN_ATTRS = re.compile(r"^(on.*|style|src|srcdoc|xlink:href|formaction)$")
 CLASSES = {"doc", "lede", "cards", "card", "note", "ink", "dim", "line", "accent", "think",
-           "warn", "ok"}
+           "warn", "ok",
+           # The opening, the cockpit drawn small, the day, the dial, the steps (chunk F).
+           "intro", "face", "chips", "pair", "badge", "on", "off", "mock", "pv-head", "pv-status",
+           "pv-ask", "pv-grid", "pv", "pv-span", "them", "me", "answer", "day", "positions",
+           "lit", "pull", "steps"}
 
 
 class _Walk(HTMLParser):

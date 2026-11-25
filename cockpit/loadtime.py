@@ -9,6 +9,8 @@ entering and leaving edit mode costs. `--doc handbook` (or `blueprint`) then
 times opening that library page in the reader instead: from the request to
 the page painted, the frame's load included when the page is framed. One cold load, then warm reloads in the
 same profile, since the window keeps its cache between opens.
+`--shot PNG` with `--doc` then opens the page once more, prints where its
+Share button sits (never pressing it) and saves a screenshot of the reader.
 
     python3 cockpit/loadtime.py [--runs 3] [--url http://127.0.0.1:18704/index.html]
 
@@ -18,6 +20,7 @@ user script does (window/shared.py `token_script`), so the token never reaches
 a command line or a URL.
 """
 import argparse
+import base64
 import json
 import pathlib
 import shutil
@@ -174,6 +177,37 @@ def time_doc(cdp, doc, runs):
         time.sleep(0.3)
 
 
+# The page opened once more and left open, for a screenshot: what the reader
+# shows and where its Share sits. Never presses Share, which saves a file.
+OPEN_FOR_SHOT = """
+((id) => new Promise((done) => {
+  const body = document.getElementById("reader-body");
+  const seen = () => {
+    if (!body.querySelector(".doc, .blueprint")) return false;
+    const b = document.querySelector("#reader .share button");
+    const r = b && b.getBoundingClientRect();
+    done({ share: b ? { text: b.textContent, x: Math.round(r.x), y: Math.round(r.y),
+                        w: Math.round(r.width), h: Math.round(r.height), hidden: b.hidden } : null,
+           width: Math.round(body.querySelector(".doc, .blueprint").getBoundingClientRect().width) });
+    return true;
+  };
+  const watch = new MutationObserver(() => { if (seen()) watch.disconnect(); });
+  watch.observe(body, { childList: true, subtree: true });
+  document.dispatchEvent(new CustomEvent("hai:library", { detail: { id, title: id } }));
+  setTimeout(() => done(null), 15000);
+}))
+"""
+
+
+def shot_doc(cdp, doc, path):
+    """Open `doc` once more, print its Share button's text and place, save a PNG to `path`."""
+    print(f"== {doc} opened for the shot: {cdp.evaluate(f'{OPEN_FOR_SHOT}({json.dumps(doc)})')}")
+    time.sleep(0.5)  # the reader's fonts and images
+    png = cdp.call("Page.captureScreenshot", format="png")["data"]
+    pathlib.Path(path).write_bytes(base64.b64decode(png))
+    print(f"   screenshot: {path}")
+
+
 def target(port):
     with urllib.request.urlopen(f"http://127.0.0.1:{port}/json/list", timeout=2) as r:
         return next(t["webSocketDebuggerUrl"] for t in json.load(r) if t["type"] == "page")
@@ -272,6 +306,8 @@ def main():
     p.add_argument("--settle", type=float, default=SETTLE,
                    help="seconds to wait after the layout for the panels' content to arrive")
     p.add_argument("--doc", help="time opening this library page (handbook, blueprint) instead")
+    p.add_argument("--shot", metavar="PNG",
+                   help="with --doc: open the page once more and save a screenshot here")
     args = p.parse_args()
     SETTLE = args.settle
     url = args.url
@@ -299,7 +335,8 @@ def main():
         cdp.call("Page.addScriptToEvaluateOnNewDocument", source=hand_token + RECORDER)
         if args.doc:
             measure(cdp, url)
-            return time_doc(cdp, args.doc, args.runs)
+            time_doc(cdp, args.doc, args.runs)
+            return args.shot and shot_doc(cdp, args.doc, args.shot)
         for run in range(args.runs + 1):
             result = measure(cdp, url)
             label = "cold" if run == 0 else f"warm {run}"

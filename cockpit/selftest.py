@@ -9933,13 +9933,13 @@ def main() -> int:
                 # The chip says what the click did for a moment, then speaks for the tab again.
                 chip_js = ("(() => { const s = document.getElementById('terminal-status');"
                            " return {text: s.textContent, tip: s.title || s.dataset.tip || ''}; })()")
-                flashed = until(lambda: cdp.evaluate(chip_js),
+                flashed = until(lambda js=chip_js: cdp.evaluate(js),
                                 lambda v: v["text"].startswith("opened "), 5)
                 if not flashed["text"].endswith("/src/routes/(app)/+page.svelte"):
                     return fail(f"the chip did not say what the Ctrl+click opened: {flashed}")
                 # The status chip names only what it did and the tab; the launcher's
                 # description and what to do with the tab are in its hover.
-                chip = until(lambda: cdp.evaluate(chip_js),
+                chip = until(lambda js=chip_js: cdp.evaluate(js),
                              lambda v: v["text"].startswith(("running ", "attached ")), 8)
                 if not (chip["text"].startswith(("running ", "attached ")) and " — " not in chip["text"]
                         and "What you type goes to it" in chip["tip"]):

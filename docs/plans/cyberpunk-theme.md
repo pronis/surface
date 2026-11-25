@@ -30,12 +30,23 @@ Pattern across these: near-black ground, one dominant green, a cyan or pink as t
 
 ```css
 html[data-theme="cyberpunk"] {
-  --bg: #040a0c; --panel: #0b1618; --line: #1d3b38; --ink: #d6f7e6; --dim: #8aaea3;
-  --layer-1: rgba(11, 22, 24, .92); --layer-2: rgba(0, 255, 170, .06);
-  --layer-3: rgba(0, 255, 170, .12); --hair: rgba(0, 255, 170, .28);
-  --teal: 0, 240, 160; --amber: 255, 190, 0; --green: 140, 255, 60; --red: 255, 70, 90;
+  --bg: #040a0c;
+  --panel: #0b1618;
+  --line: #1d3b38;
+  --ink: #d6f7e6;
+  --dim: #8aaea3;
+  --layer-1: rgba(11, 22, 24, 0.92);
+  --layer-2: rgba(0, 255, 170, 0.06);
+  --layer-3: rgba(0, 255, 170, 0.12);
+  --hair: rgba(0, 255, 170, 0.28);
+  --teal: 0, 240, 160;
+  --amber: 255, 190, 0;
+  --green: 140, 255, 60;
+  --red: 255, 70, 90;
   --st-up: #8cff3c;
-  --frame: rgba(0, 240, 160, .45); --head: rgba(0, 240, 160, .10); --shade: rgba(0, 0, 0, .65);
+  --frame: rgba(0, 240, 160, 0.45);
+  --head: rgba(0, 240, 160, 0.1);
+  --shade: rgba(0, 0, 0, 0.65);
 }
 ```
 

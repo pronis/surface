@@ -1,1 +1,3 @@
 .pytest_cache/
+# Impeccable writes local audits here, gitignored by its own nested .gitignore, which prettier does not read.
+.impeccable/

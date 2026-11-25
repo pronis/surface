@@ -9902,10 +9902,24 @@ def main() -> int:
                 if not term_size or term_size["w"] <= 0 or term_size["h"] <= 0:
                     return fail(f"terminal did not size after reparenting to coding: {term_size}")
 
-                # A file the output names opens in the editor on Ctrl+click, read
+                # The status chip names only what it did and the tab; the launcher's
+                # description and what to do with the tab are in its hover.
+                chip = until(lambda: cdp.evaluate(
+                    "(() => { const s = document.getElementById('terminal-status');"
+                    " return {text: s.textContent, tip: s.title || s.dataset.tip || ''}; })()"),
+                    lambda v: v["text"].startswith(("running ", "attached ")), 5)
+                if not (chip["text"].startswith(("running ", "attached ")) and " — " not in chip["text"]
+                        and "What you type goes to it" in chip["tip"]):
+                    return fail(f"the terminal status chip still carries the description, "
+                                f"or its hover says nothing more: {chip}")
+
+                # A file the output names opens in the editor on Ctrl+click (after the chip check: its answer
+                # replaces the chip's text), read
                 # against the tab's own folder; a plain click opens nothing.
                 # Sent again on each poll: the tab's own socket may not be attached yet.
-                ref = until(lambda: _terminal_output("edited src/app.py:12 just now\r\n") or cdp.evaluate(
+                # Mouse reporting on first, as tmux's `mouse on` asks of every real tab.
+                ref = until(lambda: _terminal_output(
+                    "\x1b[?1000h\x1b[?1002h\x1b[?1006hedited src/app.py:12 just now\r\n") or cdp.evaluate(
                     "(() => { for (const row of document.querySelectorAll("
                     "'#terminal-screen .term-tab:not([hidden]) .xterm-rows > div')) {"
                     " const i = row.textContent.indexOf('src/app.py:12'); if (i < 0) continue;"
@@ -9928,17 +9942,6 @@ def main() -> int:
                 if opened != [{"open_file": f"{TERMINAL_DIRS['cwd']}/src/app.py", "line": 12}]:
                     return fail(f"Ctrl+click on a file in the terminal did not ask once to open "
                                 f"it at its line: {opened}")
-
-                # The status chip names only what it did and the tab; the launcher's
-                # description and what to do with the tab are in its hover.
-                chip = until(lambda: cdp.evaluate(
-                    "(() => { const s = document.getElementById('terminal-status');"
-                    " return {text: s.textContent, tip: s.title || s.dataset.tip || ''}; })()"),
-                    lambda v: v["text"].startswith(("running ", "attached ")), 5)
-                if not (chip["text"].startswith(("running ", "attached ")) and " — " not in chip["text"]
-                        and "What you type goes to it" in chip["tip"]):
-                    return fail(f"the terminal status chip still carries the description, "
-                                f"or its hover says nothing more: {chip}")
 
                 # A status longer than the heading is cut short with "…" and
                 # never pushes self-compact, the ⛶ or the ? out of the panel.

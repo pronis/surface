@@ -470,7 +470,10 @@ async def serve(
                 continue
 
             if isinstance(msg.get("open_dir"), str) or isinstance(msg.get("open_file"), str):
-                await connection.send(json.dumps(await asyncio.to_thread(_open_on_desktop, msg)))
+                answer = await asyncio.to_thread(_open_on_desktop, msg)
+                # Logged either way: the page's chip is the only other trace of a click.
+                logger.info("terminal: open %s -> %s", msg.get("open_dir") or msg.get("open_file"), answer)
+                await connection.send(json.dumps(answer))
                 continue
 
             if isinstance(msg.get("add_custom"), dict):

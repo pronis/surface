@@ -603,14 +603,20 @@ def test_every_blueprint_slot_names_the_addons_whose_manifest_names_it():
     cat = tomllib.loads((root / "machine/addons/catalogue.toml").read_text())["addons"]
     assert cat and bp["slots"] and bp["addons"]
     derived = {s["id"]: set() for s in bp["slots"]}
+    # An addon this box never cloned has no manifest to read: its slots go unchecked here.
+    absent = set()
     for aid, e in cat.items():
-        manifest = tomllib.loads((root / e["dir"] / e.get("path", "") / "hai-addon.toml").read_text())
-        for slot in manifest["slots"]:
-            derived[slot].add(aid)
         assert bp["addons"][aid] == {"name": e["name"], "default": bool(e["default"])}, aid
+        toml = root / e["dir"] / e.get("path", "") / "hai-addon.toml"
+        if not (root / e["dir"]).is_dir():
+            absent.add(aid)
+            continue
+        for slot in tomllib.loads(toml.read_text())["slots"]:
+            derived[slot].add(aid)
     assert set(bp["addons"]) == set(cat)
+    assert len(absent) < len(cat)
     for s in bp["slots"]:
-        assert set(s["addons"]) == derived[s["id"]], s["id"]
+        assert set(s["addons"]) - absent == derived[s["id"]], s["id"]
         assert set(s["addons"]) <= set(cat), s["id"]
 
 

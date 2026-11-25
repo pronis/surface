@@ -262,6 +262,8 @@ echo "start $* held=$HAI_COMPANIONS_LOCK_HELD" >> {ran}
 printf '%s\\t%s\\t%s\\t%s\\n' "$2" download {tmp_path}/part 100 > "$HAI_COMPANIONS_PROGRESS"
 head -c 40 /dev/zero > {tmp_path}/part
 sleep 0.3
+# A test that polls mid-download holds the run there: 0.3 s alone is missed under a loaded gate.
+for _ in $(seq 500); do [ -e {tmp_path}/hold ] || break; sleep 0.02; done
 echo "end $*" >> {ran}
 """)
     sh.chmod(0o755)
@@ -314,15 +316,17 @@ def test_update_does_not_tick_and_passes_update(companions):
 
 def test_a_running_poll_carries_current_and_the_queue(companions, tmp_path):
     async def go():
+        (tmp_path / "hold").touch()
         await marketplace.install_companion("obsidian", False)
         answer = await marketplace.install_companion("signal-desktop", True)
         await marketplace.install_companion("signal-desktop", True)  # a duplicate of a queued id
         await marketplace.install_companion("obsidian", False)  # a duplicate of the running id
-        for _ in range(100):
+        for _ in range(500):
             polled = (await marketplace.run("companions"))["run"]["companions"]
             if polled["current"] and polled["current"]["phase"] == "download" and polled["current"]["bytes"]:
                 break
             await asyncio.sleep(0.02)
+        (tmp_path / "hold").unlink()
         while marketplace.run_state("companions")["state"] == "running":
             await asyncio.sleep(0.05)
         return answer, polled

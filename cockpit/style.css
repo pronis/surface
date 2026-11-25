@@ -559,6 +559,8 @@ a.tailnet-act:not([href]) { opacity: .5; cursor: default; }
 .chip-label.warn { color: var(--warn); }
 .chip.warn { color: var(--warn); border-color: rgba(var(--amber), .35); background: rgba(var(--amber), .08); }
 .chip.bad { color: var(--chip-bad-ink); border-color: rgba(var(--red), .35); background: rgba(var(--red), .1); }
+/* The strip's IMPAIRED: pure red on its red wash measured 4.1:1, so pulled toward the chips' ink. */
+.chip-label.bad { color: color-mix(in srgb, var(--bad) 35%, var(--chip-bad-ink)); }
 .chip i { color: var(--dim); font-style: normal; }
 
 /* The setup notice: a persistent condition ("was this box ever finished"),

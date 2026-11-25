@@ -119,14 +119,16 @@ body[data-phase="dusk"] .phase-moon, body:not([data-phase="dusk"]) .phase-sun { 
 /* Margins a third of what a 52ch column leaves the panel, at any width. */
 .brief { margin: 2px 0 6px; max-width: calc(100% - (100% - 52ch) / 3); }
 .brief[hidden] { display: none; }
-.brief-text { margin: 0; color: var(--ink); opacity: .86; font: 300 var(--fs-3)/1.5 var(--sans); }
+/* Dimmed through its colour, not opacity: opacity also dimmed the buttons on its line
+   (Week, Needs you) to 3.95:1. */
+.brief-text { margin: 0; color: color-mix(in srgb, var(--ink) 86%, transparent); font: 300 var(--fs-3)/1.5 var(--sans); }
 /* The model writes one element per line (brief.py); the buttons after the span stay inline. */
 .brief-text > span { white-space: pre-line; }
 /* A long brief scrolls inside eight lines instead of pushing the page to shrink; the buttons sit under it. */
 .brief-text > span:first-child {
   display: block; max-height: 12em; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin;
 }
-.brief.quiet .brief-text { color: var(--dim); font-style: italic; }
+.brief.quiet .brief-text { color: color-mix(in srgb, var(--dim) 86%, transparent); font-style: italic; }
 .brief-again {
   display: inline-block; margin-left: 6px; padding: 0 4px; border: 0; background: none; color: var(--dim);
   font-size: var(--fs-2); cursor: pointer; vertical-align: baseline;

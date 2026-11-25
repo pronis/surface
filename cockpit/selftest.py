@@ -4287,6 +4287,11 @@ def main() -> int:
         spot = cdp.evaluate(cross)
         if not spot or not spot["shown"] or not spot["hit"]:
             return fail(f"the orange line's × is hidden or covered: {spot}")
+        # The notice reads on the same line as its × and the music (owner, 2026-11-25: it sat high).
+        say_mid = cdp.evaluate("(() => { const r = document.getElementById('dock-say').getBoundingClientRect();"
+                               " return r.y + r.height / 2; })()")
+        if abs(say_mid - spot["y"]) > 1:
+            return fail(f"the orange line's notice is off its ×'s centreline: {say_mid} vs {spot['y']}")
         shot.with_name("cockpit-notice-cross.png").write_bytes(
             base64.b64decode(cdp.call("Page.captureScreenshot", format="png")["data"]))
         sent = len(notice_opens)

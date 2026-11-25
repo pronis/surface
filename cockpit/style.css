@@ -433,6 +433,10 @@ html[data-theme] #head-theme { color: var(--note); border-color: rgba(var(--blue
   /* -12px against the header's 16px row gap: the row is always there now, so
      it sits 4px under the strip rather than costing the panels a full gap. */
   margin-top: -12px; height: calc(var(--fs-1) * 1.35);
+  /* Lowered onto the music deck's centreline, where its × sits (2026-11-25), without
+     moving the header's height: relative, so the panels below stay put. Positioned, it
+     lies over the deck and the chat button: it has nothing to press, so clicks pass. */
+  position: relative; top: 4.6px; pointer-events: none;
   /* The music deck hangs over this row's right end (absolute, under the head
      controls): the lines stop short of its widest — head-controls' offset, the
      deck's 36px inset, the notice's 16px × and gap, its 200px track, gap and

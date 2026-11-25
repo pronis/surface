@@ -7900,8 +7900,8 @@ def main() -> int:
         if corner.get("text") != "1.9.10" or not 0 <= corner["right"] <= 16 or not 0 <= corner["top"] <= 16 \
                 or not corner["clear"]:
             return fail(f"the companion's version is not at its card's top right: {corner}")
-        # No details view for a companion: the card's stops are its action then the project's own docs (a
-        # browser tab, beside the action on one line), and a row without docs has no link.
+        # No details view for a companion: the card's stops are the project's own docs (a browser tab, at the
+        # foot's left) then its action (at the right), on one line, and a row without docs has no link.
         stops = cdp.evaluate(
             "(() => { const c = (id) => document.querySelector(`#market-companions [data-card=${id}]`);"
             " const d = c('obsidian').querySelector('.market-docs'), i = c('obsidian').querySelector('.market-install');"
@@ -7910,8 +7910,10 @@ def main() -> int:
             " stops: [...c('obsidian').querySelectorAll('a[href], button, input, select, [tabindex]')].map(e => e.className),"
             " href: d?.getAttribute('href'), target: d?.target, rel: d?.rel, name: d?.getAttribute('aria-label'),"
             " row: !!d && Math.abs(m(d) - m(i)) < 2 && d.getClientRects().length === 1,"
+            " sides: !!d && d.getBoundingClientRect().right < i.getBoundingClientRect().left"
+            " && c('obsidian').getBoundingClientRect().right - i.getBoundingClientRect().right < 20,"
             " none: !c('omp').querySelector('.market-docs')}; })()")
-        if stops != {"opener": False, "stops": ["market-install", "market-docs"],
+        if stops != {"opener": False, "stops": ["market-docs", "market-install"], "sides": True,
                       "href": "https://example.invalid/obsidian/docs", "target": "_blank", "rel": "noopener noreferrer",
                       "name": "Obsidian documentation (opens in browser)", "row": True, "none": True}:
             return fail(f"a companion card is not its action and its docs link: {stops}")
@@ -7919,15 +7921,15 @@ def main() -> int:
         drawn = "(() => { const s = getComputedStyle(document.querySelector('#market-companions [data-card=obsidian]'));" \
                 " return s.borderTopColor + ' ' + s.boxShadow; })()"
         rest = cdp.evaluate(drawn)
-        # Reached with Tab from the card's action, as a keyboard user would: a script's focus() is
+        # Reached with Shift+Tab from the card's action, as a keyboard user would: a script's focus() is
         # :focus-visible only when the last input was a key, which hangs on the checks run before.
         cdp.evaluate("document.querySelector('#market-companions [data-card=obsidian] .market-install').focus()")
         for kind in ("rawKeyDown", "keyUp"):
-            cdp.call("Input.dispatchKeyEvent", type=kind, key="Tab", code="Tab", windowsVirtualKeyCode=9)
+            cdp.call("Input.dispatchKeyEvent", type=kind, key="Tab", code="Tab", windowsVirtualKeyCode=9, modifiers=8)
         on_docs = cdp.evaluate("document.activeElement?.classList.contains('market-docs')")
         focused = until(lambda: cdp.evaluate(drawn), lambda v: v != rest, 2)
         if not on_docs:
-            return fail("Tab from a companion card's action did not reach its docs link")
+            return fail("Shift+Tab from a companion card's action did not reach its docs link")
         cdp.evaluate("document.activeElement.blur()")
         if focused == rest or "none" in (focused or "none"):
             return fail(f"focus on a card's docs link did not draw the card: {rest!r} then {focused!r}")
@@ -8023,21 +8025,30 @@ def main() -> int:
                 or details["reader"] or details["grid"] or "market-back" not in (details["focus"] or "") \
                 or DOC_ASKS != [{"type": "addons.doc", "id": "beta"}]:
             return fail(f"the details view is incomplete, its page not read in place, or not focused: {details} {DOC_ASKS}")
-        # The name and its switch sit at the head's right, the switch last; the picture is shown whole (its box
-        # takes the picture's own shape), and a click opens it over the whole window, a second click shrinks it.
+        # The head is "‹ All" at the left and the switch at the right; the name heads the text column, beside the
+        # picture and above the addon's page, and only once (the page's own title is dropped). The picture is shown
+        # whole (its box takes the picture's own shape), and a click opens it over the whole window, a second click shrinks it.
         head = cdp.evaluate(
             "(() => { const d = document.querySelector('#market-addons .market-detail'), h = d.querySelector('.market-head');"
-            " const r = (e) => e.getBoundingClientRect(), s = d.querySelector('.market-switch'), n = d.querySelector('.market-name');"
-            " const pad = parseFloat(getComputedStyle(h).paddingRight) || 0;"
-            " return {switch_right: Math.round(r(h).right - pad - r(s).right), name_before: r(n).right <= r(s).left,"
-            " name_right_half: r(n).left > (r(h).left + r(h).right) / 2}; })()")
-        if head != {"switch_right": 0, "name_before": True, "name_right_half": True}:
-            return fail(f"the details' name and switch are not at the head's right: {head}")
+            " const r = (e) => e.getBoundingClientRect(), s = h.querySelector('.market-switch'), n = d.querySelector('.market-name');"
+            " const pad = parseFloat(getComputedStyle(h).paddingRight) || 0, p = d.querySelector('.market-page');"
+            " const g = document.createRange(); g.selectNodeContents(n); const text = g.getBoundingClientRect();"
+            " return {switch_right: Math.round(r(h).right - pad - r(s).right), name_in_head: h.contains(n),"
+            " beside: r(n).left >= r(d.querySelector('.market-side')).right, above: r(n).bottom <= r(p).top + 1,"
+            " left: Math.abs(r(n).left - r(p).left) < 2,"
+            " once: [...d.querySelectorAll('h2, h3, h4')].filter((e) => e.textContent.trim() === 'Beta radar').length,"
+            " badges_by_name: [...d.querySelectorAll('.market-title > .chip')].every((c, k, all) =>"
+            " r(c).left - (k ? r(all[k - 1]) : text).right < 16) && !!d.querySelector('.market-title > .chip')}; })()")
+        if head != {"switch_right": 0, "name_in_head": False, "beside": True, "above": True, "left": True, "once": 1,
+                    "badges_by_name": True}:
+            return fail(f"the details' switch is not at the head's right, or the name and its badges are not above the text beside the picture: {head}")
         shape = "(() => { const b = document.querySelector('#market-addons .market-detail .market-shot'), i = b.querySelector('img');" \
                 " const r = b.getBoundingClientRect(), q = i.getBoundingClientRect();" \
+                " const k = Math.min(q.width / i.naturalWidth, q.height / i.naturalHeight), fit = getComputedStyle(i).objectFit, at = getComputedStyle(i).objectPosition;" \
                 " return {zoomed: b.classList.contains('zoomed'), expanded: b.getAttribute('aria-expanded')," \
-                " whole: Math.abs(q.width / q.height - i.naturalWidth / i.naturalHeight) < 0.02," \
-                " w: Math.round(r.width), h: Math.round(r.height), vw: innerWidth, vh: innerHeight}; })()"
+                " whole: fit === 'contain' || Math.abs(q.width / q.height - i.naturalWidth / i.naturalHeight) < 0.02," \
+                " fills: Math.round(100 * Math.max(i.naturalWidth * k / (innerWidth - 48), i.naturalHeight * k / (innerHeight - 48)))," \
+                " centred: at === '50% 50%', w: Math.round(r.width), h: Math.round(r.height), vw: innerWidth, vh: innerHeight}; })()"
         small = cdp.evaluate(shape)
         cdp.evaluate("document.querySelector('#market-addons .market-detail .market-shot').click()")
         big = until(lambda: cdp.evaluate(shape), lambda v: v["zoomed"], 3)
@@ -8047,7 +8058,7 @@ def main() -> int:
         back_small = until(lambda: cdp.evaluate(shape), lambda v: not v["zoomed"], 3)
         if small["zoomed"] or not small["whole"] or small["expanded"] != "false" \
                 or not big["zoomed"] or big["expanded"] != "true" or not big["whole"] \
-                or big["w"] != big["vw"] or big["h"] != big["vh"] \
+                or big["w"] != big["vw"] or big["h"] != big["vh"] or big["fills"] != 100 or not big["centred"] \
                 or back_small["zoomed"] or (back_small["w"], back_small["h"]) != (small["w"], small["h"]):
             return fail(f"the details' picture is cropped or does not open full size and back: {small} {big} {back_small}")
         for tab_width in (1400, 390):

@@ -1435,7 +1435,7 @@ html[data-theme="light-blue"] .market { --sel: #0b8576; --sel-rgb: 11, 133, 118;
 .market-body { flex: 1; padding: 12px 14px 0; min-width: 0; }
 .market-card:not(:has(.market-foot)) .market-body { padding-bottom: 14px; }
 .market-head { display: flex; align-items: flex-start; gap: 8px; }
-.market-head > .chip { flex: none; font-size: var(--fs-0); padding: 1px 7px; margin-top: 1px; }
+.market-head > .chip, .market-title > .chip { flex: none; font-size: var(--fs-0); padding: 1px 7px; margin-top: 1px; }
 .market-name {
   flex: 1; min-width: 0; margin: 0; font-size: var(--fs-4); font-weight: 600; line-height: 1.3; color: var(--ink);
   transition: color var(--t) var(--ease);
@@ -1445,7 +1445,7 @@ html[data-theme="light-blue"] .market { --sel: #0b8576; --sel-rgb: 11, 133, 118;
 }
 .market-desc { margin: 6px 0 0; color: var(--ink); font-size: var(--fs-2); line-height: 1.55; }
 .market-foot {
-  display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 42px;
+  display: flex; align-items: center; justify-content: flex-end; gap: 8px; min-height: 42px;
   margin-top: 10px; padding: 8px 14px; border-top: 1px solid var(--line);
 }
 .market-state { color: var(--dim); font-size: var(--fs-1); }
@@ -1474,8 +1474,6 @@ html[data-theme="light-blue"] .market { --sel: #0b8576; --sel-rgb: 11, 133, 118;
 .market-switch:focus-visible { outline: 0; box-shadow: 0 0 0 2px var(--panel), 0 0 0 4px rgba(var(--sel-rgb), .55); }
 .market-switch:disabled { opacity: .5; cursor: default; }
 .market-detail .market-switch { margin-left: 4px; }
-/* Name and switch at the right; when the head wraps on a phone, the second line stays at the right too. */
-.market-detail .market-head { justify-content: flex-end; }
 .market-tier { cursor: help; }
 .market-error { margin: 8px 0 0; color: var(--bad); font-size: var(--fs-1); line-height: 1.6; }
 .market-error .market-log { margin-left: 6px; vertical-align: 1px; }
@@ -1495,7 +1493,7 @@ html[data-theme="light-blue"] .market { --sel: #0b8576; --sel-rgb: 11, 133, 118;
 .market-install:focus-visible { box-shadow: 0 0 0 2px rgba(var(--sel-rgb), .35); }
 .market-installed { display: inline-flex; align-items: center; gap: 7px; color: var(--dim); font-size: var(--fs-2); }
 .market-installed::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--ok); }
-.market-sudo { margin-left: auto; font-size: var(--fs-0); padding: 1px 7px; cursor: help; }
+.market-sudo { font-size: var(--fs-0); padding: 1px 7px; cursor: help; }
 .market-version {
   flex: none; max-width: 16ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   color: var(--dim); font-size: var(--fs-1); line-height: 1.3; padding-top: 1px; text-align: right;
@@ -1521,11 +1519,19 @@ html[data-theme="light-blue"] .market { --sel: #0b8576; --sel-rgb: 11, 133, 118;
 
 .market-detail { display: flex; flex-direction: column; gap: 14px; }
 .market-detail > .market-head { align-items: center; flex-wrap: wrap; gap: 8px 10px; padding-bottom: 12px; border-bottom: 1px solid var(--line); }
-.market-detail h3 { flex: 0 1 auto; margin: 0 0 0 auto; font-size: var(--fs-5); letter-spacing: var(--track-tight); text-align: right; }
+/* The switch (and the words beside it) at the head's right; the name heads the text column, its badges after it. */
+.market-detail > .market-head > .market-back + * { margin-left: auto; }
+.market-title { grid-area: title; display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; min-width: 0; }
+.market-title h3 { flex: 0 1 auto; margin: 0; font-size: var(--fs-5); letter-spacing: var(--track-tight); }
 .market-detail > .market-error { margin: 0; }
 /* The page reads beside the picture and facts; one column when the overlay is narrow. */
-.market-cols { display: grid; grid-template-columns: minmax(260px, 380px) minmax(0, 1fr); gap: 24px; align-items: start; }
-.market-cols.single { grid-template-columns: minmax(0, 560px); }
+.market-cols {
+  display: grid; grid-template-columns: minmax(260px, 380px) minmax(0, 1fr); grid-template-areas: "side title" "side page";
+  grid-template-rows: auto 1fr; gap: 12px 24px; align-items: start;
+}
+.market-cols.single { grid-template-columns: minmax(0, 560px); grid-template-areas: "title" "side"; }
+.market-cols > .market-side { grid-area: side; }
+.market-cols > .market-page { grid-area: page; }
 .market-side { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
 .market-side .market-shot { border: 1px solid var(--line); border-radius: 10px; }
 /* The details show the whole picture at its own shape, never cropped; a click opens it over the whole
@@ -1538,27 +1544,27 @@ html[data-theme="light-blue"] .market { --sel: #0b8576; --sel-rgb: 11, 133, 118;
   position: fixed; inset: 0; z-index: 50; display: flex; align-items: center; justify-content: center;
   padding: 24px; border: 0; border-radius: 0; background: color-mix(in srgb, var(--bg) 94%, transparent); cursor: zoom-out;
 }
-.market-shot.zoomed img { width: auto; height: auto; max-width: 100%; max-height: 100%; object-fit: contain; border-radius: 8px; }
+/* Zoomed, the picture fills the window as far as its shape allows, larger than its own size when that is small. */
+.market-shot.zoomed img { width: 100%; height: 100%; max-width: none; object-fit: contain; object-position: center; border-radius: 0; }
 .market-side .market-desc { margin: 0; font-size: var(--fs-3); }
-.market-page { min-width: 0; padding: 0 4px 12px 24px; border-left: 1px solid var(--line); }
+.market-page { min-width: 0; padding: 0 4px 12px; }
 .market-page > .md-h:first-child { margin-top: 0; }
 .market-facts { margin: 0; display: grid; gap: 8px; padding-top: 12px; border-top: 1px solid var(--line); font-size: var(--fs-2); }
 .market-fact { display: grid; grid-template-columns: 120px 1fr; gap: 10px; }
 .market-fact dt { color: var(--dim); }
 .market-fact dd { margin: 0; overflow-wrap: anywhere; }
 @media (max-width: 900px) {
-  .market-cols { grid-template-columns: minmax(0, 1fr); }
-  .market-page { border-left: 0; border-top: 1px solid var(--line); padding: 14px 0 0; }
+  .market-cols { grid-template-columns: minmax(0, 1fr); grid-template-areas: "title" "side" "page"; grid-template-rows: none; }
+  .market-page { border-top: 1px solid var(--line); padding: 14px 0 0; }
 }
 .market-back, .market-log, .market-restart { cursor: pointer; }
 /* A companion's documentation, beside its action: the same height (one baseline), no fill and a dim line, so
    Install stays the one thing that asks to be pressed; it never wraps, the version above keeps its corner. */
 .market-docs {
-  flex: none; margin-left: auto; padding: 4px 10px; border: 1px solid var(--line); border-radius: var(--r-s);
+  flex: none; margin-right: auto; padding: 4px 10px; border: 1px solid var(--line); border-radius: var(--r-s);
   color: var(--dim); font-size: var(--fs-2); text-decoration: none; white-space: nowrap; cursor: pointer;
   transition: border-color var(--t) var(--ease), color var(--t) var(--ease);
 }
-.market-sudo + .market-docs { margin-left: 0; }
 .market-docs:hover, .market-docs:focus-visible { border-color: rgba(var(--sel-rgb), .5); color: var(--sel-ink); outline: 0; }
 .market-docs:focus-visible { box-shadow: 0 0 0 2px rgba(var(--sel-rgb), .35); }
 .market-back { flex: none; }

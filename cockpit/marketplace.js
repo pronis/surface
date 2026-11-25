@@ -205,16 +205,18 @@ function detailShell(name, image, chips, description, facts, control, problem, p
   back.title = "Back to the cards";
   back.onclick = closeDetail;
   const head = node("div", "market-head");
-  // ‹ All at the left; the name and its switch at the right, the switch last, where the cards keep it.
-  head.append(back, node("h3", "market-name", name), ...chips, ...control);
+  // ‹ All at the left, the switch at the right; the name heads the text, beside the picture.
+  head.append(back, ...control);
   box.append(head);
+  const title = node("div", "market-title");
+  title.append(node("h3", "market-name", name), ...chips);
   if (problem) box.append(typeof problem === "string" ? node("p", "market-error", problem) : problem);
   const side = node("div", "market-side");
   const list = node("dl", "market-facts");
   list.append(...facts);
   side.append(zoomable(shot(name, image), name), node("p", "market-desc", description || "No description yet."), list);
   const cols = node("div", "market-cols" + (page ? "" : " single"));
-  cols.append(side);
+  cols.append(title, side);
   if (page) cols.append(page);
   box.append(cols);
   return box;
@@ -261,6 +263,8 @@ function addonPage(addon) {
     box.append(node("p", "market-error", got.error));
   } else {
     renderMarkdown(box, got.text);
+    // The page's own "# Title" repeats the name the details already head the text with.
+    if (box.firstElementChild?.matches("h2.md-h")) box.firstElementChild.remove();
   }
   return box;
 }
@@ -437,8 +441,9 @@ function docsLink(option) {
 function companionCard(option) {
   // An app's picture is its icon: shown at icon size, so many more fit on a screen than addons do. Its details
   // would hold little beyond the card, so there are none: the action, then the project's docs.
+  // The docs link on the left, the action on the right where the card's eye ends.
   const control = appAction(option);
-  if (option.docs) control.push(docsLink(option));
+  if (option.docs) control.unshift(docsLink(option));
   const li = card(option.id, option.label, option.image, option.why, [versionTag(option)], control, null, null);
   const problem = appProblem(option);
   if (problem) li.querySelector(".market-foot").before(problem);

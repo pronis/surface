@@ -863,7 +863,9 @@
   // the editor at that line on Ctrl+click. The page only proposes: the gateway checks it is
   // a file under the home and picks the editor (desktop.editor_argv). A relative path is
   // read against the tab's own folder, where the agent in it started.
-  const FILE_REF = /(?:~|\.{1,2})?\/?(?:[\w.@+-]+\/)*[\w@+-][\w.@+-]*\.[A-Za-z]\w{0,9}(?::(\d+))?/g;
+  // Route folders like SvelteKit's `(app)` and `[slug]` are path segments too, or the match
+  // restarts at `/+page.svelte` and reads as an absolute path outside the home.
+  const FILE_REF = /(?:~|\.{1,2})?\/?(?:(?:\(\w[\w.-]*\)|\[{1,2}[\w.=-]+\]{1,2}|[\w.@+-]+)\/)*[\w@+-][\w.@+-]*\.[A-Za-z]\w{0,9}(?::(\d+))?/g;
   function fileLinks(term, tab) {
     return {
       provideLinks(y, callback) {
@@ -874,7 +876,7 @@
         for (const m of text.matchAll(FILE_REF)) {
           // A bare `name.ext` is too often a word ("e.g.", a version); a URL's path is no file.
           if (!m[0].includes("/") && !m[1]) continue;
-          if (/[\w:/.~-]/.test(text[m.index - 1] || "")) continue;
+          if (/[\w:/.~)\]-]/.test(text[m.index - 1] || "")) continue;
           const ref = m[1] ? m[0].slice(0, -m[1].length - 1) : m[0];
           const path = /^[~/]/.test(ref) ? ref : `${tab.cwd || cwd}/${ref}`;
           links.push({

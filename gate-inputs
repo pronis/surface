@@ -70,6 +70,7 @@ window src/hai_surface/choices.py
 window src/hai_surface/config.py
 window src/hai_surface/dbus_daemon.py
 window src/hai_surface/dbus_notify.py
+window src/hai_surface/desktop.py
 window src/hai_surface/dreamfile.py
 window src/hai_surface/favorites.py
 window src/hai_surface/llm.py

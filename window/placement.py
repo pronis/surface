@@ -158,13 +158,19 @@ class Placement:
         tries = [PLACEMENT_TRIES]
 
         def attempt():
-            if self.ui["full"]:
-                return False  # a placement would re-pin the window and leave fullscreen
             tries[0] -= 1
             try:
-                x, y = anchored(hypr.workarea(self.args.monitor), size, self.ui["inset"])
-                if hypr.place(os.getpid(), x, y, size, title=TITLE):
-                    return False
+                if self.ui["full"]:
+                    # A placement would re-pin the window and leave fullscreen. Mapped again
+                    # after a takeover hid it, the popup rule pinned it and GTK had dropped the
+                    # fullscreen the takeover took: it stayed at the 480x320 floor.
+                    if hypr.unpin(os.getpid(), TITLE):
+                        self.win.fullscreen()
+                        return False
+                else:
+                    x, y = anchored(hypr.workarea(self.args.monitor), size, self.ui["inset"])
+                    if hypr.place(os.getpid(), x, y, size, title=TITLE):
+                        return False
             except hypr.HyprError as exc:
                 print(f"hai-window: hyprland placement failed: {exc}", file=sys.stderr)
                 return isinstance(exc, hypr.HyprTimeout) and tries[0] > 0  # busy, not refused

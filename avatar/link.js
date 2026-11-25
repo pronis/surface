@@ -152,7 +152,7 @@ window.haiMini = (on) => {
 window.webkit?.messageHandlers?.hai?.postMessage({ window: { state: true } });
 
 window.haiShown = () => {
-  // The cockpit's #head-theme may have been flipped while this page was hidden,
+  // The cockpit's theme may have been changed while this page was hidden,
   // and index.html reads it only at load: the orb kept the old theme until a restart.
   try {
     const theme = localStorage.getItem("hai-theme");

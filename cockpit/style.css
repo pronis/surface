@@ -221,7 +221,7 @@ header[data-tight="7"] .modes .palette-open { margin-left: 0; border-left: 0; bo
 .head-btn:hover { color: var(--ink); }
 /* Groups, left to right from this page to the whole box (index.html #head-controls):
    view, system, voice, notices, then the window's menu beside the face. */
-.head-controls > :is(#head-theme-wrap, .power-wrap, #head-mic, #head-dnd, #head-win-wrap) { margin-left: 5px; }
+.head-controls > :is(.power-wrap, #head-mic, #head-dnd, #head-win-wrap) { margin-left: 5px; }
 /* The refresh button while this page is older than the checkout (header.js haiStale). */
 /* The menu button carries both looks too: the refresh button is out of sight in its menu. */
 :is(#head-refresh, #head-win).stale { color: #15803d; border-color: rgba(21,128,61,.6); }
@@ -346,17 +346,20 @@ header:has(.dock-say.notice) .deck-read { display: flex; }
 @media (max-width: 479px) { :is(#head-more-wrap, #head-win-wrap) { position: static; } }
 /* The window's controls open on hover as well as on a click (header.js menus); the
    strip above the menu bridges the 4px gap, so the pointer can travel down into it. */
-:is(#head-win-wrap, #head-theme-wrap):hover > .head-menu { display: flex; }
-:is(#head-win-menu, #head-theme-menu)::before { content: ""; position: absolute; left: 0; right: 0; top: -6px; height: 6px; }
+#head-win-wrap:hover > .head-menu { display: flex; }
+#head-win-menu::before { content: ""; position: absolute; left: 0; right: 0; top: -6px; height: 6px; }
 /* This page's tools on the first line, the window's on the second. */
 .menu-break { flex-basis: 100%; height: 1px; background: var(--hair); }
-/* The themes by name, the one in use ticked (header.js paintTheme). */
-.theme-menu { flex-direction: column; align-items: stretch; gap: 2px; }
-.theme-menu button { padding: 4px 10px 4px 22px; border: 0; border-radius: var(--r-s); background: none;
-  color: var(--dim); font: inherit; font-size: var(--fs-1); text-align: left; white-space: nowrap; position: relative; }
-.theme-menu button:hover, .theme-menu button:focus-visible { color: var(--ink); background: var(--layer-2); outline: 0; }
-.theme-menu button[aria-checked="true"] { color: var(--ink); }
-.theme-menu button[aria-checked="true"]::before { content: "✓"; position: absolute; left: 7px; color: var(--accent); }
+/* The look, last in the window menu: the themes, then the orb's faces (header.js). */
+/* Out of the menu's width, so the buttons above stay where they were: contain zeroes the row's
+   own width and the negative margin takes back the gap before each new line (and its break). */
+.menu-row { display: flex; flex-wrap: wrap; gap: 6px; flex-basis: 100%; contain: inline-size; }
+:is(.menu-row, .menu-row + .menu-break, #head-stop + .menu-break) { margin-right: -6px; }
+.menu-row[hidden] { display: none; }
+/* A theme's own colours whatever theme is on (model.js THEMES swatch): ground, half, dot. */
+.theme-swatch circle:first-child { fill: var(--sw-0); stroke: var(--sw-1); stroke-width: 1; }
+.theme-swatch path { fill: var(--sw-1); }
+.theme-swatch circle:last-child { fill: var(--sw-2); }
 /* Lit while the layout is being edited: the pencil that ends it is in this menu. */
 body[data-edit] #head-win { color: var(--accent); border-color: rgba(var(--teal), .5); background: rgba(var(--teal), .1); }
 .head-menu .gpu-dot { margin: 9px; }
@@ -423,7 +426,6 @@ body[data-edit] #head-edit { color: var(--accent); border-color: rgba(var(--teal
 /* Same keyed-off-a-flag pattern, but the flag lives on <html> (app.js sets it
    before this page's own body exists, to paint the right theme on first
    frame) rather than on body[data-edit]. */
-html[data-theme] #head-theme { color: var(--note); border-color: rgba(var(--blue), .5); background: rgba(var(--blue), .1); }
 /* What it is doing and what it last said: one row of its own under the strip,
    held at one line's height even while both are empty — a header that grew by
    a line per notification resized every panel below it, and with the row gone

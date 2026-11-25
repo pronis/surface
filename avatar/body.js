@@ -20,13 +20,18 @@
   const ORB_R = 86, RING_R = ORB_R + 16;
   // Which face this box draws (`face` in the window's window.json, handed to the page
   // as `window.haiFace`; `?face=` for a check). Unknown or unset is the classic one,
-  // so a box that never chose keeps the look it had.
+  // so a box that never chose keeps the look it had. The window menu's picker changes
+  // it live through `window.haiSetFace`; every frame reads these three afresh.
   const FACES = ["classic", "axela", "lantern"];
   const QUERY_FACE = new URLSearchParams(location.search).get("face");
-  const FACE = [window.haiFace, QUERY_FACE].find((f) => FACES.indexOf(f) !== -1) || "classic";
-  const RING_W = FACE === "classic" ? 7 : 3.5;
-  const GLOW = FACE === "classic" ? 22 : 16;
-  // Read on every frame, not cached: the cockpit's #head-theme (app.js)
+  let FACE, RING_W, GLOW;
+  function setFace(name) {
+    FACE = FACES.indexOf(name) !== -1 ? name : "classic";
+    RING_W = FACE === "classic" ? 7 : 3.5;
+    GLOW = FACE === "classic" ? 22 : 16;
+    diag.face = FACE;
+  }
+  // Read on every frame, not cached: the cockpit's theme swatches (header.js)
   // flips the <html> attribute live, with no reload, so the orb it draws in
   // its own header badge has to notice on the very next repaint. The ring's
   // own hues (RING/CUE_RING below) stay fixed regardless — they are the
@@ -75,6 +80,8 @@
   const diag = (window.__avatar = {
     ready: false, error: null, frames: 0, state: "idle", viseme: 0, cue: null, fallback: true, face: null,
   });
+  setFace([window.haiFace, QUERY_FACE].find((f) => FACES.indexOf(f) !== -1));
+  window.haiSetFace = setFace;
 
   const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 
@@ -743,7 +750,6 @@
     ctx = canvas.getContext("2d");
     W = canvas.width; H = canvas.height; CX = W / 2; CY = H / 2;
 
-    diag.face = FACE;
     diag.ready = true;
     tick();
   }

@@ -150,7 +150,7 @@ html[data-theme="light-blue"] #toast .app{color:#0f766e}
 </style>
 <script>
 // Same origin as the cockpit (hai_window.py loads one webview at either URL),
-// so this reads the choice the cockpit's own #head-theme button wrote.
+// so this reads the choice the cockpit's theme swatches wrote.
 try {
   const theme = localStorage.getItem("hai-theme");
   if (theme && theme !== "dark") document.documentElement.dataset.theme = theme;

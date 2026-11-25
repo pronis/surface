@@ -26,10 +26,13 @@ from shared import (
     TOAST_TITLE,
     checkout_head,
     external_url,
+    face_script,
     head_moved,
     navigation_verdict,
     own_origin,
     own_scope,
+    read_face,
+    write_face,
 )
 
 
@@ -56,6 +59,7 @@ class Pages:
         self.cockpit = state.cockpit
         self.loaded_at = state.loaded_at
         self.press = state.press
+        self.face_scripts = {}  # each view's UserContentManager -> its face script, for set_face
 
     def on_own_page(self, view):
         """Whether the view now shows one of this window's own pages."""
@@ -113,6 +117,8 @@ class Pages:
             manager.add_script(WebKit2.UserScript.new(
                 self.hand_token, WebKit2.UserContentInjectedFrames.TOP_FRAME,
                 WebKit2.UserScriptInjectionTime.START, self.token_pages, None))
+        self.face_scripts[manager] = None
+        self.script_face(manager)
         view = WebKit2.WebView(web_context=self.context, user_content_manager=manager)
         view.set_is_muted(self.args.mute)
         # The page records the microphone itself and sends the samples over the
@@ -251,12 +257,38 @@ class Pages:
                      else (self.orb_view, self.cockpit_view)):
             page.run_javascript(js, None, None, None)
 
+    def script_face(self, manager):
+        """Hand the saved face to `manager`'s next page load, in place of the one it had."""
+        if self.face_scripts[manager] is not None:
+            manager.remove_script(self.face_scripts[manager])
+        js = face_script()
+        self.face_scripts[manager] = js and WebKit2.UserScript.new(
+            js, WebKit2.UserContentInjectedFrames.TOP_FRAME,
+            WebKit2.UserScriptInjectionTime.START, self.token_pages, None)
+        if js:
+            manager.add_script(self.face_scripts[manager])
+
+    def set_face(self, face):
+        """The window menu's face picker: saved for this box, redrawn on both pages at
+        once, and handed to their next load (a reload would otherwise bring the old one)."""
+        try:
+            write_face(face)
+        except OSError as exc:
+            print(f"hai-window: could not save the face: {exc}", file=sys.stderr)
+            return
+        for manager in self.face_scripts:
+            self.script_face(manager)
+        for page in (self.orb_view, self.cockpit_view):
+            page.run_javascript(
+                f"window.haiSetFace && window.haiSetFace({json.dumps(face)})", None, None, None)
+        self.tell_pages()
+
     def tell_pages(self):
         """Say the options to both pages: the orb draws its mini look, the cockpit's
         window controls show what is on. Both are loaded whether or not one is on screen."""
         state = json.dumps({
             **self.options, "summon": self.summon,
-            "minutes": self.args.minimise_minutes})
+            "minutes": self.args.minimise_minutes, "face": read_face()})
         self.orb_view.run_javascript(
             f"window.haiMini && window.haiMini({json.dumps(self.state.small())})", None, None, None)
         self.cockpit_view.run_javascript(

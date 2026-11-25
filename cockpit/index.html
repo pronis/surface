@@ -134,18 +134,6 @@ try {
         <option value="">model…</option>
       </select>
     </span>
-    <!-- The look: a click steps to the next theme, hovering lists them all (header.js
-         paintTheme fills the list from model.js THEMES). -->
-    <span id="head-theme-wrap" class="head-more">
-      <button type="button" id="head-theme" class="head-btn" title="Theme" aria-label="Theme">
-        <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" fill="none"
-             stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round">
-          <path d="M8 1.5v1.6M8 12.9v1.6M2.8 8h1.6M11.6 8h1.6M4.3 4.3l1.1 1.1M10.6 10.6l1.1 1.1M4.3 11.7l1.1-1.1M10.6 5.4l1.1-1.1"/>
-          <circle cx="8" cy="8" r="3"/>
-        </svg>
-      </button>
-      <div id="head-theme-menu" class="head-menu theme-menu" role="menu" aria-label="Themes" hidden></div>
-    </span>
     <!-- "Shut down after last activity": the first click asks, inline (a
          confirm() freezes WebKitGTK's renderer); the second arms the gateway's
          watch (src/hai_surface/shutdown.py), which powers the box off once
@@ -336,6 +324,44 @@ try {
             <rect x="3" y="3" width="10" height="10" rx="1.5"/>
           </svg>
         </button>
+        <!-- The look, last: the themes as swatches of their own colours, in every page (header.js
+             fills them from model.js THEMES), then the orb's faces, only inside the window, which
+             saves the pick for this box in window.json and redraws both pages at once. -->
+        <span class="menu-break" aria-hidden="true"></span>
+        <div id="head-themes" class="menu-row" role="group" aria-label="Theme"></div>
+        <span id="head-faces-break" class="menu-break" aria-hidden="true" hidden></span>
+        <div id="head-faces" class="menu-row" role="group" aria-label="Face of the orb" hidden>
+          <button type="button" class="head-btn" data-face="classic" aria-pressed="false"
+                  title="Face: Classic, glowing eyes" aria-label="Face: Classic">
+            <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" fill="none"
+                 stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="8" cy="8" r="6.5"/>
+              <circle cx="5.8" cy="7" r="1.1" fill="currentColor"/>
+              <circle cx="10.2" cy="7" r="1.1" fill="currentColor"/>
+              <path d="M6 10.6h4"/>
+            </svg>
+          </button>
+          <button type="button" class="head-btn" data-face="axela" aria-pressed="false"
+                  title="Face: Axela, smiling cat-eyes" aria-label="Face: Axela">
+            <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" fill="none"
+                 stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="8" cy="8" r="6.5"/>
+              <path d="M4.6 7.6q1.2-1.4 2.4 0M9 7.6q1.2-1.4 2.4 0M4.6 7.6l-.9-.7M11.4 7.6l.9-.7"/>
+              <path d="M6.4 10.2q1.6 1.1 3.2 0"/>
+            </svg>
+          </button>
+          <button type="button" class="head-btn" data-face="lantern" aria-pressed="false"
+                  title="Face: Lantern, glass orb under starlight" aria-label="Face: Lantern">
+            <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" fill="none"
+                 stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="8" cy="8" r="6.6" stroke-width="1.5" stroke-dasharray="0 2.07"/>
+              <circle cx="5.9" cy="7.4" r="1" fill="currentColor"/>
+              <circle cx="10.1" cy="7.4" r="1" fill="currentColor"/>
+              <path d="M4.8 5.4q1.1-.9 2.2 0M9 5.1q1.1-.9 2.2 0"/>
+              <path d="M5.6 10.4q.6-.8 1.2 0t1.2 0t1.2 0t1.2 0"/>
+            </svg>
+          </button>
+        </div>
       </div>
     </span>
   </div>

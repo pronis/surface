@@ -510,16 +510,29 @@ def write_window_options(options, path=WINDOW_STATE_FILE):
                   "options": {name: options.get(name) is True for name in OPTION_NAMES}}, path)
 
 
-# The orb's look on this box: `face` in window.json, set by hand (`"face": "axela"`).
+# The orb's look on this box: `face` in window.json, picked in the cockpit's window menu.
 # avatar/body.js draws each one; anything else draws the classic face, so a box that
 # never chose keeps the look it had.
 FACE_NAMES = ("classic", "axela", "lantern")
 
 
+def read_face(path=WINDOW_STATE_FILE):
+    """The saved face, or "classic" when it is missing or not one of FACE_NAMES."""
+    face = _read_state(path).get("face")
+    return face if face in FACE_NAMES else "classic"
+
+
+def write_face(face, path=WINDOW_STATE_FILE):
+    """Persist `face`, keeping every other saved key; a name not in FACE_NAMES is refused."""
+    if face not in FACE_NAMES:
+        raise ValueError(f"unknown face {face!r}")
+    _write_state({**_read_state(path), "face": face}, path)
+
+
 def face_script(path=WINDOW_STATE_FILE):
     """Page script naming the saved face as `window.haiFace`, or None for the classic one."""
-    face = _read_state(path).get("face")
-    return f"window.haiFace = {json.dumps(face)};" if face in FACE_NAMES else None
+    face = read_face(path)
+    return f"window.haiFace = {json.dumps(face)};" if face != "classic" else None
 
 
 def mini_size(scale):

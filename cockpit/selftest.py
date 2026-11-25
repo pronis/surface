@@ -41,7 +41,7 @@ sys.path.insert(0, str(HERE.parent / "src"))
 #: Sources link, and every assertion about them is skipped, never weakened.
 PROSPECTS = Path(os.environ.get("HAI_PROSPECTS_DIR") or HERE.parents[1] / "hai-prospects")
 HAVE_PROSPECTS = (PROSPECTS / "hai-addon.toml").is_file()
-# Every theme the header steps through (model.js THEMES), dark last so the shots after a
+# Every theme the window menu offers (model.js THEMES), dark last so the shots after a
 # theme loop are of the page as it boots.
 _THEMES = re.search(r"export const THEMES = \[(.*?)\];", (HERE / "model.js").read_text(), re.S)
 assert _THEMES, "model.js lost its THEMES list"
@@ -4889,41 +4889,48 @@ def main() -> int:
         unlit = until(dnd_state, lambda d: not d["on"], 5)
         if [f.get("on") for f in dnd_frames] != [True, False] or unlit["on"]:
             return fail(f"pressing do-not-disturb again did not turn it off: {dnd_frames} {unlit}")
-        # Hovering the theme button lists every theme, ticks the one in use, and keeps the
-        # button's help off the list (it once covered the first name); a name is that theme.
+        # Hovering the window menu's button shows every theme as a swatch of its own colours,
+        # the one in use pressed; a swatch is that theme. A browser tab has no faces row: the
+        # face is the window's (window/pages.py set_face), saved per box.
         def theme_menu():
             return cdp.evaluate(
-                "(() => { const m = document.getElementById('head-theme-menu');"
-                " return {shown: getComputedStyle(m).display !== 'none',"
+                "(() => { const m = document.getElementById('head-themes');"
+                " return {shown: m.getBoundingClientRect().height > 0,"
+                " faces: document.getElementById('head-faces').getBoundingClientRect().height,"
                 " items: [...m.children].map(b => { const r = b.getBoundingClientRect();"
-                " return [b.dataset.theme, b.getAttribute('aria-checked'), r.x + r.width / 2, r.y + r.height / 2]; }),"
-                " tip: !!document.getElementById('tip')?.classList.contains('on'),"
+                " return [b.dataset.theme, b.getAttribute('aria-pressed'), r.x + r.width / 2, r.y + r.height / 2,"
+                " getComputedStyle(b.querySelector('circle')).fill, getComputedStyle(b.querySelector('path')).fill,"
+                " b.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2))]; }),"
                 " theme: document.documentElement.dataset.theme || 'dark'}; })()")
-        spot = cdp.evaluate("(() => { const b = document.getElementById('head-theme'), r = b.getBoundingClientRect();"
+        spot = cdp.evaluate("(() => { const b = document.getElementById('head-win'), r = b.getBoundingClientRect();"
                             " const x = r.x + r.width / 2, y = r.y + r.height / 2;"
                             " return b.contains(document.elementFromPoint(x, y)) ? {x, y} : null; })()")
         if not spot:
-            return fail("the theme button is covered at the full width")
+            return fail("the window menu's button is covered at the full width")
         cdp.call("Input.dispatchMouseEvent", type="mouseMoved", x=spot["x"], y=spot["y"])
-        time.sleep(0.8)  # past tip.js's 450 ms delay
-        listed = theme_menu()
-        if (not listed["shown"] or listed["tip"]
+        listed = until(theme_menu, lambda m: m["shown"], 3)
+        if (not listed["shown"] or listed["faces"]
                 or sorted(i[0] for i in listed["items"]) != sorted(THEME_IDS)
-                or [i[0] for i in listed["items"] if i[1] == "true"] != [listed["theme"]]):
-            return fail(f"hovering the theme button did not list the themes clear of its help: {listed}")
+                or [i[0] for i in listed["items"] if i[1] == "true"] != [listed["theme"]]
+                or not all(i[6] for i in listed["items"])
+                or len({(i[4], i[5]) for i in listed["items"]}) != len(listed["items"])):
+            return fail(f"the window menu does not show each theme as its own swatch, clear: {listed}")
         (Path(tempfile.gettempdir()) / "cockpit-header-themes.png").write_bytes(base64.b64decode(
             cdp.call("Page.captureScreenshot", format="png", clip={
-                "x": listed["items"][0][2] - 110, "y": 0, "width": 220,
+                "x": listed["items"][0][2] - 40, "y": 0, "width": 220,
                 "height": listed["items"][-1][3] + 24, "scale": 2})["data"]))
         start_theme = listed["theme"]
         other = next(i for i in listed["items"] if i[0] != start_theme)
+        cdp.call("Input.dispatchMouseEvent", type="mouseMoved", x=other[2], y=other[3])
         cdp.click(other[2], other[3])
         if until(lambda: theme_menu()["theme"], lambda t: t == other[0], 3) != other[0]:
-            return fail(f"clicking {other[0]} in the theme list did not switch to it: {theme_menu()}")
+            return fail(f"clicking the {other[0]} swatch did not switch to it: {theme_menu()}")
         back = next(i for i in theme_menu()["items"] if i[0] == start_theme)
+        if back[4] != listed["items"][[i[0] for i in listed["items"]].index(start_theme)][4]:
+            return fail(f"a swatch changed colour with the theme: {back} {listed}")
         cdp.click(back[2], back[3])
         if until(lambda: theme_menu()["theme"], lambda t: t == start_theme, 3) != start_theme:
-            return fail(f"clicking {start_theme} in the theme list did not switch back: {theme_menu()}")
+            return fail(f"clicking the {start_theme} swatch did not switch back: {theme_menu()}")
         cdp.call("Input.dispatchMouseEvent", type="mouseMoved", x=0, y=400)
 
         # The GPU dot (gpu.py): one frame per state, as the gateway would send it. It sits
@@ -6938,19 +6945,22 @@ def main() -> int:
         # widths; 680 to 840 are where the settings fold so the digits stay beside the face (step
         # 3, before any row of their own), and 320 (under the window's 480 floor, a phone) is the
         # one width where the pages fold in normal mode, never in edit mode. Step 4 is retired:
-        # the window's controls sit behind their own menu at every width.
+        # the window's controls sit behind their own menu at every width. Re-measured on
+        # 2026-11-25 when the theme button left the row for the window menu: edit mode at 840
+        # now takes a step less, and with six pages so do 680, and 800 and 880 in edit mode.
         FIT = {(False, 1440): "", (False, 1100): "1", (False, 1000): "1", (False, 880): "1",
                (False, 840): "1", (False, 800): "2", (False, 760): "2", (False, 680): "3",
                (False, 600): "6", (False, 540): "6", (False, 450): "6", (False, 400): "6",
                (False, 320): "7",
                (True, 1440): "1", (True, 1100): "1", (True, 1000): "1", (True, 880): "2",
-               (True, 840): "3", (True, 800): "3", (True, 760): "3", (True, 680): "6",
+               (True, 840): "2", (True, 800): "3", (True, 760): "3", (True, 680): "6",
                (True, 600): "6", (True, 540): "6", (True, 450): "6", (True, 400): "6",
                (True, 320): "6"}
         if not HAVE_PROSPECTS:
             # Six pages, no Prospects button in the strip: some steps arrive at narrower widths,
             # and edit mode needs no step at all at 1440.
-            FIT.update({(False, 800): "1", (False, 600): "3", (True, 840): "2", (True, 1440): ""})
+            FIT.update({(False, 800): "1", (False, 680): "2", (False, 600): "3", (True, 880): "1",
+                        (True, 800): "2", (True, 1440): ""})
         def hit_state(selector):
             """Centre of `selector` hit-tested: is the element (or a child) what a click hits."""
             return cdp.evaluate(
@@ -7014,14 +7024,14 @@ def main() -> int:
             return None
 
         def fold_check(step):
-            """Step 3+ moves four controls behind #head-more; below it they sit in the face.
+            """Step 3+ moves three controls behind #head-more; below it they sit in the face.
             Leaves the menu open for the screenshot at step 3+; close_fold() shuts it."""
             state = cdp.evaluate(
                 "(() => { const q = id => document.getElementById(id), menu = q('head-more-menu');"
                 " const opts = [...q('model-select').options].map(o => [o.textContent,"
                 " o.dataset.full || o.textContent]);"
                 " return {wrapHidden: q('head-more-wrap').hidden,"
-                " inMenu: ['head-theme', 'head-dnd', 'head-power', 'gpu-dot']"
+                " inMenu: ['head-dnd', 'head-power', 'gpu-dot']"
                 ".map(i => menu.contains(q(i))), labelIn: menu.contains(q('head-power-label')),"
                 " opts}; })()")
             opts = state and state["opts"]
@@ -7034,7 +7044,7 @@ def main() -> int:
                     return f"model names are cut at step {step}: {opts!r}"
                 return None
             if state["wrapHidden"] or not all(state["inMenu"]) or not state["labelIn"]:
-                return f"step {step} did not fold the four controls into the menu: {state!r}"
+                return f"step {step} did not fold the three controls into the menu: {state!r}"
             if any(text != full.split(" ")[0] for text, full in opts):
                 return f"model names are not cut to their first word at step {step}: {opts!r}"
             button = reachable("#head-more")
@@ -7049,7 +7059,7 @@ def main() -> int:
                      lambda v: v is True, 3) is not True:
                 return "the menu button did not open the menu"
             # A refit at the same step (a class flip in the strip) restarts the walk at step 0,
-            # which unfolds the controls: the menu must come back open, or a theme flip's refit
+            # which unfolds the controls: the menu must come back open, or a click's refit
             # shut it under the pointer.
             cdp.evaluate("document.querySelector('#modes button').classList.add('refit-probe')")
             time.sleep(0.5)
@@ -7059,11 +7069,10 @@ def main() -> int:
                 return f"a refit at step {step} closed the open menu"
             # A refit while the button is held waits for its release: it moved the pressed
             # button out of the menu and back, and the click never came.
-            spot = reachable("#head-theme")
+            spot = reachable("#head-dnd")
             if not spot:
-                return f"#head-theme is not reachable in the open menu at step {step}"
-            theme_js = "document.documentElement.dataset.theme || ''"
-            before_theme = cdp.evaluate(theme_js)
+                return f"#head-dnd is not reachable in the open menu at step {step}"
+            sent = len(dnd_frames)
             press = {"x": spot["x"], "y": spot["y"], "button": "left", "clickCount": 1}
             cdp.call("Input.dispatchMouseEvent", type="mousePressed", **press)
             cdp.evaluate("window.haiMoved = 0; new MutationObserver(() => window.haiMoved++)"
@@ -7073,23 +7082,17 @@ def main() -> int:
             moved = cdp.evaluate("window.haiMoved")
             cdp.call("Input.dispatchMouseEvent", type="mouseReleased", **press)
             cdp.evaluate("document.querySelector('#modes button').classList.remove('refit-probe')")
-            flipped = until(lambda: cdp.evaluate(theme_js), lambda v: v != before_theme, 3)
-            if moved or flipped == before_theme:
+            clicked = until(lambda: len(dnd_frames), lambda n: n == sent + 1, 3)
+            if moved or clicked != sent + 1:
                 return (f"a refit during a held click in the menu moved its buttons ({moved})"
-                        f" or lost the click (theme {before_theme!r} -> {flipped!r})")
-            spot = reachable("#head-theme")
+                        f" or lost the click ({clicked - sent} do-not-disturb frames)")
+            spot = reachable("#head-dnd")
             if not spot:
-                return f"#head-theme left the menu after a held click at step {step}"
-            # The button steps through every theme (model.js THEMES): the rest of the round
-            # brings the first one back.
-            themes = cdp.evaluate("import('./model.js').then((m) => m.THEMES.length)")
-            for _ in range(themes - 1):
-                cdp.click(spot["x"], spot["y"])
-                time.sleep(0.2)
-            restored = until(lambda: cdp.evaluate(theme_js), lambda v: v == before_theme, 3)
-            if restored != before_theme:
-                return f"a round of {themes} theme clicks in the menu did not restore the theme"
-            for selector in ("#head-theme", "#head-dnd", "#head-power", "#gpu-dot"):
+                return f"#head-dnd left the menu after a held click at step {step}"
+            cdp.click(spot["x"], spot["y"])  # and off again
+            if until(lambda: len(dnd_frames), lambda n: n == sent + 2, 3) != sent + 2:
+                return f"do-not-disturb did not turn off again in the menu at step {step}"
+            for selector in ("#head-dnd", "#head-power", "#gpu-dot"):
                 if not reachable(selector):
                     return (f"{selector} is not reachable once the menu is open at step {step}:"
                             f" {hit_state(selector)!r}")
@@ -7098,26 +7101,19 @@ def main() -> int:
                 return "the GPU dot lost its tooltip when it moved into the menu"
             covered_menu = cdp.evaluate(COVERED % json.dumps(
                 "#head-more-menu button, #head-more-menu .gpu-dot"))
-            if not covered_menu or covered_menu["seen"] < 4 or covered_menu["out"]:
+            if not covered_menu or covered_menu["seen"] < 3 or covered_menu["out"]:
                 return f"a control in the open menu is covered: {covered_menu!r}"
-            # The moved nodes keep their handlers: the theme flips and back, and DND
-            # tells the gateway each time.
-            theme_js = "document.documentElement.dataset.theme || ''"
-            before_theme, sent = cdp.evaluate(theme_js), len(dnd_frames)
-            for n, selector in enumerate(("#head-theme",) * themes + ("#head-dnd", "#head-dnd")):
-                spot = reachable(selector)
+            # The moved nodes keep their handlers: DND tells the gateway each time.
+            sent = len(dnd_frames)
+            for n in range(2):
+                spot = reachable("#head-dnd")
                 if not spot:
                     seen = cdp.evaluate("[document.querySelector('header').dataset.tight,"
                                         " document.getElementById('head-more-menu').hidden]")
-                    return (f"{selector} stopped being reachable while clicking in the menu"
-                            f" (click {n}): {hit_state(selector)!r}, step/menu hidden {seen!r}")
+                    return (f"#head-dnd stopped being reachable while clicking in the menu"
+                            f" (click {n}): {hit_state('#head-dnd')!r}, step/menu hidden {seen!r}")
                 cdp.click(spot["x"], spot["y"])
-                if n == 0 and until(lambda: cdp.evaluate(theme_js),
-                                    lambda v: v != before_theme, 3) == before_theme:
-                    return "a theme click in the menu did not flip the theme"
                 time.sleep(0.2)
-            if cdp.evaluate(theme_js) != before_theme:
-                return f"{themes} theme clicks in the menu did not restore the theme"
             if until(lambda: len(dnd_frames), lambda n: n == sent + 2, 3) != sent + 2:
                 return f"two do-not-disturb clicks in the menu sent {len(dnd_frames) - sent}"
             return None
@@ -11683,19 +11679,20 @@ def main() -> int:
         win_ui = cdp.evaluate("""(() => {
           const w = (id) => document.getElementById(id).getBoundingClientRect().width > 0;
           return {full: w('head-full'), mini: w('head-mini'), minimise: w('head-minimise'),
-                  stop: w('head-stop'),
+                  stop: w('head-stop'), faces: [...document.querySelectorAll('#head-faces button')]
+                    .filter((b) => b.getBoundingClientRect().width > 0).length === 3,
                   refresh: w('head-refresh')};
         })()""")
         if not win_ui or not all(win_ui.values()):
             return fail(f"a header control for the window or the stack is not drawn: {win_ui}")
         overlapping = cdp.evaluate(OVERLAPPING % json.dumps(
             "#head-refresh, #head-edit, #head-market, #head-full, #head-mini, #head-minimise,"
-            " #head-stop"))
-        if not overlapping or overlapping["seen"] < 7 or overlapping["out"]:
+            " #head-stop, #head-themes button, #head-faces button"))
+        if not overlapping or overlapping["seen"] < 7 + 3 + len(THEME_IDS) or overlapping["out"]:
             return fail(f"a control in the window menu overlaps another: {overlapping!r}")
         cdp.evaluate("document.getElementById('head-win').click()")
         overlapping = cdp.evaluate(OVERLAPPING % json.dumps(
-            "#head-win, #head-theme, #head-dnd, #head-power, #head-music, #head-mic, "
+            "#head-win, #head-dnd, #head-power, #head-music, #head-mic, "
             "#deck-genre"))
         if not overlapping or overlapping["seen"] < 5 or overlapping["out"]:
             return fail(f"a window control overlaps a header control: {overlapping!r}")
@@ -11711,6 +11708,18 @@ def main() -> int:
         lit = cdp.evaluate("document.getElementById('head-full').getAttribute('aria-pressed')")
         if sent != [{"options": {"full": True}}] or lit != "true":
             return fail(f"the fullscreen button sent {sent} and shows {lit!r}")
+        # A face posts its name for the window to save and redraw (window/pages.py set_face),
+        # and is pressed only once the window answers with it: what is lit is what it holds.
+        FACES_ON = ("[...document.querySelectorAll('#head-faces button[aria-pressed=\"true\"]')]"
+                    ".map((b) => b.dataset.face)")
+        cdp.evaluate("""(() => { window.__posted.length = 0;
+          window.haiWindowOptions({face: 'classic'});
+          document.querySelector('#head-faces [data-face="lantern"]').click(); })()""")
+        sent, face_was = cdp.evaluate("window.__posted.filter((m) => m.window).map((m) => m.window)"), cdp.evaluate(FACES_ON)
+        cdp.evaluate("window.haiWindowOptions({face: 'lantern'})")
+        face_now = cdp.evaluate(FACES_ON)
+        if sent != [{"face": "lantern"}] or face_was != ["classic"] or face_now != ["lantern"]:
+            return fail(f"the lantern face sent {sent} and showed {face_was} then {face_now}")
         cdp.evaluate("""(() => { window.__posted.length = 0;
           window.haiWindowOptions({mini: false, summon: 'SUPER + F10', minutes: 30});
           document.getElementById('head-mini').click(); })()""")

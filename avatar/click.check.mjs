@@ -155,6 +155,20 @@ try {
   assert.ok(draft > empty + 40, `a long draft asks for more window: ${empty} -> ${draft}`);
   assert.ok(await lastDock(type("")) < draft, "a sent draft gives the height back");
   console.log(`ok dock      the window is asked to grow with the draft: ${empty} -> ${draft}`);
+  // The window menu's face picker redraws a loaded page (window/pages.py set_face): the
+  // face takes at once and frames keep coming; an unknown name is the classic face.
+  const before = await value("__avatar.frames");
+  await value("haiSetFace('lantern')");
+  let drawn = [];
+  for (let i = 0; i < 40 && !(drawn[1] > before); i++) {
+    await until(50);
+    drawn = await value("[__avatar.face, __avatar.frames, __avatar.error]");
+  }
+  assert.ok(drawn[0] === "lantern" && drawn[1] > before && drawn[2] === null,
+    `haiSetFace('lantern') did not redraw the loaded orb: ${drawn}`);
+  await value("haiSetFace('nonsense')");
+  assert.equal(await value("__avatar.face"), "classic", "an unknown face did not fall back to the classic one");
+  console.log("ok face      the picker's haiSetFace redraws the loaded orb");
   page.close();
 } finally {
   // The profile is still being written until the browser has gone.

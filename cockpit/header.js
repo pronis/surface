@@ -13,19 +13,14 @@ el.headEdit.onclick = () => {
   else document.body.dataset.edit = "on";
 };
 
-// On <html>, not <body>: the head's own inline script (index.html) reads
-// this same flag before <body> exists, to paint the right theme on first
-// frame instead of flashing dark then swapping.
-const themeAt = (i) => THEMES[(i + THEMES.length) % THEMES.length];
-// Hovering the button lists every theme (style.css #head-theme-wrap:hover); a click on the
-// button itself still steps to the next one.
-const themeMenu = $("head-theme-menu");
+// The themes, as swatches in the window menu (index.html #head-themes), the one in use pressed.
+// On <html>, not <body>: the head's own inline script (index.html) reads this same flag
+// before <body> exists, to paint the right theme on first frame instead of flashing dark
+// then swapping. The choice is this browser's; the orb's page reads it too.
+const themeRow = $("head-themes");
 function paintTheme() {
-  const i = Math.max(0, THEMES.findIndex((t) => t.id === (document.documentElement.dataset.theme || "dark")));
-  el.headTheme.title = `Theme: ${themeAt(i).name}. Click for ${themeAt(i + 1).name}`;
-  el.headTheme.setAttribute("aria-label", el.headTheme.title);
-  for (const b of themeMenu.children) b.setAttribute("aria-checked", String(b.dataset.theme === themeAt(i).id));
-  return i;
+  const id = document.documentElement.dataset.theme || "dark";
+  for (const b of themeRow.children) b.setAttribute("aria-pressed", String(b.dataset.theme === id));
 }
 function setTheme(theme) {
   if (theme.id === "dark") delete document.documentElement.dataset.theme;
@@ -33,13 +28,18 @@ function setTheme(theme) {
   try { localStorage.setItem("hai-theme", theme.id); } catch (_) { /* no-op */ }
   paintTheme();
 }
-el.headTheme.onclick = () => setTheme(themeAt(paintTheme() + 1));
+// Ground, a half in the first colour, a dot of the second (style.css .theme-swatch).
+const SWATCH = '<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">'
+  + '<circle cx="8" cy="8" r="6.5"/><path d="M8 2.5a5.5 5.5 0 0 1 0 11z"/>'
+  + '<circle cx="5.3" cy="8" r="1.7"/></svg>';
 for (const theme of THEMES) {
   const b = document.createElement("button");
-  Object.assign(b, { type: "button", textContent: theme.name, onclick: () => setTheme(theme) });
+  Object.assign(b, { type: "button", className: "head-btn theme-swatch", title: `Theme: ${theme.name}`,
+                     innerHTML: SWATCH, onclick: () => setTheme(theme) });
+  b.setAttribute("aria-label", b.title);
   b.dataset.theme = theme.id;
-  b.setAttribute("role", "menuitemradio");
-  themeMenu.append(b);
+  theme.swatch.forEach((colour, i) => b.style.setProperty(`--sw-${i}`, colour));
+  themeRow.append(b);
 }
 paintTheme();
 
@@ -259,11 +259,15 @@ function askConfirm(title, body, okLabel, ok) {
 const windowHost = window.webkit?.messageHandlers?.hai;
 function windowPost(msg) { windowHost?.postMessage({ window: msg }); }
 const windowState = { full: false, mini: false, summon: "", minutes: 0 };
+// The orb's face (index.html #head-faces): the window saves it for this box and redraws the
+// orb and this page's face at once (window/pages.py set_face), then answers with it here.
+const faceButtons = $("head-faces").querySelectorAll("button[data-face]");
 window.haiWindowOptions = (o) => {
   Object.assign(windowState, { full: !!o.full, mini: !!o.mini, summon: o.summon || "",
                                minutes: o.minutes || 0 });
   $("head-full").setAttribute("aria-pressed", String(windowState.full));
   $("head-mini").setAttribute("aria-pressed", String(windowState.mini));
+  for (const b of faceButtons) b.setAttribute("aria-pressed", String(b.dataset.face === (o.face || "classic")));
 };
 function minimiseText() {
   const ways = ["click the HAI OS icon in the system tray"];
@@ -277,6 +281,9 @@ if (windowHost) {
   $("head-full").onclick = () => windowPost({ options: { full: !windowState.full } });
   $("head-mini").hidden = false;
   $("head-minimise").hidden = false;
+  $("head-faces").hidden = false;
+  $("head-faces-break").hidden = false;
+  for (const b of faceButtons) b.onclick = () => windowPost({ face: b.dataset.face });
   $("head-mini").onclick = () => windowPost({ options: { mini: !windowState.mini } });
   windowPost({ state: true }); // the load's own push can land before this module runs
   $("head-minimise").onclick = () => askConfirm(
@@ -295,8 +302,8 @@ $("head-stop").onclick = () => askConfirm(
 // .head-controls), so the mode strip never learns how wide they are: in a small
 // window the tabs ran underneath them. Each step is tried in turn until the strip
 // ends left of them — labels but the open page's go, then that one and the model
-// name shrinks, then step 3 folds the controls that are not for every minute (the
-// theme, do not disturb, shutdown, the GPU dot) behind one menu button and cuts the model
+// name shrinks, then step 3 folds the controls that are not for every minute (do
+// not disturb, shutdown, the GPU dot) behind one menu button and cuts the model
 // names to their first word, so the digits stay beside the face as long as they can.
 // Step 4 is retired: it folded the window's controls, which now sit behind their own
 // hover menu at every width with refresh, edit and the Marketplace's + (index.html
@@ -313,8 +320,7 @@ const paletteBtn = $("palette-open");
 // Moved, never copied: this file and app.js hold these elements' handlers. A comment
 // node keeps each one's place in the row for the way back.
 const folds = [
-  // The theme's wrap, not its button: its list of themes goes along.
-  ["head-more", [$("head-theme-wrap"), el.headDnd, el.headPower.closest(".power-wrap"), el.gpuDot]],
+  ["head-more", [el.headDnd, el.headPower.closest(".power-wrap"), el.gpuDot]],
 ].map(([id, nodes]) => ({
   wrap: $(`${id}-wrap`), btn: $(id), menu: $(`${id}-menu`),
   nodes: nodes.map((node) => ({ node, mark: document.createComment("") })),
@@ -328,7 +334,6 @@ function setMenu(f, open) {
 }
 // One menu open at a time: both drop from the same spot under the controls, the hover too.
 menus[1].wrap.onpointerenter = () => setMenu(folds[0], false);
-$("head-theme-wrap").onpointerenter = () => setMenu(menus[1], false);
 for (const f of menus) {
   f.btn.onclick = () => {
     const open = f.menu.hidden;

@@ -758,6 +758,77 @@ def test_an_unknown_face_hands_the_page_nothing(tmp_path):
         assert hai_window.face_script(str(path)) is None, face
 
 
+def test_a_picked_face_is_saved_beside_the_rest_and_an_unknown_one_refused(tmp_path):
+    path = tmp_path / "window.json"
+    hai_window.write_window_size((1400, 900), path=str(path))
+    hai_window.write_window_options({"mini": True}, str(path))
+    shared.write_face("lantern", str(path))
+    assert shared.read_face(str(path)) == "lantern"
+    assert hai_window.read_window_options(str(path))["mini"] is True
+    assert hai_window.read_window_size(path=str(path)) == (1400, 900)
+    saved = path.read_text(encoding="utf-8")
+    for face in ("Axela", "</script>", None, ["axela"]):
+        with pytest.raises(ValueError):
+            shared.write_face(face, str(path))
+    assert path.read_text(encoding="utf-8") == saved
+
+
+def test_picking_a_face_redraws_both_pages_and_their_next_load(tmp_path, monkeypatch):
+    """The window menu's face picker: saved, drawn at once on the orb and the cockpit, and
+    the start script swapped, or a reload (restart what changed) brought the old face back."""
+    pages = _import_pages(monkeypatch)
+    path = str(tmp_path / "window.json")
+    monkeypatch.setattr(pages, "write_face", lambda face: shared.write_face(face, path))
+    monkeypatch.setattr(pages, "face_script", lambda: shared.face_script(path))
+    monkeypatch.setattr(pages, "read_face", lambda: shared.read_face(path))
+
+    class Script:
+        new = staticmethod(lambda js, *rest: ("script", js))
+
+    class Enum:
+        TOP_FRAME = START = None
+
+    monkeypatch.setattr(pages, "WebKit2", type("WebKit2", (), {
+        "UserScript": Script, "UserContentInjectedFrames": Enum, "UserScriptInjectionTime": Enum}))
+
+    class Manager:
+        def __init__(self):
+            self.scripts = []
+
+        def add_script(self, script):
+            self.scripts.append(script)
+
+        def remove_script(self, script):
+            self.scripts.remove(script)
+
+    class View:
+        def __init__(self):
+            self.ran = []
+
+        def run_javascript(self, js, *rest):
+            self.ran.append(js)
+
+    page = pages.Pages.__new__(pages.Pages)
+    page.token_pages = ["http://127.0.0.1:1/*"]
+    page.orb_view, page.cockpit_view = View(), View()
+    told = []
+    page.tell_pages = lambda: told.append(True)
+    managers = [Manager(), Manager()]
+    page.face_scripts = dict.fromkeys(managers)
+    for manager in managers:
+        page.script_face(manager)
+    assert [m.scripts for m in managers] == [[], []]  # never chosen: the classic face, no script
+
+    page.set_face("lantern")
+    assert shared.read_face(path) == "lantern"
+    assert [m.scripts for m in managers] == [[("script", 'window.haiFace = "lantern";')]] * 2
+    assert page.orb_view.ran == page.cockpit_view.ran == [
+        'window.haiSetFace && window.haiSetFace("lantern")']
+    page.set_face("axela")
+    assert [m.scripts for m in managers] == [[("script", 'window.haiFace = "axela";')]] * 2
+    assert told == [True, True]
+
+
 def test_the_mini_orb_is_the_headers_face_at_the_screens_scale():
     assert hai_window.mini_size(1.0) == (51, 41)
     assert hai_window.mini_size(1.5) == (76, 61)
@@ -938,7 +1009,7 @@ def test_a_launched_program_gets_a_scope_of_its_own(monkeypatch):
     assert hai_window.own_scope(["gio", "open", "https://x.org/"]) == ["gio", "open", "https://x.org/"]
 
 
-def test_an_external_link_opens_through_the_scope(monkeypatch):
+def _import_pages(monkeypatch):
     # The gate's venv has no gi: pages.py needs only the names at import time.
     if importlib.util.find_spec("gi") is None:
         import types
@@ -950,6 +1021,11 @@ def test_an_external_link_opens_through_the_scope(monkeypatch):
         monkeypatch.setitem(sys.modules, "gi.repository", repository)
     monkeypatch.delitem(sys.modules, "pages", raising=False)
     pages = importlib.import_module("pages")
+    return pages
+
+
+def test_an_external_link_opens_through_the_scope(monkeypatch):
+    pages = _import_pages(monkeypatch)
     launched = []
     monkeypatch.setattr(pages, "own_scope", lambda argv: ["scope", *argv])
     monkeypatch.setattr(pages.subprocess, "Popen", lambda argv, **kw: launched.append(argv))
@@ -960,16 +1036,7 @@ def test_an_external_link_opens_through_the_scope(monkeypatch):
 def test_window_open_goes_to_the_browser(monkeypatch):
     """A calendar reminder's double-click calls `window.open`, which WebKitGTK sends to
     `create`, never to `decide-policy`: unhandled, the link went nowhere."""
-    if importlib.util.find_spec("gi") is None:
-        import types
-        repository = types.ModuleType("gi.repository")
-        repository.Gdk = repository.Gio = repository.GLib = repository.WebKit2 = None
-        gi = types.ModuleType("gi")
-        gi.repository = repository
-        monkeypatch.setitem(sys.modules, "gi", gi)
-        monkeypatch.setitem(sys.modules, "gi.repository", repository)
-    monkeypatch.delitem(sys.modules, "pages", raising=False)
-    pages = importlib.import_module("pages")
+    pages = _import_pages(monkeypatch)
 
     class Action:
         def __init__(self, uri):

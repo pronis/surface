@@ -41,7 +41,7 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import facts, mail_picks, prospects, soul, statefile
+from . import desktop, facts, mail_picks, prospects, soul, statefile
 
 #: `[system_prompt] user_max_chars` in `~/.openjarvis/config.toml`, restated
 #: for the same reason `soul.MAX_CHARS` is: past it the engine cuts the middle
@@ -72,8 +72,10 @@ class Entry:
     #: The prompt's cap for a file this box runs on; 0 for one it does not.
     max_chars: int = 0
     #: "markdown" for a file the reader renders as prose, "html" for a page
-    #: that was written as a page and is shown as one, "text" for a config file
-    #: that opens straight into the editor as its source.
+    #: written as an HTML fragment the reader builds into its own DOM
+    #: (cockpit/docpage.js), "blueprint" for the blueprint's data, which
+    #: cockpit/blueprint.js draws, "text" for a config file that opens straight
+    #: into the editor as its source.
     kind: str = "markdown"
     #: The background job (`background/jobs.toml` id) this file configures, so
     #: the jobs panel can open it from that job's row.
@@ -89,7 +91,7 @@ class Entry:
     #: The id of the main page ("hub") that links this one: the library lists
     #: only pages without one, while a panel's `?` still opens this page itself.
     hub: str = ""
-    #: True for a page the Marketplace's Blueprint tab frames: it is readable and asked about
+    #: True for a page the Marketplace's Blueprint tab draws: it is readable and asked about
     #: by id (`read`, `ask`), but the library does not list it.
     hidden: bool = False
 
@@ -245,7 +247,7 @@ MANIFEST: tuple[Entry, ...] = (
     # The How-to tab in the order a newcomer needs them: what it is and a running box, then
     # their accounts, keeping it alive, sharing it, and last building on it.
     Entry("handbook", "HAI OS — Documentation",
-          "What HAI OS is and why: the introduction, rendered",
+          "What HAI OS is and why, for someone meeting it for the first time",
           "docs/HAI-OS.html", HOW_TO, _START, kind="html"),
     Entry("first-box", "Your first box", "The tutorial: from a fresh account to a working box",
           "docs/tutorials/first-box.md", HOW_TO, _START),
@@ -275,8 +277,8 @@ MANIFEST: tuple[Entry, ...] = (
     Entry("pool-laptops", "Pool several laptops into one model",
           "When it pays, keeping the worker private, the two drop-ins",
           "docs/how-to/pool-laptops.md", HOW_TO, _SHARE),
-    Entry("blueprint", "HAI OS — Blueprint", "The whole system on one page",
-          "docs/hai-os-blueprint.html", HOW_TO, _BUILD, kind="html", hidden=True),
+    Entry("blueprint", "HAI OS — Blueprint", "Every part of the system, what fills it and how to change it",
+          "docs/hai-os-blueprint.json", HOW_TO, _BUILD, kind="blueprint", hidden=True),
     Entry("coding-agent", "Work on it with a coding agent", "What an agent loads, where it writes",
           "docs/how-to/work-on-hai-os-with-a-coding-agent.md", HOW_TO, _BUILD),
     Entry("editor", "Read and edit code with an editor",
@@ -510,6 +512,13 @@ def write(entry_id: object, text: object, base: object = None) -> dict:
 
 ASK_MAX_BYTES = 256 * 1024
 
+#: The kinds drawn as a page rather than as prose: only they may ask or be shared.
+PAGE_KINDS = ("html", "blueprint")
+
+#: A shared page inlines its styles and, for the blueprint, its code and data;
+#: the largest today is about 400 KB, so this only stops a runaway page.
+SHARE_MAX_BYTES = 4 * 1024 * 1024
+
 
 def asks_dir() -> Path:
     base = os.environ.get("XDG_STATE_HOME") or "~/.local/state"
@@ -523,9 +532,9 @@ def ask(entry_id: object, text: object) -> dict:
     the agent's prefill is one capped line (`tmux.PREFILL_MAX`), too short for a
     selection. So the page sends its Markdown here, the file gets a name chosen
     here under `asks_dir()`, and the prefill only names it. Only a page entry
-    (`kind="html"`) may ask."""
+    (`PAGE_KINDS`) may ask."""
     entry = _entry(entry_id)
-    if entry.kind != "html":
+    if entry.kind not in PAGE_KINDS:
         raise LibraryError(f"{entry.title} is not a page that can ask")
     if not isinstance(text, str) or not text.strip():
         raise LibraryError("an empty ask")
@@ -535,6 +544,52 @@ def ask(entry_id: object, text: object) -> dict:
     statefile.write_text(target, text)
     return {"id": entry.id, "path": str(target),
             "prompt": f"Read {target} and answer the question at its top."}
+
+
+def downloads_dir() -> Path:
+    """The desktop's download folder (`XDG_DOWNLOAD_DIR` in `user-dirs.dirs`), else ~/Downloads."""
+    home = Path.home()
+    config = Path(os.environ.get("XDG_CONFIG_HOME") or home / ".config") / "user-dirs.dirs"
+    try:
+        match = re.search(r'^XDG_DOWNLOAD_DIR="([^"]+)"', config.read_text(encoding="utf-8"), re.M)
+    except (OSError, UnicodeDecodeError):
+        match = None
+    if match:
+        found = Path(match.group(1).replace("$HOME", str(home)))
+        # The spec allows only $HOME-relative or absolute paths; $HOME alone means "not set".
+        if found.is_absolute() and found != home:
+            return found
+    return home / "Downloads"
+
+
+def share(entry_id: object, html: object) -> dict:
+    """Save a standalone copy of a page, for the owner to send to someone.
+
+    The cockpit builds the file (cockpit/share.js): the page as it stands, with
+    the theme's colours and, for the blueprint, the current selection. The page
+    window cannot download, so the file is written here, under a name chosen
+    here, in the download folder; nothing is published. Only a page entry
+    (`PAGE_KINDS`) may be shared."""
+    entry = _entry(entry_id)
+    if entry.kind not in PAGE_KINDS:
+        raise LibraryError(f"{entry.title} is not a page that can be shared")
+    if not isinstance(html, str) or not html.lstrip().lower().startswith("<!doctype html>"):
+        raise LibraryError("a shared page must be a whole HTML document")
+    if len(html.encode("utf-8")) > SHARE_MAX_BYTES:
+        raise LibraryError(f"the page is over {SHARE_MAX_BYTES} bytes")
+    target = downloads_dir() / f"hai-os-{entry.id}-{time.strftime('%Y%m%d-%H%M%S')}.html"
+    statefile.write_text(target, html)
+    return {"id": entry.id, "path": str(target)}
+
+
+def reveal_downloads() -> dict:
+    """Open the download folder on the desktop, where `share` puts a page."""
+    folder = downloads_dir()
+    try:
+        desktop.launch(["xdg-open", str(folder)])
+    except RuntimeError as exc:
+        raise LibraryError(f"can't open {folder}: {exc}") from exc
+    return {"path": str(folder)}
 
 
 def job_config(job_id: str) -> dict | None:
@@ -578,4 +633,5 @@ def _bullets(text: str, heading: str) -> list[str]:
     return out[:FOCUS_ITEMS]
 
 
-__all__ = ["MANIFEST", "Entry", "LibraryError", "index", "job_config", "read", "root", "write"]
+__all__ = ["MANIFEST", "Entry", "LibraryError", "index", "job_config", "read", "reveal_downloads",
+           "root", "share", "write"]

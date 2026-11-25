@@ -286,6 +286,11 @@ ASK_FRAMES: list[dict] = []
 #: real one answers open:true once per box, marketplace.claim_intro; later and by default, false).
 INTRO_FRAMES: list[dict] = []
 INTRO_OPEN: list[bool] = []
+#: Every `library.share` and `library.reveal` the fake gateway received; SHARE_ANSWERS holds the
+#: `library.shared` values it hands out in turn (an empty list answers with a saved path).
+SHARE_FRAMES: list[dict] = []
+REVEAL_FRAMES: list[dict] = []
+SHARE_ANSWERS: list[dict] = []
 ASK_PROMPT = "Read /tmp/asks/blueprint-20261118-090000.md and answer the question at its top."
 #: The terminal row's save button beside stop, and the past session's saved star.
 SAVE_STATE = (
@@ -685,28 +690,26 @@ LIBRARY_INDEX = {"tabs": [
         ]},
     ]},
 ]}
+# The blueprint as the gateway sends it: kind "blueprint", its JSON as the text. The real data, so the
+# drawing, the inspector's library links and Ask an AI's Markdown are the ones the owner gets.
+BLUEPRINT_JSON = HERE.parents[1] / "docs" / "hai-os-blueprint.json"
 PAGE_VIEW = {
-    "id": "blueprint", "editable": True, "path": "/tmp/hai-os-blueprint.html",
-    "title": "HAI OS — Blueprint", "max_chars": 0, "drift": False, "kind": "html",
-    # The same shape as the blueprint's "Open the details" links and bridge
-    # (docs/hai-os-blueprint.html `docLinks`): a link carrying a library id,
-    # and a click on it posting {hai: 'doc', id} to the parent when framed.
-    "text": "<!DOCTYPE html><title>Blueprint</title><h1 id=\"drawn\">The whole box</h1>"
-            "<a data-doc=\"soul\" href=\"../SOUL.md\" style=\"position:fixed;left:0;top:0;"
-            "width:240px;height:60px;display:block;background:#fff\">SOUL.md</a>"
-            "<script>document.addEventListener('click',e=>{const a=e.target.closest('a[data-doc]');"
-            "if(!a||window.parent===window)return;e.preventDefault();"
-            "window.parent.postMessage({hai:'doc',id:a.dataset.doc,title:a.textContent},'*');});"
-            "</script>"
-            # The blueprint's Ask an AI when framed (`pg-ask`): its Markdown posted as {hai: 'ask', text}.
-            "<button id=\"ask\" style=\"position:fixed;left:0;top:80px;width:240px;height:60px\" "
-            "onclick=\"window.parent.postMessage({hai:'ask',text:'# How much would it take?'},'*')\">"
-            "Ask an AI</button>",
+    "id": "blueprint", "editable": False, "path": str(BLUEPRINT_JSON),
+    "title": "HAI OS — Blueprint", "max_chars": 0, "drift": False, "kind": "blueprint",
+    "text": BLUEPRINT_JSON.read_text(encoding="utf-8"),
 }
+# The handbook in its vocabulary: an article of labelled sections and one library link. The script and
+# the handler are what a hostile file would carry; the page must rebuild the markup without them.
 HANDBOOK_VIEW = {
     "id": "handbook", "editable": True, "path": "/tmp/HAI-OS.html",
     "title": "HAI OS — Documentation", "max_chars": 0, "drift": False, "kind": "html",
-    "text": "<!DOCTYPE html><title>HAI OS</title><h1>What HAI OS is</h1>",
+    "text": '<article class="doc" data-title="HAI OS">'
+            '<section id="what" data-label="What it is"><h2>What HAI OS is</h2>'
+            '<p onclick="window.__hostile = 1">A box that works for its owner. <a data-doc="soul">SOUL.md</a> is its constitution.</p>'
+            '<script>window.__hostile = 1</script></section>'
+            '<section id="parts" data-label="The parts"><h2>The parts</h2><p>Each part has a job.</p></section>'
+            '<section id="rules" data-label="The rules"><h2>The rules</h2><p>Hard stops come first.</p></section>'
+            '</article>',
 }
 PROSPECT_VIEW = {
     "id": "prospect", "editable": True, "path": "/tmp/prospect.toml",
@@ -1422,21 +1425,30 @@ def send_frame(sock: socket.socket, payload: bytes, *, mask: bool, opcode: int =
 
 
 def recv_frame(stream) -> tuple[int, bytes] | None:
-    head = stream.read(2)
-    if len(head) < 2:
-        return None
-    opcode = head[0] & 0x0F
-    masked = head[1] & 0x80
-    n = head[1] & 0x7F
-    if n == 126:
-        n = struct.unpack("!H", stream.read(2))[0]
-    elif n == 127:
-        n = struct.unpack("!Q", stream.read(8))[0]
-    key = stream.read(4) if masked else b""
-    data = stream.read(n)
-    if masked:
-        data = bytes(b ^ key[i % 4] for i, b in enumerate(data))
-    return opcode, data
+    """One message: Chromium splits a large send (the shared blueprint, ~130 KB) into continuation
+    frames, which are joined here; a control frame between them is not expected."""
+    first = None
+    data = b""
+    while True:
+        head = stream.read(2)
+        if len(head) < 2:
+            return None
+        opcode = head[0] & 0x0F
+        masked = head[1] & 0x80
+        n = head[1] & 0x7F
+        if n == 126:
+            n = struct.unpack("!H", stream.read(2))[0]
+        elif n == 127:
+            n = struct.unpack("!Q", stream.read(8))[0]
+        key = stream.read(4) if masked else b""
+        part = stream.read(n)
+        if masked:
+            part = bytes(b ^ key[i % 4] for i, b in enumerate(part))
+        data += part
+        if first is None:
+            first = opcode
+        if head[0] & 0x80:
+            return first, data
 
 
 def accept_key(key: str) -> str:
@@ -1473,6 +1485,11 @@ class Handler(BaseHTTPRequestHandler):
         "/avatar/state.js": "../avatar/state.js",
         "/avatar/mic.js": "../avatar/mic.js",
         "/reader.js": "reader.js",
+        "/docpage.js": "docpage.js",
+        "/docpage.css": "docpage.css",
+        "/share.js": "share.js",
+        "/blueprint.js": "blueprint.js",
+        "/blueprint.css": "blueprint.css",
         "/research.js": "research.js",
         "/overlay.js": "overlay.js",
         "/addons.js": "addons.js",
@@ -2362,6 +2379,19 @@ class Handler(BaseHTTPRequestHandler):
                 reply = {"type": "CUSTOM", "name": "library.asked",
                          "value": {"id": message.get("id"), "prompt": ASK_PROMPT,
                                    "path": "/tmp/asks/blueprint-20261118-090000.md"}}
+                send_frame(self.connection, json.dumps(reply).encode(), mask=False)
+                continue
+            if message.get("type") == "library.share":
+                SHARE_FRAMES.append(message)
+                value = SHARE_ANSWERS.pop(0) if SHARE_ANSWERS else {
+                    "id": message.get("id"),
+                    "path": f"/tmp/Downloads/hai-os-{message.get('id')}-20261125-120000.html"}
+                reply = {"type": "CUSTOM", "name": "library.shared", "value": value}
+                send_frame(self.connection, json.dumps(reply).encode(), mask=False)
+                continue
+            if message.get("type") == "library.reveal":
+                REVEAL_FRAMES.append(message)
+                reply = {"type": "CUSTOM", "name": "library.revealed", "value": {}}
                 send_frame(self.connection, json.dumps(reply).encode(), mask=False)
                 continue
             if message.get("type") == "library.save":
@@ -3262,6 +3292,29 @@ LIBRARY_OPEN = """(() => {
       r.getBoundingClientRect().width)) / pane.getBoundingClientRect().width : 0,
   };
 })()"""
+
+
+def click_real(cdp, selector: str, text: str = "") -> str:
+    """Press the first element matching `selector` (whose text includes `text`) by real coordinates, once
+    the hit test lands on it at the same point across two polls. '' on success, else what was missing."""
+    probe = ("(() => { const el = [...document.querySelectorAll(%s)].find((e) => e.getClientRects().length"
+             " && e.textContent.includes(%s)); if (!el) return null; el.scrollIntoView({block: 'center'}); const r = el.getBoundingClientRect();"
+             " const x = Math.round(r.x + r.width / 2), y = Math.round(r.y + r.height / 2);"
+             " const hit = document.elementFromPoint(x, y);"
+             " return {x, y, hit: hit === el || el.contains(hit),"
+             " under: hit && (hit.tagName + '.' + (hit.getAttribute('class') || '') + ' ' + (hit.closest('[data-slot]')?.dataset.slot || ''))}; })()") % (json.dumps(selector), json.dumps(text))
+    last = [None]
+
+    def stable():
+        now = cdp.evaluate(probe)
+        ok = bool(now and now["hit"] and last[0] == now)
+        last[0] = now
+        return ok
+
+    if not until(stable, bool, 5):
+        return f"{selector!r} {text!r} was not clickable: {last[0]}"
+    cdp.click(last[0]["x"], last[0]["y"])
+    return ""
 
 
 def library_click_expr(selector: str, text: str) -> str:
@@ -4412,59 +4465,52 @@ def main() -> int:
         if missed:
             return fail(missed)
 
-        # A document written as a page keeps its own layout: it goes in a frame
-        # that may run its scripts and may not reach this page.
-        # (The blueprint is not listed: the Marketplace's Blueprint tab holds it, library.py `hidden`.)
+        # The blueprint is drawn natively in the reader (no frame, no Markdown): the module the
+        # Marketplace's tab mounts, on the real data, full window with one slim row of chrome.
+        # (It is not listed: the Marketplace's Blueprint tab holds it, library.py `hidden`.)
         cdp.evaluate("document.dispatchEvent(new CustomEvent('hai:library',"
                      " {detail: {id: 'blueprint', title: 'HAI OS — Blueprint'}}))")
-        framed = until(
+        drawn = until(
             lambda: cdp.evaluate(
-                "(() => { const f = document.querySelector('#reader-body iframe');"
-                " return f ? {sandbox: f.getAttribute('sandbox'), allow: f.getAttribute('allow'), drawn:"
-                " f.srcdoc.includes('The whole box'), md:"
-                " !!document.querySelector('#reader-body .md-h')} : null; })()"),
-            lambda v: bool(v), 5)
-        if not framed or not framed.get("drawn"):
-            return fail(f"the blueprint page did not reach a frame: {framed}")
-        if framed.get("md"):
-            return fail("an HTML page was run through the Markdown renderer as well")
-        if framed.get("sandbox") != "allow-scripts":
-            return fail(f"the page's frame was not sandboxed away from the cockpit: {framed}")
-        if framed.get("allow") != "fullscreen":
-            return fail(f"the page's own full-screen button is refused in its frame: {framed}")
+                "(() => { const b = document.querySelector('#reader-body .reader-blueprint.blueprint');"
+                " return b ? {frame: !!document.querySelector('#reader-body iframe'),"
+                " md: !!document.querySelector('#reader-body .md-h'),"
+                " parts: b.querySelectorAll('.bp-lg[data-slot]').length,"
+                " top: b.getBoundingClientRect().top,"
+                " nav: !!document.querySelector('#reader .reader-head > .reader-nav .reader-back')} : null; })()"),
+            lambda v: bool(v) and v["parts"] > 0, 5)
+        if not drawn or not drawn.get("parts"):
+            return fail(f"the blueprint was not drawn natively in the reader: {drawn}")
+        if drawn["frame"] or drawn["md"]:
+            return fail(f"the blueprint went through a frame or the Markdown renderer: {drawn}")
         # A page fills the window; the index it came from is the overlay again.
         reader_box = ("(() => { const r = document.getElementById('reader')"
                       ".getBoundingClientRect(); return {w: r.width, h: r.height,"
                       " vw: innerWidth, vh: innerHeight}; })()")
-        page_box = cdp.evaluate(reader_box)
+        page_box = until(lambda: cdp.evaluate(reader_box),
+                         lambda b: (b["w"], b["h"]) == (b["vw"], b["vh"]), 5)
         if (page_box["w"], page_box["h"]) != (page_box["vw"], page_box["vh"]):
-            return fail(f"an HTML page did not open full window: {page_box}")
-        # Its chrome is one slim row (back, Edit, name, Close), so the page starts near the top.
-        chrome = cdp.evaluate("(() => ({top: document.querySelector('#reader-body iframe')"
-                              ".getBoundingClientRect().top, nav: !!document.querySelector("
-                              "'#reader .reader-head > .reader-nav .reader-back')}))()")
-        if not chrome["nav"] or chrome["top"] > 48:
-            return fail(f"a page's chrome took more than one slim row above it: {chrome}")
-        # A page's own link to a library entry opens it; a message from anywhere
-        # but the frame does not (the frame's origin is opaque, so this is the
-        # only check the cockpit can make).
+            return fail(f"the blueprint did not open full window: {page_box}")
+        # Its chrome is one slim row (back, name, Close), so the page starts near the top.
+        if not drawn["nav"] or drawn["top"] > 48:
+            return fail(f"a page's chrome took more than one slim row above it: {drawn}")
+        # A page's own link to a library entry opens it: the inspector of the Alignment part links SOUL.md.
         reader_title = "document.getElementById('reader-title').textContent"
-        cdp.evaluate("window.postMessage({hai: 'doc', id: 'claude'}, '*')")
-        time.sleep(0.5)
-        if cdp.evaluate(reader_title) != "HAI OS — Blueprint":
-            return fail("a forged doc message from the cockpit's own window opened a file")
-        frame_at = cdp.evaluate("(() => { const r = document.querySelector('#reader-body iframe')"
-                                ".getBoundingClientRect(); return {x: r.left, y: r.top}; })()")
-        cdp.click(frame_at["x"] + 60, frame_at["y"] + 30)
+        missed = click_real(cdp, "#reader-body .bp-svg g.cl[data-slot=alignment]")
+        if missed:
+            return fail(missed)
+        missed = click_real(cdp, "#reader-body .bp-i-docs .bp-link[data-doc=soul]")
+        if missed:
+            return fail(missed)
         opened = until(lambda: cdp.evaluate(reader_title), lambda v: v == "SOUL.md", 5)
         if opened != "SOUL.md":
-            return fail(f"a details link inside the page did not open its entry: {opened!r}")
+            return fail(f"a details link inside the blueprint did not open its entry: {opened!r}")
         # Polled: the reader draws its back row a moment after the entry opens.
         # A link followed from a page goes back to that page, not to the index.
         missed = until(lambda: cdp.evaluate(library_click_expr("#reader .reader-back", "‹ Back")),
                        lambda v: v == "", 5)
         if missed:
-            return fail(missed)
+            return fail(f"after the followed link (blueprint): {missed}; reader: {cdp.evaluate('document.querySelector(\"#reader\").innerText.slice(0, 300)')!r}")
         reopened = until(lambda: cdp.evaluate(reader_title), lambda v: v == "HAI OS — Blueprint", 5)
         if reopened != "HAI OS — Blueprint":
             return fail(f"Back from a followed link did not reopen the blueprint: {reopened!r}")
@@ -4474,6 +4520,50 @@ def main() -> int:
                          lambda b: (b["w"], b["h"]) == (b["vw"], b["vh"]), 5)
         if (page_box["w"], page_box["h"]) != (page_box["vw"], page_box["vh"]):
             return fail(f"the reopened page did not fill the window: {page_box}")
+        if not until(lambda: cdp.evaluate("!!document.querySelector('#reader-body .reader-blueprint.blueprint .bp-lg')"),
+                     bool, 5):
+            return fail("Back did not draw the blueprint again")
+
+        # Share on the blueprint's bar: one file with the module, its data and the selection, saved by the gateway.
+        del SHARE_FRAMES[:], REVEAL_FRAMES[:], SHARE_ANSWERS[:]
+        share_btn = "#reader-body .bp-tools .share button"
+        status_expr = "document.querySelector('#reader-body .bp-tools .share-status').textContent"
+        missed = click_real(cdp, share_btn, "Share")
+        if missed:
+            return fail(missed)
+        sent = until(lambda: list(SHARE_FRAMES), lambda v: len(v) == 1, 5)
+        if not sent or sent[0].get("id") != "blueprint":
+            return fail(f"the blueprint's Share did not reach the gateway under its id: {sent and [m.get('id') for m in sent]}"
+                        f" (its line reads {cdp.evaluate(status_expr)!r})")
+        html = sent[0].get("html", "")
+        for want, what in (("<!doctype html>", "start with a doctype"), (":root {", "carry the theme's tokens"),
+                           ("--bg:", "carry the background token"), ("mountBlueprint(", "mount the blueprint"),
+                           ("<script type=\"module\">", "carry its module inline")):
+            if (want not in html) if what != "start with a doctype" else (not html.startswith(want)):
+                return fail(f"the shared blueprint did not {what}: {html[:200]!r}")
+        if "standalone: true" not in html and '"standalone": true' not in html:
+            return fail("the shared blueprint was not mounted standalone")
+        if not re.search(r'state: "[^"]*"', html):
+            return fail("the shared blueprint carried no selection state")
+        if "@import" in html or "<link" in html:
+            return fail("the shared blueprint fetches a stylesheet")
+        saved = until(lambda: cdp.evaluate(status_expr),
+                      lambda v: v == "Saved as hai-os-blueprint-20261125-120000.html in /tmp/Downloads", 5)
+        if saved != "Saved as hai-os-blueprint-20261125-120000.html in /tmp/Downloads":
+            return fail(f"the blueprint's Share did not say where it saved: {saved!r}")
+        missed = click_real(cdp, share_btn, "Show")
+        if missed:
+            return fail(f"Show was not offered after the save: {missed}")
+        if until(lambda: list(REVEAL_FRAMES), lambda v: len(v) == 1, 5) != [{"type": "library.reveal"}]:
+            return fail(f"Show did not send library.reveal: {REVEAL_FRAMES}")
+        SHARE_ANSWERS.append({"error": "the Downloads folder is read-only"})
+        missed = click_real(cdp, share_btn, "Share")
+        if missed:
+            return fail(missed)
+        refused = until(lambda: cdp.evaluate(status_expr), lambda v: v.startswith("Not saved"), 5)
+        if refused != "Not saved: the Downloads folder is read-only":
+            return fail(f"a refused share was not drawn on its control: {refused!r}")
+
         missed = until(lambda: cdp.evaluate(library_click_expr("#reader .reader-back", "All files")),
                        lambda v: v == "", 5)
         if missed:
@@ -4486,17 +4576,71 @@ def main() -> int:
         if index_box["w"] >= index_box["vw"]:
             return fail(f"the library index kept the page's full window: {index_box}")
 
-        # The name top left is the way to the introduction, before any panel.
+        # The name top left is the way to the introduction, before any panel. It is drawn natively:
+        # the handbook's article, a section list beside it, and a link that opens a library entry.
         cdp.evaluate("document.getElementById('link').click()")
-        intro = until(lambda: cdp.evaluate(
-            "(() => { const f = document.querySelector('#reader-body iframe'); return {"
-            "title: document.getElementById('reader-title').textContent,"
-            "drawn: !!f && f.srcdoc.includes('What HAI OS is')}; })()"),
-            lambda v: v.get("drawn"), 5)
+        doc_state = ("(() => { const a = document.querySelector('#reader-body .doc-page article.doc');"
+                     " return {title: document.getElementById('reader-title').textContent,"
+                     " frame: !!document.querySelector('#reader-body iframe'),"
+                     " drawn: !!a && a.textContent.includes('What HAI OS is'),"
+                     " nav: [...document.querySelectorAll('#reader-body .doc-page nav.doc-nav a')].map((x) => x.textContent),"
+                     " hostile: document.querySelectorAll('#reader-body script, #reader-body [onclick]').length,"
+                     " ran: window.__hostile === 1}; })()")
+        intro = until(lambda: cdp.evaluate(doc_state), lambda v: v.get("drawn"), 5)
         if not intro or intro.get("title") != "HAI OS — Documentation":
             return fail(f"the hai title did not open the documentation page: {intro}")
+        if intro["frame"]:
+            return fail(f"the documentation page was framed: {intro}")
+        if intro["nav"] != ["What it is", "The parts", "The rules"]:
+            return fail(f"the documentation page's section list is not one link per section: {intro}")
+        # The file came off a disk: its script and handler attribute are rebuilt away, never reaching the DOM.
+        if intro["hostile"] or intro["ran"]:
+            return fail(f"markup outside the page's vocabulary reached the cockpit: {intro}")
         if "click" not in (cdp.evaluate("document.getElementById('link').title") or ""):
             return fail("the hai title does not say it opens anything")
+        missed = click_real(cdp, "#reader-body .doc-page a[data-doc=soul]", "SOUL.md")
+        if missed:
+            return fail(missed)
+        if until(lambda: cdp.evaluate(reader_title), lambda v: v == "SOUL.md", 5) != "SOUL.md":
+            return fail("the handbook's library link did not open SOUL.md")
+        missed = until(lambda: cdp.evaluate(library_click_expr("#reader .reader-back", "‹ Back")),
+                       lambda v: v == "", 5)
+        if missed:
+            return fail(f"after the followed link (handbook): {missed}; reader: {cdp.evaluate('document.querySelector(\"#reader\").innerText.slice(0, 300)')!r}")
+        if until(lambda: cdp.evaluate(reader_title), lambda v: v == "HAI OS — Documentation", 5) \
+                != "HAI OS — Documentation":
+            return fail("Back from the handbook's link did not reopen the handbook")
+
+        # Share on the reader's heading row: the page without scripts, its library link as words.
+        del SHARE_FRAMES[:], REVEAL_FRAMES[:], SHARE_ANSWERS[:]
+        share_btn = "#reader .reader-head .share button"
+        status_expr = "document.querySelector('#reader .reader-head .share-status').textContent"
+        missed = until(lambda: click_real(cdp, share_btn, "Share"), lambda v: v == "", 5)
+        if missed:
+            return fail(missed)
+        sent = until(lambda: list(SHARE_FRAMES), lambda v: len(v) == 1, 5)
+        if not sent or sent[0].get("id") != "handbook":
+            return fail(f"the handbook's Share did not reach the gateway under its id: {sent and [m.get('id') for m in sent]}"
+                        f" (its line reads {cdp.evaluate(status_expr)!r})")
+        html = sent[0].get("html", "")
+        if not html.startswith("<!doctype html>") or ":root {" not in html or "--bg:" not in html:
+            return fail(f"the shared handbook is not one themed document: {html[:200]!r}")
+        if "What HAI OS is" not in html or 'class="doc-nav"' not in html or "The rules" not in html:
+            return fail("the shared handbook lost its text or its section list")
+        if "<script" in html or "onclick" in html:
+            return fail("the shared handbook carries a script or a handler")
+        if "SOUL.md, in the HAI OS library" not in html or "data-doc" in html:
+            return fail("the shared handbook's library link did not become text")
+        saved = until(lambda: cdp.evaluate(status_expr), lambda v: v.startswith("Saved"), 5)
+        if saved != "Saved as hai-os-handbook-20261125-120000.html in /tmp/Downloads":
+            return fail(f"the handbook's Share did not say where it saved: {saved!r}")
+        SHARE_ANSWERS.append({"error": "the Downloads folder is read-only"})
+        missed = click_real(cdp, share_btn, "Share")
+        if missed:
+            return fail(missed)
+        refused = until(lambda: cdp.evaluate(status_expr), lambda v: v.startswith("Not saved"), 5)
+        if refused != "Not saved: the Downloads folder is read-only":
+            return fail(f"a refused handbook share was not drawn on its control: {refused!r}")
         missed = until(lambda: cdp.evaluate(library_click_expr("#reader .reader-back", "All files")),
                        lambda v: v == "", 5)
         if missed:
@@ -8156,14 +8300,15 @@ def main() -> int:
         send_frame(PAGE_SOCKET[0], json.dumps({"type": "CUSTOM", "name": "setup.read",
                    "value": companions}).encode(), mask=False)
         print("ok market    card details with the addon's page in place, a switch that stays in the Marketplace with its result, Log, restart", flush=True)
-        # Blueprint: the page framed the way the reader frames it, its Ask an AI reaching the Terminal panel.
+        # Blueprint: drawn natively in the tab (no frame), its Ask an AI reaching the Terminal panel.
         cdp.evaluate("document.querySelector('#market-tabs [data-tab=blueprint]').click()")
         framed = until(lambda: cdp.evaluate(
-            "(() => { const f = document.querySelector('#market-blueprint iframe');"
-            " return f ? {sandbox: f.getAttribute('sandbox'), drawn: f.srcdoc.includes('The whole box')} : null; })()"),
-            lambda v: bool(v), 5)
-        if framed != {"sandbox": "allow-scripts", "drawn": True}:
-            return fail(f"the Blueprint tab did not frame the page sandboxed: {framed}")
+            "(() => { const b = document.querySelector('#market-blueprint.blueprint');"
+            " return b ? {frame: !!document.querySelector('#market-blueprint iframe'),"
+            " parts: b.querySelectorAll('.bp-lg[data-slot]').length} : null; })()"),
+            lambda v: bool(v) and v["parts"] > 0, 5)
+        if not framed or framed["frame"] or not framed["parts"]:
+            return fail(f"the Blueprint tab did not draw the blueprint natively: {framed}")
         if cdp.evaluate("document.getElementById('reader').open"):
             return fail("the Blueprint tab's file answer opened the reader as well")
         # Looks: every tab at desktop and phone width in every theme, plus the header with its + button.
@@ -8193,11 +8338,12 @@ def main() -> int:
         time.sleep(0.5)
         del ASK_FRAMES[:], TERMINAL_LAUNCH_MSGS[:]
         time.sleep(0.5)
-        frame_at = cdp.evaluate("(() => { const r = document.querySelector('#market-blueprint iframe')"
-                                ".getBoundingClientRect(); return {x: r.left, y: r.top}; })()")
-        cdp.click(frame_at["x"] + 60, frame_at["y"] + 110)
+        missed = click_real(cdp, "#market-blueprint .bp-ask")
+        if missed:
+            return fail(missed)
         asked = until(lambda: list(ASK_FRAMES), lambda v: len(v) == 1, 5)
-        if asked != [{"type": "library.ask", "id": "blueprint", "text": "# How much would it take?"}]:
+        if not asked or [(m.get("type"), m.get("id")) for m in asked] != [("library.ask", "blueprint")] \
+                or not str(asked[0].get("text", "")).startswith("#"):
             return fail(f"the Blueprint tab's ask did not reach the gateway: {asked}")
         launched = until(lambda: [m for m in TERMINAL_LAUNCH_MSGS if "launch" in m],
                          lambda v: len(v) == 1, 5)
@@ -12149,8 +12295,7 @@ def main() -> int:
             return fail("the ask-agent menu did not keep its pick in haiStore")
         # A page's Ask an AI opens the same ask agent: the gateway saves the
         # page's Markdown under the page's own id, the agent opens on the prefill
-        # naming the file, and the reader steps aside. A forged ask from the
-        # cockpit's own window is ignored.
+        # naming the file, and the reader steps aside.
         reader_title = "document.getElementById('reader-title').textContent"
         mode_before = cdp.evaluate("document.body.dataset.mode")
         cdp.evaluate("document.dispatchEvent(new CustomEvent('hai:library',"
@@ -12159,18 +12304,12 @@ def main() -> int:
                 != "HAI OS — Blueprint":
             return fail("the blueprint did not open for its ask")
         del ASK_FRAMES[:], TERMINAL_LAUNCH_MSGS[:]
-        cdp.evaluate("window.postMessage({hai: 'ask', text: 'forged'}, '*')")
-        time.sleep(0.5)
-        if ASK_FRAMES:
-            return fail(f"a forged ask from the cockpit's own window reached the gateway: {ASK_FRAMES}")
-        frame_at = until(lambda: cdp.evaluate(
-            "(() => { const f = document.querySelector('#reader-body iframe');"
-            " if (!f) return null; const r = f.getBoundingClientRect(); return {x: r.left, y: r.top}; })()"),
-            lambda v: bool(v), 5)
-        time.sleep(0.5)
-        cdp.click(frame_at["x"] + 60, frame_at["y"] + 110)
+        missed = click_real(cdp, "#reader-body .bp-ask")
+        if missed:
+            return fail(missed)
         asked = until(lambda: list(ASK_FRAMES), lambda v: len(v) == 1, 5)
-        if asked != [{"type": "library.ask", "id": "blueprint", "text": "# How much would it take?"}]:
+        if not asked or [(m.get("type"), m.get("id")) for m in asked] != [("library.ask", "blueprint")] \
+                or not str(asked[0].get("text", "")).startswith("#"):
             return fail(f"the page's ask did not reach the gateway under its own id: {asked}")
         launched = until(lambda: [m for m in TERMINAL_LAUNCH_MSGS if "launch" in m],
                          lambda v: len(v) == 1, 5)

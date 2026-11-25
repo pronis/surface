@@ -233,6 +233,23 @@ async def on_library_ask(
                        lambda: library.ask(message.get("id"), message.get("text")))
 
 
+@handles("library.share", principal=COCKPIT_ONLY)
+async def on_library_share(
+    gw, connection: ServerConnection, client: _Client, message: dict
+) -> None:
+    # Cockpit only: a file lands in the owner's download folder.
+    await gw.private(connection, "library.shared",
+                       lambda: library.share(message.get("id"), message.get("html")))
+
+
+@handles("library.reveal", principal=COCKPIT_ONLY)
+async def on_library_reveal(
+    gw, connection: ServerConnection, client: _Client, message: dict
+) -> None:
+    # Cockpit only, like memory.open: it opens a window on the owner's desktop.
+    await gw.private(connection, "library.revealed", library.reveal_downloads)
+
+
 def save_library(
     gw, client: _Client, file_id: object, text: object, base: object = None
 ) -> dict:

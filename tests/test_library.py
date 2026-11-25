@@ -425,20 +425,19 @@ def test_a_facts_save_without_the_text_it_was_edited_from_is_refused(box):
     assert stored(box) == before
 
 
+def _blueprint():
+    import json
+    return json.loads((Path(__file__).parents[2] / "docs" / "hai-os-blueprint.json").read_text())
+
+
 def test_the_blueprint_points_only_at_pages_the_library_has():
-    """The blueprint's "Open the details" links name library ids (`DOCS`/`DOC` in
-    docs/hai-os-blueprint.html) and relative paths. Each id is a manifest entry
+    """The blueprint's "Open the details" links name library ids (`docs`/`doc` in
+    docs/hai-os-blueprint.json) and relative paths. Each id is a manifest entry
     and each path is a file, so a renamed page fails here, not under a click."""
-    import re
-    page = (Path(__file__).parents[2] / "docs" / "hai-os-blueprint.html").read_text()
-    docs_line = re.search(r"^const DOCS = (\{.*\});$", page, re.M)
-    doc_block = re.search(r"^const DOC = \{.*?\n\};$", page, re.M | re.S)
-    assert docs_line and doc_block, "the blueprint lost its DOCS or DOC table"
-    used = set(re.findall(r"'([a-z-]+)'", docs_line.group(1)))
-    entries = dict(re.findall(r"'?([a-z-]+)'?:\['[^']*','([^']+)'\]", doc_block.group(0)))
-    assert len(used) > 15 and len(entries) > 15, (
-        "the tables are nearly empty: the markup changed shape"
-    )
+    data = _blueprint()
+    used = {i for ids in data["docs"].values() for i in ids}
+    entries = {k: v[1] for k, v in data["doc"].items()}
+    assert len(used) > 15 and len(entries) > 15, "the tables are nearly empty: the data changed shape"
     ids = {e.id for e in library.MANIFEST}
     assert sorted(used - ids) == [], "blueprint docs ids the library lacks"
     assert sorted(used - set(entries)) == [], "blueprint docs ids with no title and path"
@@ -449,35 +448,34 @@ def test_the_blueprint_points_only_at_pages_the_library_has():
 
 def test_every_blueprint_default_points_at_a_decision_or_page_that_exists():
     """A default option's `why` holds pointers only: a `## D.<n> — ` heading in
-    DECISIONS.md or a key of the blueprint's DOC table. A renumbered decision or a
+    DECISIONS.md or a key of the blueprint's `doc` table. A renumbered decision or a
     renamed page fails here, not as a dead link in the inspector."""
     import re
     root = Path(__file__).parents[2]
-    page = (root / "docs" / "hai-os-blueprint.html").read_text()
+    data = _blueprint()
     decided = set(re.findall(r"^## (D\.\d+) — ", (root / "DECISIONS.md").read_text(), re.M))
-    doc_block = re.search(r"^const DOC = \{.*?\n\};$", page, re.M | re.S)
-    assert doc_block, "no DOC table: the markup changed shape"
-    entries = set(re.findall(r"'?([a-z-]+)'?:\['[^']*','[^']+'\]", doc_block.group(0)))
-    whys = re.findall(r"^  \{id:'(\w+)', name:'(?:[^'\\]|\\.)*', tag:'default', why:\[([^\]]*)\]", page, re.M)
-    defaults = re.findall(r"^  \{id:'\w+', name:'(?:[^'\\]|\\.)*', tag:'default'", page, re.M)
-    assert len(decided) > 100 and len(whys) > 20, "the tables are nearly empty: the markup changed shape"
+    options = [o for s in data["slots"] for o in s["options"]]
+    defaults = [o for o in options if o["tag"] == "default"]
+    whys = [o for o in defaults if o.get("why")]
+    assert len(decided) > 100 and len(whys) > 20, "the tables are nearly empty: the data changed shape"
     assert len(whys) == len(defaults), "a default option without a why"
-    broken = sorted(f"{oid}:{w}" for oid, ws in whys for w in re.findall(r"'([^']+)'", ws)
-                    if w not in (decided if w.startswith("D.") else entries))
+    broken = sorted(f"{o['id']}:{w}" for o in whys for w in o["why"]
+                    if w not in (decided if w.startswith("D.") else data["doc"]))
     assert broken == [], f"blueprint why pointers that resolve to nothing: {broken}"
 
 
 def test_the_blueprint_says_one_line_per_option_and_points_at_the_rest():
     """D.143: an option is one line; the research it came from is the slot's vault
     note, linked from the panel, never a second copy of it on the page."""
-    import re
-    page = (Path(__file__).parents[2] / "docs" / "hai-os-blueprint.html").read_text()
-    plains = re.findall(r"^  \{id:'(\w+)', .*? plain:'((?:[^'\\]|\\.)*)'", page, re.M)
-    assert len(plains) > 100, "no options found: the markup changed shape"
-    long = [oid for oid, text in plains if len(text) > 200]
+    data = _blueprint()
+    options = [o for s in data["slots"] for o in s["options"]]
+    assert len(options) > 100, "no options found: the data changed shape"
+    long = [o["id"] for o in options if len(o["plain"]) > 200]
     assert long == [], f"options longer than one line: {long}"
-    assert not re.search(r"^  \{id:'\w+', .*? note:'", page, re.M), "an option carries a note again"
-    assert "const WHY = {" not in page and '"built":' not in page, "research text is back on the page"
+    assert not [o["id"] for o in options if "note" in o], "an option carries a note again"
+    assert "WHY" not in data and not any("built" in r for r in data["research"].values()), (
+        "research text is back on the page"
+    )
 
 
 def test_why_md_is_listed_read_and_saved_where_batman_reads_it(box, tmp_path, monkeypatch):
@@ -593,4 +591,35 @@ def test_a_page_with_a_hub_stays_in_the_index_so_its_panels_keep_their_question_
 def test_the_blueprint_is_read_and_asked_about_but_not_listed(box):
     listed = {e["id"] for t in library.index()["tabs"] for g in t["groups"] for e in g["entries"]}
     assert "handbook" in listed and "blueprint" not in listed
-    assert library.BY_ID["blueprint"].hidden and library.BY_ID["blueprint"].kind == "html"
+    assert library.BY_ID["blueprint"].hidden and library.BY_ID["blueprint"].kind == "blueprint"
+
+
+def test_every_blueprint_slot_names_the_addons_whose_manifest_names_it():
+    """A slot's `addons` is derived, never typed: the catalogue ids whose hai-addon.toml
+    lists the slot, and the top-level `addons` table carries each one's name and default."""
+    import tomllib
+    root = Path(__file__).parents[2]
+    bp = _blueprint()
+    cat = tomllib.loads((root / "machine/addons/catalogue.toml").read_text())["addons"]
+    assert cat and bp["slots"] and bp["addons"]
+    derived = {s["id"]: set() for s in bp["slots"]}
+    for aid, e in cat.items():
+        manifest = tomllib.loads((root / e["dir"] / e.get("path", "") / "hai-addon.toml").read_text())
+        for slot in manifest["slots"]:
+            derived[slot].add(aid)
+        assert bp["addons"][aid] == {"name": e["name"], "default": bool(e["default"])}, aid
+    assert set(bp["addons"]) == set(cat)
+    for s in bp["slots"]:
+        assert set(s["addons"]) == derived[s["id"]], s["id"]
+        assert set(s["addons"]) <= set(cat), s["id"]
+
+
+def test_every_blueprint_slot_says_where_to_change_it():
+    """`change` is [doc key, repo path]: the key is in the `doc` table and the path exists."""
+    root = Path(__file__).parents[2]
+    bp = _blueprint()
+    assert bp["slots"]
+    for s in bp["slots"]:
+        key, path = s["change"]
+        assert key in bp["doc"], (s["id"], key)
+        assert (root / path).exists(), (s["id"], path)

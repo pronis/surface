@@ -51,6 +51,7 @@ import { renderStrip, loadDoctor } from "./health.js";
 import { followCompanions, renderSetup, setupRunUpdate } from "./setup.js";
 import { renderHistory, askHistory, transcriptList, transcriptSaved, transcriptDeleted, transcriptRead } from "./history.js";
 import { memoryOpened, libraryIndexRead, libraryFile, librarySaved, libraryAsked, noteRead } from "./library.js";
+import { revealed, shared } from "./share.js";
 import { renderTailnet, initTailnet } from "./tailnet.js";
 import { initSharing, remoteStatus, sharingState } from "./sharing.js";
 import { askClearance, clearanceState, initClearance } from "./clearance.js";
@@ -408,6 +409,10 @@ function custom(ev) {
     librarySaved(value);
   } else if (ev.name === "library.asked") {
     libraryAsked(value);
+  } else if (ev.name === "library.shared") {
+    shared(value);
+  } else if (ev.name === "library.revealed") {
+    revealed(value);
   } else if (ev.name === "note.read") {
     noteRead(value);
   } else if (ev.name === "talk.list") {

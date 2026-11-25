@@ -2487,8 +2487,12 @@ class Handler(BaseHTTPRequestHandler):
             if size:
                 with TERMINAL_LOCK:
                     TERMINAL_SIZES.append(list(size))
-            if "launch" in msg or "cd" in msg:
+            if "launch" in msg or "cd" in msg or "open_dir" in msg or "open_file" in msg:
                 TERMINAL_LAUNCH_MSGS.append(msg)
+            if isinstance(msg.get("open_dir") or msg.get("open_file"), str):
+                send_frame(self.connection, json.dumps(
+                    {"opened": msg.get("open_dir") or msg["open_file"]}).encode(), mask=False)
+                continue
             if isinstance(msg.get("cd"), str):
                 send_frame(self.connection, json.dumps({
                     "cwd": msg["cd"], "up": True, "dirs": ["hai-os"],
@@ -9823,6 +9827,15 @@ def main() -> int:
                     ), lambda v: v and v["here"] == "/home/owner/Documents/GitHub", 5)
                 if not walked or walked["hops"] != ["..", "hai-os"]:
                     return fail(f"clicking a hop did not refresh the row: {walked}")
+                # The path itself asks the gateway to open that folder on the desktop.
+                at = cdp.evaluate("(() => { const r = document.getElementById('terminal-here')"
+                                  ".firstElementChild.getBoundingClientRect();"
+                                  " return {x: r.x + r.width / 2, y: r.y + r.height / 2}; })()")
+                cdp.click(at["x"], at["y"])
+                asked = until(lambda: [m for m in TERMINAL_LAUNCH_MSGS if "open_dir" in m],
+                              lambda v: len(v) > 0, 5)
+                if asked != [{"open_dir": "/home/owner/Documents/GitHub"}]:
+                    return fail(f"clicking the terminal's path did not ask to open it: {asked}")
 
                 launchers = until(
                     lambda: cdp.evaluate(
@@ -9843,6 +9856,33 @@ def main() -> int:
                     ), lambda v: v and v["w"] > 0 and v["h"] > 0, 5)
                 if not term_size or term_size["w"] <= 0 or term_size["h"] <= 0:
                     return fail(f"terminal did not size after reparenting to coding: {term_size}")
+
+                # A file the output names opens in the editor on Ctrl+click, read
+                # against the tab's own folder; a plain click opens nothing.
+                # Sent again on each poll: the tab's own socket may not be attached yet.
+                ref = until(lambda: _terminal_output("edited src/app.py:12 just now\r\n") or cdp.evaluate(
+                    "(() => { for (const row of document.querySelectorAll("
+                    "'#terminal-screen .term-tab:not([hidden]) .xterm-rows > div')) {"
+                    " const i = row.textContent.indexOf('src/app.py:12'); if (i < 0) continue;"
+                    " let at = i + 3; const walk = document.createTreeWalker(row, NodeFilter.SHOW_TEXT);"
+                    " for (let n = walk.nextNode(); n; n = walk.nextNode()) {"
+                    "  if (at >= n.length) { at -= n.length; continue; }"
+                    "  const g = document.createRange(); g.setStart(n, at); g.setEnd(n, at + 1);"
+                    "  const r = g.getBoundingClientRect();"
+                    "  return {x: r.x + r.width / 2, y: r.y + r.height / 2}; } } return null; })()"),
+                    lambda v: v is not None, 5)
+                if not ref:
+                    return fail("the fake tab's output never showed the file reference")
+                cdp.call("Input.dispatchMouseEvent", type="mouseMoved", x=ref["x"], y=ref["y"])
+                cdp.click(ref["x"], ref["y"])
+                for kind in ("mousePressed", "mouseReleased"):
+                    cdp.call("Input.dispatchMouseEvent", type=kind, x=ref["x"], y=ref["y"],
+                             button="left", clickCount=1, modifiers=2)
+                opened = until(lambda: [m for m in TERMINAL_LAUNCH_MSGS if "open_file" in m],
+                               lambda v: len(v) > 0, 5)
+                if opened != [{"open_file": f"{TERMINAL_DIRS['cwd']}/src/app.py", "line": 12}]:
+                    return fail(f"Ctrl+click on a file in the terminal did not ask once to open "
+                                f"it at its line: {opened}")
 
                 # The status chip names only what it did and the tab; the launcher's
                 # description and what to do with the tab are in its hover.

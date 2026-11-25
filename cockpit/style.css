@@ -1932,6 +1932,8 @@ body[data-mode="board"] .hero { box-shadow: inset 1px 0 0 var(--accent), inset 0
   text-transform: none; letter-spacing: 0; color: var(--dim);
 }
 .term-here > span { direction: ltr; unicode-bidi: embed; }
+.term-here { cursor: pointer; }
+.term-here:hover > span, .term-here:focus-visible > span { color: var(--accent); text-decoration: underline; }
 /* The status shrinks too, after the path, ending in "…" (its title holds the
    whole line): a long "running …" must never push the controls off the right. */
 #terminal-status { flex: 0 1 auto; min-width: 4ch; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }

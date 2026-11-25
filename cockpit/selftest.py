@@ -3398,7 +3398,7 @@ HEAD_RECTS = """(() => {
   const mode = document.querySelector('#modes button[data-mode]');
   const m = mode && mode.getBoundingClientRect();
   // The pencil is in the window menu: the row's own button is the menu's.
-  return {win: rectOf('head-win'), mic: rectOf('head-mic'), dock: rectOf('dock'),
+  return {win: rectOf('head-win'), mic: rectOf('head-mic'), dnd: rectOf('head-dnd'), dock: rectOf('dock'),
           mode: m && {y: m.y, height: m.height}};
 })()"""
 HEAD_MIC_CENTER = """(() => {
@@ -4618,6 +4618,11 @@ def main() -> int:
             if not dock_rect or r["right"] > dock_rect["x"] + 0.5:
                 head_problems.append(
                     f"#head-{name} overlaps or sits right of #dock: {r} vs {dock_rect}")
+        # The window menu is nearest the face and the mic sits left of do not disturb, as the owner
+        # swapped them (2026-11-25): the face's neighbour is the button for the whole interface.
+        win_r, mic_r, dnd_r = rects.get("win"), rects.get("mic"), rects.get("dnd")
+        if win_r and mic_r and dnd_r and not (mic_r["right"] <= dnd_r["x"] and dnd_r["right"] <= win_r["x"]):
+            head_problems.append(f"the head controls are not mic, do not disturb, window menu: {rects}")
         # One row, not two: the buttons carry the same gestures as the mode
         # strip beside them and read as one band with it. They used to be
         # centred on the face instead, which is taller than the header's row

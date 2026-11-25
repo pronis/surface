@@ -107,10 +107,9 @@ try {
   <!-- Two controls the closed always-on window already carries (its own mic,
        BODY-PLAN.md) or is about to (Phase 4's edit mode), pulled forward onto
        the open window too rather than left reachable from only one of them.
-       Immediately left of the face, mic nearest it, because the gesture "talk
-       to the box" belongs beside the thing that is listening. Outwards from
-       the face, as the owner ordered them (2026-11-24): the mic, do not disturb,
-       the menu of this page's and the window's tools, shutting down, the look.
+       Outwards from the face, as the owner ordered them (2026-11-24, the first
+       two swapped 2026-11-25): the menu of this page's and the window's tools,
+       do not disturb, the mic, shutting down, the look.
        The music's play button leads the deck line under them, beside its track. -->
   <div id="head-controls" class="head-controls">
     <!-- Which model answers, in the header rather than in a panel: it applies to
@@ -208,6 +207,59 @@ try {
       </button>
       <div id="head-more-menu" class="head-menu" hidden></div>
     </span>
+    <!-- Drawn, not an emoji: this box has no emoji font, so a glyph here is a
+         tofu box (avatar/index.html's #mic carries the same note). Copied from
+         there rather than redrawn, so the two mic buttons stay one glyph. -->
+    <button type="button" id="head-mic" class="head-btn mic" title="Speak instead of typing" aria-label="Speak">
+      <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" fill="none"
+           stroke="currentColor" stroke-width="1.4" stroke-linecap="round">
+        <rect x="6" y="1.7" width="4" height="7" rx="2" fill="currentColor" stroke="none"/>
+        <path d="M3.8 7.2a4.2 4.2 0 0 0 8.4 0M8 11.4V14"/>
+      </svg>
+    </button>
+    <!-- Do not disturb: no popup and no orange line, only the Activity rows.
+         The gateway keeps the switch (src/hai_surface/dnd.py). The phones' do-not-disturb
+         sign, a circle with a bar across: an outline while off, filled amber while on. -->
+    <button type="button" id="head-dnd" class="head-btn dnd" title="Do not disturb: no popups, no orange line"
+            aria-label="Do not disturb" aria-pressed="false">
+      <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" fill="none"
+           stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round">
+        <circle class="dnd-disc" cx="8" cy="8" r="6"/><path class="dnd-bar" d="M5 8h6"/>
+      </svg>
+    </button>
+    <span id="deck" class="head-deck">
+      <!-- R12: one strip, every impaired part visible. Never a silently worse
+           answer. On the deck's line, left of the track: in the header's own
+           row it grew under the absolutely-placed model picker and covered it.
+           Outside <main>, so it is never a GridStack item and needs no page
+           entry to stay visible in every one of them. -->
+      <span id="strip" class="strip"></span>
+      <!-- Reads the notice on the orange line, as a click on its Activity row
+           would. Here rather than at the line's end: the deck's place does not
+           move with the notice's length, so it can be clicked again and again. -->
+      <button type="button" id="deck-read" class="deck-read" title="Mark the orange notice read"
+              aria-label="Mark the orange notice read">×</button>
+      <!-- The music, on every page: play/pause leads its own line, beside the track and
+           its volume, as every player keeps them. The window plays it (window/music.py),
+           so it outlives the page. While the box talks it is a stop square instead, as
+           the orb's button is (morning.js setMusicSpeaking). -->
+      <button type="button" id="head-music" class="head-btn music" title="Play the music" aria-label="Play the music">
+        <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" fill="currentColor">
+          <rect class="glyph-stop" x="3.5" y="3.5" width="9" height="9" rx="1"/>
+          <path class="glyph-play" d="M5 3.2v9.6l7.6-4.8z"/>
+          <path class="glyph-pause" d="M4.5 3h2.4v10H4.5zM9.1 3h2.4v10H9.1z"/>
+        </svg>
+      </button>
+      <!-- Which playlist plays: "Music" (no pick) follows the page (morning.js trackFor). -->
+      <select id="deck-genre" class="deck-genre" title="Which music plays" aria-label="Which music plays">
+        <option value="">Music</option>
+        <option value="morning">Lofi</option>
+        <option value="coding">Synth</option>
+        <option value="research">Space</option>
+      </select>
+      <span class="deck-track"><b id="deck-title"></b> <span id="deck-artist"></span></span>
+      <input id="deck-volume" class="deck-volume" type="range" min="0" max="1" step="0.01" aria-label="Volume">
+    </span>
     <!-- The tools used now and then, behind one button that opens on hover (and on a click,
          for touch and keyboard): this page's (restart what changed, edit the layout, the
          Marketplace), then the window's: fullscreen and the small orb (toggles) and hiding the
@@ -286,59 +338,6 @@ try {
         </button>
       </div>
     </span>
-    <!-- Do not disturb: no popup and no orange line, only the Activity rows.
-         The gateway keeps the switch (src/hai_surface/dnd.py). The phones' do-not-disturb
-         sign, a circle with a bar across: an outline while off, filled amber while on. -->
-    <button type="button" id="head-dnd" class="head-btn dnd" title="Do not disturb: no popups, no orange line"
-            aria-label="Do not disturb" aria-pressed="false">
-      <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" fill="none"
-           stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round">
-        <circle class="dnd-disc" cx="8" cy="8" r="6"/><path class="dnd-bar" d="M5 8h6"/>
-      </svg>
-    </button>
-    <span id="deck" class="head-deck">
-      <!-- R12: one strip, every impaired part visible. Never a silently worse
-           answer. On the deck's line, left of the track: in the header's own
-           row it grew under the absolutely-placed model picker and covered it.
-           Outside <main>, so it is never a GridStack item and needs no page
-           entry to stay visible in every one of them. -->
-      <span id="strip" class="strip"></span>
-      <!-- Reads the notice on the orange line, as a click on its Activity row
-           would. Here rather than at the line's end: the deck's place does not
-           move with the notice's length, so it can be clicked again and again. -->
-      <button type="button" id="deck-read" class="deck-read" title="Mark the orange notice read"
-              aria-label="Mark the orange notice read">×</button>
-      <!-- The music, on every page: play/pause leads its own line, beside the track and
-           its volume, as every player keeps them. The window plays it (window/music.py),
-           so it outlives the page. While the box talks it is a stop square instead, as
-           the orb's button is (morning.js setMusicSpeaking). -->
-      <button type="button" id="head-music" class="head-btn music" title="Play the music" aria-label="Play the music">
-        <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" fill="currentColor">
-          <rect class="glyph-stop" x="3.5" y="3.5" width="9" height="9" rx="1"/>
-          <path class="glyph-play" d="M5 3.2v9.6l7.6-4.8z"/>
-          <path class="glyph-pause" d="M4.5 3h2.4v10H4.5zM9.1 3h2.4v10H9.1z"/>
-        </svg>
-      </button>
-      <!-- Which playlist plays: "Music" (no pick) follows the page (morning.js trackFor). -->
-      <select id="deck-genre" class="deck-genre" title="Which music plays" aria-label="Which music plays">
-        <option value="">Music</option>
-        <option value="morning">Lofi</option>
-        <option value="coding">Synth</option>
-        <option value="research">Space</option>
-      </select>
-      <span class="deck-track"><b id="deck-title"></b> <span id="deck-artist"></span></span>
-      <input id="deck-volume" class="deck-volume" type="range" min="0" max="1" step="0.01" aria-label="Volume">
-    </span>
-    <!-- Drawn, not an emoji: this box has no emoji font, so a glyph here is a
-         tofu box (avatar/index.html's #mic carries the same note). Copied from
-         there rather than redrawn, so the two mic buttons stay one glyph. -->
-    <button type="button" id="head-mic" class="head-btn mic" title="Speak instead of typing" aria-label="Speak">
-      <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" fill="none"
-           stroke="currentColor" stroke-width="1.4" stroke-linecap="round">
-        <rect x="6" y="1.7" width="4" height="7" rx="2" fill="currentColor" stroke="none"/>
-        <path d="M3.8 7.2a4.2 4.2 0 0 0 8.4 0M8 11.4V14"/>
-      </svg>
-    </button>
   </div>
   <!-- The face, top right of every layout: it lives in <header>, outside the
        GridStack container, so switching pages never takes it away. The

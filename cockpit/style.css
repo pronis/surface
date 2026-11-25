@@ -220,8 +220,8 @@ header[data-tight="7"] .modes .palette-open { margin-left: 0; border-left: 0; bo
 }
 .head-btn:hover { color: var(--ink); }
 /* Groups, left to right from this page to the whole box (index.html #head-controls):
-   view, system, add and notices, then voice beside the face. */
-.head-controls > :is(#head-theme-wrap, .power-wrap, #head-dnd, #head-mic) { margin-left: 5px; }
+   view, system, voice, notices, then the window's menu beside the face. */
+.head-controls > :is(#head-theme-wrap, .power-wrap, #head-mic, #head-dnd, #head-win-wrap) { margin-left: 5px; }
 /* The refresh button while this page is older than the checkout (header.js haiStale). */
 /* The menu button carries both looks too: the refresh button is out of sight in its menu. */
 :is(#head-refresh, #head-win).stale { color: #15803d; border-color: rgba(21,128,61,.6); }

@@ -4,7 +4,7 @@ The always-on window draws an orb in the corner of the screen. Two controls make
 
 ## The header icons
 
-The icons right of the model picker run from this page out to the whole box, the way most applications order a toolbar: first the look of the page (the theme), then the computer and the window (power with its daily times, the "…" menu when the window is narrow, the window menu), then notices (do not disturb), and last the microphone beside the face. A small gap separates each group. The music's play button is not in this row: it starts the line under it, left of the playlist menu, the track's name and its volume, as a music player keeps them together.
+The icons right of the model picker run from this page out to the whole box, the way most applications order a toolbar: first the look of the page (the theme), then the computer (power with its daily times, the "…" menu when the window is narrow), then the microphone, then notices (do not disturb), and last the window menu beside the face. A small gap separates each group. The music's play button is not in this row: it starts the line under it, left of the playlist menu, the track's name and its volume, as a music player keeps them together.
 
 The power button and the small arrow beside it are one split button: the left part arms shutting down after the last activity, the arrow opens the daily times.
 

@@ -3294,15 +3294,19 @@ LIBRARY_OPEN = """(() => {
 })()"""
 
 
+#: The reader's visible text, for a failure message.
+READER_TEXT = "document.querySelector('#reader').innerText.slice(0, 300)"
+
+
 def click_real(cdp, selector: str, text: str = "") -> str:
     """Press the first element matching `selector` (whose text includes `text`) by real coordinates, once
     the hit test lands on it at the same point across two polls. '' on success, else what was missing."""
-    probe = ("(() => { const el = [...document.querySelectorAll(%s)].find((e) => e.getClientRects().length"
-             " && e.textContent.includes(%s)); if (!el) return null; el.scrollIntoView({block: 'center'}); const r = el.getBoundingClientRect();"
+    probe = ("(() => { const el = [...document.querySelectorAll(" + json.dumps(selector) + ")].find((e) => e.getClientRects().length"
+             " && e.textContent.includes(" + json.dumps(text) + ")); if (!el) return null; el.scrollIntoView({block: 'center'}); const r = el.getBoundingClientRect();"
              " const x = Math.round(r.x + r.width / 2), y = Math.round(r.y + r.height / 2);"
              " const hit = document.elementFromPoint(x, y);"
              " return {x, y, hit: hit === el || el.contains(hit),"
-             " under: hit && (hit.tagName + '.' + (hit.getAttribute('class') || '') + ' ' + (hit.closest('[data-slot]')?.dataset.slot || ''))}; })()") % (json.dumps(selector), json.dumps(text))
+             " under: hit && (hit.tagName + '.' + (hit.getAttribute('class') || '') + ' ' + (hit.closest('[data-slot]')?.dataset.slot || ''))}; })()")
     last = [None]
 
     def stable():
@@ -4510,7 +4514,7 @@ def main() -> int:
         missed = until(lambda: cdp.evaluate(library_click_expr("#reader .reader-back", "‹ Back")),
                        lambda v: v == "", 5)
         if missed:
-            return fail(f"after the followed link (blueprint): {missed}; reader: {cdp.evaluate('document.querySelector(\"#reader\").innerText.slice(0, 300)')!r}")
+            return fail(f"after the followed link (blueprint): {missed}; reader: {cdp.evaluate(READER_TEXT)!r}")
         reopened = until(lambda: cdp.evaluate(reader_title), lambda v: v == "HAI OS — Blueprint", 5)
         if reopened != "HAI OS — Blueprint":
             return fail(f"Back from a followed link did not reopen the blueprint: {reopened!r}")
@@ -4606,7 +4610,7 @@ def main() -> int:
         missed = until(lambda: cdp.evaluate(library_click_expr("#reader .reader-back", "‹ Back")),
                        lambda v: v == "", 5)
         if missed:
-            return fail(f"after the followed link (handbook): {missed}; reader: {cdp.evaluate('document.querySelector(\"#reader\").innerText.slice(0, 300)')!r}")
+            return fail(f"after the followed link (handbook): {missed}; reader: {cdp.evaluate(READER_TEXT)!r}")
         if until(lambda: cdp.evaluate(reader_title), lambda v: v == "HAI OS — Documentation", 5) \
                 != "HAI OS — Documentation":
             return fail("Back from the handbook's link did not reopen the handbook")

@@ -373,7 +373,8 @@ async def test_an_unanswered_prompt_holds_the_poweroff_only_for_the_wait_limit(t
     await asyncio.sleep(0.15)
     assert watch.busy == ["hai-claude-1"] and not (tmp_path / "poweroff").exists()
     for _ in range(100):
-        if (tmp_path / "poweroff").exists():
+        # The fake's `>>` creates the file before echo writes to it: wait for the line itself.
+        if (tmp_path / "poweroff").exists() and (tmp_path / "poweroff").read_text():
             break
         await asyncio.sleep(0.02)
     task.cancel()

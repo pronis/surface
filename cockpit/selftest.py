@@ -7238,11 +7238,17 @@ def main() -> int:
             if moved or clicked != sent + 1:
                 return (f"a refit during a held click in the menu moved its buttons ({moved})"
                         f" or lost the click ({clicked - sent} do-not-disturb frames)")
+            # The page flips what it last drew: pressed again before the reply lands, it asks
+            # for on twice and leaves the switch lit for every later header grade.
+            if not until(lambda: cdp.evaluate(DND_STATE)["on"], bool, 3):
+                return f"do-not-disturb never drew on after the held click at step {step}"
             spot = reachable("#head-dnd")
             if not spot:
                 return f"#head-dnd left the menu after a held click at step {step}"
             cdp.click(spot["x"], spot["y"])  # and off again
-            if until(lambda: len(dnd_frames), lambda n: n == sent + 2, 3) != sent + 2:
+            if (until(lambda: len(dnd_frames), lambda n: n == sent + 2, 3) != sent + 2
+                    or dnd_frames[-1].get("on") is not False
+                    or until(lambda: cdp.evaluate(DND_STATE)["on"], lambda on: not on, 3)):
                 return f"do-not-disturb did not turn off again in the menu at step {step}"
             for selector in ("#head-dnd", "#head-power", "#gpu-dot"):
                 if not reachable(selector):

@@ -2375,7 +2375,8 @@ body[data-edit] .edit-desc:not([hidden]) { display: block; }
 .job-when { display: flex; gap: 4px; }
 .job-when > * { width: var(--job-when-w); }
 .job-when .job-floor { display: none; }
-.job-colhead { padding: 6px 0 2px; color: var(--dim); font-size: var(--fs-1); border-bottom: 1px solid var(--hair); }
+.job-colhead { padding: 6px 0 2px; color: var(--dim); font-size: var(--fs-1); border-bottom: 1px solid var(--hair);
+  position: sticky; top: 0; z-index: 2; background: var(--layer-1); }
 .job-colhead .job-switch { cursor: default; min-height: 0; }
 .job-colhead .job-status { font-size: inherit; }
 .job-colhead .job-gate { justify-content: center; cursor: help; }

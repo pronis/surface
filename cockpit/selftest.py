@@ -5723,6 +5723,24 @@ def main() -> int:
             elif cols["head"] is not None or not cols["named"]:
                 return fail(f"at {width}px the header stayed or a gate lost its name: {cols}")
         cdp.evaluate("document.querySelector('#jobs-list').style.width = ''")
+        # The column names stay in view while the jobs scroll under them: the panel is
+        # wide enough for the header, cut short and scrolled to the last runner job, and the header is still what sits at its top.
+        stuck = cdp.evaluate("""(() => { const head = document.querySelector('#jobs-list .job-colhead');
+          const body = head.closest('.panel-body'); body.style.maxHeight = '160px';
+          head.parentElement.style.width = '1000px';
+          const last = [...document.querySelectorAll('#jobs-list .job')].pop();
+          last.scrollIntoView({block: 'end'});
+          const r = head.getBoundingClientRect(), x = r.left + 60, y = r.top + r.height / 2;
+          const hit = document.elementFromPoint(x, y), b = body.getBoundingClientRect();
+          const out = {scrolled: body.scrollTop,
+            top: Math.round(r.top - body.getBoundingClientRect().top),
+            hit: !!(hit && hit.closest('.job-colhead')),
+            lastShown: last.getBoundingClientRect().top >= b.top
+              && last.getBoundingClientRect().bottom <= b.bottom + 2};
+          body.style.maxHeight = ''; body.scrollTop = 0; head.parentElement.style.width = '';
+          return out; })()""")
+        if not stuck["scrolled"] or not stuck["lastShown"] or not stuck["hit"] or abs(stuck["top"]) > 24:
+            return fail(f"scrolled to the last job, the column names left the panel's top: {stuck}")
         cdp.key("2", "Digit2", text="2")
         until(lambda: cdp.evaluate(MODE_STATE), lambda st: st.get("mode") == "board", 5)
         # The tier picker: shown only on the job that declares a model, and a pick

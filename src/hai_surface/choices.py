@@ -197,9 +197,9 @@ def shared_options(listed: list[dict]) -> list[dict]:
 def _own_option(entry: dict, remote: str, ident: str, listed: list[dict]) -> dict:
     """A row for another of the owner's own boxes on the tailnet (hai-context own.py): the box
     itself (its door's `local`, whichever model it answers with, so the pick outlives a model
-    change), or one model on a box plugged into it, marked ✓ when it runs there. Only the box's
-    row says it is in use or busy until, summed over every model it holds (owner, 2026-11-26);
-    a model's hover hint still says it whole."""
+    change), or one model on a box plugged into it, marked ✓ when it runs there. The box's row
+    says it is in use or busy until, summed over every model it holds; a model's row says only
+    `busy` when its box is (owner, 2026-11-26), its hover hint says it whole."""
     lent = _lent(entry)
     rest = ident.removeprefix(f"{SHARED}{remote}/")
     if rest.startswith(BOX):
@@ -208,7 +208,8 @@ def _own_option(entry: dict, remote: str, ident: str, listed: list[dict]) -> dic
         label = ident.rsplit("/", 1)[-1] + (" ✓" if running else "")
         hint = (f"running on the {box} plugged into your {remote}" if running
                 else f"installed on the {box} plugged into your {remote}; picking it loads it")
-        said = _doing(entry.get("hai_load"), box)[1]
+        doing, said = _doing(entry.get("hai_load"), box)
+        label += " · busy" if doing else ""  # owner, 2026-11-26: a bare name read as free
     else:
         now = str(lent.get("label") or "")
         label = f"{remote} · now {now}" if now else remote

@@ -664,10 +664,11 @@ def test_the_other_box_itself_is_a_row_naming_its_model_even_when_its_tiiny_serv
     assert rows[0]["label"] == "hai · now Ornith"
 
 
-def test_only_the_box_row_says_it_is_busy_and_a_models_hint_says_it_whole():
+def test_the_box_row_says_until_when_and_a_busy_models_row_says_only_busy():
     """Omarchy's menu for the owner's other box: the box's row carries what calls for attention,
-    the busiest word of every model it holds; a model's row stays its name and ✓, its hover hint
-    says the queue whole; a box with no `hai_load` reads as before."""
+    the busiest word of every model it holds; a model's row adds only `busy` while its box is, so
+    a bare name never reads as free, and its hover hint says the queue whole; a box with no
+    `hai_load` reads as before."""
     end = datetime.now(UTC) + timedelta(hours=3)
     iso = end.isoformat(timespec="seconds").replace("+00:00", "Z")
     clock = end.replace(microsecond=0).astimezone().strftime("%H:%M")
@@ -678,7 +679,7 @@ def test_only_the_box_row_says_it_is_busy_and_a_models_hint_says_it_whole():
     rows = {o["id"]: o for o in choices.shared_options([card, busy, idle])}
     assert len(rows) == 3
     assert rows["shared/hai/local"]["label"] == f"hai · now model-a · busy until {clock}"
-    assert rows["shared/hai/box/tiiny/Ornith"]["label"] == "Ornith ✓"
+    assert rows["shared/hai/box/tiiny/Ornith"]["label"] == "Ornith ✓ · busy"
     assert rows["shared/hai/box/tiiny/Ornith"]["hint"] == (
         f"running on the tiiny plugged into your hai; the tiiny answers one request at a time"
         f" for all its models: 2 ahead of yours, the one answering now included; a long job is"
@@ -689,7 +690,7 @@ def test_only_the_box_row_says_it_is_busy_and_a_models_hint_says_it_whole():
     inuse = {**OWN_LISTED[1], "hai_load": {"loaded": False, "waiting": 1}}
     rows = {o["id"]: o for o in choices.shared_options([OWN_LISTED[0], inuse])}
     assert rows["shared/hai/local"]["label"] == "hai · now model-a · hai in use"
-    assert rows[OWN_TIINY]["label"] == "Qwen3-8B"
+    assert rows[OWN_TIINY]["label"] == "Qwen3-8B · busy"
     stale = {o["id"]: o for o in choices.shared_options([card])}
     assert stale["shared/hai/local"]["label"] == "hai · now model-a"  # a past end is not said
 

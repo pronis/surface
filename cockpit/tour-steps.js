@@ -94,7 +94,8 @@ export const TOURS = {
       { title: "claude", target: launcher("claude"),
         text: "claude starts Claude Code with your own account and settings. When it asks permission, "
           + "the same question shows up in the cockpit's approvals, so you can answer it from anywhere. "
-          + "Its variant claude-hai starts it with only this project's configuration." },
+          + "Its variant claude-hai starts it with the shared HAI OS setup instead of yours: "
+          + "the rules, hooks and plugins we advise for working on HAI OS." },
       { title: "omp and omp-hai", target: launcher("omp"),
         text: "omp starts the oh-my-pi coding agent as you configured it. Click it once and a card lists its variants. "
           + "omp-hai sends every model call through hai-context, counted and logged, to your model box or this computer, "

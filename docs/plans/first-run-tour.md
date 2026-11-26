@@ -10,7 +10,17 @@ A guided walk through the cockpit for someone who just installed a box. Asked by
 - **Steps act on the real UI.** A step may switch page (`HaiLayout.showPage`), open the library on a tab, open a document (`hai:library`), open the Marketplace on a tab (`openMarketplace`), or open the window menu. A spotlight rings the target; the card sits beside it in the top layer (popover), keyboard: → / Enter next, ← back, Esc ends.
 - **Motion.** The cue's ring turns slowly; `prefers-reduced-motion` makes it a still glow. This is the one moving thing, shown only until taken or dismissed (the no-motion rule is for status marks that stay).
 
-## Chapters
+## Per panel, replayable (owner, 2026-11-26)
+
+The owner changed the shape mid-build: "per panel and replayable … there is a lot to say over this coding panel, from omp-hai to coder to openjarvis". So:
+
+- **One engine, many tours.** `cockpit/tour-steps.js` exports a table of tours keyed by name: `welcome`, and one per panel surface (`terminal`, `talk`, `model`, `sharing`, `trust`, `jobs`, …). A panel without an entry simply has no tour button.
+- **Welcome stays short** (about 7 steps): the face, the four pages in one pass each, the name and the library, the Marketplace's three tabs, then "each panel has its own tour: the ▸ beside its ?".
+- **Per panel tour**: started by a small tour button beside the panel heading's `?` (where `library.js` puts it), and from the palette ("Tour: Terminal"). Every tour is replayable; the welcome cue only lights once.
+- **Deep tours where the depth is**: the terminal panel covers its launchers (claude, omp with the `omp-hai` config, coder: the coding lane that runs in the background and lands on a branch), the OpenJarvis engine behind Talk and its tools, and the trust dial; Setup's model and sharing panels cover how models are shared.
+- The facts for each tour come from the panel's own `?` page and the sources below; a step that names a file or a command is checked against the code before it ships.
+
+## Chapters (welcome tour)
 
 1. Welcome (the face).
 2. The four pages: Home, Setup, Coding, Cockpit, how each is used.
@@ -24,7 +34,7 @@ A guided walk through the cockpit for someone who just installed a box. Asked by
 ## Chunks
 
 1. **Gateway: `tour.say`.** `src/hai_surface/handlers/` gains `tour.say` (cockpit only): validated `id` (`tour-…`) and text, `say_in_talk` into the live talk, `speak` true reads it aloud through the same code as `voice.say` (factored, not copied). Done: a test in `tests/` drives the handler and finds the assistant message in the saved talk; a bad id or empty text writes nothing.
-2. **Cockpit: tour engine, steps, cue.** `cockpit/tour.js`, `cockpit/tour-steps.js`, `cockpit/tour.css`; `marketplace.js`'s intro lights the cue instead of opening; the palette entry. Done: selftest drives start → next through every step → end on a served cockpit, each step's target present, no console error; screenshots of the cue, a spotlit step and the Marketplace chapter.
+2. **Cockpit: tour engine, tours, cue.** `cockpit/tour.js`, `cockpit/tour-steps.js` (welcome + per panel), `cockpit/tour.css`; `marketplace.js`'s intro lights the cue instead of opening; the tour button beside each touring panel's `?`; palette entries. Done: selftest drives start → next through every step → end on a served cockpit, each step's target present, no console error; screenshots of the cue, a spotlit step and the Marketplace chapter.
 3. **Library and docs.** `COLLABORATING.md` becomes a library entry; `docs/surface.md` and `docs/tutorials/first-box.md` ("Your first five minutes") describe the tour; `docs/marketplace.md` describes the changed first open. Done: hai-surface `tests/test_library.py` green, prettier clean.
 
 ## Progress

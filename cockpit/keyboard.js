@@ -18,6 +18,11 @@
   const TERMINAL = "terminal-screen";
   let pending = false;
 
+  const touring = () => {
+    const card = document.getElementById("tour-card");
+    return Boolean(card && (card.classList.contains("on") || (card.showPopover && card.matches(":popover-open"))));
+  };
+
   /** Recompute who holds Escape, after the current run of events has settled. */
   const refresh = () => {
     if (pending) return;
@@ -32,7 +37,10 @@
       // and in the terminal's "+" form (terminal.js addCustom) it cancels the form.
       const held = Boolean(document.querySelector("dialog[open]"))
         || Boolean(document.getElementById(TERMINAL)?.contains(document.activeElement))
-        || Boolean(document.activeElement?.closest(".edit-inline, .brief-edit, .term-add"));
+        || Boolean(document.activeElement?.closest(".edit-inline, .brief-edit, .term-add"))
+        // A tour running (tour.js): Escape ends it. Its card is a popover, not a dialog, and an
+        // engine without popovers would throw on the selector, so it is asked only where they exist.
+        || touring();
       window.webkit?.messageHandlers?.hai?.postMessage({ keyboard: held ? "claim" : "free" });
     }, 0);
   };

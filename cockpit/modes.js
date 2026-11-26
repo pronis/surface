@@ -91,9 +91,14 @@
       return text || it.key;
     }
 
+    // The tours (tour.js), read when the list is drawn: that module may load after this boot.
+    const all = () => [...items, ...(window.haiTours?.list() || []).map((t) => ({
+      kind: "tour", key: t.key, label: t.key === "welcome" ? "Take the tour" : `Tour: ${t.title}`,
+    }))];
+
     function render() {
       const q = input.value.trim().toLowerCase();
-      const hits = items.filter((it) => !q || label(it).toLowerCase().includes(q) || it.key.includes(q));
+      const hits = all().filter((it) => !q || label(it).toLowerCase().includes(q) || it.key.includes(q));
       cursor = Math.min(cursor, Math.max(0, hits.length - 1));
       list.replaceChildren(...hits.map((it, i) => {
         const li = mkEl("li", { className: i === cursor ? "active" : "" });
@@ -111,7 +116,9 @@
       // next digit key would be typed rather than pick a page.
       input.blur();
       palette.close();
-      if (it.kind === "mode") apply(it.key); else jump(it.key);
+      if (it.kind === "mode") apply(it.key);
+      else if (it.kind === "tour") window.haiTours?.start(it.key);
+      else jump(it.key);
     }
 
     function open() {
@@ -130,7 +137,7 @@
       else if (e.key === "ArrowUp") { cursor = Math.max(cursor - 1, 0); render(); e.preventDefault(); }
       else if (e.key === "Enter") {
         const li = hits[cursor];
-        if (li) pick(items.find((it) => it.kind === li.dataset.kind && it.key === li.dataset.key));
+        if (li) pick(all().find((it) => it.kind === li.dataset.kind && it.key === li.dataset.key));
         e.preventDefault();
       }
     });

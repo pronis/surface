@@ -128,7 +128,7 @@ An enabled addon's panels are not in `index.html`: `cockpit/addons.js` asks `/ad
 
 ## Edit mode
 
-The pencil at the right of the header (`#head-edit`) toggles `body[data-edit]` on and off; `cockpit/edit.js` reacts to that attribute rather than the click itself. Escape also leaves edit mode, unless a picker or a `<dialog>` is open, in which case Escape closes that first.
+The pencil in the header's window menu (`#head-edit`, inside `#head-win-menu`) toggles `body[data-edit]` on and off; `cockpit/edit.js` reacts to that attribute rather than the click itself. Escape also leaves edit mode, unless a picker or a `<dialog>` is open, in which case Escape closes that first.
 
 While editing, the mouse wheel scrolls the page itself wherever the pointer is, never a panel's own list or terminal (the open "+" picker still scrolls its own list), so the empty rows below the panels can always be reached; and a panel's resize grip shows whenever the pointer is over it.
 

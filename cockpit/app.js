@@ -33,6 +33,7 @@ import "./overlay.js";
 import "./addons.js";
 import { marketplaceAsk, marketplaceFile, marketplaceIntro, marketplaceRead, marketplaceRun, maybeIntro, renderApps } from "./marketplace.js";
 import { gateRead, initGate } from "./gate.js";
+import "./tour.js";
 import { initProposals, proposalsRead } from "./proposals.js";
 import { briefAsk, briefRead, dayRead, initMorning, journalSaved, mailConnected, mailRanked, memoryRead,
   journalRead, morningRead, prospectsRead, readJournal, workRead } from "./morning.js";

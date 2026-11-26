@@ -1,0 +1,113 @@
+/* The tours (tour.js): the gold cue around the face, the ring around a step's subject, the
+   card, and the tour button on a panel's heading.
+
+   Gold is the tour's own colour, and nothing else on the page uses it: the state hues
+   (style.css :root) keep their meanings, and an invitation is none of them. The cue is the
+   one thing here that moves, and only until the tour is taken or dismissed. It turns in
+   steps, about 12 frames a second, because under XWayland the page paints on the CPU;
+   style.css's prefers-reduced-motion rule stops it, leaving a still gold ring. */
+:root { --gold: 236, 190, 80; --gold-ink: #f0c75e; }
+html[data-mode="light"] { --gold: 196, 140, 20; --gold-ink: #7a4f00; }
+
+/* -- the cue ---------------------------------------------------------------- */
+.dock-face .tour-ring {
+  display: none; position: absolute; top: -7px; left: calc(50% - 32.5px);
+  width: 65px; height: 65px; border-radius: 50%; pointer-events: none;
+}
+body.tour-cue .dock-face .tour-ring { display: block; }
+/* Two gold arcs chasing round the face, cut to a 3px band. */
+.tour-ring::before {
+  content: ""; position: absolute; inset: 0; border-radius: 50%;
+  background: conic-gradient(from 0deg, transparent 0 18%, rgba(var(--gold), .25) 32%, rgb(var(--gold)) 48%,
+    transparent 50% 68%, rgba(var(--gold), .25) 82%, rgb(var(--gold)) 98%, transparent 100%);
+  -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 3px), #000 calc(100% - 3px));
+  mask: radial-gradient(farthest-side, transparent calc(100% - 3px), #000 calc(100% - 3px));
+  animation: tour-turn 3s steps(36) infinite;
+}
+/* The still ring under them, breathing. */
+.tour-ring::after {
+  content: ""; position: absolute; inset: 1px; border-radius: 50%;
+  border: 1px solid rgba(var(--gold), .45); box-shadow: 0 0 14px rgba(var(--gold), .35);
+  animation: tour-breathe 2.4s steps(14) infinite alternate;
+}
+body.tour-cue .dock-face canvas { box-shadow: 0 0 0 1px rgba(var(--gold), .8); }
+@keyframes tour-turn { to { transform: rotate(360deg); } }
+@keyframes tour-breathe { from { opacity: .55; } to { opacity: 1; } }
+
+/* The chip under the face, arriving a moment after the page so it never opens on you. */
+.tour-chip {
+  position: fixed; z-index: 40; display: flex; align-items: center; gap: 2px;
+  padding: 3px 4px 3px 10px; border: 1px solid rgba(var(--gold), .55); border-radius: 999px;
+  background: var(--panel); box-shadow: 0 6px 16px var(--shade);
+  animation: tour-chip-in 420ms var(--ease) 1.2s both;
+}
+.tour-chip[hidden] { display: none; }
+/* A notch pointing up at the face's middle (the chip's right edge is the face's). */
+.tour-chip::before {
+  content: ""; position: absolute; top: -5px; right: 21px; width: 8px; height: 8px;
+  background: var(--panel); border: solid rgba(var(--gold), .55); border-width: 1px 0 0 1px; transform: rotate(45deg);
+}
+.tour-chip-go {
+  display: inline-flex; align-items: center; gap: 6px; padding: 2px 4px; border: 0; background: none;
+  color: var(--gold-ink); font-size: var(--fs-2);
+}
+.tour-chip-go:hover { background: none; color: var(--ink); }
+@keyframes tour-chip-in { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: none; } }
+
+/* -- the ring around a step's subject --------------------------------------- */
+.tour-spot {
+  position: fixed; inset: auto; margin: 0; padding: 0; border: 0; background: transparent; overflow: visible;
+  border-radius: var(--r); pointer-events: none;
+  box-shadow: 0 0 0 2px rgb(var(--gold)), 0 0 16px rgba(var(--gold), .45);
+}
+/* A step with nothing on screen to ring (its target absent) shows the card alone. */
+.tour-spot:not(.lit) { display: none; }
+.tour-spot.dim { box-shadow: 0 0 0 2px rgb(var(--gold)), 0 0 16px rgba(var(--gold), .45), 0 0 0 200vmax rgba(0, 0, 0, .5); }
+
+/* -- the card ---------------------------------------------------------------- */
+.tour-card {
+  position: fixed; inset: auto; margin: 0; box-sizing: border-box; width: min(360px, calc(100vw - 24px));
+  padding: 10px 14px 10px; border: 1px solid rgba(var(--gold), .5); border-radius: var(--r);
+  background: var(--panel); color: var(--ink); box-shadow: 0 10px 28px var(--shade);
+  font: var(--fs-3)/1.45 var(--mono); overflow: visible;
+}
+/* Without the popover API (an older engine) the classes do what the top layer would. */
+.tour-card:not([popover]), .tour-spot:not([popover]) { z-index: 1000; }
+.tour-card:not([popover]):not(.on), .tour-spot:not([popover]):not(.on) { display: none; }
+.tour-top {
+  display: flex; align-items: center; gap: 8px;
+  font-size: var(--fs-0); letter-spacing: var(--track-wide); text-transform: uppercase; color: var(--dim);
+}
+.tour-name { color: var(--gold-ink); }
+.tour-count { margin-right: auto; }
+.tour-icon {
+  display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; padding: 0;
+  border: 1px solid transparent; background: none; color: var(--dim);
+}
+.tour-icon:hover { border-color: var(--hair); background: none; color: var(--ink); }
+.tour-title { margin: 6px 0 6px; font-size: var(--fs-4); font-weight: 600; color: var(--ink); letter-spacing: normal; }
+.tour-text { margin: 0 0 12px; color: var(--ink); text-wrap: pretty; }
+.tour-foot { display: flex; align-items: center; gap: 6px; }
+.tour-dots { display: flex; flex-wrap: wrap; gap: 0; margin-right: auto; max-width: 196px; }
+/* A 14px target around a 6px dot. */
+.tour-dot { width: 14px; height: 14px; padding: 0; border: 0; background: none; display: inline-flex; align-items: center; justify-content: center; }
+.tour-dot::before { content: ""; width: 6px; height: 6px; border-radius: 50%; border: 1px solid var(--dim); box-sizing: border-box; }
+.tour-dot:hover { background: none; }
+.tour-dot:hover::before { border-color: var(--ink); }
+.tour-dot.on::before { background: rgb(var(--gold)); border-color: rgb(var(--gold)); }
+.tour-back { background: none; color: var(--dim); }
+.tour-next { border-color: rgba(var(--gold), .6); background: rgba(var(--gold), .16); }
+.tour-next:hover { border-color: rgb(var(--gold)); background: rgba(var(--gold), .24); }
+.tour-note { margin: 8px 0 0; font-size: var(--fs-0); color: var(--dim); }
+:is(.tour-card, .tour-chip) button:focus-visible { outline: 1px solid rgb(var(--gold)); outline-offset: 2px; }
+
+/* -- a panel's tour button, left of its "?" (style.css .doc-btn) ------------- */
+.tour-btn {
+  order: 1; flex-shrink: 0; width: 16px; height: 16px; padding: 0; margin-block: -4px;
+  display: inline-flex; align-items: center; justify-content: center;
+  border: 1px solid var(--hair); border-radius: 50%; background: none; color: var(--dim);
+}
+.tour-btn svg { width: 9px; height: 9px; margin-left: 1px; }
+.tour-btn:hover { color: var(--gold-ink); border-color: rgba(var(--gold), .6); background: none; }
+.tour-btn:last-child { margin-right: var(--edge, 24px); }
+body[data-edit] .tour-btn:last-child { margin-right: 0; }

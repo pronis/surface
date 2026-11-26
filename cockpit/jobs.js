@@ -103,8 +103,9 @@ function ago(iso) {
   return `${Math.round(s / 86400)}d ago`;
 }
 
+// No "saving…" line: the note sits above the list, so a line coming and going
+// with every click jolts the whole panel down and back. A refusal still shows.
 function save(change) {
-  $("jobs-note").textContent = "saving…";
   send({ type: "jobs.save", change });
 }
 
@@ -119,6 +120,7 @@ function field(value, attrs, commit) {
 
 function jobRow(job, gates, tiers, index, ids) {
   const row = node("div", "job" + (job.enabled ? "" : " off"));
+  row.dataset.job = job.id;
   const head = node("div", "job-head");
   const label = node("label", "job-switch");
   const box = node("input");
@@ -269,6 +271,7 @@ function pair(label, control, after) {
 function moveButtons(index, ids) {
   const id = ids[index];
   const box = node("span", "job-move");
+  box.append(dragGrip(id));
   for (const [text, by, word] of [["▲", -1, "earlier"], ["▼", 1, "later"]]) {
     const btn = node("button", "chip", text);
     btn.type = "button";
@@ -294,6 +297,59 @@ function moveButtons(index, ids) {
     box.append(btn);
   }
   return box;
+}
+
+// The grip drags a row to another place; the arrows stay for the keyboard. The
+// other rows slide aside to show where it lands, and the drop puts the row there
+// at once, so the answer finds the list already in its order and redraws nothing.
+// Pointer events, not HTML drag and drop, which WebKitGTK handles poorly.
+// shortcut: the panel does not scroll while dragging; add edge scrolling when a
+// list outgrows the panel's height.
+let dragging = false;
+function dragGrip(id) {
+  const grip = node("span", "job-grip", "⠿");
+  grip.title = "drag to run it before or after other jobs when several are due";
+  grip.setAttribute("aria-hidden", "true");
+  grip.onpointerdown = (down) => {
+    if (down.button !== 0) return;
+    down.preventDefault();
+    const row = grip.closest(".job"), list = row.parentElement;
+    const rows = [...list.querySelectorAll(":scope > .job")];
+    const others = rows.filter((r) => r !== row);
+    const mids = others.map((r) => { const b = r.getBoundingClientRect(); return (b.top + b.bottom) / 2; });
+    const step = row.getBoundingClientRect().height + (parseFloat(getComputedStyle(list).rowGap) || 0);
+    const from = rows.indexOf(row);
+    let to = from;
+    grip.setPointerCapture(down.pointerId);
+    dragging = true;
+    list.classList.add("sorting");
+    row.classList.add("dragging");
+    grip.onpointermove = (e) => {
+      row.style.transform = `translateY(${e.clientY - down.clientY}px)`;
+      to = mids.filter((m) => m < e.clientY).length;
+      // A row the dragged one passed steps into the place it left.
+      others.forEach((r, i) => {
+        const by = i >= from && i < to ? -step : i < from && i >= to ? step : 0;
+        r.style.transform = by ? `translateY(${by}px)` : "";
+      });
+    };
+    grip.onpointerup = grip.onpointercancel = (e) => {
+      grip.onpointermove = grip.onpointerup = grip.onpointercancel = null;
+      dragging = false;
+      const moved = e.type !== "pointercancel" && to !== from;
+      // The slide ends first: rows dropped into their new place keep still rather
+      // than easing out of the offsets that already put them there.
+      list.classList.remove("sorting");
+      if (moved) list.insertBefore(row, others[to] || others[others.length - 1].nextSibling);
+      for (const r of rows) r.removeAttribute("style");
+      row.classList.remove("dragging");
+      if (!moved) return;
+      const order = others.map((r) => r.dataset.job);
+      order.splice(to, 0, id);
+      save({ order });
+    };
+  };
+  return grip;
 }
 
 // Run now: the runner's `--run`, which skips the gates and the floor. The
@@ -432,6 +488,8 @@ function render(view, rebuild = false) {
   // half-typed value away; the next answer after the field commits repaints.
   if (host.contains(document.activeElement) && document.activeElement.tagName === "INPUT"
       && document.activeElement.type !== "checkbox") return;
+  // Nor under a row being dragged: the drop sends the order, and the answer to it repaints.
+  if (dragging) return;
   reconcile($("jobs-head"), [schedulerLine(view.scheduler)], rebuild);
   renderTimers(view, rebuild);
   if (!view.jobs?.length) {

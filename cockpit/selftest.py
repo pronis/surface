@@ -5767,6 +5767,51 @@ def main() -> int:
             elif cols["head"] is not None or not cols["named"]:
                 return fail(f"at {width}px the header stayed or a gate lost its name: {cols}")
         cdp.evaluate("document.querySelector('#jobs-list').style.width = ''")
+        # A row dragged by its grip: the rows it passes step up into its place, and the
+        # drop sends the whole order; dragged back, the list is as it was. A real mouse, held once
+        # mid-way for the picture.
+        def grips():
+            return cdp.evaluate("""Object.fromEntries([...document.querySelectorAll('#jobs-list > .job')]
+              .map(r => { const g = r.querySelector('.job-grip').getBoundingClientRect(),
+                b = r.getBoundingClientRect();
+                return [r.dataset.job, [g.left + g.width / 2, g.top + g.height / 2, b.top, b.bottom]]; }))""")
+        # One line per row and the header at the panel's top, so every grip is on screen.
+        cdp.evaluate("""(() => { const l = document.querySelector('#jobs-list'); l.style.width = '1000px';
+          l.querySelector('.job-colhead').scrollIntoView({block: 'start'}); })()""")
+        drag_names = "[...document.querySelectorAll('#jobs-list .job b')].map(b => b.textContent)"
+        drag_order = cdp.evaluate(drag_names)
+        drag_top, drag_end = drag_order[0], drag_order[-1]
+        spots = grips()
+        list_top = "Math.round(document.querySelector('#jobs-list').getBoundingClientRect().top)"
+        rest_top = cdp.evaluate(list_top)
+        x, y = spots[drag_top][:2]
+        cdp.call("Input.dispatchMouseEvent", type="mousePressed", x=x, y=y, button="left", clickCount=1)
+        for i in range(1, 5):
+            cdp.call("Input.dispatchMouseEvent", type="mouseMoved", x=x,
+                     y=y + (spots[drag_end][3] + 4 - y) * i / 4, button="left", buttons=1)
+        marked = cdp.evaluate("[...document.querySelectorAll('#jobs-list > .job:not(.dragging)')]"
+                              ".filter(r => r.style.transform.startsWith('translateY(-')).map(r => r.dataset.job)")
+        shot.with_name("cockpit-jobs-drag.png").write_bytes(base64.b64decode(
+            cdp.call("Page.captureScreenshot", format="png", clip={**box, "scale": 1})["data"]))
+        cdp.call("Input.dispatchMouseEvent", type="mouseReleased", x=x, y=spots[drag_end][3] + 4,
+                 button="left", clickCount=1)
+        # The drop moves nothing above the list (a "saving…" line once pushed it all down).
+        dropped_top = cdp.evaluate(list_top)
+        placed = cdp.evaluate(drag_names)
+        want = drag_order[1:] + [drag_top]
+        dropped = until(lambda: cdp.evaluate(drag_names), lambda ids: ids == want, 5)
+        if marked != drag_order[1:] or dropped != want or placed != want or dropped_top != rest_top \
+                or jobs_frames[-1].get("change") != {"order": want}:
+            return fail(f"dragging {drag_top} below the last job: slid {marked}, order {placed} at the drop"
+                        f" and {dropped} after the answer, list top {rest_top} then {dropped_top},"
+                        f" sent {jobs_frames[-1].get('change')}")
+        spots = grips()
+        cdp.drag(*spots[drag_top][:2], 0, spots[want[0]][2] + 4 - spots[drag_top][1])
+        dropped = until(lambda: cdp.evaluate(drag_names), lambda ids: ids == drag_order, 5)
+        if dropped != drag_order or cdp.evaluate("document.querySelectorAll('#jobs-list .dragging, .jobs.sorting,"
+                                           " #jobs-list > .job[style*=translate]').length"):
+            return fail(f"dragging {drag_top} back to the top left {dropped} or a drag mark behind")
+        cdp.evaluate("document.querySelector('#jobs-list').style.width = ''")
         # The column names stay in view while the jobs scroll under them: the panel is
         # wide enough for the header, cut short and scrolled to the last runner job, and the header is still what sits at its top.
         stuck = cdp.evaluate("""(() => { const head = document.querySelector('#jobs-list .job-colhead');

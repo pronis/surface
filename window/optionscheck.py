@@ -62,6 +62,7 @@ RELAY = """<script>(() => {
 # and presses the header button named in CLICKS: the orb page's relay is dropped
 # while the cockpit is on screen.
 PRESSED: list = []
+FULL: list = []
 CLICKS: list = []
 # A click waits until header.js has wired its button: opening the cockpit can reload
 # the page, and a click before its modules run goes to a button with no handler.
@@ -69,6 +70,8 @@ REPORT = """<script>let pending = null;
 setInterval(async () => {
   const b = document.getElementById("head-mini");
   if (b) fetch("/__mini?" + b.getAttribute("aria-pressed")).catch(() => {});
+  const f = document.getElementById("head-full");
+  if (f) fetch("/__full?" + f.getAttribute("aria-pressed")).catch(() => {});
   try {
     pending = pending || await (await fetch("/__click")).json();
     const target = pending && document.getElementById(pending);
@@ -92,6 +95,9 @@ class Handler(st.QuietHandler):
             data = json.dumps(CLICKS.pop(0) if CLICKS else None).encode()
         elif self.path.startswith("/__mini?"):
             PRESSED.append(self.path.split("?", 1)[1])
+            data = b"null"
+        elif self.path.startswith("/__full?"):
+            FULL.append(self.path.split("?", 1)[1])
             data = b"null"
         elif self.path.startswith("/__orbmini?"):
             ORB_MINI.append(self.path.split("?", 1)[1])
@@ -373,10 +379,14 @@ def main():
         key(wid, "F11")
         st.check(until(lambda: size(wid) == (1000, 700)), f"F11 again left it: {size(wid)}")
         st.check(until(lambda: saved_full() is False, 5), "leaving fullscreen saved")
-        # The cockpit's fullscreen button posts the same option F11 sets.
+        # The cockpit's fullscreen button posts the same option F11 sets. The button flips
+        # what the page last heard, which arrives after window.json is written: a click in
+        # between asked for the state already held, and nothing moved.
+        st.check(until(lambda: FULL and FULL[-1] == "false", 5), f"the page heard F11 leave: {FULL[-1:]}")
         CLICKS.append("head-full")
         st.check(until(lambda: size(wid) == screen), f"the button filled the screen: {size(wid)}")
         st.check(until(lambda: saved_full() is True, 5), "the button's fullscreen saved")
+        st.check(until(lambda: FULL and FULL[-1] == "true", 5), f"the page heard the button: {FULL[-1:]}")
         CLICKS.append("head-full")
         st.check(until(lambda: size(wid) == (1000, 700)), f"the button left it: {size(wid)}")
         stop(proc)

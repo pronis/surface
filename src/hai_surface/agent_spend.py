@@ -188,7 +188,9 @@ class AgentSpend:
         # again (5 GB, 9 to 20 s, measured 2026-11-18).
         self._keep = keep
         self._kept_loaded = not keep
-        self._saved_at = 0.0
+        # Never saved: monotonic() counts from boot, so 0.0 would hold the first save
+        # back for the first SAVE_EVERY_S after a boot, when hai-surface starts.
+        self._saved_at = float("-inf")
         self._offsets: dict[Path, int] = {}
         self._by_day: dict[str, float] = {}
         # The same figure by where each turn worked, for the Day panel's

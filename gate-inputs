@@ -79,6 +79,7 @@ window src/hai_surface/sources.py
 window src/hai_surface/statefile.py
 window src/hai_surface/subscription.py
 window src/hai_surface/terminal.py
+window src/hai_surface/terminals/claude_profile.py
 window src/hai_surface/terminals/__init__.py
 window src/hai_surface/terminals/records.py
 window src/hai_surface/terminals/serve.py

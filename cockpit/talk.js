@@ -133,18 +133,20 @@ function drawList() {
       title.prepend(dot);
     }
     const from = talk.source?.kind === "jarvis";
+    // `@claude` and `@axela` calls are jarvis talks too; the word says which one was called.
+    const word = `@${talk.source?.trigger || "jarvis"}`;
     if (talk.unread) {
       // Static on purpose: a pulse reads as "answering".
       const dot = node("span", "session-unread");
-      dot.title = "Unread @jarvis answer";
+      dot.title = `Unread ${from ? word : "@jarvis"} answer`;
       dot.setAttribute("role", "img");
-      dot.setAttribute("aria-label", "Unread @jarvis answer");
+      dot.setAttribute("aria-label", dot.title);
       title.prepend(dot);
     }
     row.append(title);
-    row.title = `${talk.title} · ${talk.count} messages` + (from ? " · from @jarvis" : "");
+    row.title = `${talk.title} · ${talk.count} messages` + (from ? ` · from ${word}` : "");
     const meta = node("span", "session-meta");
-    if (from) meta.append(node("span", "session-source", `@jarvis \u00b7 ${talk.source.network || "chat"}`));
+    if (from) meta.append(node("span", "session-source", `${word} \u00b7 ${talk.source.network || "chat"}`));
     meta.append(node("span", "session-when", talk.updated ? shortWhen(talk.updated) : ""));
     row.append(meta);
     // The live talk may have no file yet (gateway.talk_listing): opening it would fail,

@@ -5580,9 +5580,9 @@ def main() -> int:
             lambda ids: ids == ["dream-tick", "observe", "prospect-event"], 5)
         if jobs_rows != ["dream-tick", "observe", "prospect-event"]:
             return fail(f"the background panel did not list the jobs: {jobs_rows}")
-        # Each gate chip's hover says what that gate asks, not only its name.
+        # Each gate cell's hover says what that gate asks, not only its name.
         tips = cdp.evaluate("Object.fromEntries([...document.querySelector('#jobs-list .job')"
-                            ".querySelectorAll('.job-gates button.chip')]"
+                            ".querySelectorAll('.job-gates button.job-gate')]"
                             ".map(c => [c.textContent, c.title || c.dataset.tip]))")
         if len(tips or {}) != 5 or "10 minutes" not in tips.get("afk", "") \
                 or any("gate says yes" in t for t in tips.values()):
@@ -5655,7 +5655,7 @@ def main() -> int:
                 return fail(f"shift-arrow did not send prospect-event to the end: {moved}")
         # General settings stand alone at the top; the dream numbers sit right
         # above the dream job they steer, not in a footer.
-        blocks = cdp.evaluate("""[...document.querySelectorAll('#jobs-list > *')].map(n =>
+        blocks = cdp.evaluate("""[...document.querySelectorAll('#jobs-list > :not(.job-colhead)')].map(n =>
           n.classList.contains('job') ? n.querySelector('b').textContent
           : n.querySelector('h3').textContent + ':' + [...n.querySelectorAll('input')]
             .map(i => i.value).join(','))""")
@@ -5673,13 +5673,13 @@ def main() -> int:
         # and a change leaves as a jobs.save naming it.
         starts = cdp.evaluate("[...document.querySelectorAll('#jobs-list .job')]"
                               ".map(r => [r.querySelector('b').textContent,"
-                              " r.querySelector('input[placeholder=\"any time\"]').value])")
+                              " r.querySelector('input.job-start').value])")
         if sorted(starts) != [["dream-tick", ""], ["observe", ""], ["prospect-event", "17:00"]]:
             return fail(f"the jobs panel did not show each job's start time: {starts}")
         cdp.evaluate("""(() => {
           const row = [...document.querySelectorAll('#jobs-list .job')]
             .find(r => r.querySelector('b').textContent === 'prospect-event');
-          const at = row.querySelector('input[placeholder="any time"]');
+          const at = row.querySelector('input.job-start');
           at.value = '18:30';
           at.dispatchEvent(new Event('change'));
         })()""")
@@ -5727,7 +5727,7 @@ def main() -> int:
         # At every width the page's zoom can leave the panel: the arrows sit on the name's
         # line, and Run now ends at the row's right edge. A merge once dropped the row's
         # CSS and the arrows stood alone above the name, Run now at the left (2026-11-11).
-        for width in (1000, 560, 380):
+        for width in (1000, 740, 660, 560, 380):
             rows = cdp.evaluate("""((w) => { const list = document.querySelector('#jobs-list');
               list.style.width = w + 'px';
               const mid = (n) => { const r = n.getBoundingClientRect(); return (r.top + r.bottom) / 2; };
@@ -5741,7 +5741,50 @@ def main() -> int:
             if len(rows) != 3 or any(off > 2 or gap > 2 for _, off, gap in rows):
                 return fail(f"at {width}px a job row's arrows left the name's line or Run now"
                             f" left the right edge ([job, off line px, gap to right px]): {rows}")
+            # Wide, the gate names are said once in the header and each row's dot sits under
+            # its name (at 660 the last pass drops under the name, the columns stay);
+            # narrow, the header goes and each cell shows its own name.
+            cols = cdp.evaluate("""(() => { const list = document.querySelector('#jobs-list');
+              const xs = (n) => [...n.querySelectorAll('.job-gate')].map(c => {
+                const r = c.getBoundingClientRect(); return Math.round(r.left + r.width / 2); });
+              const head = list.querySelector('.job-colhead');
+              return {head: head.getClientRects().length ? xs(head) : null,
+                rows: [...list.querySelectorAll('.job')].map(xs),
+                named: [...list.querySelectorAll('.job .job-gate-name')]
+                  .every(n => n.getBoundingClientRect().width > 4),
+                // A running job's Stop never runs under Run now.
+                clash: [...list.querySelectorAll('.job-state button')].filter(s => {
+                  const a = s.getBoundingClientRect(), r = s.closest('.job')
+                    .querySelector('.job-actions').getBoundingClientRect();
+                  return a.right > a.left && a.right > r.left && a.bottom > r.top && a.top < r.bottom;
+                }).length}; })()""")
+            if cols["clash"]:
+                return fail(f"at {width}px a running job's Stop runs under Run now: {cols}")
+            if width >= 600:
+                if not cols["head"] or len(cols["head"]) != 5 \
+                        or any(r != cols["head"] for r in cols["rows"]) or cols["named"]:
+                    return fail(f"at {width}px the gate dots are not under the header's names: {cols}")
+            elif cols["head"] is not None or not cols["named"]:
+                return fail(f"at {width}px the header stayed or a gate lost its name: {cols}")
         cdp.evaluate("document.querySelector('#jobs-list').style.width = ''")
+        # The column names stay in view while the jobs scroll under them: the panel is
+        # wide enough for the header, cut short and scrolled to the last runner job, and the header is still what sits at its top.
+        stuck = cdp.evaluate("""(() => { const head = document.querySelector('#jobs-list .job-colhead');
+          const body = head.closest('.panel-body'); body.style.maxHeight = '160px';
+          head.parentElement.style.width = '1000px';
+          const last = [...document.querySelectorAll('#jobs-list .job')].pop();
+          last.scrollIntoView({block: 'end'});
+          const r = head.getBoundingClientRect(), x = r.left + 60, y = r.top + r.height / 2;
+          const hit = document.elementFromPoint(x, y), b = body.getBoundingClientRect();
+          const out = {scrolled: body.scrollTop,
+            top: Math.round(r.top - body.getBoundingClientRect().top),
+            hit: !!(hit && hit.closest('.job-colhead')),
+            lastShown: last.getBoundingClientRect().top >= b.top
+              && last.getBoundingClientRect().bottom <= b.bottom + 2};
+          body.style.maxHeight = ''; body.scrollTop = 0; head.parentElement.style.width = '';
+          return out; })()""")
+        if not stuck["scrolled"] or not stuck["lastShown"] or not stuck["hit"] or abs(stuck["top"]) > 24:
+            return fail(f"scrolled to the last job, the column names left the panel's top: {stuck}")
         cdp.key("2", "Digit2", text="2")
         until(lambda: cdp.evaluate(MODE_STATE), lambda st: st.get("mode") == "board", 5)
         # The tier picker: shown only on the job that declares a model, and a pick
@@ -5755,7 +5798,7 @@ def main() -> int:
                          "tier:opus"]]]:
             return fail(f"the model picker is not on prospect-event alone: {pickers}")
         # A job that calls no model shows nothing for it: no label, no "no model".
-        # A disabled job's skip reason is left to its struck-through name, and the
+        # A disabled job's skip reason is left to its dimmed row, and the
         # runner's pass time to the hover.
         quiet = cdp.evaluate("""[...document.querySelectorAll('#jobs-list .job')].map(r => [
           r.querySelector('b').textContent,
@@ -8786,6 +8829,47 @@ def main() -> int:
                              " width: r.width, height: r.height, scale: 1}; })()")
         (Path(tempfile.gettempdir()) / "cockpit-day-card.png").write_bytes(base64.b64decode(
             cdp.call("Page.captureScreenshot", format="png", clip=panel)["data"]))
+        # Clicking the block opens its card in place, never the reader: the calendar, the
+        # answer and the description as literal text, still over the line in its stage.
+        click = lambda x, y: [cdp.call("Input.dispatchMouseEvent", type=t, x=x, y=y, button="left",
+                                       clickCount=1) for t in ("mousePressed", "mouseReleased")]
+        open_state = card_state[:-7] + (", open: c.classList.contains('open'),"
+                                        " imgs: c.querySelectorAll('img').length,"
+                                        " reader: document.getElementById('reader').open, top: b.top,"
+                                        " clip: (({top, bottom}) => [top, bottom])(c.closest('.panel-body, .dawn')"
+                                        ".getBoundingClientRect())}; })()")
+        click(block["x"], block["y"])
+        opened_card = until(lambda: cdp.evaluate(open_state), lambda c: c["open"], 5)
+        if (not opened_card["open"] or opened_card["reader"] or opened_card["imgs"]
+                or "Calendar" not in opened_card["text"] or "Work" not in opened_card["text"]
+                or "Tentative" not in opened_card["text"]
+                or "Notes <img src=x> end" not in opened_card["text"]):
+            return fail(f"clicking the day line's event did not open its details in the card: {opened_card}")
+        # It takes whichever side of the line has room, whole inside the panel's body.
+        if (opened_card["top"] < block["line"] < opened_card["bottom"]
+                or opened_card["top"] < opened_card["clip"][0] or opened_card["bottom"] > opened_card["clip"][1]
+                or opened_card["left"] < opened_card["stage"][0] or opened_card["right"] > opened_card["stage"][1]):
+            return fail(f"the day line's open card covers the line or leaves its panel: {opened_card}")
+        (Path(tempfile.gettempdir()) / "cockpit-day-card-open.png").write_bytes(base64.b64decode(
+            cdp.call("Page.captureScreenshot", format="png", clip=panel)["data"]))
+        # Pointing away leaves it open; the same block again folds it to the glance.
+        cdp.call("Input.dispatchMouseEvent", type="mouseMoved", x=block["x"], y=block["line"] + 60)
+        time.sleep(0.3)
+        if not cdp.evaluate(open_state)["open"]:
+            return fail("pointing away from an open day card closed it")
+        click(block["x"], block["y"])
+        folded = until(lambda: cdp.evaluate(open_state), lambda c: not c["open"], 5)
+        if folded["open"] or not folded["shown"] or "Calendar" in folded["text"]:
+            return fail(f"clicking the open card's block did not fold it back to a glance: {folded}")
+        # A click elsewhere on the page closes an open card.
+        click(block["x"], block["y"])
+        until(lambda: cdp.evaluate(open_state), lambda c: c["open"], 5)
+        click(opened_card["stage"][0] + 4, opened_card["stage"][2] + 4)
+        away = until(lambda: cdp.evaluate(open_state), lambda c: not c["shown"], 5)
+        if away["shown"]:
+            return fail(f"a click away from an open day card left it up: {away}")
+        cdp.call("Input.dispatchMouseEvent", type="mouseMoved", x=block["x"], y=block["y"])
+        until(lambda: cdp.evaluate(card_state), lambda c: c["shown"], 5)
         cdp.call("Input.dispatchMouseEvent", type="mouseMoved", x=block["x"], y=block["line"] + 60)
         gone = until(lambda: cdp.evaluate(card_state), lambda c: not c["shown"], 5)
         if gone["shown"]:

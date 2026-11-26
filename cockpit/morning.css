@@ -55,6 +55,25 @@
 .day-card-where { overflow: hidden; text-overflow: ellipsis; }
 .day-card-rel { margin-top: 2px; color: var(--accent); font-size: var(--fs-1); letter-spacing: var(--track-tight); }
 @keyframes day-card-in { from { opacity: 0; transform: translateY(3px); } }
+/* Clicked open: the same card, wider and wrapping, its details under a hairline; it takes the
+   pointer so its link can be followed and a long description scrolled. */
+.day-card.open { pointer-events: auto; white-space: normal; width: 300px; max-width: calc(100% - 8px); }
+.day-card.below::after { bottom: auto; top: -6px; border-width: 1px 0 0 1px; }
+.day-card.open .day-card-title { overflow: visible; overflow-wrap: anywhere; }
+.day-card-more {
+  display: flex; flex-direction: column; gap: 3px; margin-top: 8px; padding-top: 8px;
+  border-top: 1px solid var(--line); overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin;
+}
+.day-card-more p { margin: 0; }
+.day-card-fact { display: flex; gap: 8px; color: var(--ink); font-size: var(--fs-1); line-height: 1.45; }
+.day-card-label { flex: none; width: 64px; color: var(--dim); letter-spacing: var(--track-tight); }
+.day-card-fact a { min-width: 0; color: var(--accent); overflow-wrap: anywhere; text-underline-offset: 2px; }
+.day-card-answer { color: var(--dim); font-size: var(--fs-1); }
+.day-card-answer.needs-action { color: var(--warn); }
+.day-card-more .day-card-desc {
+  margin-top: 5px; color: var(--ink); font: var(--fs-2)/1.5 var(--sans);
+  white-space: pre-line; overflow-wrap: anywhere;
+}
 /* The clock is the button that replays the sequence, so it is dressed as type,
    not as a control, until it is focused. */
 .dawn-clock {

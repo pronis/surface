@@ -66,23 +66,32 @@ function remove(c, button) {
 const ANSWERS = { "needs-action": "Not answered yet", accepted: "Accepted", tentative: "Tentative",
   declined: "Declined" };
 
+/** An event's labelled details as [label, text or link] pairs, for the reader and the day
+    line's open card alike; the description is left to each, it is laid out apart. */
+export function eventFacts(d = {}) {
+  const facts = [];
+  if (d.location) facts.push(["Where", d.location]);
+  if (d.link) {
+    const a = node("a", "", d.link);
+    if (/^https?:\/\//i.test(d.link)) { a.href = d.link; a.target = "_blank"; a.rel = "noopener noreferrer"; }
+    facts.push(["Link", a]);
+  }
+  if (d.organizer) facts.push(["Organizer", d.organizer]);
+  return facts;
+}
+
+export const answer = (response) => ANSWERS[response] || response;
+
 // An event's details in the reader. The description comes off the network: text nodes only.
 export function openEvent(e, when) {
   const d = e.details || {};
   const host = openReader(e.title, [when, d.calendar].filter(Boolean).join(" · "));
-  const line = (label, value) => {
+  for (const [label, value] of eventFacts(d)) {
     const p = node("p", "reader-note");
     p.append(node("b", "", `${label}: `), value);
     host.append(p);
-  };
-  if (d.location) line("Where", d.location);
-  if (d.link) {
-    const a = node("a", "", d.link);
-    if (/^https?:\/\//i.test(d.link)) { a.href = d.link; a.target = "_blank"; a.rel = "noopener noreferrer"; }
-    line("Link", a);
   }
-  if (d.organizer) line("Organizer", d.organizer);
-  if (d.response) host.append(node("p", "reader-note", ANSWERS[d.response] || d.response));
+  if (d.response) host.append(node("p", "reader-note", answer(d.response)));
   if (d.description) host.append(node("p", "event-description", d.description));
   if (!host.children.length) host.append(node("p", "empty", "No more details."));
 }

@@ -2314,12 +2314,14 @@ body[data-edit] .edit-desc:not([hidden]) { display: block; }
   background: linear-gradient(135deg, transparent 0 50%, var(--accent) 50% 100%);
 }
 
-/* The background panel (jobs.js): a job is one wrapping line (name, gates,
-   cadence, model, last pass, Run now) and a "looks for" line only where the job
-   has a config note. */
-.jobs { display: flex; flex-direction: column; gap: 4px; overflow: auto; font-size: var(--fs-2); }
+/* The background panel (jobs.js): a runner job is one grid line under a column
+   header (order, switch and name, a dot per gate, every and from, last pass, Run
+   now), then model, count and folder on a line of their own where the job has
+   them, and a "looks for" line only where the job has a config note. */
+.jobs { display: flex; flex-direction: column; gap: 4px; overflow: auto; font-size: var(--fs-2);
+  container: jobs / inline-size; --job-lead: 40px; --job-name-w: 128px; --job-gate-w: 44px; --job-when-w: 48px; }
 .job { display: flex; flex-direction: column; gap: 2px; padding: 4px 0 5px; border-bottom: 1px solid var(--hair); }
-.job.off b { color: var(--dim); text-decoration: line-through; }
+.job.off b { color: var(--dim); }
 .job-head { display: flex; align-items: flex-start; gap: 6px; }
 .job-head > .job-move { min-height: 24px; }
 /* As wide as the longest shipped id, so the gates start in one column. */
@@ -2337,7 +2339,6 @@ body[data-edit] .edit-desc:not([hidden]) { display: block; }
 .job-move .chip { padding: 0 5px; line-height: 1.3; }
 .job-move .chip:disabled, .job-actions .chip:disabled { opacity: .35; cursor: default; }
 .job-gates, .job-knobs { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
-.job-focus { padding-left: 52px; }
 .job-focus .chip { margin-left: 6px; cursor: pointer; }
 .job-gates .chip, .job-actions .chip, .job-move .chip { cursor: pointer; }
 .job-knobs { gap: 4px 12px; padding: 4px 8px; border: 1px solid var(--hair); border-radius: var(--r-s); }
@@ -2350,6 +2351,92 @@ body[data-edit] .edit-desc:not([hidden]) { display: block; }
 .jobs select.job-model {
   font: inherit; font-size: var(--fs-1); background: var(--layer-3); color: var(--ink);
   border: 1px solid var(--hair); border-radius: var(--r-s); padding: 2px 4px;
+}
+/* Every column but the last pass has a fixed width, so each row's grid lines up with the
+   header's without one shared grid; the last pass takes what is left and shortens. */
+.job-head.job-grid, .job-colhead {
+  display: grid; align-items: center; column-gap: 8px;
+  grid-template-columns: var(--job-lead) var(--job-name-w) auto auto minmax(0, 1fr) auto;
+  grid-template-areas: "move name gates when status act";
+}
+.job-grid > .job-move { grid-area: move; }
+.job-grid > .job-switch { grid-area: name; min-width: 0; }
+.job-grid > .job-switch b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.job-grid > .job-gate-cells { grid-area: gates; }
+.job-grid > .job-when { grid-area: when; }
+.job-grid > .job-status, .job-grid > .job-state { grid-area: status; }
+.job-state { display: flex; align-items: center; gap: 6px; min-width: 0; overflow: hidden; }
+/* Narrow, "running since" shortens first; Stop stays whole. */
+.job-state .job-running { flex: 0 1 auto; min-width: 0; }
+.job-state .job-running > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.job-state .job-running > button { flex: none; }
+.job-grid > .job-actions { grid-area: act; justify-self: end; }
+.job-gate-cells { display: flex; flex-wrap: nowrap; gap: 2px; }
+.job-when { display: flex; gap: 4px; }
+.job-when > * { width: var(--job-when-w); }
+.job-when .job-floor { display: none; }
+.job-colhead { padding: 6px 0 2px; color: var(--dim); font-size: var(--fs-1); border-bottom: 1px solid var(--hair);
+  position: sticky; top: 0; z-index: 2; background: var(--layer-1); }
+.job-colhead .job-switch { cursor: default; min-height: 0; }
+.job-colhead .job-status { font-size: inherit; }
+.job-colhead .job-gate { justify-content: center; cursor: help; }
+.job-colhead .job-when > span { padding-left: 5px; }
+.job-gate {
+  display: inline-flex; align-items: center; gap: 4px; width: var(--job-gate-w); min-height: 24px;
+  overflow: hidden; white-space: nowrap; padding: 0; background: none; border: 0; border-radius: var(--r-s);
+  color: var(--dim); font: inherit; font-size: var(--fs-1);
+}
+button.job-gate { justify-content: center; cursor: pointer; }
+button.job-gate:hover { background: var(--layer-2); }
+button.job-gate:focus-visible { outline: 1px solid var(--accent); outline-offset: -1px; }
+.job-gate-dot { flex: none; width: 9px; height: 9px; border-radius: 50%; border: 1px solid var(--dim); opacity: .5;
+  transition: background var(--t) var(--ease), opacity var(--t) var(--ease); }
+button.job-gate:hover .job-gate-dot { opacity: .9; }
+.job-gate.on .job-gate-dot { background: var(--accent); border-color: var(--accent); opacity: 1; }
+.job-gate.on { color: var(--ink); }
+/* The header names the gate; the name stays in the button for a screen reader. */
+.job-gate-name { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+/* Every and from read as plain values until pointed at or typed into. */
+.jobs .job-when input { width: 100%; background: transparent; border-color: transparent; }
+.jobs .job-when input:hover, .jobs .job-when input:focus { background: var(--layer-2); border-color: var(--hair); }
+.job-when input::placeholder { color: var(--dim); opacity: .6; }
+/* Order and Run now are occasional: quiet until the row is pointed at or holds the focus. */
+.job-grid .job-move .chip, .job-grid .job-actions > .chip:not(.bad) {
+  opacity: .45; transition: opacity var(--t) var(--ease);
+}
+.job-grid .job-move .chip { border-color: transparent; background: none; }
+.job:hover .job-grid .chip, .job:focus-within .job-grid .chip { opacity: 1; }
+.job:hover .job-grid .job-move .chip:not(:disabled) { border-color: var(--hair); }
+.job:hover .job-grid .chip:disabled, .job:focus-within .job-grid .chip:disabled { opacity: .35; }
+/* A switched-off job dims as a whole; the switch itself stays at full strength. */
+.job.off .job-gate-cells, .job.off .job-when, .job.off .job-more { opacity: .5; }
+.job-more { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; padding-left: calc(var(--job-lead) + 8px); }
+.job-focus, .job-own { padding-left: calc(var(--job-lead) + 8px); }
+/* Too narrow for the last pass beside the columns: it drops under the name, and the
+   header's columns stay. */
+@container jobs (600px <= width < 720px) {
+  .job-head.job-grid, .job-colhead {
+    grid-template-columns: var(--job-lead) var(--job-name-w) auto auto minmax(0, 1fr);
+    grid-template-areas: "move name gates when act" ". status status status status";
+    row-gap: 0;
+  }
+  .job-colhead .job-status { display: none; }
+}
+/* Too narrow for the header's columns: the gates and timings drop to a second line
+   under the name and carry their own words; Run now stays at the right of the name. */
+@container jobs (width < 600px) {
+  .job-colhead { display: none; }
+  .job-head.job-grid {
+    grid-template-columns: var(--job-lead) auto minmax(0, 1fr) auto;
+    grid-template-areas: "move name name act" ". gates gates gates" ". when status status";
+    row-gap: 2px;
+  }
+  .job-gate-cells { flex-wrap: wrap; gap: 2px 6px; }
+  .job-gate { width: auto; padding: 0 4px; }
+  .job-gate-name { position: static; width: auto; height: auto; clip-path: none; }
+  .job-when > * { width: auto; }
+  .job-when .job-floor { display: inline; }
+  .jobs .job-when input { width: var(--job-when-w); }
 }
 
 /* The agent gate panel (gate.js): the live bar as a dial, remembered rules as rows. */
@@ -2421,7 +2508,7 @@ body[data-edit] .edit-desc:not([hidden]) { display: block; }
 .job-scheduler.bad { color: var(--bad); }
 .job-scheduler .chip { margin-left: auto; cursor: pointer; }
 .job-section { margin: 8px 0 0; font-size: var(--fs-1); color: var(--dim); text-transform: uppercase; letter-spacing: .06em; }
-.job-own { display: flex; align-items: baseline; gap: 6px; padding-left: 52px; min-width: 0; }
+.job-own { display: flex; align-items: baseline; gap: 6px; min-width: 0; }
 .job-own-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-1); }
 .job-unlisted .job-status { flex: 1; }
 /* A timer row's status is all it says (last run, next fire): it wraps rather than lose "next". */

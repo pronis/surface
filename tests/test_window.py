@@ -1072,3 +1072,14 @@ def test_a_talk_id_a_page_hands_the_cockpit_is_one_the_gateway_mints():
     assert hai_window.TALK_ID.pattern == talks._ID.pattern
     assert hai_window.TALK_ID.fullmatch("843532e1710b")
     assert not hai_window.TALK_ID.fullmatch('a"); alert(1); ("')
+
+
+def test_a_toast_is_drawn_light_by_the_key_the_orb_page_sends():
+    """The orb page tells the window its mode; `cards.show_toast` reads that same key and value."""
+    root = pathlib.Path(__file__).resolve().parents[1]
+    page = (root / "avatar" / "index.html").read_text()
+    sent = re.search(r"var said = \{(.*?)\};", page, re.S)
+    assert sent, "avatar/index.html lost its toast payload"
+    assert 'mode: document.documentElement.dataset.mode || ""' in sent.group(1)
+    assert 'html[data-mode="light"]' in page
+    assert 'said.get("mode") == "light"' in (root / "window" / "cards.py").read_text()

@@ -31,9 +31,9 @@
 
 /* The article: prose at a reading measure, one size step per level. */
 /* --link: the accent pulled toward the ink, so it reads on a light theme's
-   ground as well as a dark one's (the bare teal is 1.6:1 on light-blue; 40% there is 4.7:1). */
+   ground as well as a dark one's (the bare teal is 1.6:1 on a light ground; 40% there is 4.7:1). */
 .doc-page { --link: color-mix(in srgb, var(--accent) 62%, var(--ink)); }
-html[data-theme="light-blue"] .doc-page { --link: color-mix(in srgb, var(--accent) 40%, var(--ink)); }
+html[data-mode="light"] .doc-page { --link: color-mix(in srgb, var(--accent) 40%, var(--ink)); }
 .doc { font-size: var(--fs-3); line-height: 1.7; color: var(--ink); }
 .doc ::selection { background: rgba(var(--teal), .3); color: var(--ink); }
 .doc section + section { margin-top: 56px; padding-top: 40px; border-top: 1px solid var(--hair); }
@@ -86,7 +86,7 @@ html[data-theme="light-blue"] .doc-page { --link: color-mix(in srgb, var(--accen
 .doc :is(.warn) { --hue: var(--amber); }
 .doc :is(.ok) { --hue: var(--green); }
 .doc * { --hue-ink: color-mix(in srgb, rgb(var(--hue)) 70%, var(--ink)); }
-html[data-theme="light-blue"] .doc * { --hue-ink: color-mix(in srgb, rgb(var(--hue)) 45%, var(--ink)); }
+html[data-mode="light"] .doc * { --hue-ink: color-mix(in srgb, rgb(var(--hue)) 45%, var(--ink)); }
 
 /* The opening: the avatar's face, the name, the lede and what it stands on. */
 .doc .intro {

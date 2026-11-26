@@ -40,21 +40,6 @@
   --chip-bad-ink: #f4c7c0; --approve-ink: #c6f2d4; --deny-ink: #f6c9c2;
   --st-up: #4ade80; --st-impaired: #f59e0b; --st-absent: #ef4444;
 }
-/* Light blue: same tokens, a bright ground instead of the dark one. Accent
-   hues (--teal/--violet/--amber/--green/--red/--blue) stay put — they're the
-   avatar ring's own vocabulary too (avatar/body.js's RING/CUE_RING), so the
-   page and the face keep meaning the same thing by them regardless of mode. */
-html[data-theme="light-blue"] {
-  color-scheme: light;
-  --bg: #eaf3fb; --panel: #ffffff; --line: #c9dcee; --ink: #16324a; --dim: #465d74;
-  --layer-1: rgba(255, 255, 255, .82); --layer-2: rgba(22, 50, 74, .04);
-  --layer-3: rgba(22, 50, 74, .08); --hair: rgba(22, 50, 74, .12);
-  /* Accent is text here too (links, the active page): the ring's teal on white read 1.6:1. */
-  --accent: #0a6b60;
-  --chip-bad-ink: #8a2317; --approve-ink: #14532d; --deny-ink: #7f1d1d;
-  --st-up: #15803d; --st-impaired: #9a5b00; --st-absent: #b91c1c;
-  --frame: rgba(22, 50, 74, .18); --head: rgba(40, 120, 200, .08); --shade: rgba(22, 50, 74, .14);
-}
 /* Synthwave (the first "Cyberpunk", renamed 2026-11-25 when the owner asked for a green one):
    a night ground of violet-black, magenta for structure (edges, hairlines, layers) and the
    state hues kept to their meaning: cyan idle, violet thinking, yellow working. */
@@ -76,6 +61,30 @@ html[data-theme="cyberpunk"] {
   --teal: 0, 240, 160; --amber: 255, 190, 0; --green: 140, 255, 60; --red: 255, 70, 90;
   --st-up: #8cff3c;
   --frame: rgba(0, 240, 160, .45); --head: rgba(0, 240, 160, .10); --shade: rgba(0, 0, 0, .65);
+}
+/* Light mode (the window menu's Light/Dark switch, header.js): each theme's hues on a bright
+   ground. After the theme blocks so it wins at the same specificity. The state hues stay put —
+   they're the avatar ring's own vocabulary too (avatar/body.js's RING/CUE_RING) — except where a
+   theme's bright one would vanish on white. */
+html[data-mode="light"] {
+  color-scheme: light;
+  --layer-1: rgba(255, 255, 255, .84); --panel: #ffffff;
+  --chip-bad-ink: #8a2317; --approve-ink: #14532d; --deny-ink: #7f1d1d;
+  --st-up: #15803d; --st-impaired: #9a5b00; --st-absent: #b91c1c;
+}
+/* Accent is text here too (links, the active page): each theme's neon on white read under 2:1,
+   so it is the same hue deepened to 5.8:1 (Synthwave's cyan) and 6.1:1 (Cyberpunk's green). */
+html[data-mode="light"][data-theme="synthwave"] {
+  --bg: #f6eefb; --line: #e2c8ef; --ink: #2b1242; --dim: #6a4d86;
+  --layer-2: rgba(214, 16, 154, .05); --layer-3: rgba(214, 16, 154, .10); --hair: rgba(214, 16, 154, .24);
+  --accent: #0a6f85; --amber: 245, 158, 11;
+  --frame: rgba(214, 16, 154, .32); --head: rgba(214, 16, 154, .07); --shade: rgba(70, 20, 100, .14);
+}
+html[data-mode="light"][data-theme="cyberpunk"] {
+  --bg: #e9f5ef; --line: #bcdccf; --ink: #0b2a22; --dim: #42675b;
+  --layer-2: rgba(0, 150, 105, .05); --layer-3: rgba(0, 150, 105, .10); --hair: rgba(0, 150, 105, .24);
+  --accent: #007052; --green: 22, 163, 74;
+  --frame: rgba(0, 150, 105, .32); --head: rgba(0, 170, 115, .08); --shade: rgba(10, 60, 45, .14);
 }
 * { box-sizing: border-box; }
 /* Every text box wraps its lines, so it never scrolls sideways: at a fractional zoom (1.2, 1.5)
@@ -356,12 +365,26 @@ header:has(.dock-say.notice) .deck-read { display: flex; }
 /* Out of the menu's width, so the buttons above stay where they were: contain zeroes the row's
    own width and the negative margin takes back the gap before each new line (and its break). */
 .menu-row { display: flex; flex-wrap: wrap; gap: 6px; flex-basis: 100%; contain: inline-size; }
-:is(.menu-row, .menu-row + .menu-break, #head-stop + .menu-break) { margin-right: -6px; }
+:is(.menu-row, .menu-row + .menu-break) { margin-right: -6px; }
 .menu-row[hidden] { display: none; }
+/* The window menu stacks its lines instead: a wrapping row is as wide as all its buttons on one
+   line (clamped at max-width), never its widest line, and left the slack at the right. Stacked,
+   the menu is exactly as wide as its widest line, whatever the lines hold. */
+#head-win-menu { flex-direction: column; align-items: stretch; max-width: none; }
+#head-win-menu .menu-line { display: flex; gap: 6px; }
+#head-win-menu > :is(.menu-row, .menu-break) { flex: none; margin-right: 0; contain: none; flex-wrap: nowrap; }
 /* A theme's own colours whatever theme is on (model.js THEMES swatch): ground, half, dot. */
 .theme-swatch circle:first-child { fill: var(--sw-0); stroke: var(--sw-1); stroke-width: 1; }
 .theme-swatch path { fill: var(--sw-1); }
 .theme-swatch circle:last-child { fill: var(--sw-2); }
+/* Light or dark, before the swatches: one control of two named halves, so it reads as a switch
+   and never as two more themes. */
+.theme-mode { display: flex; align-self: flex-start; }
+.theme-mode .head-btn { width: auto; gap: 5px; padding: 0 6px; font: inherit; font-size: var(--fs-1);
+  letter-spacing: var(--track-tight); text-transform: uppercase; cursor: pointer; }
+.theme-mode .head-btn:first-child { border-radius: var(--r-s) 0 0 var(--r-s); }
+.theme-mode .head-btn + .head-btn { border-left: 0; border-radius: 0 var(--r-s) var(--r-s) 0; }
+.theme-mode .head-btn[aria-pressed="true"] { background: rgba(var(--teal), .16); }
 /* Lit while the layout is being edited: the pencil that ends it is in this menu. */
 body[data-edit] #head-win { color: var(--accent); border-color: rgba(var(--teal), .5); background: rgba(var(--teal), .1); }
 .head-menu .gpu-dot { margin: 9px; }
@@ -403,7 +426,7 @@ body[data-edit] #head-win { color: var(--accent); border-color: rgba(var(--teal)
 }
 .model-select:focus-visible { outline: 0; }
 /* The open menu is the platform's, and it inherits nothing: give the options
-   the page's own ground so a light-blue theme does not open a dark list. */
+   the page's own ground so light mode does not open a dark list. */
 .model-select option, .model-select optgroup { background: var(--layer-2); color: var(--ink); }
 .model-pick:has(.model-select:disabled) { opacity: .55; }
 /* The GPU dot, left of the picker. Off is near-invisible, idle is a steady teal,
@@ -1383,7 +1406,7 @@ body:has(> .reader:not(.lift)[open]) > .reader.lift { visibility: hidden; }
 .reader-tab:hover { background: transparent; color: var(--ink); }
 .reader-tab.on { color: var(--accent); box-shadow: inset 0 -1px 0 var(--accent); }
 /* The Marketplace: a wide menu (the lifted dialog), three tabs, card grids. Cards sit on --panel
-   with a --line edge, so dark and light-blue both read from the tokens alone. --sel is the one
+   with a --line edge, so dark and light both read from the tokens alone. --sel is the one
    colour a chosen card is drawn in: the accent on the dark ground, a deeper teal on the light one,
    where the bright teal would not hold 3:1 against white. */
 .reader.lift:has(.market) { width: min(1180px, 94vw); height: min(860px, 90vh); }
@@ -1399,7 +1422,7 @@ body:has(> .reader.lift[open] .market) > :not(dialog) *::-webkit-scrollbar { dis
   --plate: #e6ebf0;
   display: flex; flex-direction: column; height: 100%; min-height: 0;
 }
-html[data-theme="light-blue"] .market { --sel: #0b8576; --sel-rgb: 11, 133, 118; --sel-ink: #0a6b60; --plate: #f7fafd; }
+html[data-mode="light"] .market { --sel: #0b8576; --sel-rgb: 11, 133, 118; --sel-ink: #0a6b60; --plate: #f7fafd; }
 /* The grid starts 12px under the tabs' rule: the empty status line and the hidden run line used to
    add 18px of nothing above it (a blank paragraph's margin, and a [hidden] box its own display rule kept). */
 .market-pane { flex: 1; min-height: 0; overflow: auto; padding: 12px 4px 16px; }

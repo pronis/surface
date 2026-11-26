@@ -61,10 +61,11 @@ export async function standalone({ title, body, css = [], script = "" }) {
   }));
   const when = new Date().toISOString().slice(0, 10);
   const theme = document.documentElement.dataset.theme || "";
+  const mode = document.documentElement.dataset.mode || "";
   return [
     "<!doctype html>",
-    // The theme's name too: a page stylesheet may tune a rule for one theme (docpage.css's links).
-    `<html lang="en"${theme ? ` data-theme="${escapeHtml(theme)}"` : ""}>`,
+    // The theme's name and mode too: a page stylesheet may tune a rule for one (docpage.css's links).
+    `<html lang="en"${theme ? ` data-theme="${escapeHtml(theme)}"` : ""}${mode ? ` data-mode="${escapeHtml(mode)}"` : ""}>`,
     "<head>",
     '<meta charset="utf-8">',
     '<meta name="viewport" content="width=device-width, initial-scale=1">',

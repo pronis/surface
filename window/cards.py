@@ -198,7 +198,7 @@ class Cards:
         same = tuple(str(said.get(name) or "") for name in ("app", "summary", "body"))
         olds = [c for c, t in self.toast_text.items() if t == same]
         card = self.new_card()
-        if said.get("theme") == "light-blue":
+        if said.get("mode") == "light":
             card.get_style_context().add_class("light")
         empty = []
         for name, lines in (("app", 1), ("summary", 1), ("body", 2)):

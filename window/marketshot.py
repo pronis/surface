@@ -16,7 +16,7 @@ one installing, one waiting, one failed), so the pictures show fixture state onl
 
 The page runs on cockpit/selftest.py's fake gateway, never a real one, and on a
 virtual display only (never the desktop): xdotool moves the virtual pointer for
-the hover picture. Writes PNGs to OUT_DIR, in every theme, at 1440x900 and
+the hover picture. Writes PNGs to OUT_DIR, in every theme and mode, at 1440x900 and
 390x844: each tab, an addon's details, a keyboard-focused card (an addon's
 name, a companion's docs link), a hovered card, an installing companion mid-download and an outdated one,
 and a failed install. Prints the empty space above each grid (pane top to first
@@ -169,7 +169,7 @@ STEPS = [
 ]
 
 state = {"i": 0, "theme": 0, "size": 0}
-THEMES = selftest.THEME_IDS  # every theme the header steps through (model.js), dark last
+THEMES = selftest.LOOKS  # every theme in each mode (model.js), the default dark last
 SIZES = [(1440, 900), (390, 844)]
 
 
@@ -233,7 +233,7 @@ def step():
         GLib.timeout_add(800, step)
         return False
     if state["i"] == 0:
-        js(f"document.documentElement.dataset.theme = {json.dumps(THEMES[state['theme']])}")
+        js(selftest.look_js(THEMES[state['theme']]))
     source, wait, name, target = STEPS[state["i"]]
     state["i"] += 1
     if callable(source):

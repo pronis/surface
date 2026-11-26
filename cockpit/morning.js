@@ -1743,7 +1743,7 @@ export function initMorning(sendFn) {
   sizeLine();
   // A theme switch repaints it in the new theme's colours.
   new MutationObserver(() => { lineColours(); line.resized = true; })
-    .observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+    .observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme", "data-mode"] });
   // Told when the line shows or hides, never asked each frame: checkVisibility() there
   // forced a style and layout pass every frame on every page (Lighthouse, 2026-11-07).
   new IntersectionObserver(([e]) => { line.shown = e.isIntersecting; }).observe(line.canvas);

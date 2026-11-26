@@ -31,9 +31,9 @@ import { calendarFrame } from "./drawer.js";
 import { seamFrame, seamOpened, seamType } from "./seam.js";
 import "./overlay.js";
 import "./addons.js";
-import { marketplaceAsk, marketplaceFile, marketplaceIntro, marketplaceRead, marketplaceRun, maybeIntro, renderApps } from "./marketplace.js";
+import { marketplaceAsk, marketplaceFile, marketplaceRead, marketplaceRun, renderApps } from "./marketplace.js";
 import { gateRead, initGate } from "./gate.js";
-import "./tour.js";
+import { askTour, tourState } from "./tour.js";
 import { initProposals, proposalsRead } from "./proposals.js";
 import { briefAsk, briefRead, dayRead, initMorning, journalSaved, mailConnected, mailRanked, memoryRead,
   journalRead, morningRead, prospectsRead, readJournal, workRead } from "./morning.js";
@@ -143,6 +143,8 @@ useLink(createLink({
     link.send({ type: "setup" });
     // The Marketplace's addon rows, for a panel placed on a page rather than opened on top.
     marketplaceAsk();
+    // Whether the welcome tour's cue still lights on this box (tour.js).
+    askTour();
     // Which model answers, for the header's menu.
     link.send({ type: "models" });
     link.send({ type: "tailnet" });
@@ -469,9 +471,8 @@ function custom(ev) {
     model.setup = value;
     renderSetup();
     renderApps();
-    maybeIntro();
-  } else if (ev.name === "marketplace.intro") {
-    marketplaceIntro(value);
+  } else if (ev.name === "tour.state") {
+    tourState(value);
   } else if (ev.name === "addons.read") {
     marketplaceRead(value);
   } else if (ev.name === "addons.run") {

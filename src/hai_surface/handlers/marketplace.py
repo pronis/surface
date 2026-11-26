@@ -55,11 +55,3 @@ async def on_companions_install(
     # like setup.companions. The answer is an addons.run answer, so the page's run handler takes it.
     await gw.private_async(connection, "addons.run",
                            lambda: marketplace.install_companion(message.get("id"), message.get("update") is True))
-
-
-@handles("marketplace.intro", principal=COCKPIT_ONLY)
-async def on_marketplace_intro(
-    gw, connection: ServerConnection, client: _Client, message: dict
-) -> None:
-    # The page asks once its setup check shows an installed box; the first ask on this box wins.
-    await gw.private_async(connection, "marketplace.intro", marketplace.claim_intro)

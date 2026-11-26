@@ -20,9 +20,8 @@
    in a browser tab. The setup card keeps its own ticks and "Save and install" (companions.js).
    Blueprint: docs/hai-os-blueprint.json drawn by blueprint.js in its own pane, the way the
    reader draws it (library.js mountBlueprintPage): library links, Ask an AI and Share.
-   Ways in: openMarketplace(tab) (the header's "+"), any `data-open-panel`, and
-   `maybeIntro`, which asks the gateway once per box whether this is its first look (the answer
-   lights the tour's cue, tour.js, rather than opening the menu). */
+   Ways in: openMarketplace(tab) (the window menu's "+"), any `data-open-panel`, and the
+   welcome tour's Marketplace steps (tour.js); it never opens by itself. */
 
 import { model, node } from "./model.js";
 import { sendQuiet } from "./wire.js";
@@ -39,7 +38,6 @@ let tab = "addons";
 let pending = null;   // the tab the next opening asks for; none means the Addons tab
 let blueprintAsked = false;
 let blueprintLoaded = false;
-let introAsked = false;
 let detail = null;    // the addon id whose details replace the grid
 const pages = new Map();  // addon id -> its `addons.doc` answer ({text} or {error}); absent while not asked
 let pageAsked = null;     // the addon whose page the next `library.file` answer is
@@ -713,20 +711,6 @@ export function openMarketplace(name = "addons") {
   if (window.haiPanels?.isOpen(SURFACE)) { showTab(name); return; }
   pending = name;
   window.haiPanels?.open(SURFACE);
-}
-
-/** The setup check says the box is installed (nothing blocking): ask once per page whether this is the box's first look. */
-export function maybeIntro() {
-  const state = model.setup;
-  if (introAsked || !state || state.error) return;
-  if ((state.steps || []).some((s) => !s.ok && s.blocking)) return;
-  introAsked = sendQuiet({ type: "marketplace.intro" });
-}
-
-/** The gateway's answer: the first caller on this box lights the tour's cue around the face
-    (tour.js), whose Marketplace steps replace the menu opening by itself; any later one, nothing. */
-export function marketplaceIntro(value) {
-  if (value?.open) document.dispatchEvent(new CustomEvent("hai:tour-cue"));
 }
 
 // A button asking for a tab names it (`data-market-tab`); any other opener lands on Addons, never on a stale tab.

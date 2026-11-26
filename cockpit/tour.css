@@ -87,6 +87,9 @@ body.tour-cue .dock-face canvas { box-shadow: 0 0 0 1px rgba(var(--gold), .8); }
 .tour-icon:hover { border-color: var(--hair); background: none; color: var(--ink); }
 .tour-title { margin: 6px 0 6px; font-size: var(--fs-4); font-weight: 600; color: var(--ink); letter-spacing: normal; }
 .tour-text { margin: 0 0 12px; color: var(--ink); text-wrap: pretty; }
+/* What to do on a step that rings a control: said once, in the tour's own colour. */
+.tour-press { margin: -4px 0 12px; color: var(--gold-ink); }
+.tour-press[hidden] { display: none; }
 .tour-foot { display: flex; align-items: center; gap: 6px; }
 .tour-dots { display: flex; flex-wrap: wrap; gap: 0; margin-right: auto; max-width: 196px; }
 /* A 14px target around a 6px dot. */

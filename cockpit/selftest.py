@@ -293,10 +293,11 @@ PACKUP: dict = {"at": "19:00", "hooked": True}
 TERMINAL_LAUNCH_MSGS: list[dict] = []
 #: Every `library.ask` the fake gateway received, and the prefill its answer names (library.ask's shape).
 ASK_FRAMES: list[dict] = []
-#: Every `marketplace.intro` the page sent, and the answers the fake gateway hands out in turn (the
-#: real one answers open:true once per box, marketplace.claim_intro; later and by default, false).
-INTRO_FRAMES: list[dict] = []
-INTRO_OPEN: list[bool] = []
+#: Every `tour.state` the page sent, and whether the fake gateway's box has had its welcome tour
+#: (handlers/speech.py keeps one file per box; done until a leg says otherwise, so the cue
+#: lights in no other leg).
+TOUR_STATES: list[dict] = []
+TOUR_DONE: list[bool] = [True]
 #: Every `tour.say` the page sent (tour.js): a tour step written into the live talk.
 TOUR_FRAMES: list[dict] = []
 #: Every `library.share` and `library.reveal` the fake gateway received; SHARE_ANSWERS holds the
@@ -1972,10 +1973,11 @@ class Handler(BaseHTTPRequestHandler):
             if message.get("type") == "tour.say":
                 TOUR_FRAMES.append(message)
                 continue
-            if message.get("type") == "marketplace.intro":
-                INTRO_FRAMES.append(message)
-                reply = {"type": "CUSTOM", "name": "marketplace.intro",
-                         "value": {"open": INTRO_OPEN.pop(0) if INTRO_OPEN else False}}
+            if message.get("type") == "tour.state":
+                TOUR_STATES.append(message)
+                if message.get("done") is True:
+                    TOUR_DONE[0] = True
+                reply = {"type": "CUSTOM", "name": "tour.state", "value": {"done": TOUR_DONE[0]}}
                 send_frame(self.connection, json.dumps(reply).encode(), mask=False)
                 continue
             if message.get("type") == "addons.change":
@@ -8625,36 +8627,29 @@ def main() -> int:
                 return fail(f"{selector} did not open the Marketplace on {tab}: {on!r}")
             cdp.evaluate("window.haiPanels.close('marketplace')")
             cdp.evaluate(HEAD_MENU_CLOSE)
-        # The first look on a box lights the tour's cue (tour.js) rather than opening the menu: a setup
-        # check with nothing blocking sends marketplace.intro once, an open:true answer rings the face in
-        # gold with a chip under it, and nothing starts until the face is clicked.
-        del INTRO_FRAMES[:], TOUR_FRAMES[:]
-        INTRO_OPEN[:] = [True]
-        cdp.evaluate("window.haiStore.remove('hai.tour')")
-        ready = {**SETUP_VIEW, "steps": [{**st, "ok": True, "blocking": False} for st in SETUP_VIEW["steps"]]}
-        for _ in range(2):
-            send_frame(PAGE_SOCKET[0], json.dumps({"type": "CUSTOM", "name": "setup.read",
-                       "value": ready}).encode(), mask=False)
-            time.sleep(0.4)
+        # The cue (tour.js): every page asks tour.state on connect, and while the box has not had its
+        # welcome tour the face rings in gold with a chip under it; nothing starts until it is clicked.
+        if {"type": "tour.state"} not in TOUR_STATES:
+            return fail(f"the page did not ask whether the tour is done on connect: {TOUR_STATES}")
+        del TOUR_STATES[:], TOUR_FRAMES[:]
+        TOUR_DONE[0] = False
+        send_frame(PAGE_SOCKET[0], json.dumps({"type": "CUSTOM", "name": "tour.state",
+                   "value": {"done": False}}).encode(), mask=False)
         lit = until(lambda: cdp.evaluate(
-            "document.body.classList.contains('tour-cue') && !document.getElementById('tour-chip').hidden"
-            " && window.haiStore.get('hai.tour')"), lambda v: v == "cue", 5)
-        if lit != "cue" or INTRO_FRAMES != [{"type": "marketplace.intro"}]:
-            return fail(f"the first look did not light the tour's cue once: {lit!r} {INTRO_FRAMES}")
+            "document.body.classList.contains('tour-cue') && !document.getElementById('tour-chip').hidden"),
+            lambda v: v is True, 5)
+        if lit is not True:
+            return fail("a box without its tour did not light the cue")
         # The chip arrives after a beat (tour.css), and nothing opens on its own meanwhile.
         time.sleep(1.8)
         if cdp.evaluate("window.haiPanels.isOpen('marketplace') || Boolean(window.haiTours.active())"):
-            return fail("the first look opened something by itself: the cue waits for a click")
+            return fail("the cue opened something by itself: it waits for a click")
         width = cdp.evaluate("innerWidth")
         shot.with_name("cockpit-tour-cue.png").write_bytes(base64.b64decode(cdp.call(
             "Page.captureScreenshot", format="png",
             clip={"x": width - 560, "y": 0, "width": 560, "height": 150, "scale": 1})["data"]))
-        send_frame(PAGE_SOCKET[0], json.dumps({"type": "CUSTOM", "name": "marketplace.intro",
-                   "value": {"open": False}}).encode(), mask=False)
-        time.sleep(0.5)
-        if cdp.evaluate("window.haiPanels.isOpen('marketplace') || Boolean(window.haiTours.active())"):
-            return fail("an open:false answer opened something")
-        # The face, clicked where the owner clicks it, starts the welcome tour instead of the library.
+        # The face, clicked where the owner clicks it, starts the welcome tour instead of the library,
+        # and tells the gateway, so no other cockpit on the box lights the cue again.
         problem = press("#avatar-canvas")
         if problem:
             return fail(problem)
@@ -8664,40 +8659,70 @@ def main() -> int:
             return fail(f"the lit face did not start the tour: {on!r}")
         if cdp.evaluate("document.getElementById('reader').open"):
             return fail("the lit face opened the library as well as the tour")
-        if cdp.evaluate("document.body.classList.contains('tour-cue') || window.haiStore.get('hai.tour') !== 'done'"):
-            return fail("taking the tour left the cue lit")
+        done = until(lambda: list(TOUR_STATES), lambda v: {"type": "tour.state", "done": True} in v, 5)
+        if cdp.evaluate("document.body.classList.contains('tour-cue')") or {"type": "tour.state", "done": True} not in done:
+            return fail(f"taking the tour left the cue lit or untold: {done}")
         # Every step: its subject ringed, the card inside the window and its Next reachable by a click
-        # (above any dialog the step opened), then Next pressed for real.
+        # (above any dialog the step opened). A step that rings a control says to click it, and is
+        # moved on by a real click on that control; every other one by a real click on Next.
         tour_state = """(() => {
           const a = window.haiTours.active(); if (!a) return null;
           const card = document.getElementById('tour-card'), r = card.getBoundingClientRect();
           const n = card.querySelector('.tour-next').getBoundingClientRect();
           const hit = document.elementFromPoint(n.left + n.width / 2, n.top + n.height / 2);
+          const s = document.getElementById('tour-spot').getBoundingClientRect();
+          const px = s.left + s.width / 2, py = s.top + s.height / 2, ph = document.elementFromPoint(px, py);
           return {index: a.index, title: card.querySelector('.tour-title').textContent,
                   text: card.querySelector('.tour-text').textContent,
+                  press: !card.querySelector('.tour-press').hidden,
                   lit: document.getElementById('tour-spot').classList.contains('lit'),
                   inside: r.left >= 0 && r.top >= 0 && r.right <= innerWidth && r.bottom <= innerHeight,
-                  next: Boolean(hit && hit.closest('.tour-next')), x: n.left + n.width / 2, y: n.top + n.height / 2};
+                  next: Boolean(hit && hit.closest('.tour-next')), x: n.left + n.width / 2, y: n.top + n.height / 2,
+                  px, py, pressable: Boolean(ph && !card.contains(ph)),
+                  edit: Boolean(document.body.dataset.edit), menu: !document.getElementById('head-win-menu').hidden,
+                  reader: document.getElementById('reader').open ? document.getElementById('reader-title').textContent : null};
         })()"""
-        said = []
+        said, pressed = [], []
+        shots = {"Move and resize": "cockpit-tour-edit.png", "The Marketplace": "cockpit-tour-plus.png",
+                 "Companions": "cockpit-tour-companions.png"}
         for i in range(on["steps"]):
             state = until(lambda: cdp.evaluate(tour_state),
-                          lambda v, i=i: bool(v) and v["index"] == i and v["lit"] and v["inside"] and v["next"], 5)
+                          lambda v, i=i: bool(v) and v["index"] == i and v["lit"] and v["inside"] and v["next"]
+                          and (v["pressable"] or not v["press"]), 5)
             if not state or state["index"] != i or not (state["lit"] and state["inside"] and state["next"]):
                 return fail(f"tour step {i} is not ringed, inside the window and clickable: {state!r}")
             said.append(state["text"])
-            if state["title"] in ("Make it yours", "Companions"):
+            # What each kind of step opened is open while it shows.
+            if state["title"] == "Move and resize" and not state["edit"]:
+                return fail(f"the edit-mode steps did not turn edit mode on: {state}")
+            if state["title"] == "The Marketplace" and (state["edit"] or not state["menu"]):
+                return fail(f"leaving edit mode for the + did not reopen the menu without edit mode: {state}")
+            if state["title"] in shots:
                 time.sleep(0.8)
-                shot.with_name(f"cockpit-tour-{state['title'].split()[0].lower()}.png").write_bytes(
+                shot.with_name(shots[state["title"]]).write_bytes(
                     base64.b64decode(cdp.call("Page.captureScreenshot", format="png")["data"]))
-            cdp.click(state["x"], state["y"])
+            if state["press"]:
+                if not state["pressable"]:
+                    return fail(f"tour step {i} asks for a click on something the card covers: {state}")
+                pressed.append(state["title"])
+                cdp.click(state["px"], state["py"])
+            else:
+                cdp.click(state["x"], state["y"])
+            # A click on the name lands on its document, the same as Next would.
+            if state["title"] == "The main document" and state["press"]:
+                opened = until(lambda: cdp.evaluate(tour_state), lambda v, i=i: bool(v) and v["index"] == i + 1
+                               and (v["reader"] or "").startswith("HAI OS"), 5)
+                if not opened or not (opened["reader"] or "").startswith("HAI OS"):
+                    return fail(f"clicking the ringed name did not open the main document as the next step: {opened}")
+        if pressed != ["The main document", "The library", "The window menu", "Edit the layout", "The Marketplace"]:
+            return fail(f"the steps that ask for a click are not the ones that should: {pressed}")
         if until(lambda: cdp.evaluate("window.haiTours.active()"), lambda v: v is None, 5) is not None:
             return fail("the last step's Done did not end the tour")
         left = cdp.evaluate("[document.getElementById('tour-card').matches(':popover-open'),"
                             " document.getElementById('reader').open, window.haiPanels.isOpen('marketplace'),"
-                            " !document.getElementById('head-win-menu').hidden]")
+                            " !document.getElementById('head-win-menu').hidden, Boolean(document.body.dataset.edit)]")
         if any(left):
-            return fail(f"the ended tour left something open (card, reader, Marketplace, menu): {left}")
+            return fail(f"the ended tour left something open (card, reader, Marketplace, menu, edit mode): {left}")
         # Each step went into the live talk once, as the box's own words, under an id the gateway accepts.
         got = until(lambda: list(TOUR_FRAMES), lambda v: len(v) == len(said), 5)
         if [m.get("text") for m in got] != said or not all(
@@ -8742,7 +8767,8 @@ def main() -> int:
         cdp.evaluate(f"document.querySelector('#modes button[data-mode={json.dumps(home_page)}]').click()")
         send_frame(PAGE_SOCKET[0], json.dumps({"type": "CUSTOM", "name": "setup.read",
                    "value": SETUP_VIEW}).encode(), mask=False)
-        print("ok tour      the first look lights the cue, the face starts the tour, every step ringed and said into Talk,"
+        print("ok tour      a box without its tour lights the cue, the face starts the tour and marks it done, every step ringed and"
+              " said into Talk, each ringed control clicked to move on (the name opens the handbook), edit mode on and off,"
               " a panel's tour, Escape, the palette", flush=True)
         print("ok market    tabs, cards with picture or letter, the + way in, Blueprint ask", flush=True)
         # Messages (D.76): one button per answer, and a press sends exactly that

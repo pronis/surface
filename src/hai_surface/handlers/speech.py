@@ -9,8 +9,11 @@ import binascii
 import contextlib
 import json
 import logging
+import os
 import re
+import tempfile
 from collections import deque
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 import httpx
@@ -75,6 +78,30 @@ async def on_tour_say(
     await say_in_talk(gw, gw._talk_id, message_id, text)
     if message.get("speak") is True:
         await say_aloud(gw, text)
+
+
+def tour_marker() -> Path:
+    """`HAI_TOUR_FILE`, else `~/.config/hai/tour-done`: its existence means the welcome tour
+    was taken or dismissed on this box, in any browser."""
+    return Path(os.environ.get("HAI_TOUR_FILE") or Path.home() / ".config/hai/tour-done")
+
+
+@handles("tour.state", principal=COCKPIT_ONLY)
+async def on_tour_state(
+    gw, connection: ServerConnection, client: _Client, message: dict
+) -> None:
+    """Whether the welcome tour's cue should still light (cockpit/tour.js asks on every
+    connect); `done: true` records that it was taken or dismissed. One file per box, so the
+    cue lights in every cockpit until the person answers it, whichever page loaded first."""
+    async def answer() -> dict:
+        marker = tour_marker()
+        if message.get("done") is True and not marker.exists():
+            marker.parent.mkdir(parents=True, exist_ok=True)
+            fd, tmp = tempfile.mkstemp(dir=marker.parent, prefix=".tour-done.")
+            os.close(fd)
+            os.replace(tmp, marker)
+        return {"done": marker.exists()}
+    await gw.private_async(connection, "tour.state", answer)
 
 
 async def say_aloud(gw, text: str) -> None:

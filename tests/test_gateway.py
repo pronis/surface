@@ -1494,14 +1494,14 @@ GUARDED = (
     "companions.install", "held.answer", "inbox", "inbox.about", "inbox.done", "inbox.draft", "inbox.open",
     "inbox.prefs", "inbox.redraft", "inbox.reopen", "jobs.add", "jobs.remove", "jobs.start", "jobs.stop",
     "journal.read", "journal.save", "library.ask", "library.reveal", "library.save", "library.share",
-    "mail.connect", "mail.rank", "mail.seen", "marketplace.intro",
+    "mail.connect", "mail.rank", "mail.seen",
     "memory.archive", "memory.open", "memory.review", "model.select", "morning",
     "notification.open", "notification.seen", "packup.set", "policy.bar", "policy.rule", "proposals.act",
     "proposals.list", "setup.apply", "setup.box_key", "setup.companions",
     "shutdown.arm", "shutdown.cancel", "shutdown.schedule", "sharing.set", "stack.check", "stack.down",
     "stack.refresh",
     "subscription.limit", "thinking.set", "transcript.delete",
-    "tools.set", "tour.say", "transcript.save", "voice.set", "voice.stt", "wake.set", "work",
+    "tools.set", "tour.say", "tour.state", "transcript.save", "voice.set", "voice.stt", "wake.set", "work",
 )
 
 

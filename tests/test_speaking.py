@@ -362,6 +362,30 @@ async def test_a_malformed_tour_step_writes_nothing(tmp_path, monkeypatch, messa
     assert list((tmp_path / "talks").glob("*.json")) == [] and said(log) == []
 
 
+async def test_the_tour_cue_stays_until_taken_or_dismissed_once_per_box(tmp_path, monkeypatch):
+    """Every cockpit asks on connect; the cue lights until one of them says it was taken or
+    dismissed, and stays done for every later page."""
+    marker = tmp_path / "config/hai/tour-done"
+    monkeypatch.setenv("HAI_TOUR_FILE", str(marker))
+    gateway, _ = speaking_gateway(tmp_path, monkeypatch)
+    sent: list[dict] = []
+
+    class Socket:
+        async def send(self, frame: str) -> None:
+            sent.append(json.loads(frame)["value"])
+
+    for message in ({}, {}, {"done": True}, {}, {"done": "yes"}):
+        await gateway._on_client_message(Socket(), _Client(COCKPIT), json.dumps({"type": "tour.state", **message}))
+    assert sent == [{"done": False}, {"done": False}, {"done": True}, {"done": True}, {"done": True}]
+    assert marker.is_file() and [p.name for p in marker.parent.iterdir()] == ["tour-done"], "no temp file left"
+
+
+def test_the_tour_marker_lives_under_the_config_dir_unless_redirected(monkeypatch, tmp_path):
+    monkeypatch.delenv("HAI_TOUR_FILE", raising=False)
+    monkeypatch.setenv("HOME", str(tmp_path))
+    assert speech_area.tour_marker() == tmp_path / ".config/hai/tour-done"
+
+
 async def test_a_box_that_never_speaks_ignores_the_speak_button(tmp_path, monkeypatch):
     gateway, log = speaking_gateway(tmp_path, monkeypatch, speak=False)
     await gateway._on_client_message(None, _Client(COCKPIT), json.dumps(

@@ -13,7 +13,6 @@ import contextlib
 import fcntl
 import os
 import re
-import tempfile
 from pathlib import Path
 
 from .setup import COMPANION_ID, COMPANIONS_COMMAND, SetupError, _json, command, kill_group
@@ -374,27 +373,3 @@ async def doc(addon: object, argv: list[str] | None = None) -> dict:
     heading = re.match(r"#\s+(.+)", text)
     return {"id": f"addon:{addon}", "title": heading.group(1).strip() if heading else addon,
             "path": f"{addon} documentation", "text": text, "kind": "markdown", "editable": False}
-
-
-def intro_marker() -> Path:
-    """`HAI_MARKETPLACE_INTRO_FILE`, else `~/.config/hai/marketplace-intro`: its existence means "shown"."""
-    return Path(os.environ.get("HAI_MARKETPLACE_INTRO_FILE") or Path.home() / ".config/hai/marketplace-intro")
-
-
-async def claim_intro(marker: Path | None = None) -> dict:
-    """`{"open": True}` for the first caller on this box, `{"open": False}` for every later one.
-
-    The Marketplace opens itself once, when the box is installed (a new install finishing, or an
-    existing box after this shipped). The claim is a hard link to a finished temp file, so two
-    cockpit tabs asking together cannot both win and a crash cannot leave a half-written marker."""
-    marker = marker or intro_marker()
-    marker.parent.mkdir(parents=True, exist_ok=True)
-    fd, tmp = tempfile.mkstemp(dir=marker.parent, prefix=".marketplace-intro.")
-    try:
-        os.close(fd)
-        os.link(tmp, marker)
-    except FileExistsError:
-        return {"open": False}
-    finally:
-        os.unlink(tmp)
-    return {"open": True}

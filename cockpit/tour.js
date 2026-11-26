@@ -2,10 +2,15 @@
    about, a card beside it, and the step's words said by the box and written into the live
    talk (`tour.say`, handlers/speech.py), so the tour reads as the box talking.
 
-   Ways in: the gold cue around the face, lit once per box when the gateway hands this page
-   the first-run claim (marketplace.js marketplaceIntro, `hai:tour-cue`) and kept across
-   reloads in `hai.tour` until the tour is taken or the cue dismissed; a panel's tour button,
-   beside its "?"; and the palette (modes.js reads `window.haiTours.list()`).
+   Ways in: the gold cue around the face, lit in every cockpit on the box until the welcome
+   tour is taken or dismissed in any of them (`tour.state`, one file per box, asked on every
+   connect: app.js askTour); a panel's tour button, beside its "?"; and the palette
+   (modes.js reads `window.haiTours.list()`).
+
+   A step that rings a control (`press`) says so on the card: clicking that control, or Next,
+   moves on, and the next step does what the control does (opens the handbook, the menu,
+   edit mode, the Marketplace), so both ways land in the same place. A ringed control
+   without `press` keeps its own click.
 
    The card and the ring are manual popovers, so they sit in the top layer like #tip. A
    modal <dialog> (the reader, the Marketplace) makes everything outside it inert, so while
@@ -19,7 +24,6 @@ import { TOURS } from "./tour-steps.js";
 import { sendQuiet } from "./wire.js";
 import { openMarketplace } from "./marketplace.js";
 
-const STORE = "hai.tour";        // "cue" while the cue is lit; "done" once taken or dismissed
 const MUTE = "hai.tour.mute";    // "1": the tour is shown and written, never said
 const GAP = 14, EDGE = 12, PAD = 6;
 const $ = (id) => document.getElementById(id);
@@ -50,6 +54,7 @@ const ui = {
   mute: mk("button", "tour-icon tour-mute"), end: mk("button", "tour-icon tour-end"),
   title: mk("h3", "tour-title"), text: mk("p", "tour-text"),
   dots: mk("div", "tour-dots"), back: mk("button", "tour-back", "Back"), next: mk("button", "tour-next", "Next"),
+  press: mk("p", "tour-press", "Click it, or press Next."),
   note: mk("p", "tour-note", "Also written in Talk, so you can ask about it."),
 };
 ui.title.id = "tour-title";
@@ -61,7 +66,7 @@ const top = mk("div", "tour-top");
 top.append(ui.name, ui.count, ui.mute, ui.end);
 const foot = mk("div", "tour-foot");
 foot.append(ui.dots, ui.back, ui.next);
-card.append(top, ui.title, ui.text, foot, ui.note);
+card.append(top, ui.title, ui.text, ui.press, foot, ui.note);
 for (const n of [spot, card]) if (n.showPopover) n.popover = "manual";
 document.body.append(spot, card);
 
@@ -98,10 +103,10 @@ function start(name) {
   const tour = TOURS[name];
   if (!tour) return false;
   if (active) finish();
-  clearCue();
+  if (name === "welcome") clearCue();
   active = { name, tour, index: -1, run: Date.now().toString(36), said: new Set(), spoke: false };
   // A panel's tour starts where the panel is (modes.js: its page, or on top of this one).
-  if (name !== "welcome") document.dispatchEvent(new CustomEvent("hai:jump", { detail: { surface: name } }));
+  if (document.querySelector(`section[data-surface="${CSS.escape(name)}"]`)) document.dispatchEvent(new CustomEvent("hai:jump", { detail: { surface: name } }));
   document.addEventListener("keydown", onKey, true);
   addEventListener("resize", place);
   go(0);
@@ -141,6 +146,7 @@ function undo(prev, next) {
   if (reading(prev) && !reading(next) && $("reader")?.open) $("reader").close();
   if (prev.market && !next.market) window.haiPanels?.close("marketplace");
   if (prev.menu && !next.menu && !$("head-win-menu")?.hidden) $("head-win")?.click();
+  if (prev.edit && !next.edit) delete document.body.dataset.edit;
 }
 
 function act(step) {
@@ -149,6 +155,8 @@ function act(step) {
   if (step.doc) document.dispatchEvent(new CustomEvent("hai:library", { detail: step.doc }));
   if (step.market) openMarketplace(step.market);
   if (step.menu && $("head-win-menu")?.hidden) $("head-win")?.click();
+  // header.js's pencil toggles the same attribute; edit.js reacts to it, not to the click.
+  if (step.edit) document.body.dataset.edit = "on";
 }
 
 function render(step) {
@@ -158,6 +166,7 @@ function render(step) {
   ui.count.textContent = `${index + 1} / ${steps.length}`;
   ui.title.textContent = step.title;
   ui.text.textContent = step.text;
+  ui.press.hidden = !step.press;
   ui.back.disabled = index === 0;
   ui.next.textContent = index === steps.length - 1 ? "Done" : "Next";
   ui.dots.replaceChildren(...steps.map((s, i) => {
@@ -246,6 +255,19 @@ function onKey(e) {
   }
 }
 
+// The ringed control of a `press` step: its click is the step's Next, so the next step opens
+// what it opens (a click that also did its own thing would open it twice, or toggle it shut).
+function pressed(e) {
+  const step = active?.tour.steps[active.index];
+  if (!step?.press || !(e.target instanceof Element)) return;
+  const t = typeof step.target === "function" ? step.target() : document.querySelector(step.target);
+  if (!t?.contains(e.target)) return;
+  e.preventDefault();
+  e.stopImmediatePropagation();
+  go(active.index + 1);
+}
+document.addEventListener("click", pressed, true);
+
 ui.next.onclick = () => go(active.index + 1);
 ui.back.onclick = () => go(active.index - 1);
 ui.end.onclick = () => finish();
@@ -286,17 +308,17 @@ function placeChip() {
   chip.style.right = `${Math.round(innerWidth - r.right)}px`;
 }
 function lightCue() {
-  if (!face || window.haiStore.get(STORE) === "done" || active) return;
-  window.haiStore.set(STORE, "cue");
+  if (!face || active || cueLit()) return;
   document.body.classList.add("tour-cue");
   face.setAttribute("aria-label", "Take the tour");
   chip.hidden = false;
   placeChip();
   addEventListener("resize", placeChip);
 }
+// Taken or dismissed: said to the gateway, so no other cockpit on the box lights it again.
 function clearCue() {
-  if (window.haiStore.get(STORE) === "cue") window.haiStore.set(STORE, "done");
   if (!cueLit()) return;
+  sendQuiet({ type: "tour.state", done: true });
   document.body.classList.remove("tour-cue");
   face?.removeAttribute("aria-label");
   chip.hidden = true;
@@ -309,8 +331,16 @@ document.addEventListener("click", (e) => {
 }, true);
 chipGo.onclick = () => start("welcome");
 chipX.onclick = () => clearCue();
-document.addEventListener("hai:tour-cue", lightCue);
-if (window.haiStore.get(STORE) === "cue") lightCue();
+
+/** Asked on every connect (app.js): the gateway answers `tour.state`. */
+export function askTour() {
+  sendQuiet({ type: "tour.state" });
+}
+
+/** The gateway's answer: the cue lights until the welcome tour is done on this box. */
+export function tourState(value) {
+  if (value?.done === false) lightCue();
+}
 
 // -- a tour button on each touring panel's heading, left of its "?" (library.js docButtons) --
 for (const [name, tour] of Object.entries(TOURS)) {

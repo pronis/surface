@@ -16,6 +16,7 @@ let mounts = 0;
 
 const esc = (s) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 const cut = (s, n) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
+const PIPS = 8;   // the most pips drawn before "+n"
 
 export function mountBlueprint(host, { data, state = "", onDoc = null, onAsk = null, standalone = false, tools = [] } = {}) {
   const { slots: SLOTS, p0: P0, here: HERE, docs: DOCS, doc: DOC, presets: PRESETS, tag: TAG, body: BODY,
@@ -124,19 +125,31 @@ export function mountBlueprint(host, { data, state = "", onDoc = null, onAsk = n
       [p, c].forEach((el) => {
         el.classList.toggle("empty", !ch.length); el.classList.toggle("weak", weak); el.classList.toggle("bad", bad);
         el.classList.toggle("on", on); el.classList.toggle("hot", hot); el.classList.toggle("multi", ch.length > 1);
+        el.classList.toggle("n3", ch.length > 2); el.classList.toggle("n5", ch.length > 4);
       });
-      c.querySelector(".l1").textContent = (view === "figure" ? `${s.name} · ${BODY[s.id]}` : s.name).toUpperCase();
+      pips(c.querySelector(".l1"), (view === "figure" ? `${s.name} · ${BODY[s.id]}` : s.name).toUpperCase(), ch.length);
       const l2 = c.querySelector(".l2");
       l2.classList.toggle("none", !ch.length);
       l2.textContent = ch.length ? cut(ch.map((o) => o.name).join(" · "), view === "figure" ? 32 : (s.id === "core" ? 26 : 23)) : "nothing: empty slot";
       const protos = [...new Set(ch.map((o) => o.proto))];
-      c.querySelector(".l3").textContent = ch.length ? (s.multi && ch.length > 1 ? `${ch.length} on · ` : "") + cut(protos.join(" · "), view === "figure" ? 34 : 24) : "";
+      c.querySelector(".l3").textContent = ch.length ? cut(protos.join(" · "), view === "figure" ? 34 : 24) : "";
     });
     legendEl.innerHTML = SLOTS.map((s) => {
       const ch = chosen(s), weak = ch.length > 0 && ch.every((o) => o.tag === "ships" && (o.gap || []).length > 0);
-      return `<button type="button" class="bp-lg${openId === s.id ? " on" : ""}${weak ? " weak" : ""}" data-slot="${s.id}"><span class="lg-k">${esc(s.name)} · ${esc(BODY[s.id])}</span><span class="lg-v${ch.length ? "" : " none"}">${esc(ch.length ? cut(ch.map((o) => o.name).join(" · "), 40) : "empty slot")}</span></button>`;
+      return `<button type="button" class="bp-lg${openId === s.id ? " on" : ""}${weak ? " weak" : ""}" data-slot="${s.id}"><span class="lg-k">${esc(s.name)} · ${esc(BODY[s.id])}<span class="lg-pips" aria-label="${ch.length} chosen">${"<i></i>".repeat(Math.min(ch.length, PIPS))}${ch.length > PIPS ? `+${ch.length - PIPS}` : ""}</span></span><span class="lg-v${ch.length ? "" : " none"}">${esc(ch.length ? cut(ch.map((o) => o.name).join(" · "), 40) : "empty slot")}</span></button>`;
     }).join("");
     presetsEl.querySelectorAll(".bp-tab").forEach((b) => { const on = b.dataset.preset === presetName; b.classList.toggle("on", on); b.setAttribute("aria-selected", String(on)); });
+  }
+
+  // One pip per option filling a part, inside the label on its far side from the lead, so how
+  // full each part is reads before its names do; the text engine places them, nothing is measured.
+  function pips(l1, name, n) {
+    l1.textContent = name;
+    if (!n) return;
+    const t = document.createElementNS("http://www.w3.org/2000/svg", "tspan");
+    t.setAttribute("class", "pips");
+    t.textContent = "■".repeat(Math.min(n, PIPS)) + (n > PIPS ? `+${n - PIPS}` : "");
+    if (l1.getAttribute("text-anchor") === "end") l1.prepend(t, " "); else l1.append(" ", t);
   }
 
   // ── what the build gives, what it lacks, how it stands on the security basics ──

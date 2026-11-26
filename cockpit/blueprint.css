@@ -67,6 +67,10 @@ html[data-theme="light-blue"] .blueprint{--accent:color-mix(in srgb,rgb(var(--te
 .blueprint .part.on{filter:drop-shadow(0 0 6px rgba(var(--teal),.6))}
 .blueprint .part.multi .sh{filter:drop-shadow(4px 4px 0 rgba(var(--teal),.28))}   /* more than one option on: a stack */
 .blueprint .part.multi.hot .sh,.blueprint .part.multi.on .sh{filter:drop-shadow(4px 4px 0 rgba(var(--teal),.4))}
+.blueprint .part.n3 .sh{filter:drop-shadow(4px 4px 0 rgba(var(--teal),.28)) drop-shadow(4px 4px 0 rgba(var(--teal),.2))}   /* each drop-shadow repeats the one before: a deeper stack */
+.blueprint .part.n3.hot .sh,.blueprint .part.n3.on .sh{filter:drop-shadow(4px 4px 0 rgba(var(--teal),.4)) drop-shadow(4px 4px 0 rgba(var(--teal),.3))}
+.blueprint .part.n5 .sh{filter:drop-shadow(4px 4px 0 rgba(var(--teal),.28)) drop-shadow(4px 4px 0 rgba(var(--teal),.2)) drop-shadow(4px 4px 0 rgba(var(--teal),.16))}
+.blueprint .part.n5.hot .sh,.blueprint .part.n5.on .sh{filter:drop-shadow(4px 4px 0 rgba(var(--teal),.4)) drop-shadow(4px 4px 0 rgba(var(--teal),.3)) drop-shadow(4px 4px 0 rgba(var(--teal),.24))}
 .blueprint .cl{cursor:pointer;outline:none}
 .blueprint .cl .hit{fill:transparent;stroke:none}
 .blueprint .cl .lead{fill:none;stroke:var(--dim);stroke-width:1;transition:stroke var(--t) var(--ease)}
@@ -75,6 +79,10 @@ html[data-theme="light-blue"] .blueprint{--accent:color-mix(in srgb,rgb(var(--te
 .blueprint .cl .l2{font-size:13.5px;font-weight:600;fill:var(--ink)}
 .blueprint .cl .l2.none{fill:var(--bad);font-weight:500}
 .blueprint .cl .l3{font-family:var(--mono);font-size:9.5px;fill:var(--dim)}
+.blueprint .cl .pips{font-size:8px;letter-spacing:.12em;fill:var(--accent);fill-opacity:.75}
+.blueprint .cl.hot .pips,.blueprint .cl.on .pips{fill-opacity:1}
+.blueprint .cl.weak .pips{fill:var(--hair);fill-opacity:1}
+.blueprint .cl.bad .pips{fill:var(--bad)}
 .blueprint .cl.hot .lead,.blueprint .cl.on .lead{stroke:var(--accent)}
 .blueprint .cl.hot .dot,.blueprint .cl.on .dot{fill:var(--accent);stroke:var(--accent)}
 .blueprint .cl.hot .l1,.blueprint .cl.on .l1{fill:var(--accent)}
@@ -115,6 +123,8 @@ html[data-theme="light-blue"] .blueprint{--accent:color-mix(in srgb,rgb(var(--te
 .blueprint .bp-lg.weak .lg-v{color:var(--dim)}
 .blueprint .lg-k{font-family:var(--mono);font-size:var(--fs-1, var(--fs-2));letter-spacing:var(--track);color:var(--dim);text-transform:uppercase}
 .blueprint .lg-v.none{color:var(--bad)}
+.blueprint .lg-pips{display:inline-flex;gap:2px;margin-left:6px;vertical-align:1px;color:var(--accent);letter-spacing:0}
+.blueprint .lg-pips i{width:5px;height:5px;border-radius:1px;background:currentColor;opacity:.75}
 @media (max-width:680px){.blueprint .bp-svg .cl text{display:none}.blueprint .bp-legend{display:flex}}
 
 /* ── inspector ── */

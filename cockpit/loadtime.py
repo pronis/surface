@@ -10,7 +10,8 @@ times opening that library page in the reader instead: from the request to
 the page painted, the frame's load included when the page is framed. One cold load, then warm reloads in the
 same profile, since the window keeps its cache between opens.
 `--shot PNG` with `--doc` then opens the page once more, prints where its
-Share button sits (never pressing it) and saves a screenshot of the reader.
+Share button sits (never pressing it) and saves a screenshot of the reader;
+`--hover hands` on the blueprint first rests the pointer on that part, to see its hover card.
 
     python3 cockpit/loadtime.py [--runs 3] [--url http://127.0.0.1:18704/index.html]
 
@@ -199,10 +200,34 @@ OPEN_FOR_SHOT = """
 """
 
 
-def shot_doc(cdp, doc, path):
-    """Open `doc` once more, print its Share button's text and place, save a PNG to `path`."""
+def shot_doc(cdp, doc, path, hover=None):
+    """Open `doc` once more, print its Share button's text and place, save a PNG to `path`.
+
+    With `hover`, the pointer first rests on that blueprint part, so the shot shows its hover card.
+    """
     print(f"== {doc} opened for the shot: {cdp.evaluate(f'{OPEN_FOR_SHOT}({json.dumps(doc)})')}")
     time.sleep(0.5)  # the reader's fonts and images
+    if hover:
+        # Headless Chrome reports no hover (and ignores an emulated one), and the blueprint shows
+        # no card on such a device: the page is told it has a pointer that hovers.
+        cdp.evaluate("""(() => { const real = window.matchMedia.bind(window);
+          window.matchMedia = (q) => (/hover:\\s*hover/.test(q) ? { matches: true, media: q } : real(q)); })()""")
+        # A point that lands on the part itself: a part's box also covers guide lines and gaps.
+        box = cdp.evaluate(f"""(() => {{ const id = {json.dumps(hover)};
+          for (const g of document.querySelectorAll(`[data-slot="${{id}}"]`)) {{
+            const r = g.getBoundingClientRect();
+            for (let fx = 0.1; fx < 1; fx += 0.1) for (let fy = 0.2; fy < 1; fy += 0.3) {{
+              const x = r.x + r.width * fx, y = r.y + r.height * fy;
+              if (document.elementFromPoint(x, y)?.closest("[data-slot]")?.dataset.slot === id) return {{ x, y }};
+            }}
+          }}
+          return null; }})()""")
+        if not box:
+            raise SystemExit(f"no blueprint part {hover!r} under the pointer anywhere on the page")
+        cdp.call("Input.dispatchMouseEvent", type="mouseMoved", x=box["x"], y=box["y"])
+        time.sleep(0.4)  # the card's fade
+        size = cdp.evaluate("document.querySelector('.bp-tip.show')?.innerText.length ?? null")
+        print(f"   hover card: {size} chars")
     png = cdp.call("Page.captureScreenshot", format="png")["data"]
     pathlib.Path(path).write_bytes(base64.b64decode(png))
     print(f"   screenshot: {path}")
@@ -308,6 +333,7 @@ def main():
     p.add_argument("--doc", help="time opening this library page (handbook, blueprint) instead")
     p.add_argument("--shot", metavar="PNG",
                    help="with --doc: open the page once more and save a screenshot here")
+    p.add_argument("--hover", metavar="PART", help="with --shot on the blueprint: rest the pointer on this part (hands)")
     args = p.parse_args()
     SETTLE = args.settle
     url = args.url
@@ -336,7 +362,7 @@ def main():
         if args.doc:
             measure(cdp, url)
             time_doc(cdp, args.doc, args.runs)
-            return args.shot and shot_doc(cdp, args.doc, args.shot)
+            return args.shot and shot_doc(cdp, args.doc, args.shot, args.hover)
         for run in range(args.runs + 1):
             result = measure(cdp, url)
             label = "cold" if run == 0 else f"warm {run}"

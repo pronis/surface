@@ -224,22 +224,30 @@ export function mountBlueprint(host, { data, state = "", onDoc = null, onAsk = n
     inspEl.querySelector(".bp-i-close").addEventListener("click", () => { openId = null; render(); });
   }
 
-  // ── tooltip: the part's or option's one line, with its gives and gaps ──
+  // ── tooltip: a glance at the part (its first sentence, what fills it, a few gives and gaps); the click shows the rest ──
+  const TIP_ITEMS = 2;
+  const firstSentence = (t) => t.split(/(?<=[.!?])\s+(?=[A-Z])/)[0];
+  // Each filled option's first point, then each one's second…, so the first option alone never fills the card.
+  const byTurns = (lists) => [...new Set(Array.from({ length: Math.max(0, ...lists.map((l) => l.length)) },
+    (_, i) => lists.map((l) => l[i])).flat().filter(Boolean))];
+  const tipList = (cls, mark, xs, cap = xs.length) => (xs.length
+    ? `<ul class="t-l ${cls}">${xs.slice(0, cap).map((x) => `<li><span aria-hidden="true">${mark}</span> ${esc(x)}</li>`).join("")}${xs.length > cap ? `<li class="t-more">${xs.length - cap} more when you click</li>` : ""}</ul>`
+    : "");
   function slotTip(s) {
     const ch = chosen(s);
-    let h = `<div class="t-k">${esc(s.name)}${view === "figure" ? ` · ${esc(BODY[s.id])}` : ""} · must: ${esc(s.must)}</div><div class="t-p t-what">${esc(s.what)}</div>`;
-    if (!ch.length) return `${h}<div class="t-n">Empty slot</div><div class="t-p">Nothing fills this part. Click to pick.</div>`;
-    h += ch.map((o) => `<div class="t-n">${esc(o.name)} <span class="t-k">${esc(o.proto)}</span></div><div class="t-p">${esc(o.plain)}</div>`).join("");
-    const g = [...new Set(ch.flatMap((o) => o.gives || []))], x = [...new Set(ch.flatMap((o) => o.gap || []))];
-    if (g.length) h += `<div class="t-g">+ ${esc(g.join(" · "))}</div>`;
-    if (x.length) h += `<div class="t-x">– ${esc(x.join(" · "))}</div>`;
-    return h;
+    const body = view === "figure" && BODY[s.id] && BODY[s.id].toLowerCase() !== s.name.toLowerCase() ? `${esc(BODY[s.id])} · ` : "";
+    let h = `<div class="t-n">${esc(s.name)}</div><div class="t-k">${body}must ${esc(s.must)}</div><div class="t-p t-what">${esc(firstSentence(s.what))}</div>`;
+    if (!ch.length) return `${h}<div class="t-p">Nothing fills this part yet. Click to pick.</div>`;
+    h += ch.length === 1
+      ? `<div class="t-o"><b>${esc(ch[0].name)}</b> <span class="t-k">${esc(ch[0].proto)}</span></div><div class="t-p">${esc(ch[0].plain)}</div>`
+      : `<div class="t-h">Filled by ${ch.length}</div><ul class="t-l">${ch.map((o) => `<li><b>${esc(o.name)}</b> <span class="t-k">${esc(o.proto)}</span></li>`).join("")}</ul>`;
+    h += tipList("t-g", "+", byTurns(ch.map((o) => o.gives || [])), TIP_ITEMS);
+    h += tipList("t-x", "–", byTurns(ch.map((o) => o.gap || [])), TIP_ITEMS);
+    return `${h}<div class="t-foot">Click for each choice's trade-off and the pages behind it</div>`;
   }
   function optionTip(o) {
-    let h = `<div class="t-k">${esc(TAG[o.tag])} · ${esc(o.proto)}</div><div class="t-n">${esc(o.name)}</div><div class="t-p">${esc(o.plain)}</div>`;
-    if ((o.gives || []).length) h += `<div class="t-g">+ ${esc(o.gives.join(" · "))}</div>`;
-    if ((o.gap || []).length) h += `<div class="t-x">– ${esc(o.gap.join(" · "))}</div>`;
-    return h;
+    return `<div class="t-n">${esc(o.name)}</div><div class="t-k">${esc(TAG[o.tag])} · ${esc(o.proto)}</div><div class="t-p t-what">${esc(o.plain)}</div>`
+      + tipList("t-g", "+", o.gives || []) + tipList("t-x", "–", o.gap || []);
   }
   let tipDock = null;   // {el, rect?, edge?, prefer, within?}: the card docks beside the element instead of covering what it describes
   function showTip(html, e, dock) {

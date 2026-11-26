@@ -7,11 +7,14 @@
    formatting), `target` (a selector or a function returning the element to ring; none
    centres the card), and at most one action run before it shows: `page` (a page id),
    `library` (a library tab id), `doc` ({id, title, blurb}, a library entry), `market` (a
-   Marketplace tab), `menu` (the window menu opened). `dim: false` rings the target without
-   darkening the page, for a step that is about the page behind it.
+   Marketplace tab), `menu` (the window menu opened), `edit` (edit mode on). `dim: false`
+   rings the target without darkening the page, for a step that is about the page behind it.
+   `press: true` marks a step that rings a control the next step uses: the card says "Click
+   it, or press Next", and a click on it moves on instead of doing its own thing.
 
    `welcome` is the first-run tour the gold cue around the face starts; every other key is
-   a panel's `data-surface`, and that panel's heading gets a tour button beside its "?".
+   a panel's `data-surface`, and that panel's heading gets a tour button beside its "?",
+   except `edit`, which belongs to no panel and is started from the palette.
    Every fact here comes from the panel's `?` page; a step that names a button or a file is
    checked against the code before it ships (docs/plans/first-run-tour.md). */
 
@@ -20,15 +23,45 @@ const launcher = (key) => () =>
   || document.getElementById("terminal-launchers");
 const mode = (id) => `#modes button[data-mode="${id}"]`;
 const marketTab = (id) => `#market-tabs .reader-tab[data-tab="${id}"]`;
+// The first panel showing on this page, as edit mode decorates it (edit.js).
+const panel = (part) => () => {
+  const item = [...document.querySelectorAll("#grid [data-surface]")]
+    .find((n) => n.getBoundingClientRect().width > 0 && n.querySelector(":scope > .edit-desc"));
+  return part ? item?.querySelector(`:scope > ${part}`) : item;
+};
+
+const PENCIL = { title: "Edit the layout", menu: true, target: "#head-edit", press: true,
+  text: "The pencil in the window menu starts edit mode, where the interface becomes yours to change." };
+
+// Edit mode, shown in the welcome tour and replayable on its own (`edit`).
+const EDITING = [
+  { title: "Move and resize", edit: true, target: panel(),
+    text: "You're in edit mode now. Drag a panel to move it, and pull the grip in its corner to resize it. "
+      + "Every change is saved as you make it. The line across a panel says what it is for: click it to rewrite it." },
+  { title: "Remove a panel", edit: true, target: panel(".edit-del"),
+    text: "The cross takes a panel off this page. Nothing is lost: it waits in the list of panels to add, "
+      + "under Not on any page." },
+  { title: "Add a panel", edit: true, target: "#grid", dim: false,
+    text: "Point at any empty cell and a plus appears there. It lists every panel not on this page, grouped by kind, "
+      + "and pointing at a name shows that panel in place before you pick it. A blank text box is there too, for your own words." },
+  { title: "Pages", edit: true, target: "#modes",
+    text: "Each page now has a pencil to rename it and a cross to delete it, which asks for a second click. "
+      + "The plus at the end of the strip adds a new page." },
+  { title: "Fit and restore", edit: true, target: "#edit-fit",
+    text: "Beside the window menu, this button fits this page to the window, "
+      + "and the one next to it puts back the layout HAI OS shipped with, after a second click. "
+      + "Escape, or the pencil again, leaves edit mode. I'll leave it for you now." },
+];
 
 export const TOURS = {
   welcome: {
     title: "Welcome",
     steps: [
       { title: "Welcome", target: "#avatar-canvas",
-        text: "Hello, I'm the box you just installed. This tour shows you around the cockpit in about three minutes. "
+        text: "Hello, I'm the box you just installed. This tour shows you around the cockpit in about five minutes. "
           + "Everything I say is also written into Talk, so you can ask me about it afterwards. "
-          + "Skip any step with the arrow keys or the dots, or end the tour with Escape." },
+          + "When I ring a button, you can click it yourself or press Next. "
+          + "Jump around with the dots, or end the tour with Escape." },
       { title: "Home", page: "morning", target: mode("morning"), dim: false,
         text: "The cockpit has four pages, switched here or with the keys 1 to 4. "
           + "Home is your day: the clock, the night's mail and today's agenda. "
@@ -44,26 +77,34 @@ export const TOURS = {
       { title: "Cockpit", page: "cockpit", target: mode("cockpit"), dim: false,
         text: "Cockpit is where you talk to me: past talks on the left, the live one on the right, "
           + "with your vault's latest notes and what I remember beside them." },
-      { title: "Finding your way", target: "#link",
+      { title: "The main document", target: "#link", press: true,
         text: "The name up here opens the main document: what HAI OS is, why it exists and how its parts fit. "
-          + "Every panel's question mark opens that panel's own page, "
-          + "and Control K jumps to any page or panel by name." },
+          + "It is the place to start reading." },
+      { title: "The main document", doc: { id: "handbook", title: "HAI OS — Documentation",
+        blurb: "What HAI OS is and why, for someone meeting it for the first time" }, target: "#reader",
+        text: "Here it is. Its list of sections jumps to any part, and Share saves the whole page as one file "
+          + "you can send to someone. I'll close it when we move on." },
+      { title: "The library", target: "#avatar-canvas", press: true,
+        text: "My face opens the library: every guide and document on this box in one place." },
       { title: "The library", library: "how-to", target: "#reader",
-        text: "Clicking my face opens the library. How-to holds the guides, starting with your first box. "
-          + "Documentation explains each part, starting with The box. "
-          + "Instructions holds the files every agent here is handed, and you can edit them." },
+        text: "How-to holds the guides, starting with your first box. Documentation explains each part, "
+          + "starting with The box. Instructions holds the files every agent here is handed, and you can edit them. "
+          + "Every panel's question mark opens its own page here, and Control K jumps to any page or panel by name." },
       { title: "Working on it together", doc: { id: "collaborating", title: "COLLABORATING.md",
         blurb: "The current state for anyone building on it or running their own box" }, target: "#reader",
         text: "COLLABORATING is the page to read before changing anything. Many people run this on their own machines, "
           + "so a disagreement usually becomes a setting with a safe default, anything risky ships switched off, "
           + "and a new feature most likely starts as an addon. A bug fix goes straight in once the repository's check passes; "
           + "a change to how something works goes through a pull request, with its reasons in DECISIONS." },
-      { title: "Make it yours", menu: true, target: "#head-edit",
-        text: "The interface is yours to change. In the window menu, the pencil starts edit mode: "
-          + "drag and resize panels, remove one with its cross, add one from the plus on an empty cell, "
-          + "add a whole page, or click a panel's description to rewrite it. Escape leaves edit mode." },
+      { title: "The window menu", target: "#head-win", press: true,
+        text: "This button opens the window menu: restart what changed, edit the layout, the Marketplace, "
+          + "fullscreen, the small orb, hide, and shutting HAI OS down." },
+      PENCIL,
+      ...EDITING,
+      { title: "The Marketplace", menu: true, target: "#head-market", press: true,
+        text: "The plus beside the pencil opens the Marketplace, where the box grows." },
       { title: "Addons", market: "addons", target: marketTab("addons"),
-        text: "The plus beside the pencil opens the Marketplace, where the box grows. Addons switch whole features on. "
+        text: "Addons switch whole features on. "
           + "Research, desktop hands and the morning brief are on already; money, desktop senses, events and news, "
           + "voice and messages wait for you. Switching one on installs it in the background, "
           + "and switching it off never deletes anything." },
@@ -83,6 +124,11 @@ export const TOURS = {
         text: "That's the tour. Each panel has a tour of its own: the play button beside its question mark, "
           + "or Control K and type tour. Now ask me anything, right here." },
     ],
+  },
+
+  edit: {
+    title: "Edit layout",
+    steps: [PENCIL, ...EDITING],
   },
 
   terminal: {

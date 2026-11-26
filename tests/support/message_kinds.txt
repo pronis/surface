@@ -45,7 +45,6 @@ library.share
 mail.connect
 mail.rank
 mail.seen
-marketplace.intro
 memory.archive
 memory.open
 memory.review
@@ -113,3 +112,4 @@ clearance.remove
 clearance.estimate.cost
 clearance.estimate.start
 tour.say
+tour.state

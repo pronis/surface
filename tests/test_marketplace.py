@@ -184,23 +184,6 @@ def test_the_cockpit_serves_and_imports_the_marketplace_modules():
     assert 'data-surface="marketplace"' in (cockpit / "index.html").read_text(encoding="utf-8")
 
 
-def test_the_intro_opens_once_per_box_however_many_ask(tmp_path):
-    marker = tmp_path / "config/hai/marketplace-intro"
-    answers = [asyncio.run(marketplace.claim_intro(marker)) for _ in range(3)]
-    assert answers == [{"open": True}, {"open": False}, {"open": False}]
-    assert marker.is_file() and [p.name for p in marker.parent.iterdir()] == ["marketplace-intro"], "no temp file left"
-
-
-def test_the_intro_marker_lives_under_the_config_dir_unless_redirected(monkeypatch, tmp_path):
-    monkeypatch.delenv("HAI_MARKETPLACE_INTRO_FILE", raising=False)
-    monkeypatch.setenv("HOME", str(tmp_path))
-    assert marketplace.intro_marker() == tmp_path / ".config/hai/marketplace-intro"
-
-
-def test_the_intro_is_cockpit_only():
-    assert HANDLERS["marketplace.intro"].principal == COCKPIT_ONLY
-
-
 def test_switching_through_the_gateway_path_grows_and_restores_the_real_contributions(tmp_path, monkeypatch):
     """The real `addons.py` under a throwaway HOME and catalogue: `change` enable stores the choice and the
     contributions grow, disable returns them byte for byte. The apply that follows is a separate run

@@ -20,8 +20,7 @@ from websockets.exceptions import ConnectionClosed
 from hai_surface import sources, voice
 from hai_surface.agui import EventType as AG
 from hai_surface.agui import event
-from hai_surface.handlers import handles
-from hai_surface.handlers import COCKPIT_ONLY
+from hai_surface.handlers import COCKPIT_ONLY, handles
 from hai_surface.handlers.chat import ask_in_talk, say_in_talk
 
 if TYPE_CHECKING:

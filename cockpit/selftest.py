@@ -8747,6 +8747,47 @@ def main() -> int:
                              " width: r.width, height: r.height, scale: 1}; })()")
         (Path(tempfile.gettempdir()) / "cockpit-day-card.png").write_bytes(base64.b64decode(
             cdp.call("Page.captureScreenshot", format="png", clip=panel)["data"]))
+        # Clicking the block opens its card in place, never the reader: the calendar, the
+        # answer and the description as literal text, still over the line in its stage.
+        click = lambda x, y: [cdp.call("Input.dispatchMouseEvent", type=t, x=x, y=y, button="left",
+                                       clickCount=1) for t in ("mousePressed", "mouseReleased")]
+        open_state = card_state[:-7] + (", open: c.classList.contains('open'),"
+                                        " imgs: c.querySelectorAll('img').length,"
+                                        " reader: document.getElementById('reader').open, top: b.top,"
+                                        " clip: (({top, bottom}) => [top, bottom])(c.closest('.panel-body, .dawn')"
+                                        ".getBoundingClientRect())}; })()")
+        click(block["x"], block["y"])
+        opened_card = until(lambda: cdp.evaluate(open_state), lambda c: c["open"], 5)
+        if (not opened_card["open"] or opened_card["reader"] or opened_card["imgs"]
+                or "Calendar" not in opened_card["text"] or "Work" not in opened_card["text"]
+                or "Tentative" not in opened_card["text"]
+                or "Notes <img src=x> end" not in opened_card["text"]):
+            return fail(f"clicking the day line's event did not open its details in the card: {opened_card}")
+        # It takes whichever side of the line has room, whole inside the panel's body.
+        if (opened_card["top"] < block["line"] < opened_card["bottom"]
+                or opened_card["top"] < opened_card["clip"][0] or opened_card["bottom"] > opened_card["clip"][1]
+                or opened_card["left"] < opened_card["stage"][0] or opened_card["right"] > opened_card["stage"][1]):
+            return fail(f"the day line's open card covers the line or leaves its panel: {opened_card}")
+        (Path(tempfile.gettempdir()) / "cockpit-day-card-open.png").write_bytes(base64.b64decode(
+            cdp.call("Page.captureScreenshot", format="png", clip=panel)["data"]))
+        # Pointing away leaves it open; the same block again folds it to the glance.
+        cdp.call("Input.dispatchMouseEvent", type="mouseMoved", x=block["x"], y=block["line"] + 60)
+        time.sleep(0.3)
+        if not cdp.evaluate(open_state)["open"]:
+            return fail("pointing away from an open day card closed it")
+        click(block["x"], block["y"])
+        folded = until(lambda: cdp.evaluate(open_state), lambda c: not c["open"], 5)
+        if folded["open"] or not folded["shown"] or "Calendar" in folded["text"]:
+            return fail(f"clicking the open card's block did not fold it back to a glance: {folded}")
+        # A click elsewhere on the page closes an open card.
+        click(block["x"], block["y"])
+        until(lambda: cdp.evaluate(open_state), lambda c: c["open"], 5)
+        click(opened_card["stage"][0] + 4, opened_card["stage"][2] + 4)
+        away = until(lambda: cdp.evaluate(open_state), lambda c: not c["shown"], 5)
+        if away["shown"]:
+            return fail(f"a click away from an open day card left it up: {away}")
+        cdp.call("Input.dispatchMouseEvent", type="mouseMoved", x=block["x"], y=block["y"])
+        until(lambda: cdp.evaluate(card_state), lambda c: c["shown"], 5)
         cdp.call("Input.dispatchMouseEvent", type="mouseMoved", x=block["x"], y=block["line"] + 60)
         gone = until(lambda: cdp.evaluate(card_state), lambda c: not c["shown"], 5)
         if gone["shown"]:

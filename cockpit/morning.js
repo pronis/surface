@@ -90,7 +90,7 @@
 import { mount as mountModelSelect } from "./model-select.js";
 import { askProposals } from "./proposals.js";
 import { openReader } from "./reader.js";
-import { hasCalendar, initCalendars, openEvent, pressable, renderCalendars } from "./calendars.js";
+import { answer, eventFacts, hasCalendar, initCalendars, openEvent, pressable, renderCalendars } from "./calendars.js";
 import { initDrawer } from "./drawer.js";
 import { seam } from "./seam.js";
 
@@ -536,6 +536,8 @@ const line = {
   // The events as morning.read sent them, in line.events' order, for the hover card;
   // where the last frame put things (draw), for hit-testing the pointer; what it is over.
   items: [], geom: null, hover: null,
+  // A clicked block's card stays up, grown with the event's details, until clicked away.
+  open: false,
 };
 const DAY_END = 24 * 60;
 
@@ -607,12 +609,15 @@ function fromNow(from, to) {
   return `${to === null ? "" : "ended "}${span(now - (to ?? from))} ago`;
 }
 
-function setHover(hit) {
-  if (hit === line.hover) return;
+function setHover(hit, open = false) {
+  open = open && typeof hit === "number";
+  if (hit === line.hover && open === line.open) return;
   line.hover = hit;
+  line.open = open;
   line.resized = true;
   const card = $("day-card");
   if (!card) return;
+  card.classList.toggle("open", open);
   line.canvas.style.cursor = typeof hit === "number" ? "pointer" : "";
   if (hit === null) { card.hidden = true; return; }
   const rows = [];
@@ -629,14 +634,41 @@ function setHover(hit) {
     at = (lineX(from) + Math.max(lineX(from) + 6, lineX(to))) / 2;
   }
   card.replaceChildren(...rows.filter(([, t]) => t).map(([cls, t]) => node("span", cls, t)));
+  if (open) card.append(cardDetails(line.items[hit], card.querySelector(".day-card-where")));
   card.hidden = false;
   // Over the block, centred on it, kept inside the stage; the caret still points at the block.
   const stage = card.parentElement.getBoundingClientRect(), box = line.canvas.getBoundingClientRect();
   const cx = box.left - stage.left + at, w = card.offsetWidth;
   const left = Math.min(Math.max(cx - w / 2, 4), stage.width - w - 4);
   card.style.left = `${left}px`;
-  card.style.top = `${box.top - stage.top + line.geom.base - 18 - card.offsetHeight}px`;
+  // A glance sits above the block. An open card takes the roomier side of the line inside
+  // what clips it (the panel's body), and past that its details scroll instead.
+  const lineY = box.top + line.geom.base, clip = card.closest(".panel-body, .dawn").getBoundingClientRect();
+  const above = lineY - 18 - clip.top - 8, below = clip.bottom - (lineY + 10) - 8;
+  const down = open && below > above;
+  card.classList.toggle("below", down);
+  const more = card.querySelector(".day-card-more"), room = down ? below : above;
+  if (more && card.offsetHeight > room) more.style.maxHeight = `${Math.max(48, more.offsetHeight - (card.offsetHeight - room))}px`;
+  card.style.top = `${down ? lineY - stage.top + 10 : lineY - stage.top - 18 - card.offsetHeight}px`;
   card.style.setProperty("--caret", `${cx - left}px`);
+}
+
+// What an open card adds under the times: the calendar, the labelled facts the reader
+// shows, the answer, and the description. All of it comes off the network: text nodes only.
+function cardDetails(e, whereRow) {
+  const d = e.details || {}, more = node("div", "day-card-more");
+  const fact = (label, value) => {
+    const p = node("p", "day-card-fact");
+    p.append(node("span", "day-card-label", label), value);
+    more.append(p);
+  };
+  if (d.calendar) fact("Calendar", d.calendar);
+  // The where row already names the place.
+  for (const [label, value] of eventFacts(d)) if (!(label === "Where" && whereRow)) fact(label, value);
+  if (d.response) more.append(node("p", `day-card-answer ${d.response}`, answer(d.response)));
+  if (d.description) more.append(node("p", "day-card-desc", d.description));
+  if (!more.children.length) more.append(node("p", "day-card-fact", "No more details."));
+  return more;
 }
 
 function hoverLine(ev) {
@@ -1698,13 +1730,15 @@ export function initMorning(sendFn) {
   line.canvas = $("day-line");
   line.ctx = line.canvas.getContext("2d");
   new ResizeObserver(sizeLine).observe(line.canvas);
-  line.canvas.addEventListener("pointermove", hoverLine);
-  line.canvas.addEventListener("pointerleave", () => setHover(null));
-  // A block opens its event as its Agenda row does.
+  line.canvas.addEventListener("pointermove", (ev) => { if (!line.open) hoverLine(ev); });
+  line.canvas.addEventListener("pointerleave", () => { if (!line.open) setHover(null); });
+  // A block's click opens its card in place; the same block again folds it back to a glance.
   line.canvas.addEventListener("click", (ev) => {
-    hoverLine(ev);
-    const i = line.hover;
-    if (typeof i === "number") openEvent(line.items[i], `${line.items[i].start}–${line.items[i].end}`);
+    const r = line.canvas.getBoundingClientRect(), hit = lineHit(ev.clientX - r.left, ev.clientY - r.top);
+    setHover(hit, !(line.open && hit === line.hover));
+  });
+  document.addEventListener("click", (ev) => {
+    if (line.open && ev.target !== line.canvas && !$("day-card").contains(ev.target)) setHover(null);
   });
   sizeLine();
   // A theme switch repaints it in the new theme's colours.

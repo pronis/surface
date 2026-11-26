@@ -587,3 +587,65 @@ async def test_a_research_run_streams_each_step_to_the_window(running, tmp_path,
         step = await next_named(ws, "research.progress")
         assert step["value"] == {"text": "Searching the web: q"}
         await next_named(ws, "research.done")
+
+
+async def _retry_run(running, tmp_path, monkeypatch, replies):
+    """Run a question whose CLI answers each call with the next of `replies` (None is a page); return the frames seen and how many calls ran."""
+    from hai_surface.handlers import agents
+
+    monkeypatch.setattr(agents, "RETRY_S", 0.05)
+    count = tmp_path / "count"
+    script = tmp_path / "ask.py"
+    script.write_text(
+        "import json, sys, pathlib\n"
+        f"c = pathlib.Path({str(count)!r})\n"
+        "n = int(c.read_text()) if c.exists() else 0\n"
+        "c.write_text(str(n + 1))\n"
+        f"replies = {replies!r}\n"
+        "r = replies[min(n, len(replies) - 1)]\n"
+        "if r is None:\n"
+        f"    print(json.dumps({canned_page()!r}))\n"
+        "else:\n"
+        "    print(json.dumps({'error': r}))\n"
+        "    sys.exit(1)\n"
+    )
+    monkeypatch.setenv("HAI_RESEARCH_CLI", f"{sys.executable} {script}")
+    _, url = running
+    async with connect(url, additional_headers={"x-hai-token": TOKEN}) as ws:
+        await drain_snapshot(ws)
+        await ws.send(json.dumps({"type": "research.run", "question": "why is the sky blue?"}))
+        names = []
+        while True:
+            frame = json.loads(await asyncio.wait_for(ws.recv(), 10))
+            if frame.get("name") in ("research.done", "research.error"):
+                names.append(frame["name"])
+                break
+            if frame.get("name") == "research.progress":
+                names.append(frame["value"]["text"])
+    return names, int(count.read_text())
+
+
+PROXY_DOWN = "context proxy at http://127.0.0.1:18701 did not answer: timed out"
+
+
+async def test_a_run_the_model_did_not_answer_starts_again_once(running, tmp_path, monkeypatch):
+    names, calls = await _retry_run(running, tmp_path, monkeypatch, [PROXY_DOWN, None])
+    assert calls == 2
+    assert names[-1] == "research.done"
+    assert any("Trying again" in n for n in names)  # the first failure says it is not final
+
+
+async def test_a_run_that_failed_for_its_own_reason_is_not_tried_again(
+    running, tmp_path, monkeypatch
+):
+    names, calls = await _retry_run(running, tmp_path, monkeypatch, ["no sources were found"])
+    assert calls == 1
+    assert names == ["research.error"]
+
+
+async def test_a_retry_that_fails_too_ends_failed_and_starts_no_third_run(
+    running, tmp_path, monkeypatch
+):
+    names, calls = await _retry_run(running, tmp_path, monkeypatch, [PROXY_DOWN])
+    assert calls == 2
+    assert names[-1] == "research.error"

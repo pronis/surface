@@ -41,12 +41,23 @@ sys.path.insert(0, str(HERE.parent / "src"))
 #: Sources link, and every assertion about them is skipped, never weakened.
 PROSPECTS = Path(os.environ.get("HAI_PROSPECTS_DIR") or HERE.parents[1] / "hai-prospects")
 HAVE_PROSPECTS = (PROSPECTS / "hai-addon.toml").is_file()
-# Every theme the window menu offers (model.js THEMES), dark last so the shots after a
-# theme loop are of the page as it boots.
+# Every theme the window menu offers (model.js THEMES), the default (the first) last, and every
+# look, each theme in each mode, the default dark last, so the shots after a loop are of the
+# page as it boots.
 _THEMES = re.search(r"export const THEMES = \[(.*?)\];", (HERE / "model.js").read_text(), re.S)
 assert _THEMES, "model.js lost its THEMES list"
-THEME_IDS = [t for t in re.findall(r'id: "([\w-]+)"', _THEMES.group(1)) if t != "dark"] + ["dark"]
+_IDS = re.findall(r'id: "([\w-]+)"', _THEMES.group(1))
+THEME_IDS = _IDS[1:] + _IDS[:1]
 assert len(THEME_IDS) > 1, THEME_IDS
+LOOKS = [f"{t}-light" for t in THEME_IDS] + [f"{t}-dark" for t in THEME_IDS]
+
+
+def look_js(look):
+    """The page script that puts on one of LOOKS, as the window menu would."""
+    theme, mode = look.rsplit("-", 1)
+    return (f"document.documentElement.dataset.theme = {json.dumps(theme)};"
+            + ("document.documentElement.dataset.mode = 'light'" if mode == "light"
+               else "delete document.documentElement.dataset.mode"))
 PROSPECTS_FILES = ("prospects.html", "prospects.js", "prospects.css")
 PROSPECTS_PANEL = {"addon": "prospects", "id": "prospects", "category": "Background",
                    "html": "/addons/prospects/prospects.html",
@@ -5093,11 +5104,23 @@ def main() -> int:
                 "(() => { const m = document.getElementById('head-themes');"
                 " return {shown: m.getBoundingClientRect().height > 0,"
                 " faces: document.getElementById('head-faces').getBoundingClientRect().height,"
-                " items: [...m.children].map(b => { const r = b.getBoundingClientRect();"
+                " items: [...m.querySelectorAll('.theme-swatch')].map(b => { const r = b.getBoundingClientRect();"
                 " return [b.dataset.theme, b.getAttribute('aria-pressed'), r.x + r.width / 2, r.y + r.height / 2,"
                 " getComputedStyle(b.querySelector('circle')).fill, getComputedStyle(b.querySelector('path')).fill,"
                 " b.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2))]; }),"
-                " theme: document.documentElement.dataset.theme || 'dark'}; })()")
+                " modes: [...document.querySelectorAll('#head-win-menu [data-mode]')].map(b => { const r = b.getBoundingClientRect();"
+                " return [b.dataset.mode, b.getAttribute('aria-pressed'), r.x + r.width / 2, r.y + r.height / 2,"
+                " b.textContent.trim(), b.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)),"
+                " r.right <= document.getElementById('head-win-menu').getBoundingClientRect().right]; }),"
+                " theme: document.documentElement.dataset.theme || '',"
+                " mode: document.documentElement.dataset.mode || 'dark',"
+                " stored: window.haiStore.get('hai-mode'),"
+                " slack: (() => { const w = document.getElementById('head-win-menu'), shown = (n) => n.getBoundingClientRect().width > 0,"
+                " lines = [...w.children].filter((c) => !c.classList.contains('menu-break') && shown(c)),"
+                " widest = Math.max(...lines.map((l) => Math.max(...[...l.children].filter(shown)"
+                ".map((b) => b.getBoundingClientRect().right)) - l.getBoundingClientRect().left));"
+                " return Math.round(w.clientWidth - 12 - widest); })(),"
+                " ground: getComputedStyle(document.documentElement).getPropertyValue('--bg').trim()}; })()")
         spot = cdp.evaluate("(() => { const b = document.getElementById('head-win'), r = b.getBoundingClientRect();"
                             " const x = r.x + r.width / 2, y = r.y + r.height / 2;"
                             " return b.contains(document.elementFromPoint(x, y)) ? {x, y} : null; })()")
@@ -5105,7 +5128,10 @@ def main() -> int:
             return fail("the window menu's button is covered at the full width")
         cdp.call("Input.dispatchMouseEvent", type="mouseMoved", x=spot["x"], y=spot["y"])
         listed = until(theme_menu, lambda m: m["shown"], 3)
-        if (not listed["shown"] or listed["faces"]
+        # As wide as its widest line, no wider: the menu has no empty space at its right.
+        if listed["slack"] != 0:
+            return fail(f"the window menu is {listed['slack']} px wider than its widest line")
+        if (not listed["shown"] or listed["faces"] or listed["theme"] != THEME_IDS[-1]
                 or sorted(i[0] for i in listed["items"]) != sorted(THEME_IDS)
                 or [i[0] for i in listed["items"] if i[1] == "true"] != [listed["theme"]]
                 or not all(i[6] for i in listed["items"])
@@ -5127,6 +5153,29 @@ def main() -> int:
         cdp.click(back[2], back[3])
         if until(lambda: theme_menu()["theme"], lambda t: t == start_theme, 3) != start_theme:
             return fail(f"clicking the {start_theme} swatch did not switch back: {theme_menu()}")
+        # Light or dark: one switch of two named halves before the swatches, dark pressed at boot.
+        # Light brightens the ground, redraws the swatches in their light colours, is kept for
+        # the next load, and Dark puts back exactly what was there.
+        if ([m[:2] + [m[4]] for m in listed["modes"]] != [["light", "false", "Light"], ["dark", "true", "Dark"]]
+                or listed["mode"] != "dark" or not all(m[5] and m[6] for m in listed["modes"])
+                or (listed["modes"][-1][3], listed["modes"][-1][2]) >= (listed["items"][0][3], listed["items"][0][2])):
+            return fail(f"the window menu has no clear light/dark switch before the swatches: {listed}")
+        cdp.click(listed["modes"][0][2], listed["modes"][0][3])
+        lit = until(theme_menu, lambda m: m["mode"] == "light", 3)
+        if (lit["mode"] != "light" or lit["stored"] != "light" or lit["ground"] == listed["ground"]
+                or [m[1] for m in lit["modes"]] != ["true", "false"] or lit["theme"] != start_theme
+                or [i[4] for i in lit["items"]] == [i[4] for i in listed["items"]]):
+            return fail(f"the Light half did not light the page, its swatches and the stored mode: {lit}")
+        time.sleep(0.4)  # the buttons' colour transition, or the picture is half dark
+        (Path(tempfile.gettempdir()) / "cockpit-header-themes-light.png").write_bytes(base64.b64decode(
+            cdp.call("Page.captureScreenshot", format="png", clip={
+                "x": lit["modes"][0][2] - 60, "y": 0, "width": 260,
+                "height": lit["items"][-1][3] + 24, "scale": 2})["data"]))
+        cdp.click(lit["modes"][1][2], lit["modes"][1][3])
+        dark = until(theme_menu, lambda m: m["mode"] == "dark", 3)
+        if (dark["mode"] != "dark" or dark["stored"] != "dark" or dark["ground"] != listed["ground"]
+                or [i[4] for i in dark["items"]] != [i[4] for i in listed["items"]]):
+            return fail(f"the Dark half did not put the dark look back: {dark} {listed}")
         cdp.call("Input.dispatchMouseEvent", type="mouseMoved", x=0, y=400)
 
         # The GPU dot (gpu.py): one frame per state, as the gateway would send it. It sits
@@ -8407,8 +8456,8 @@ def main() -> int:
             time.sleep(0.5)
             if cdp.evaluate("document.documentElement.scrollWidth > innerWidth"):
                 return fail(f"the details view scrolls sideways at {tab_width} px")
-            for theme in THEME_IDS:
-                cdp.evaluate(f"document.documentElement.dataset.theme = {json.dumps(theme)}")
+            for theme in LOOKS:
+                cdp.evaluate(look_js(theme))
                 time.sleep(0.3)
                 shot.with_name(f"cockpit-market-details-{theme}-{tab_width}.png").write_bytes(
                     base64.b64decode(cdp.call("Page.captureScreenshot", format="png")["data"]))
@@ -8478,9 +8527,9 @@ def main() -> int:
             return fail(f"the Blueprint tab did not draw the blueprint natively: {framed}")
         if cdp.evaluate("document.getElementById('reader').open"):
             return fail("the Blueprint tab's file answer opened the reader as well")
-        # Looks: every tab at desktop and phone width in every theme, plus the header with its + button.
-        for theme in THEME_IDS:
-            cdp.evaluate(f"document.documentElement.dataset.theme = {json.dumps(theme)}")
+        # Looks: every tab at desktop and phone width in every theme and mode, plus the header with its + button.
+        for theme in LOOKS:
+            cdp.evaluate(look_js(theme))
             for tab in ("addons", "companions", "blueprint"):
                 cdp.evaluate(f"document.querySelector('#market-tabs [data-tab={tab}]').click()")
                 shown = cdp.evaluate("[...document.querySelectorAll('.market-pane')].filter(p => p.offsetParent).map(p => p.id)")
@@ -10648,7 +10697,10 @@ def main() -> int:
                 # What the agent in a tab is doing reaches the row as a dot.
                 # Its colour is asserted; how it sits beside the name can only
                 # be judged from the picture saved next to the others.
-                amber = "rgb(245, 158, 11)"
+                # The theme's own amber: Synthwave, the default, has a yellower one.
+                hue = cdp.evaluate(
+                    "getComputedStyle(document.documentElement).getPropertyValue('--amber').trim()")
+                amber = f"rgb({hue})"
                 dot = until(
                     lambda: cdp.evaluate(
                         "(() => { const b = document.querySelector("
@@ -12118,8 +12170,8 @@ def main() -> int:
             return fail(f"a header control for the window or the stack is not drawn: {win_ui}")
         overlapping = cdp.evaluate(OVERLAPPING % json.dumps(
             "#head-refresh, #head-edit, #head-market, #head-full, #head-mini, #head-minimise,"
-            " #head-stop, #head-themes button, #head-faces button"))
-        if not overlapping or overlapping["seen"] < 7 + 3 + len(THEME_IDS) or overlapping["out"]:
+            " #head-stop, #head-themes button, #head-win-menu .theme-mode button, #head-faces button"))
+        if not overlapping or overlapping["seen"] < 7 + 3 + 2 + len(THEME_IDS) or overlapping["out"]:
             return fail(f"a control in the window menu overlaps another: {overlapping!r}")
         cdp.evaluate("document.getElementById('head-win').click()")
         overlapping = cdp.evaluate(OVERLAPPING % json.dumps(

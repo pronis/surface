@@ -31,12 +31,12 @@
     GLOW = FACE === "classic" ? 22 : 16;
     diag.face = FACE;
   }
-  // Read on every frame, not cached: the cockpit's theme swatches (header.js)
+  // Read on every frame, not cached: the cockpit's light/dark switch (header.js)
   // flips the <html> attribute live, with no reload, so the orb it draws in
   // its own header badge has to notice on the very next repaint. The ring's
   // own hues (RING/CUE_RING below) stay fixed regardless — they are the
   // state vocabulary, not decoration.
-  function isLight() { return document.documentElement.dataset.theme === "light-blue"; }
+  function isLight() { return document.documentElement.dataset.mode === "light"; }
   const STATES = ["idle", "listening", "thinking", "research", "speaking", "working"];
   const CUES = ["success", "uncertainty", "warning"];
   const CUE_MS = 1200;

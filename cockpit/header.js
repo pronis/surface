@@ -13,21 +13,52 @@ el.headEdit.onclick = () => {
   else document.body.dataset.edit = "on";
 };
 
-// The themes, as swatches in the window menu (index.html #head-themes), the one in use pressed.
-// On <html>, not <body>: the head's own inline script (index.html) reads this same flag
-// before <body> exists, to paint the right theme on first frame instead of flashing dark
-// then swapping. The choice is this browser's; the orb's page reads it too.
+// The look, in the window menu (index.html #head-themes): a Light/Dark switch, then the themes
+// as swatches drawn in the mode on, the ones in use pressed. On <html>, not <body>: the head's
+// own inline script (index.html) reads these same flags before <body> exists, to paint the
+// right look on first frame instead of flashing dark then swapping. The choice is this
+// browser's; the orb's page reads it too.
 const themeRow = $("head-themes");
+const root = document.documentElement;
 function paintTheme() {
-  const id = document.documentElement.dataset.theme || "dark";
-  for (const b of themeRow.children) b.setAttribute("aria-pressed", String(b.dataset.theme === id));
+  const mode = root.dataset.mode === "light" ? "light" : "dark";
+  for (const b of modeGroup.querySelectorAll("[data-mode]")) b.setAttribute("aria-pressed", String(b.dataset.mode === mode));
+  for (const b of themeRow.querySelectorAll(".theme-swatch")) {
+    const theme = THEMES.find((t) => t.id === b.dataset.theme);
+    b.setAttribute("aria-pressed", String(theme.id === root.dataset.theme));
+    theme[mode === "light" ? "light" : "swatch"].forEach((colour, i) => b.style.setProperty(`--sw-${i}`, colour));
+  }
 }
 function setTheme(theme) {
-  if (theme.id === "dark") delete document.documentElement.dataset.theme;
-  else document.documentElement.dataset.theme = theme.id;
-  try { localStorage.setItem("hai-theme", theme.id); } catch (_) { /* no-op */ }
+  root.dataset.theme = theme.id;
+  window.haiStore.set("hai-theme", theme.id);
   paintTheme();
 }
+function setMode(mode) {
+  if (mode === "light") root.dataset.mode = "light";
+  else delete root.dataset.mode;
+  window.haiStore.set("hai-mode", mode);
+  paintTheme();
+}
+// A sun and a moon, each with its word: the switch must read as light/dark at a glance.
+const MODES = [
+  ["light", "Light", '<circle cx="8" cy="8" r="2.8"/><path d="M8 1.5v1.8M8 12.7v1.8M1.5 8h1.8M12.7 8h1.8'
+    + 'M3.4 3.4l1.3 1.3M11.3 11.3l1.3 1.3M3.4 12.6l1.3-1.3M11.3 4.7l1.3-1.3"/>'],
+  ["dark", "Dark", '<path d="M13 9.6A5.5 5.5 0 1 1 6.4 3a4.4 4.4 0 0 0 6.6 6.6z"/>'],
+];
+const modeGroup = document.createElement("div");
+Object.assign(modeGroup, { className: "theme-mode", role: "group" });
+modeGroup.setAttribute("aria-label", "Light or dark");
+for (const [mode, name, glyph] of MODES) {
+  const b = document.createElement("button");
+  Object.assign(b, { type: "button", className: "head-btn", title: `${name} mode`, onclick: () => setMode(mode),
+                     innerHTML: '<svg viewBox="0 0 16 16" width="13" height="13" aria-hidden="true" fill="none"'
+                       + ' stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round">'
+                       + `${glyph}</svg><span>${name}</span>` });
+  b.dataset.mode = mode;
+  modeGroup.append(b);
+}
+themeRow.before(modeGroup);
 // Ground, a half in the first colour, a dot of the second (style.css .theme-swatch).
 const SWATCH = '<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">'
   + '<circle cx="8" cy="8" r="6.5"/><path d="M8 2.5a5.5 5.5 0 0 1 0 11z"/>'
@@ -38,7 +69,6 @@ for (const theme of THEMES) {
                      innerHTML: SWATCH, onclick: () => setTheme(theme) });
   b.setAttribute("aria-label", b.title);
   b.dataset.theme = theme.id;
-  theme.swatch.forEach((colour, i) => b.style.setProperty(`--sw-${i}`, colour));
   themeRow.append(b);
 }
 paintTheme();

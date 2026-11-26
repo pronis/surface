@@ -100,17 +100,16 @@ window.__cockpit = model;
 
 export const text = (v) => (typeof v === "string" ? v : v === undefined ? "" : JSON.stringify(v));
 export const clip = (v, cap = PREVIEW) => { const s = text(v); return s.length > cap ? s.slice(0, cap) + "…" : s; };
-// The themes the window menu offers, in order. A theme is a token block,
-// html[data-theme="<id>"] in style.css; "dark" is :root's own and sets no attribute.
-// `swatch` is its icon there: the panel ground, then its two signature colours, copied
-// from that block (a change to the block's colours changes these too).
+// The themes the window menu offers, in order, the first the default. A theme is a token
+// block, html[data-theme="<id>"] in style.css, and its light mode a second one under
+// html[data-mode="light"][data-theme="<id>"]; data-mode is absent in dark.
+// `swatch` (dark) and `light` are its icon there: the ground, then its two signature colours,
+// copied from those blocks (a change to a block's colours changes these too).
 // shortcut: the orb (avatar/body.js, avatar/index.html) and the window's notice cards
-// (window/cards.py) know "light-blue" by name, so a second light theme needs a tone there.
+// (window/cards.py) have one light tone for every theme, so a light theme far from it needs its own there.
 export const THEMES = [
-  { id: "dark", name: "Dark", swatch: ["#161c24", "#00e5cc", "#94a1ad"] },
-  { id: "light-blue", name: "Light blue", swatch: ["#eaf3fb", "#60a5fa", "#16324a"] },
-  { id: "synthwave", name: "Synthwave", swatch: ["#1a0f2b", "#ff2ec4", "#00f0ff"] },
-  { id: "cyberpunk", name: "Cyberpunk", swatch: ["#0b1618", "#00f0a0", "#8cff3c"] },
+  { id: "synthwave", name: "Synthwave", swatch: ["#1a0f2b", "#ff2ec4", "#00f0ff"], light: ["#f6eefb", "#d6109a", "#0a6f85"] },
+  { id: "cyberpunk", name: "Cyberpunk", swatch: ["#0b1618", "#00f0a0", "#8cff3c"], light: ["#e9f5ef", "#00a070", "#16a34a"] },
 ];
 
 export const clock = (ts) => new Date((ts || Date.now() / 1000) * 1000)

@@ -3,9 +3,9 @@
 
 .blueprint{position:relative;display:flex;flex-direction:column;flex:1;min-height:0;min-width:0;height:100%;
   background:var(--bg);color:var(--ink);font-size:var(--fs-2);line-height:1.5;overflow:hidden}
-/* On light-blue the bright state hues are text on a pale ground (teal 1.4:1, amber 1.9:1): pulled
+/* In light mode the bright state hues are text on a pale ground (teal 1.4:1, amber 1.9:1): pulled
    toward the ink there, each reads at 4.5:1 or more and keeps its hue. */
-html[data-theme="light-blue"] .blueprint{--accent:color-mix(in srgb,rgb(var(--teal)) 40%,var(--ink));
+html[data-mode="light"] .blueprint{--accent:color-mix(in srgb,rgb(var(--teal)) 40%,var(--ink));
   --warn:color-mix(in srgb,rgb(var(--amber)) 50%,var(--ink));--ok:color-mix(in srgb,rgb(var(--green)) 45%,var(--ink))}
 .blueprint *,.blueprint *::before,.blueprint *::after{box-sizing:border-box}
 .blueprint ul,.blueprint p{margin:0;padding:0}

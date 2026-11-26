@@ -4,7 +4,7 @@ Headless chrome-headless-shell with a throwaway profile, killed on exit; nothing
 desktop. Laid out with the owner's saved layout (~/.config/hai/cockpit-layout.json) when there
 is one, the check's own otherwise or with --gate-layout.
 
-  python3 cockpit/pageshot.py <out-prefix> [<page id>...] [--gate-layout] [--theme=<id>] [--width=N]
+  python3 cockpit/pageshot.py <out-prefix> [<page id>...] [--gate-layout] [--theme=<id>] [--mode=light] [--width=N]
 
 writes <prefix>-<page id>.png for each page (default: morning).
 """
@@ -32,6 +32,7 @@ def main() -> int:
     pages = [a for a in sys.argv[2:] if not a.startswith("--")] or ["morning"]
     width = next((int(a[8:]) for a in sys.argv if a.startswith("--width=")), 1440)
     theme = next((a[8:] for a in sys.argv if a.startswith("--theme=")), "")
+    mode = next((a[7:] for a in sys.argv if a.startswith("--mode=")), "")
     server = st.ThreadingHTTPServer(("127.0.0.1", st.PORT), st.Handler)
     server.daemon_threads = True
     threading.Thread(target=server.serve_forever, daemon=True).start()
@@ -54,10 +55,11 @@ def main() -> int:
           try { localStorage.setItem("hai.phase", "dawn"); } catch {}
           document.addEventListener("DOMContentLoaded", () => {
             if (THEME) document.documentElement.dataset.theme = THEME;
+            if (MODE === "light") document.documentElement.dataset.mode = "light";
             const calm = document.createElement("style");
             calm.textContent = "#notify-stack { display: none !important; }";
             document.head.append(calm);
-          });""".replace("THEME", json.dumps(theme)))
+          });""".replace("THEME", json.dumps(theme)).replace("MODE", json.dumps(mode)))
         cdp.call("Page.navigate", url=f"http://127.0.0.1:{st.PORT}/?gw=ws://127.0.0.1:{st.PORT}/ws"
                  "&token=selftest&mode=cockpit")
         st.until(lambda: cdp.evaluate("!!document.querySelector('#grid.grid-stack [gs-x]')"), bool, 15)

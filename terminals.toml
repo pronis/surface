@@ -56,8 +56,16 @@ cwd = "~/.local/share/hai/root"
 # Claude Code speaks the Anthropic Messages API, so this entry is the same
 # account and the same model traffic as `claude` — the difference is whose
 # configuration is loaded, not where the tokens go.
+#
+# It also carries the shared setup (D.168): `claude_profile` names the
+# `hai-memoryfield/claude` folder, and at every spawn `terminals/claude_profile.py`
+# lays the settings file below over that folder's `settings.json` (plugins,
+# hooks, status line) and appends its `CLAUDE.md` with
+# `--append-system-prompt-file`. Same login and sessions as `claude`; no
+# `CLAUDE_CONFIG_DIR`, which would mean a second login.
 [terminals.claude-hai]
-title = "Claude Code — this composition's own setup, nothing of the owner's"
+title = "Claude Code — the shared HAI OS setup, none of your own settings"
+claude_profile = "~/.local/share/hai/root/hai-memoryfield/claude"
 argv = [
   "~/.local/bin/claude",
   "--settings", "~/.local/share/hai/root/machine/policy/claude_hai_settings.json",

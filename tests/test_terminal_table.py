@@ -163,10 +163,11 @@ def test_the_shipped_table_starts_nothing_that_takes_a_command(monkeypatch):
     # omp starts a session at `high`, which any-local's catalogue entry now sends to the box;
     # the tab starts with thinking off and the owner's selector turns it on (2026-11-17).
     assert "--thinking=off" in table["omp-hai"]["argv"]
-    # claude-hai is the owner's binary under this composition's configuration alone:
-    # its own settings file, project setting sources only, and no MCP server but the
-    # one this repo declares. Losing any of the three silently makes it a second copy
-    # of `claude` running his setup, which is the entry it exists to be different from.
+    # claude-hai is the person's own binary under the shared setup (D.168): its own
+    # settings file laid over the profile, project setting sources only, and no MCP
+    # server but the one this repo declares. Losing any of these silently loads the
+    # person's own settings beside the shared ones.
+    assert table["claude-hai"]["claude_profile"].endswith("hai-memoryfield/claude")
     hai_argv = table["claude-hai"]["argv"]
     assert "claude_hai_settings.json" in " ".join(hai_argv), (
         "claude-hai must carry its own settings file, or an edit there reaches the owner"

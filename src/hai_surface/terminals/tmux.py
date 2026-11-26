@@ -16,6 +16,7 @@ from pathlib import Path
 from typing import Any
 
 from hai_surface.sources import read_dial
+from hai_surface.terminals import claude_profile
 from hai_surface.terminals.table import TerminalError
 
 logger = logging.getLogger(__name__)
@@ -667,6 +668,11 @@ def _argv_for(
     page starts picks it up without a reconnect.
     """
     argv = [*spec["argv"], *(extra or [])]
+    if spec.get("claude_profile"):
+        try:
+            argv = claude_profile.apply(argv, spec["claude_profile"])
+        except (OSError, ValueError) as exc:
+            raise TerminalError(f"the shared Claude Code setup could not be loaded: {exc}") from exc
     if key in CLAUDE_KEYS and dream_toml and read_dial(dream_toml) == "experimental":
         argv.append(SKIP_PERMISSIONS_FLAG)
     return [*argv, task] if task else argv

@@ -102,6 +102,8 @@ def _parse_terms(raw_terms: dict[str, Any]) -> dict[str, dict[str, Any]]:
             # Named rather than pasted, so the table never holds the secret and
             # a reader of this file can see exactly which launchers get it.
             "token_env": spec.get("token_env"),
+            # A shared Claude Code setup handed over as flags (`claude_profile.py`).
+            "claude_profile": _expand_home(spec["claude_profile"]) if spec.get("claude_profile") else None,
         }
     return table
 

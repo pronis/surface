@@ -651,8 +651,8 @@
   // shows once the owner turns it on from its agent's card (`runnerCard`), which the
   // agent's first click opens, and a shift-click opens again.
   const VARIANTS = {
-    "claude-hai": ["claude", "Claude Code with only this project's setup: none of your own settings, " +
-      "plugins, MCP servers or CLAUDE.md, to see what an agent knows from the project alone. Same account, same cost."],
+    "claude-hai": ["claude", "Claude Code with the shared HAI OS setup (instructions, rules, hooks and plugins) " +
+      "in place of your own settings, MCP servers and CLAUDE.md. Same login, same cost."],
     "omp-hai": ["omp", "omp through hai-context, on your own local model (the Tiiny, or this computer's): " +
       "every turn counted, redacted and logged, every tool call checked by the permission gate first."],
     "omp-cloud": ["omp", "omp on your ChatGPT plan, straight to OpenAI, its tool calls still checked by the gate. " +

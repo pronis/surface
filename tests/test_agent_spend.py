@@ -172,6 +172,17 @@ def test_a_restart_resumes_from_the_saved_state(tmp_path, monkeypatch):
     assert len(read) == 1 and "req_2" in read[0]
 
 
+def test_the_first_save_happens_even_just_after_a_boot(tmp_path, monkeypatch):
+    """monotonic() counts from boot: a process started in a boot's first minutes saves too."""
+    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache"))
+    monkeypatch.setattr(agent_spend.time, "monotonic", lambda: 10.0)
+    (tmp_path / "proj").mkdir()
+    (tmp_path / "proj" / "a.jsonl").write_text(
+        _turn("claude-opus-5", datetime.now().astimezone(), "req_1") + "\n")
+    agent_spend.AgentSpend(tmp_path, keep=True).totals()
+    assert (tmp_path / "cache" / "hai" / "agent-spend.marshal").exists()
+
+
 def test_saved_state_from_other_code_is_not_trusted(tmp_path, monkeypatch):
     monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache"))
     (tmp_path / "proj").mkdir()

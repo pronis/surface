@@ -643,8 +643,9 @@ def test_another_own_box_is_a_group_of_its_own_beside_the_friends():
               "hai_shared": {"remote": "friend", "available": True}}
     both = ["agent", "completion"]
     assert choices.shared_options([*OWN_LISTED, friend]) == [
-        {"id": "shared/hai/local", "label": "model-a", "kind": "box", "group": "hai",
-         "hint": "the model on your hai's own card", "modes": both},
+        {"id": "shared/hai/local", "label": "hai · now model-a", "kind": "box", "group": "hai",
+         "hint": "whichever model your hai answers with, so this pick holds when it changes;"
+                 " now model-a", "modes": both},
         {"id": OWN_TIINY, "label": "Qwen3-8B", "kind": "box", "group": "hai",
          "hint": "installed on the tiiny plugged into your hai; picking it loads it",
          "modes": both},
@@ -654,27 +655,30 @@ def test_another_own_box_is_a_group_of_its_own_beside_the_friends():
          "group": "shared", "hint": "answers on a friend's box", "modes": both}]
 
 
-def test_the_other_boxs_own_model_is_not_listed_twice_when_its_tiiny_serves_it():
-    """hai's door names its `local` after the box model answering it: that is the Tiiny row
-    already listed, so the menu shows the model once, on the Tiiny row (owner, 2026-11-25)."""
+def test_the_other_box_itself_is_a_row_naming_its_model_even_when_its_tiiny_serves_it():
+    """hai's door names its `local` after the model answering it, often a Tiiny row's: the box's
+    own row stays, so a pick of hai outlives its model changing (owner, 2026-11-26)."""
     served = {**OWN_LISTED[0], "hai_shared": {**OWN_LISTED[0]["hai_shared"], "label": "Ornith"}}
-    rows = [o["id"] for o in choices.shared_options([served, *OWN_LISTED[1:]])]
-    assert rows == [OWN_TIINY, "shared/hai/box/tiiny/Ornith"]
+    rows = choices.shared_options([served, *OWN_LISTED[1:]])
+    assert [o["id"] for o in rows] == ["shared/hai/local", OWN_TIINY, "shared/hai/box/tiiny/Ornith"]
+    assert rows[0]["label"] == "hai · now Ornith"
 
 
-def test_another_own_box_says_who_waits_and_a_declared_busy_until_on_its_row():
-    """Omarchy's menu row for a model on the owner's other box: the label gains only what calls
-    for attention, the hover hint says it whole; a box with no `hai_load` reads as before."""
+def test_only_the_box_row_says_it_is_busy_and_a_models_hint_says_it_whole():
+    """Omarchy's menu for the owner's other box: the box's row carries what calls for attention,
+    the busiest word of every model it holds; a model's row stays its name and ✓, its hover hint
+    says the queue whole; a box with no `hai_load` reads as before."""
     end = datetime.now(UTC) + timedelta(hours=3)
     iso = end.isoformat(timespec="seconds").replace("+00:00", "Z")
     clock = end.replace(microsecond=0).astimezone().strftime("%H:%M")
     busy = {**OWN_LISTED[2], "hai_load": {"loaded": True, "waiting": 2, "busy_until": iso}}
     idle = {**OWN_LISTED[1], "hai_load": {"loaded": False, "waiting": 0}}
-    stale = {**OWN_LISTED[0], "hai_load": {"loaded": True, "waiting": 0,
-                                           "busy_until": "2020-01-01T00:00:00Z"}}
-    rows = {o["id"]: o for o in choices.shared_options([busy, idle, stale])}
-    assert rows["shared/hai/box/tiiny/Ornith"]["label"] == \
-        f"Ornith ✓ · busy until {clock}"  # fmt: skip
+    card = {**OWN_LISTED[0], "hai_load": {"loaded": True, "waiting": 0,
+                                          "busy_until": "2020-01-01T00:00:00Z"}}
+    rows = {o["id"]: o for o in choices.shared_options([card, busy, idle])}
+    assert len(rows) == 3
+    assert rows["shared/hai/local"]["label"] == f"hai · now model-a · busy until {clock}"
+    assert rows["shared/hai/box/tiiny/Ornith"]["label"] == "Ornith ✓"
     assert rows["shared/hai/box/tiiny/Ornith"]["hint"] == (
         f"running on the tiiny plugged into your hai; the tiiny answers one request at a time"
         f" for all its models: 2 ahead of yours, the one answering now included; a long job is"
@@ -683,9 +687,11 @@ def test_another_own_box_says_who_waits_and_a_declared_busy_until_on_its_row():
     assert rows[OWN_TIINY]["label"] == "Qwen3-8B"
     assert rows[OWN_TIINY]["hint"].endswith("; nothing ahead of yours on the tiiny")
     inuse = {**OWN_LISTED[1], "hai_load": {"loaded": False, "waiting": 1}}
-    row = {o["id"]: o for o in choices.shared_options([inuse])}[OWN_TIINY]
-    assert row["label"] == "Qwen3-8B · tiiny in use"  # the box, not the model: one gate for all
-    assert rows["shared/hai/local"]["label"] == "model-a"  # a past end is no longer said
+    rows = {o["id"]: o for o in choices.shared_options([OWN_LISTED[0], inuse])}
+    assert rows["shared/hai/local"]["label"] == "hai · now model-a · hai in use"
+    assert rows[OWN_TIINY]["label"] == "Qwen3-8B"
+    stale = {o["id"]: o for o in choices.shared_options([card])}
+    assert stale["shared/hai/local"]["label"] == "hai · now model-a"  # a past end is not said
 
 
 async def test_picking_a_model_on_the_other_boxs_tiiny_loads_it_there(monkeypatch):

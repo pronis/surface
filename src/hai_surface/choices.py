@@ -165,18 +165,12 @@ def shared_options(listed: list[dict]) -> list[dict]:
     picker cannot run is (D.90); the Sharing panel says why (`shared_status`). An own box is a
     group of its own, every installed chat model in it: picking one loads it there."""
     out = []
-    # An own box's door names its `local` after the box model answering it (hai-context
-    # own.py): that model already has its box row, so the `local` row would list it twice.
-    on_boxes = {(_remote(e), str(e.get("id") or "").rsplit("/", 1)[-1]) for e in listed
-                if f"/{BOX}" in str(e.get("id") or "")}
     for entry in listed:
         if not _lent(entry).get("available"):
             continue
         remote, ident = _remote(entry), str(entry.get("id") or "")
-        if (remote, str(_lent(entry).get("label") or "")) in on_boxes:
-            continue
         if _lent(entry).get("own"):
-            out.append(_own_option(entry, remote, ident))
+            out.append(_own_option(entry, remote, ident, listed))
             continue
         if "hai_box" in entry:
             running = bool(entry["hai_box"].get("loaded"))
@@ -192,9 +186,12 @@ def shared_options(listed: list[dict]) -> list[dict]:
     return out
 
 
-def _own_option(entry: dict, remote: str, ident: str) -> dict:
-    """A model on another of the owner's own boxes on the tailnet (hai-context own.py): that
-    box's own model, or one on a box plugged into it, marked ✓ when it runs there."""
+def _own_option(entry: dict, remote: str, ident: str, listed: list[dict]) -> dict:
+    """A row for another of the owner's own boxes on the tailnet (hai-context own.py): the box
+    itself (its door's `local`, whichever model it answers with, so the pick outlives a model
+    change), or one model on a box plugged into it, marked ✓ when it runs there. Only the box's
+    row says it is in use or busy until, summed over every model it holds (owner, 2026-11-26);
+    a model's hover hint still says it whole."""
     lent = _lent(entry)
     rest = ident.removeprefix(f"{SHARED}{remote}/")
     if rest.startswith(BOX):
@@ -203,13 +200,28 @@ def _own_option(entry: dict, remote: str, ident: str) -> dict:
         label = ident.rsplit("/", 1)[-1] + (" ✓" if running else "")
         hint = (f"running on the {box} plugged into your {remote}" if running
                 else f"installed on the {box} plugged into your {remote}; picking it loads it")
+        said = _doing(entry.get("hai_load"), box)[1]
     else:
-        label = str(lent.get("label") or "its own model")
-        hint = f"the model on your {remote}'s own card"
-        box = remote
-    doing, said = _doing(entry.get("hai_load"), box)
-    return {"id": ident, "label": label + doing, "kind": "box", "group": remote,
+        now = str(lent.get("label") or "")
+        label = f"{remote} · now {now}" if now else remote
+        hint = (f"whichever model your {remote} answers with, so this pick holds when it"
+                f" changes" + (f"; now {now}" if now else ""))
+        word: dict = {}
+        for other in listed:
+            if _lent(other).get("own") and _remote(other) == remote:
+                _busiest(word, _load_word(other.get("hai_load")))
+        doing, said = _doing(word, remote)
+        label += doing
+    return {"id": ident, "label": label, "kind": "box", "group": remote,
             "hint": hint + said, "modes": list(chat_modes(ident))}
+
+
+def _busiest(into: dict, word: dict) -> None:
+    """Fold one model's load word into its box's: the most waiting, the latest busy-until."""
+    if "waiting" in word:
+        into["waiting"] = max(into.get("waiting", 0), word["waiting"])
+    if "busy_until" in word:  # shortcut: string max, one door writes one format
+        into["busy_until"] = max(into.get("busy_until", ""), word["busy_until"])
 
 
 def _doing(raw: object, where: str, now: datetime | None = None) -> tuple[str, str]:
@@ -286,10 +298,7 @@ def shared_load(listed: list[dict]) -> dict[str, dict]:
         box = out.setdefault(remote, {"models": []})
         box["models"].append({"id": ident.removeprefix(SHARED + remote + "/"),
                               "loaded": word.get("loaded", False)})
-        if "waiting" in word:
-            box["waiting"] = max(box.get("waiting", 0), word["waiting"])
-        if "busy_until" in word:  # shortcut: string max, one door writes one format
-            box["busy_until"] = max(box.get("busy_until", ""), word["busy_until"])
+        _busiest(box, word)
     return out
 
 

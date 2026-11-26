@@ -7100,8 +7100,9 @@ def main() -> int:
         # the window's controls sit behind their own menu at every width. Re-measured on
         # 2026-11-25 when the theme button left the row for the window menu: edit mode at 840
         # now takes a step less, and with six pages so do 680, and 800 and 880 in edit mode.
+        # Normal mode at 800 takes step 1 with seven pages too (24px to spare, 2026-11-26).
         FIT = {(False, 1440): "", (False, 1100): "1", (False, 1000): "1", (False, 880): "1",
-               (False, 840): "1", (False, 800): "2", (False, 760): "2", (False, 680): "3",
+               (False, 840): "1", (False, 800): "1", (False, 760): "2", (False, 680): "3",
                (False, 600): "6", (False, 540): "6", (False, 450): "6", (False, 400): "6",
                (False, 320): "7",
                (True, 1440): "1", (True, 1100): "1", (True, 1000): "1", (True, 880): "2",
@@ -7111,7 +7112,7 @@ def main() -> int:
         if not HAVE_PROSPECTS:
             # Six pages, no Prospects button in the strip: some steps arrive at narrower widths,
             # and edit mode needs no step at all at 1440.
-            FIT.update({(False, 800): "1", (False, 680): "2", (False, 600): "3", (True, 880): "1",
+            FIT.update({(False, 680): "2", (False, 600): "3", (True, 880): "1",
                         (True, 800): "2", (True, 1440): ""})
         def hit_state(selector):
             """Centre of `selector` hit-tested: is the element (or a child) what a click hits."""
@@ -7312,6 +7313,10 @@ def main() -> int:
             # button, where the theme button lands once unfolded, and its hover list then hung
             # over the deck's line (the intermittent "drawn over each other" at 760px).
             cdp.call("Input.dispatchMouseEvent", type="mouseMoved", x=0, y=400)
+            # The last width's step is marked stale, so the wait below sees only this width's
+            # fit: it once read 760's "2" at 800 before the refit landed on "1", and the table's
+            # wrong "2" there passed only when the read beat the refit.
+            cdp.evaluate("document.querySelector('header').dataset.tight = 'stale'")
             cdp.evaluate("document.body.dataset.edit = 'on'" if edit
                          else "delete document.body.dataset.edit")
             cdp.call("Emulation.setDeviceMetricsOverride", width=narrow, height=700,

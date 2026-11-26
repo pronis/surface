@@ -160,7 +160,7 @@ html[data-theme="light-blue"] .blueprint{--accent:color-mix(in srgb,rgb(var(--te
   background:var(--panel);color:var(--ink);box-shadow:0 8px 24px rgba(0,0,0,.35);pointer-events:none;opacity:0;
   transition:opacity var(--t) var(--ease)}
 .blueprint .bp-tip.show{opacity:1}
-.blueprint .bp-tip.dock{max-width:440px}
+.blueprint .bp-tip.bp-dock{max-width:440px}   /* not `.dock`: the cockpit's face row (style.css) is a flex `.dock` */
 .blueprint .bp-tip.wide{max-width:620px}
 .blueprint .bp-tip .t-what{margin:6px 0 8px}
 .blueprint .bp-tip .t-k{font-family:var(--mono);font-size:var(--fs-1, var(--fs-2));color:var(--dim)}

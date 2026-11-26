@@ -4528,6 +4528,50 @@ def main() -> int:
                      bool, 5):
             return fail("Back did not draw the blueprint again")
 
+        # Every part's hover card keeps its lines inside its own box. The card docked beside a
+        # part once also matched the cockpit's `.dock` (the face's row: flex), which laid its lines
+        # side by side, up to 104px past its right edge; the shared standalone file has no such rule.
+        # Headless Chrome reports no hover, and the blueprint shows no card without one.
+        cdp.evaluate("(() => { const real = window.matchMedia.bind(window); window.__realMatchMedia = real;"
+                     " window.matchMedia = (q) => (/hover:\\s*hover/.test(q) ? {matches: true, media: q} : real(q)); })()")
+        part_spot = (
+            "(id => { for (const g of document.querySelectorAll(`#reader-body .bp-svg [data-slot=\"${id}\"]`)) {"
+            " const r = g.getBoundingClientRect();"
+            " for (let fx = 0.1; fx < 1; fx += 0.1) for (let fy = 0.2; fy < 1; fy += 0.3) {"
+            "  const x = r.x + r.width * fx, y = r.y + r.height * fy;"
+            "  if (x > 0 && y > 0 && x < innerWidth && y < innerHeight"
+            "   && document.elementFromPoint(x, y)?.closest('[data-slot]')?.dataset.slot === id) return {x, y}; } }"
+            " return null; })")
+        card_spill = (
+            "(id => { const t = document.querySelector('#reader-body .bp-tip.show');"
+            " if (!t || !t.textContent.trim()) return null; const r = t.getBoundingClientRect(), g = document.createRange();"
+            " g.selectNodeContents(t);"
+            " const over = Math.max(0, ...[...g.getClientRects()].map(q => q.right - r.right));"
+            " return {id, over: Math.round(over), scroll: t.scrollWidth - t.clientWidth,"
+            " title: t.querySelector('.t-n')?.textContent ?? ''}; })")
+        parts = cdp.evaluate("[...new Set([...document.querySelectorAll('#reader-body .bp-svg [data-slot]')]"
+                             ".map(g => g.dataset.slot))]")
+        if not parts:
+            return fail("the blueprint's drawing has no parts to hover")
+        hovered = []
+        for part in parts:
+            cdp.call("Input.dispatchMouseEvent", type="mouseMoved", x=1, y=1)
+            until(lambda: cdp.evaluate("!document.querySelector('#reader-body .bp-tip.show')"), bool, 3)
+            spot =until(lambda part=part: cdp.evaluate(f"{part_spot}({json.dumps(part)})"), bool, 3)
+            if not spot:
+                continue  # drawn under the fold or covered: the parts that are hovered are checked
+            cdp.call("Input.dispatchMouseEvent", type="mouseMoved", x=spot["x"], y=spot["y"])
+            card = until(lambda part=part: cdp.evaluate(f"{card_spill}({json.dumps(part)})"), bool, 3)
+            if not card:
+                return fail(f"hovering the blueprint's {part} part showed no card")
+            if card["over"] > 1 or card["scroll"] > 1:
+                return fail(f"the {part} part's hover card runs past its own edge: {card}")
+            hovered.append(part)
+        cdp.call("Input.dispatchMouseEvent", type="mouseMoved", x=1, y=1)
+        cdp.evaluate("window.matchMedia = window.__realMatchMedia")
+        if len(hovered) < len(parts) // 2:
+            return fail(f"only {hovered} of the blueprint's parts {parts} could be hovered")
+
         # Share on the blueprint's bar: one file with the module, its data and the selection, saved by the gateway.
         del SHARE_FRAMES[:], REVEAL_FRAMES[:], SHARE_ANSWERS[:]
         share_btn = "#reader-body .bp-tools .share button"

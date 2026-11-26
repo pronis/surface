@@ -253,7 +253,7 @@ export function mountBlueprint(host, { data, state = "", onDoc = null, onAsk = n
   function showTip(html, e, dock) {
     if (!matchMedia("(hover:hover)").matches) return;   // a touch has no hover, and a stuck tip would cover the inspector
     tipDock = dock || null;
-    tip.classList.toggle("dock", !!tipDock); tip.classList.remove("wide");
+    tip.classList.toggle("bp-dock", !!tipDock); tip.classList.remove("wide");
     tip.innerHTML = html; tip.classList.add("show");
     moveTip(e);
   }
@@ -274,12 +274,12 @@ export function mountBlueprint(host, { data, state = "", onDoc = null, onAsk = n
       const inside = (cw) => (within ? cands(cw).find((x) => x >= within.left - 8 && x + cw <= within.right + 8) : undefined);
       let x = inside(w), ww = w, hh = h;
       if (x === undefined && within && !tip.classList.contains("wide")) {   // no room inside the plate at the docked width: try the narrow card
-        tip.classList.remove("dock"); ww = tip.offsetWidth; hh = tip.offsetHeight; x = inside(ww);
-        if (x === undefined || hh > vh - 16) { tip.classList.add("dock"); ww = w; hh = h; x = undefined; }
+        tip.classList.remove("bp-dock"); ww = tip.offsetWidth; hh = tip.offsetHeight; x = inside(ww);
+        if (x === undefined || hh > vh - 16) { tip.classList.add("bp-dock"); ww = w; hh = h; x = undefined; }
       }
       if (x === undefined) x = cands(ww).find((c) => c >= 8 && c + ww <= vw - 8);
       if (x !== undefined) { tip.style.left = `${x}px`; tip.style.top = `${Math.max(8, Math.min(ar.top, vh - hh - 8))}px`; return; }
-      tip.classList.add("dock");
+      tip.classList.add("bp-dock");
     }
     const cx = e.clientX - H.left, cy = e.clientY - H.top;
     let x = cx + 16; if (x + w > vw - 8) x = Math.max(8, cx - w - 12);

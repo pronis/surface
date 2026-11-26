@@ -8831,8 +8831,9 @@ def main() -> int:
             cdp.call("Page.captureScreenshot", format="png", clip=panel)["data"]))
         # Clicking the block opens its card in place, never the reader: the calendar, the
         # answer and the description as literal text, still over the line in its stage.
-        click = lambda x, y: [cdp.call("Input.dispatchMouseEvent", type=t, x=x, y=y, button="left",
-                                       clickCount=1) for t in ("mousePressed", "mouseReleased")]
+        def click(x, y):
+            for t in ("mousePressed", "mouseReleased"):
+                cdp.call("Input.dispatchMouseEvent", type=t, x=x, y=y, button="left", clickCount=1)
         open_state = card_state[:-7] + (", open: c.classList.contains('open'),"
                                         " imgs: c.querySelectorAll('img').length,"
                                         " reader: document.getElementById('reader').open, top: b.top,"

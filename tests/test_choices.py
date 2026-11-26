@@ -508,3 +508,45 @@ def test_a_corrupt_settings_file_is_never_overwritten_by_a_pick(tmp_path, monkey
     with pytest.raises(choices.ChoiceError):
         choices.write_pick("morning", "cloud:reason", key="mode")
     assert path.read_text(encoding="utf-8") == "{half"
+
+
+# -- llm.complete: a request the owner's cut is asked again ------------------------
+
+def _cut_posts(monkeypatch, answers):
+    sent = []
+
+    def post(url, **kw):
+        sent.append(kw)
+        status, code, wait = answers[min(len(sent), len(answers)) - 1]
+        body = ({"error": {"message": "m", "type": "invalid_request_error", "code": code}}
+                if status == 503 else {"choices": [{"message": {"content": "late answer"}}]})
+        return httpx.Response(status, json=body, headers={"Retry-After": wait},
+                              request=httpx.Request("POST", url))
+
+    monkeypatch.setattr(llm.httpx, "post", post)
+    return sent
+
+
+def test_a_cut_completion_waits_retry_after_and_posts_again(monkeypatch):
+    monkeypatch.delenv(llm.JOB_ENV, raising=False)
+    sent = _cut_posts(monkeypatch, [(503, "owner_first", "7"), (200, "", "0")])
+    slept = []
+    assert complete(sleep=slept.append) == "late answer"
+    assert slept == [7.0] and len(sent) == 2
+
+
+def test_a_completion_cut_every_time_raises_after_the_last_try(monkeypatch):
+    monkeypatch.delenv(llm.JOB_ENV, raising=False)
+    sent = _cut_posts(monkeypatch, [(503, "owner_first", "7")])
+    slept = []
+    with pytest.raises(httpx.HTTPStatusError):
+        complete(sleep=slept.append)
+    assert len(sent) == llm.CUT_TRIES and len(slept) == llm.CUT_TRIES - 1
+
+
+def test_a_503_that_is_not_a_cut_is_not_posted_again(monkeypatch):
+    monkeypatch.delenv(llm.JOB_ENV, raising=False)
+    sent = _cut_posts(monkeypatch, [(503, "box_busy", "7"), (200, "", "0")])
+    with pytest.raises(httpx.HTTPStatusError):
+        complete(sleep=lambda s: pytest.fail("slept"))
+    assert len(sent) == 1

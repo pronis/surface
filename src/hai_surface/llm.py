@@ -15,6 +15,7 @@ from __future__ import annotations
 import json
 import os
 import subprocess
+import time
 
 import httpx
 
@@ -36,6 +37,12 @@ TASK_HEADER = "x-hai-task"
 # requests and, as `sharing.json` `background_yield` says, guests'.
 RUNNER_JOB_ENV = "HAI_RUNNER_JOB"
 PRIORITY_HEADER = "x-hai-priority"
+# hai-context cuts a running background request when the owner's arrives (D.166): 503, this
+# error code, a Retry-After. The gate holds the asked-again request until the owner is done.
+OWNER_FIRST = "owner_first"
+CUT_TRIES = 4
+CUT_WAIT_CAP_S = 300.0
+CUT_WAIT_DEFAULT_S = 60.0
 
 
 class AskError(RuntimeError):
@@ -97,9 +104,25 @@ def local_name(chosen: str) -> str:
     return _local(chosen.removeprefix(choices.TIER)) if chosen.startswith(choices.TIER) else ""
 
 
+def _cut(response: httpx.Response) -> bool:
+    if response.status_code != 503:
+        return False
+    try:
+        return response.json()["error"]["code"] == OWNER_FIRST
+    except (ValueError, KeyError, TypeError):
+        return False
+
+
+def _wait(response: httpx.Response) -> float:
+    try:
+        return min(float(response.headers["Retry-After"]), CUT_WAIT_CAP_S)
+    except (KeyError, ValueError):
+        return CUT_WAIT_DEFAULT_S
+
+
 def complete(token: str, system: str, user: str, *, max_tokens: int, local_extra: dict,
              timeout: float, settings: bool = False, parent: str = "surface",
-             local_only: bool = False) -> str:
+             local_only: bool = False, sleep=time.sleep) -> str:
     chosen = pick(settings=settings)
     local = local_name(chosen)
     if chosen.startswith(choices.TIER) and not local:
@@ -108,19 +131,23 @@ def complete(token: str, system: str, user: str, *, max_tokens: int, local_extra
             raise LocalOnly("the pick names a cloud model")
         answer = ask(chosen.removeprefix(choices.TIER), f"{system}\n\n---\n\n{user}", parent=parent)
         return str(answer["text"])
-    response = httpx.post(
-        f"{CONTEXT_URL}/v1/chat/completions",
-        headers={"Authorization": f"Bearer {token}", TASK_HEADER: parent,
-                 **({PRIORITY_HEADER: "background"} if os.environ.get(RUNNER_JOB_ENV, "").strip()
-                    else {})},
-        json={
-            "model": local or DEFAULT_MODEL,
-            "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
-            "stream": False,
-            "max_tokens": max_tokens,
-            **local_extra,
-        },
-        timeout=timeout,
-    )
+    for attempt in range(1, CUT_TRIES + 1):
+        response = httpx.post(
+            f"{CONTEXT_URL}/v1/chat/completions",
+            headers={"Authorization": f"Bearer {token}", TASK_HEADER: parent,
+                     **({PRIORITY_HEADER: "background"} if os.environ.get(RUNNER_JOB_ENV, "").strip()
+                        else {})},
+            json={
+                "model": local or DEFAULT_MODEL,
+                "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
+                "stream": False,
+                "max_tokens": max_tokens,
+                **local_extra,
+            },
+            timeout=timeout,
+        )
+        if not _cut(response) or attempt == CUT_TRIES:
+            break
+        sleep(_wait(response))
     response.raise_for_status()
     return str(response.json()["choices"][0]["message"].get("content") or "")

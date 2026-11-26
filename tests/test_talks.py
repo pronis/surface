@@ -242,10 +242,10 @@ async def _research_during_a_turn(monkeypatch, outcome, *, where=None, switch=Fa
 
 @pytest.mark.parametrize("switch", [False, True])
 async def test_a_failed_run_is_noted_in_the_talk_that_started_it(monkeypatch, switch):
-    talk, shown = await _research_during_a_turn(monkeypatch, RuntimeError("did not answer: timed out"),
+    talk, shown = await _research_during_a_turn(monkeypatch, RuntimeError("no sources were found"),
                                                 switch=switch)
     notes = [m for m in talks.load(talk)["messages"] if m["role"] == "note"]
-    assert [m["content"] for m in notes] == ["Research failed: did not answer: timed out"]
+    assert [m["content"] for m in notes] == ["Research failed: no sources were found"]
     assert switch or shown["value"]["text"] == notes[0]["content"]
 
 

@@ -25,6 +25,11 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
+RETRY_S = 180  # a run the model did not answer starts again once, this long after (D.166)
+# What hai-research reports when hai-context (:18701) did not answer; any other failure is the run's own.
+_PASSING = ("did not answer", "timed out", "refused", "owner_first",
+            "502", "503", "504")
+
 NOTE_CHARS = 300  # of a failure's text in the talk: the Research panel holds the whole of it
 
 
@@ -259,11 +264,23 @@ async def _run_research(
         # The header's pick when it is a box's or a friend's model: research then uses it
         # like the chat does, rather than this computer's own card (2026-11-11).
         pick = gw._effective_pick()
-        result = await research.run(
-            question, sources=sources, where=where, selection=selection, depth=depth,
-            model=pick if pick.startswith((choices.BOX, choices.SHARED)) else None,
-            on_progress=step, asked_by=asked_by,
-        )
+        async def ask() -> dict:
+            return await research.run(
+                question, sources=sources, where=where, selection=selection, depth=depth,
+                model=pick if pick.startswith((choices.BOX, choices.SHARED)) else None,
+                on_progress=step, asked_by=asked_by,
+            )
+
+        try:
+            result = await ask()
+        except Exception as exc:  # noqa: BLE001 - only the proxy's silence is tried again
+            if not any(mark in str(exc) for mark in _PASSING):
+                raise
+            logger.warning("research.run failed, trying again once: %s", exc)
+            # A progress step, not an error: the run still counts as going until the retry ends.
+            await step(f"The model did not answer. Trying again in {RETRY_S // 60} minutes.")
+            await asyncio.sleep(RETRY_S)  # Stop cancels the task here too, and ends it as Stopped
+            result = await ask()
     except asyncio.CancelledError:
         await gw.emit(gw.translator.research(False) + [event(
             AG.CUSTOM, gw.translator.session_id, name="research.error",

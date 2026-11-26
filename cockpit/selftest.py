@@ -9965,6 +9965,12 @@ def main() -> int:
             "  .map((e) => e.textContent),"
             " kept: Object.keys(localStorage).filter((k) => k.startsWith('hai.morning.last.'))"
             "  .map((k) => localStorage.getItem(k)).join('')}))()")
+        # The page names yesterday from its clock at the click, so the fake and this check
+        # take theirs now, not at import: a gate crossing midnight read one day off.
+        # shortcut: a midnight between these two lines still reds; pin the page's clock then.
+        global YESTERDAY, TWO_DAYS_AGO
+        YESTERDAY, TWO_DAYS_AGO = (
+            (datetime.now() - timedelta(days=n)).strftime("%Y-%m-%d") for n in (1, 2))
         cdp.evaluate("document.getElementById('day-prev').click()")
         # The reflection and the agenda come from two answers: wait for both, or the
         # agenda is read while it still shows today's (it failed runs that way).

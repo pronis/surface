@@ -7244,7 +7244,8 @@ def main() -> int:
         if not HAVE_PROSPECTS:
             # Six pages, no Prospects button in the strip: some steps arrive at narrower widths,
             # and edit mode needs no step at all at 1440.
-            FIT.update({(False, 680): "2", (False, 600): "3", (True, 880): "1",
+            # 760 takes step 1 too: 6px to spare (2026-11-26), read once 680's "2" stopped leaking in.
+            FIT.update({(False, 760): "1", (False, 680): "2", (False, 600): "3", (True, 880): "1",
                         (True, 800): "2", (True, 1440): ""})
         def hit_state(selector):
             """Centre of `selector` hit-tested: is the element (or a child) what a click hits."""

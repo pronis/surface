@@ -886,6 +886,13 @@
   // restarts at `/+page.svelte` and reads as an absolute path outside the home.
   const FILE_REF = /(?:~|\.{1,2})?\/?(?:(?:\(\w[\w.-]*\)|\[{1,2}[\w.=-]+\]{1,2}|[\w.@+-]+)\/)*[\w@+-][\w.@+-]*\.[A-Za-z]\w{0,9}(?::(\d+))?/g;
   function fileLinks(term, tab) {
+    // Opened on the press, not through xterm's `activate`: xterm activates on release only the
+    // link it saw at the press, and the press re-renders the cursor's row, which drops and
+    // re-asks that row's links, so a path on the row the cursor sits on (a prompt's) never opened.
+    let hovered = null;
+    term.element.addEventListener("mousedown", (e) => {
+      if (hovered && e.button === 0 && (e.ctrlKey || e.metaKey)) hovered();
+    }, true);
     return {
       provideLinks(y, callback) {
         // shortcut: one row at a time and string index as column, so a path wrapped over two
@@ -898,13 +905,14 @@
           if (/[\w:/.~)\]-]/.test(text[m.index - 1] || "")) continue;
           const ref = m[1] ? m[0].slice(0, -m[1].length - 1) : m[0];
           const path = /^[~/]/.test(ref) ? ref : `${tab.cwd || cwd}/${ref}`;
+          const open = () => sendCtl({ open_file: path, line: m[1] ? Number(m[1]) : null });
           links.push({
             text: m[0],
             range: { start: { x: m.index + 1, y }, end: { x: m.index + m[0].length, y } },
             decorations: { underline: true, pointerCursor: false },
-            activate: (e) => {
-              if (e.ctrlKey || e.metaKey) sendCtl({ open_file: path, line: m[1] ? Number(m[1]) : null });
-            },
+            hover: () => { hovered = open; },
+            leave: () => { if (hovered === open) hovered = null; },
+            activate: () => {},
           });
         }
         callback(links.length ? links : undefined);

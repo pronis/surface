@@ -10057,8 +10057,9 @@ def main() -> int:
                 # folder like `(app)` stays in the path, never read as an absolute `/+page.svelte`.
                 # Sent again on each poll: the tab's own socket may not be attached yet.
                 # Mouse reporting on first, as tmux's `mouse on` asks of every real tab.
-                ref = until(lambda: _terminal_output(
-                    "\x1b[?1000h\x1b[?1002h\x1b[?1006hedited src/routes/(app)/+page.svelte:12 just now\r\n") or cdp.evaluate(
+                # The cursor stays on the reference's row, as at a prompt: a press re-renders
+                # that row, and xterm then drops the link it would activate on release.
+                ref_js = (
                     "(() => { for (const row of document.querySelectorAll("
                     "'#terminal-screen .term-tab:not([hidden]) .xterm-rows > div')) {"
                     " const i = row.textContent.indexOf('src/routes/(app)/+page.svelte:12'); if (i < 0) continue;"
@@ -10067,15 +10068,33 @@ def main() -> int:
                     "  if (at >= n.length) { at -= n.length; continue; }"
                     "  const g = document.createRange(); g.setStart(n, at); g.setEnd(n, at + 1);"
                     "  const r = g.getBoundingClientRect();"
-                    "  return {x: r.x + r.width / 2, y: r.y + r.height / 2}; } } return null; })()"),
-                    lambda v: v is not None, 5)
+                    "  const x = r.x + r.width / 2, y = r.y + r.height / 2, h = document.elementFromPoint(x, y);"
+                    "  return {x, y, row: r.height, hovered: row.innerHTML.includes('underline'),"
+                    " under: h && (h.id || String(h.className) || h.tagName)}; } } return null; })()")
+                ref = until(lambda js=ref_js: _terminal_output(
+                    "\x1b[?1000h\x1b[?1002h\x1b[?1006h\r\x1b[2Kedited src/routes/(app)/+page.svelte:12 just now")
+                    or cdp.evaluate(js), lambda v: v is not None, 5)
                 if not ref:
                     return fail("the fake tab's output never showed the file reference")
-                cdp.call("Input.dispatchMouseEvent", type="mouseMoved", x=ref["x"], y=ref["y"])
-                cdp.click(ref["x"], ref["y"])
-                for kind in ("mousePressed", "mouseReleased"):
-                    cdp.call("Input.dispatchMouseEvent", type=kind, x=ref["x"], y=ref["y"],
-                             button="left", clickCount=1, modifiers=2)
+
+                def hover(js=ref_js):
+                    """The pointer on the reference until xterm draws it as the hovered link: the
+                    tab's late refit after reparenting moves the text from under a point read once.
+                    Each aim comes from the row above: xterm skips a move to the cell it last saw and
+                    reuses a row's answers while the pointer stays on it, so a refit that redrew the
+                    row under a resting pointer left it without the link."""
+                    spot = cdp.evaluate(js)
+                    if spot:
+                        for y in (spot["y"] - spot["row"], spot["y"]):
+                            cdp.call("Input.dispatchMouseEvent", type="mouseMoved", x=spot["x"], y=y)
+                    return spot
+                for modifiers in (0, 2):
+                    ref = until(hover, lambda v: v["hovered"], 5)
+                    if not ref or not ref["hovered"]:
+                        return fail(f"the file reference never showed as a hovered link: {ref}")
+                    for kind in ("mousePressed", "mouseReleased"):
+                        cdp.call("Input.dispatchMouseEvent", type=kind, x=ref["x"], y=ref["y"],
+                                 button="left", clickCount=1, modifiers=modifiers)
                 opened = until(lambda: [m for m in TERMINAL_LAUNCH_MSGS if "open_file" in m],
                                lambda v: len(v) > 0, 5)
                 if opened != [{"open_file": f"{TERMINAL_DIRS['cwd']}/src/routes/(app)/+page.svelte", "line": 12}]:

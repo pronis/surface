@@ -168,12 +168,16 @@ function jobRow(job, gates, tiers, index, ids) {
     (v) => save({ job: job.id, start: v }));
   const timing = node("span", "job-when");
   timing.append(pair("every", floor), pair("from", start));
+  // "running since" and Stop share the last pass's column, which shortens, so a run
+  // never pushes the gate columns out of line.
+  const state = node("span", "job-state");
+  if (job.running) state.append(runningNote(job));
+  state.append(status);
   const end = node("span", "job-actions");
-  if (job.running) end.append(runningNote(job));
   end.append(runNow(job));
   if (job.own) end.append(editButton(job), removeButton(job.id));
   head.classList.add("job-grid");
-  head.append(label, cells, timing, status, end);
+  head.append(label, cells, timing, state, end);
   row.append(head);
   // Only a job that calls a model gets the picker, and only one that has a count or a
   // folder gets those: on a line of their own, so the columns above stay one line.

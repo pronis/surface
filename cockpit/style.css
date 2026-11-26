@@ -2319,7 +2319,7 @@ body[data-edit] .edit-desc:not([hidden]) { display: block; }
    now), then model, count and folder on a line of their own where the job has
    them, and a "looks for" line only where the job has a config note. */
 .jobs { display: flex; flex-direction: column; gap: 4px; overflow: auto; font-size: var(--fs-2);
-  container: jobs / inline-size; --job-lead: 44px; --job-name-w: 140px; --job-gate-w: 48px; --job-when-w: 52px; }
+  container: jobs / inline-size; --job-lead: 40px; --job-name-w: 128px; --job-gate-w: 44px; --job-when-w: 48px; }
 .job { display: flex; flex-direction: column; gap: 2px; padding: 4px 0 5px; border-bottom: 1px solid var(--hair); }
 .job.off b { color: var(--dim); }
 .job-head { display: flex; align-items: flex-start; gap: 6px; }
@@ -2364,9 +2364,14 @@ body[data-edit] .edit-desc:not([hidden]) { display: block; }
 .job-grid > .job-switch b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .job-grid > .job-gate-cells { grid-area: gates; }
 .job-grid > .job-when { grid-area: when; }
-.job-grid > .job-status { grid-area: status; }
+.job-grid > .job-status, .job-grid > .job-state { grid-area: status; }
+.job-state { display: flex; align-items: center; gap: 6px; min-width: 0; overflow: hidden; }
+/* Narrow, "running since" shortens first; Stop stays whole. */
+.job-state .job-running { flex: 0 1 auto; min-width: 0; }
+.job-state .job-running > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.job-state .job-running > button { flex: none; }
 .job-grid > .job-actions { grid-area: act; justify-self: end; }
-.job-gate-cells { display: flex; gap: 2px; }
+.job-gate-cells { display: flex; flex-wrap: nowrap; gap: 2px; }
 .job-when { display: flex; gap: 4px; }
 .job-when > * { width: var(--job-when-w); }
 .job-when .job-floor { display: none; }
@@ -2406,9 +2411,19 @@ button.job-gate:hover .job-gate-dot { opacity: .9; }
 .job.off .job-gate-cells, .job.off .job-when, .job.off .job-more { opacity: .5; }
 .job-more { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; padding-left: calc(var(--job-lead) + 8px); }
 .job-focus, .job-own { padding-left: calc(var(--job-lead) + 8px); }
+/* Too narrow for the last pass beside the columns: it drops under the name, and the
+   header's columns stay. */
+@container jobs (600px <= width < 720px) {
+  .job-head.job-grid, .job-colhead {
+    grid-template-columns: var(--job-lead) var(--job-name-w) auto auto minmax(0, 1fr);
+    grid-template-areas: "move name gates when act" ". status status status status";
+    row-gap: 0;
+  }
+  .job-colhead .job-status { display: none; }
+}
 /* Too narrow for the header's columns: the gates and timings drop to a second line
    under the name and carry their own words; Run now stays at the right of the name. */
-@container jobs (width < 760px) {
+@container jobs (width < 600px) {
   .job-colhead { display: none; }
   .job-head.job-grid {
     grid-template-columns: var(--job-lead) auto minmax(0, 1fr) auto;

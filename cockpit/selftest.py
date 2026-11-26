@@ -5683,7 +5683,7 @@ def main() -> int:
         # At every width the page's zoom can leave the panel: the arrows sit on the name's
         # line, and Run now ends at the row's right edge. A merge once dropped the row's
         # CSS and the arrows stood alone above the name, Run now at the left (2026-11-11).
-        for width in (1000, 560, 380):
+        for width in (1000, 740, 660, 560, 380):
             rows = cdp.evaluate("""((w) => { const list = document.querySelector('#jobs-list');
               list.style.width = w + 'px';
               const mid = (n) => { const r = n.getBoundingClientRect(); return (r.top + r.bottom) / 2; };
@@ -5698,7 +5698,8 @@ def main() -> int:
                 return fail(f"at {width}px a job row's arrows left the name's line or Run now"
                             f" left the right edge ([job, off line px, gap to right px]): {rows}")
             # Wide, the gate names are said once in the header and each row's dot sits under
-            # its name; narrow, the header goes and each cell shows its own name.
+            # its name (at 660 the last pass drops under the name, the columns stay);
+            # narrow, the header goes and each cell shows its own name.
             cols = cdp.evaluate("""(() => { const list = document.querySelector('#jobs-list');
               const xs = (n) => [...n.querySelectorAll('.job-gate')].map(c => {
                 const r = c.getBoundingClientRect(); return Math.round(r.left + r.width / 2); });
@@ -5706,8 +5707,16 @@ def main() -> int:
               return {head: head.getClientRects().length ? xs(head) : null,
                 rows: [...list.querySelectorAll('.job')].map(xs),
                 named: [...list.querySelectorAll('.job .job-gate-name')]
-                  .every(n => n.getBoundingClientRect().width > 4)}; })()""")
-            if width == 1000:
+                  .every(n => n.getBoundingClientRect().width > 4),
+                // A running job's Stop never runs under Run now.
+                clash: [...list.querySelectorAll('.job-state button')].filter(s => {
+                  const a = s.getBoundingClientRect(), r = s.closest('.job')
+                    .querySelector('.job-actions').getBoundingClientRect();
+                  return a.right > a.left && a.right > r.left && a.bottom > r.top && a.top < r.bottom;
+                }).length}; })()""")
+            if cols["clash"]:
+                return fail(f"at {width}px a running job's Stop runs under Run now: {cols}")
+            if width >= 600:
                 if not cols["head"] or len(cols["head"]) != 5 \
                         or any(r != cols["head"] for r in cols["rows"]) or cols["named"]:
                     return fail(f"at {width}px the gate dots are not under the header's names: {cols}")

@@ -2319,7 +2319,7 @@ body[data-edit] .edit-desc:not([hidden]) { display: block; }
    now), then model, count and folder on a line of their own where the job has
    them, and a "looks for" line only where the job has a config note. */
 .jobs { display: flex; flex-direction: column; gap: 4px; overflow: auto; font-size: var(--fs-2);
-  container: jobs / inline-size; --job-lead: 54px; --job-name-w: 128px; --job-gate-w: 44px; --job-when-w: 48px; }
+  container: jobs / inline-size; --job-lead: 16px; --job-name-w: 128px; --job-gate-w: 44px; --job-when-w: 48px; }
 .job { display: flex; flex-direction: column; gap: 2px; padding: 4px 0 5px; border-bottom: 1px solid var(--hair); }
 .job.off b { color: var(--dim); }
 .job-head { display: flex; align-items: flex-start; gap: 6px; }
@@ -2336,10 +2336,9 @@ body[data-edit] .edit-desc:not([hidden]) { display: block; }
 .job-actions { display: flex; align-items: center; gap: 6px; margin-left: auto; flex-shrink: 0; white-space: nowrap; }
 .job-running { display: flex; align-items: center; gap: 6px; }
 .job-move { display: flex; align-items: center; gap: 2px; }
-.job-move .chip { padding: 0 5px; line-height: 1.3; }
-.job-move .chip:disabled, .job-actions .chip:disabled { opacity: .35; cursor: default; }
+.job-actions .chip:disabled { opacity: .35; cursor: default; }
 .job-grip { padding: 0 3px; color: var(--dim); opacity: .45; cursor: grab; touch-action: none; user-select: none; }
-.job:hover .job-grip { opacity: 1; }
+.job:hover .job-grip, .job-grip:focus-visible { opacity: 1; }
 /* The dragged row follows the pointer above the others, which slide aside to make room. */
 .jobs.sorting > .job:not(.dragging) { transition: transform var(--t) var(--ease); }
 .job.dragging { position: relative; z-index: 3; background: var(--layer-2); box-shadow: 0 4px 12px var(--shade); }
@@ -2349,7 +2348,7 @@ body[data-edit] .edit-desc:not([hidden]) { display: block; }
 [data-surface="jobs"] .panel-body { overflow-anchor: none; }
 .job-gates, .job-knobs { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
 .job-focus .chip { margin-left: 6px; cursor: pointer; }
-.job-gates .chip, .job-actions .chip, .job-move .chip { cursor: pointer; }
+.job-gates .chip, .job-actions .chip { cursor: pointer; }
 .job-knobs { gap: 4px 12px; padding: 4px 8px; border: 1px solid var(--hair); border-radius: var(--r-s); }
 .job-knobs h3 { margin: 0; font-size: var(--fs-1); color: var(--dim); text-transform: uppercase; letter-spacing: .06em; }
 .job-knob { display: flex; align-items: center; gap: 4px; }
@@ -2409,13 +2408,11 @@ button.job-gate:hover .job-gate-dot { opacity: .9; }
 .jobs .job-when input { width: 100%; background: transparent; border-color: transparent; }
 .jobs .job-when input:hover, .jobs .job-when input:focus { background: var(--layer-2); border-color: var(--hair); }
 .job-when input::placeholder { color: var(--dim); opacity: .6; }
-/* Order and Run now are occasional: quiet until the row is pointed at or holds the focus. */
-.job-grid .job-move .chip, .job-grid .job-actions > .chip:not(.bad) {
+/* Run now is occasional: quiet until the row is pointed at or holds the focus. */
+.job-grid .job-actions > .chip:not(.bad) {
   opacity: .45; transition: opacity var(--t) var(--ease);
 }
-.job-grid .job-move .chip { border-color: transparent; background: none; }
 .job:hover .job-grid .chip, .job:focus-within .job-grid .chip { opacity: 1; }
-.job:hover .job-grid .job-move .chip:not(:disabled) { border-color: var(--hair); }
 .job:hover .job-grid .chip:disabled, .job:focus-within .job-grid .chip:disabled { opacity: .35; }
 /* A switched-off job dims as a whole; the switch itself stays at full strength. */
 .job.off .job-gate-cells, .job.off .job-when, .job.off .job-more { opacity: .5; }

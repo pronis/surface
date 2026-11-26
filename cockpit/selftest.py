@@ -5598,24 +5598,26 @@ def main() -> int:
         if "off" not in (jobs_off or ""):
             return fail(f"the saved answer did not repaint dream-tick as off: {jobs_off!r}")
         # The list is the priority and the numbers stay hidden: no rank field
-        # anywhere, and the first row has nothing above to move past.
+        # anywhere. The order moves by the grip alone, the arrow buttons gone (2026-11-26).
         shown = cdp.evaluate("""(() => ({
           ranks: document.querySelectorAll('#jobs-list input.job-rank').length,
-          up: [...document.querySelectorAll('#jobs-list .job')].map(
-            r => r.querySelector('.job-move button').disabled),
+          arrows: document.querySelectorAll('#jobs-list .job-move button').length,
+          grips: [...document.querySelectorAll('#jobs-list .job')].map(
+            r => r.querySelector('.job-move .job-grip')?.tabIndex),
         }))()""")
-        if shown != {"ranks": 0, "up": [True, False, False]}:
-            return fail(f"the jobs panel still shows a priority number: {shown}")
-        # Moving observe up sends the whole new order, and the answer's order is
-        # what the list redraws in. (dream-tick was switched off just above, which
+        if shown != {"ranks": 0, "arrows": 0, "grips": [0, 0, 0]}:
+            return fail(f"the jobs panel shows a priority number, an arrow or no focusable grip: {shown}")
+        # The up arrow key on observe's grip sends the whole new order, and the answer's
+        # order is what the list redraws in. (dream-tick was switched off just above, which
         # does not move it.) The rows the move leaves alone stay the same nodes:
         # rebuilding the whole panel on every save read as the page redrawing.
         cdp.evaluate("""(() => {
           for (const n of document.querySelectorAll('#jobs-list > *, #jobs-timers > *, #jobs-head > *'))
             n.dataset.before = '1';
-          const row = [...document.querySelectorAll('#jobs-list .job')]
-            .find(r => r.querySelector('b').textContent === 'observe');
-          row.querySelector('.job-move button').click();
+          const grip = [...document.querySelectorAll('#jobs-list .job')]
+            .find(r => r.querySelector('b').textContent === 'observe').querySelector('.job-grip');
+          grip.focus();
+          grip.dispatchEvent(new KeyboardEvent('keydown', {key: 'ArrowUp', bubbles: true}));
         })()""")
         want_rank = {"order": ["observe", "dream-tick", "prospect-event"]}
         until(lambda: jobs_frames[-1].get("change"), lambda c: c == want_rank, 5)
@@ -5628,24 +5630,25 @@ def main() -> int:
         kept = cdp.evaluate("""[...document.querySelectorAll(
             '#jobs-list > *, #jobs-timers > *, #jobs-head > *')].map(n =>
           (n.querySelector('b, h3, h4')?.textContent || n.className) + ':' + (n.dataset.before || ''))""")
-        want_kept = {"General:1", "observe:", "dream-tick:", "prospect-event:1"}
-        if not kept or not want_kept <= set(kept) or any(k.endswith(":") for k in kept
+        # dream-tick alone is new: the fake's answer forgets the switch-off above.
+        want_kept = {"General:1", "observe:1", "dream-tick:", "prospect-event:1"}
+        if not kept or not want_kept <= set(kept) or any(not k.endswith(":1") for k in kept
                                                          if k not in want_kept):
             return fail(f"moving one job rebuilt rows it did not change: {kept}")
-        edge = cdp.evaluate("[...document.querySelectorAll('#jobs-list .job')].map("
-                            "r => [...r.querySelectorAll('.job-move button')]"
-                            ".map(b => b.disabled))")
-        if edge != [[True, False], [False, False], [False, True]]:
-            return fail(f"the first row's up and the last row's down are not disabled: {edge}")
-        # Shift with an arrow sends the job to the top or the bottom, not one place;
-        # the round trip leaves the order the checks below expect.
-        for button, want in ((0, ["prospect-event", "observe", "dream-tick"]),
-                             (1, ["observe", "dream-tick", "prospect-event"])):
+        # Up on the first row and down on the last send nothing: the next frame is the
+        # shift move below. Shift with an arrow sends the job to the top or the bottom, not
+        # one place; the round trip leaves the order the checks below expect.
+        frames_before = len(jobs_frames)
+        cdp.evaluate("""(() => { const g = [...document.querySelectorAll('#jobs-list .job-grip')];
+          g[0].dispatchEvent(new KeyboardEvent('keydown', {key: 'ArrowUp', bubbles: true}));
+          g.at(-1).dispatchEvent(new KeyboardEvent('keydown', {key: 'ArrowDown', bubbles: true})); })()""")
+        for key, want in (("ArrowUp", ["prospect-event", "observe", "dream-tick"]),
+                          ("ArrowDown", ["observe", "dream-tick", "prospect-event"])):
             cdp.evaluate(f"""(() => {{
               const row = [...document.querySelectorAll('#jobs-list .job')]
                 .find(r => r.querySelector('b').textContent === 'prospect-event');
-              row.querySelectorAll('.job-move button')[{button}].dispatchEvent(
-                new MouseEvent('click', {{bubbles: true, shiftKey: true}}));
+              row.querySelector('.job-grip').dispatchEvent(
+                new KeyboardEvent('keydown', {{key: '{key}', bubbles: true, shiftKey: true}}));
             }})()""")
             moved = until(
                 lambda: cdp.evaluate("[...document.querySelectorAll('#jobs-list .job b')]"
@@ -5653,6 +5656,9 @@ def main() -> int:
                 lambda ids, want=want: ids == want, 5)
             if moved != want or jobs_frames[-1].get("change") != {"order": want}:
                 return fail(f"shift-arrow did not send prospect-event to the end: {moved}")
+        if len(jobs_frames) != frames_before + 2:
+            return fail("up on the first row or down on the last sent an order:"
+                        f" {jobs_frames[frames_before:]}")
         # General settings stand alone at the top; the dream numbers sit right
         # above the dream job they steer, not in a footer.
         blocks = cdp.evaluate("""[...document.querySelectorAll('#jobs-list > :not(.job-colhead)')].map(n =>
@@ -5724,7 +5730,7 @@ def main() -> int:
           return {x: r.x, y: r.y, width: r.width, height: Math.min(r.height, 520)}; })()""")
         shot.with_name("cockpit-jobs-start.png").write_bytes(base64.b64decode(
             cdp.call("Page.captureScreenshot", format="png", clip={**box, "scale": 1})["data"]))
-        # At every width the page's zoom can leave the panel: the arrows sit on the name's
+        # At every width the page's zoom can leave the panel: the grip sits on the name's
         # line, and Run now ends at the row's right edge. A merge once dropped the row's
         # CSS and the arrows stood alone above the name, Run now at the left (2026-11-11).
         for width in (1000, 740, 660, 560, 380):
@@ -5739,7 +5745,7 @@ def main() -> int:
             shot.with_name(f"cockpit-jobs-{width}.png").write_bytes(base64.b64decode(
                 cdp.call("Page.captureScreenshot", format="png", clip={**box, "scale": 1})["data"]))
             if len(rows) != 3 or any(off > 2 or gap > 2 for _, off, gap in rows):
-                return fail(f"at {width}px a job row's arrows left the name's line or Run now"
+                return fail(f"at {width}px a job row's grip left the name's line or Run now"
                             f" left the right edge ([job, off line px, gap to right px]): {rows}")
             # Wide, the gate names are said once in the header and each row's dot sits under
             # its name (at 660 the last pass drops under the name, the columns stay);
@@ -5811,6 +5817,19 @@ def main() -> int:
         if dropped != drag_order or cdp.evaluate("document.querySelectorAll('#jobs-list .dragging, .jobs.sorting,"
                                            " #jobs-list > .job[style*=translate]').length"):
             return fail(f"dragging {drag_top} back to the top left {dropped} or a drag mark behind")
+        # From the keyboard: a real down arrow on the focused grip moves its job one place and
+        # the grip keeps the focus, so a second press moves it on; up brings it back.
+        cdp.evaluate(f"document.querySelector('#jobs-list .job[data-job=\"{drag_top}\"] .job-grip').focus()")
+        for key, code, want in (("ArrowDown", 40, [drag_order[1], drag_top, *drag_order[2:]]),
+                                ("ArrowUp", 38, drag_order)):
+            for kind in ("rawKeyDown", "keyUp"):
+                cdp.call("Input.dispatchKeyEvent", type=kind, key=key, code=key,
+                         windowsVirtualKeyCode=code)
+            moved = until(lambda: cdp.evaluate(drag_names), lambda ids, want=want: ids == want, 5)
+            focus = cdp.evaluate("document.activeElement.closest('.job')?.dataset.job")
+            if moved != want or focus != drag_top or jobs_frames[-1].get("change") != {"order": want}:
+                return fail(f"{key} on {drag_top}'s grip left {moved}, the focus on {focus!r},"
+                            f" sent {jobs_frames[-1].get('change')}")
         cdp.evaluate("document.querySelector('#jobs-list').style.width = ''")
         # The column names stay in view while the jobs scroll under them: the panel is
         # wide enough for the header, cut short and scrolled to the last runner job, and the header is still what sits at its top.

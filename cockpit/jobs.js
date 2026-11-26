@@ -2,7 +2,7 @@
    switched on or off, the gates it waits for and its cadence floor, plus the
    settings every job shares and the dream jobs' own numbers from dream.toml.
    The list order is the priority: the numbers behind it are never shown, and
-   an up or down arrow sends the whole new order. This module owns the DOM inside
+   a row dragged by its grip sends the whole new order. This module owns the DOM inside
    `[data-surface="jobs"]` only; app.js holds the socket and hands in `send`.
 
    Wire shapes (src/hai_surface/jobs.py):
@@ -118,7 +118,7 @@ function field(value, attrs, commit) {
   return input;
 }
 
-function jobRow(job, gates, tiers, index, ids) {
+function jobRow(job, gates, tiers) {
   const row = node("div", "job" + (job.enabled ? "" : " off"));
   row.dataset.job = job.id;
   const head = node("div", "job-head");
@@ -143,7 +143,9 @@ function jobRow(job, gates, tiers, index, ids) {
     ? `runner's last pass over this job${when ? ": " + when : ""}, ${job.status}`
     : "the runner has not passed over this job yet");
   if (job.status === "FAILED") status.classList.add("bad");
-  head.append(moveButtons(index, ids));
+  const move = node("span", "job-move");
+  move.append(dragGrip(job.id));
+  head.append(move);
 
   // One cell per gate, in the column under its name in the header: a filled dot
   // waits for it. The name is in the button too, shown when the panel is too narrow
@@ -265,43 +267,11 @@ function pair(label, control, after) {
   return box;
 }
 
-// The list is the priority, top first. Nothing moves here: the arrow sends the
-// whole order with this row swapped one place (with Shift, sent to the top or
-// the bottom), and the answer moves the rows.
-function moveButtons(index, ids) {
-  const id = ids[index];
-  const box = node("span", "job-move");
-  box.append(dragGrip(id));
-  for (const [text, by, word] of [["▲", -1, "earlier"], ["▼", 1, "later"]]) {
-    const btn = node("button", "chip", text);
-    btn.type = "button";
-    btn.title = `run before ${word === "earlier" ? "the job above" : "the job below"} when several are due`
-      + ` (Shift: ${word === "earlier" ? "first" : "last"})`;
-    btn.setAttribute("aria-label", `move ${id} ${word}`);
-    btn.disabled = index + by < 0 || index + by >= ids.length;
-    btn.onclick = (event) => {
-      // Read at click time: an unchanged row keeps its node (reconcile) while
-      // the rows around it move, so the order it was drawn with can be stale.
-      const order = last.jobs.map((j) => j.id);
-      const at = order.indexOf(id);
-      if (at < 0 || at + by < 0 || at + by >= order.length) return;
-      if (event.shiftKey) {
-        order.splice(at, 1);
-        if (by < 0) order.unshift(id);
-        else order.push(id);
-      } else {
-        [order[at], order[at + by]] = [order[at + by], order[at]];
-      }
-      save({ order });
-    };
-    box.append(btn);
-  }
-  return box;
-}
-
-// The grip drags a row to another place; the arrows stay for the keyboard. The
-// other rows slide aside to show where it lands, and the drop puts the row there
-// at once, so the answer finds the list already in its order and redraws nothing.
+// The grip drags a row to another place. The other rows slide aside to show where
+// it lands, and the drop puts the row there at once, so the answer finds the list
+// already in its order and redraws nothing. From the keyboard, the focused grip
+// moves its row one place per arrow key (with Shift, to the top or the bottom),
+// and the answer moves the rows.
 // Pointer events, not HTML drag and drop, which WebKitGTK handles poorly.
 // shortcut: the panel does not scroll while dragging; add edge scrolling when a
 // list outgrows the panel's height.
@@ -309,7 +279,26 @@ let dragging = false;
 function dragGrip(id) {
   const grip = node("span", "job-grip", "⠿");
   grip.title = "drag to run it before or after other jobs when several are due";
-  grip.setAttribute("aria-hidden", "true");
+  grip.tabIndex = 0;
+  grip.setAttribute("role", "button");
+  grip.setAttribute("aria-label", `move ${id}: up or down arrow, with Shift to the top or the bottom`);
+  grip.onkeydown = (event) => {
+    const by = { ArrowUp: -1, ArrowDown: 1 }[event.key];
+    if (!by) return;
+    event.preventDefault();
+    // Read off the list at press time: a drop moves the rows before its answer comes back.
+    const order = [...grip.closest(".jobs").querySelectorAll(":scope > .job")].map((r) => r.dataset.job);
+    const at = order.indexOf(id);
+    if (at < 0 || at + by < 0 || at + by >= order.length) return;
+    if (event.shiftKey) {
+      order.splice(at, 1);
+      if (by < 0) order.unshift(id);
+      else order.push(id);
+    } else {
+      [order[at], order[at + by]] = [order[at + by], order[at]];
+    }
+    save({ order });
+  };
   grip.onpointerdown = (down) => {
     if (down.button !== 0) return;
     down.preventDefault();
@@ -478,7 +467,7 @@ function reconcile(host, fresh, rebuild) {
     if (host.children[i] !== el) host.insertBefore(el, host.children[i] || null);
   });
   while (host.children.length > want.length) host.lastElementChild.remove();
-  // Moving a node drops its focus: an arrow pressed twice in a row keeps it.
+  // Moving a node drops its focus: an arrow key pressed twice on a grip keeps it.
   if (focused?.isConnected && document.activeElement !== focused) focused.focus({ preventScroll: true });
 }
 
@@ -506,7 +495,7 @@ function render(view, rebuild = false) {
     if (i === firstDream) rows.push(dreamBlock(view));
     // The column names sit right above the first row, below a dream block that leads.
     if (i === 0) rows.push(columnHead(view.gates || []));
-    rows.push(jobRow(job, view.gates || [], view.tiers || [], i, ids));
+    rows.push(jobRow(job, view.gates || [], view.tiers || []));
   });
   reconcile(host, rows, rebuild);
 }

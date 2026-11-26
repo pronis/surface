@@ -169,6 +169,14 @@ def shared_options(listed: list[dict]) -> list[dict]:
         if not _lent(entry).get("available"):
             continue
         remote, ident = _remote(entry), str(entry.get("id") or "")
+        if _lent(entry).get("any"):  # hai-context's "any shared" and where it would go now
+            now = f"{remote}: {_lent(entry).get('label') or 'a model'}"
+            out.insert(0, {"id": ident, "label": f"any shared · now {now}", "kind": "shared",
+                           "group": "shared", "modes": list(chat_modes(ident)),
+                           "hint": "one of your boxes when it is free, else the first friend's"
+                                   " that is, else whoever lends; picked again for every"
+                                   f" request, now {now}"})
+            continue
         if _lent(entry).get("own"):
             out.append(_own_option(entry, remote, ident, listed))
             continue
@@ -256,6 +264,8 @@ def shared_status(listed: list[dict]) -> dict[str, str]:
     out: dict[str, str] = {}
     for entry in listed:
         lent = _lent(entry)
+        if lent.get("any"):
+            continue
         out[_remote(entry)] = "" if lent.get("available") else str(
             lent.get("reason") or "shares nothing right now")
     return out

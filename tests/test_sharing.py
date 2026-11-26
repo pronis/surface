@@ -896,3 +896,28 @@ def test_a_partly_malformed_load_keeps_its_good_fields():
            "hai_load": {"loaded": True, "waiting": "many", "busy_until": "2026-11-22T21:40:00+00:00"}}
     assert choices.shared_load([row]) == {"ada-box": {
         "models": [{"id": "Tiny-Model-1B", "loaded": True}], "busy_until": "2026-11-22T21:40:00+00:00"}}
+
+
+ANY = {"id": "shared/any", "owned_by": "hai", "hai_shared": {
+    "remote": "hai", "available": True, "any": True, "label": "model-a"}}
+
+
+def test_any_shared_heads_the_shared_group_and_names_where_it_goes_now():
+    friend = {"id": "shared/friend/model-b", "owned_by": "friend",
+              "hai_shared": {"remote": "friend", "available": True}}
+    rows = choices.shared_options([friend, *OWN_LISTED, ANY])
+    shared = [o for o in rows if o["group"] == "shared"]
+    assert [o["id"] for o in shared] == ["shared/any", "shared/friend/model-b"]
+    assert shared[0]["label"] == "any shared · now hai: model-a"
+    assert shared[0]["modes"] == ["agent", "completion"]
+    assert shared[0]["hint"].endswith("picked again for every request, now hai: model-a")
+    assert choices.shared_status([friend, ANY]) == {"friend": ""}  # no Sharing row of its own
+
+
+async def test_picking_any_shared_keeps_the_pick_and_loads_nothing(monkeypatch):
+    gateway = Gateway(config())
+    monkeypatch.setattr(sources, "shared_models", _listing(*OWN_LISTED, ANY))
+    loads = []
+    monkeypatch.setattr(sources, "remote_load", lambda *a, **k: loads.append(a))
+    await gateway.select_model(_Client(COCKPIT), {"model": "shared/any"})
+    assert gateway._pick == "shared/any" and loads == []

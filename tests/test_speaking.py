@@ -325,6 +325,43 @@ async def test_an_answers_speak_button_reads_it_with_the_speak_switch_off(tmp_pa
     await speech_area._drop_speaker(gateway)
 
 
+async def test_a_tour_step_is_written_into_the_talk_and_read_aloud(tmp_path, monkeypatch):
+    """The first-run tour's words are the box's own message in the live talk, saved with
+    the step's id, and read aloud only when the page asks for it."""
+    from hai_surface import talks
+
+    gateway, log = speaking_gateway(tmp_path, monkeypatch)
+    gateway._voice = "off"
+    await gateway._on_client_message(None, _Client(COCKPIT), json.dumps(
+        {"type": "tour.say", "id": "tour-pages", "text": "These are your pages."}))
+    await gateway._on_client_message(None, _Client(COCKPIT), json.dumps(
+        {"type": "tour.say", "id": "tour-home", "text": "Home is your morning.", "speak": True}))
+
+    saved = talks.load(gateway._talk_id)["messages"]
+    assert [(m["id"], m["role"], m["content"]) for m in saved] == [
+        ("tour-pages", "assistant", "These are your pages."),
+        ("tour-home", "assistant", "Home is your morning."),
+    ]
+    spoken = await until(lambda: said(log) or None)
+    assert [m["text"] for m in spoken] == ["Home is your morning."]
+    await speech_area._drop_speaker(gateway)
+
+
+@pytest.mark.parametrize("message", [
+    {"id": "tour-x", "text": "  "},
+    {"id": "tour-x", "text": "x" * 2001},
+    {"id": "code-x", "text": "a report"},
+    {"id": "tour-X Y", "text": "hello"},
+    {"text": "hello"},
+])
+async def test_a_malformed_tour_step_writes_nothing(tmp_path, monkeypatch, message):
+    gateway, log = speaking_gateway(tmp_path, monkeypatch)
+    await gateway._on_client_message(None, _Client(COCKPIT), json.dumps(
+        {"type": "tour.say", "speak": True, **message}))
+    await asyncio.sleep(0.2)
+    assert list((tmp_path / "talks").glob("*.json")) == [] and said(log) == []
+
+
 async def test_a_box_that_never_speaks_ignores_the_speak_button(tmp_path, monkeypatch):
     gateway, log = speaking_gateway(tmp_path, monkeypatch, speak=False)
     await gateway._on_client_message(None, _Client(COCKPIT), json.dumps(

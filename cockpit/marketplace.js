@@ -21,7 +21,8 @@
    Blueprint: docs/hai-os-blueprint.json drawn by blueprint.js in its own pane, the way the
    reader draws it (library.js mountBlueprintPage): library links, Ask an AI and Share.
    Ways in: openMarketplace(tab) (the header's "+"), any `data-open-panel`, and
-   `maybeIntro`, which asks the gateway once per box whether to open by itself. */
+   `maybeIntro`, which asks the gateway once per box whether this is its first look (the answer
+   lights the tour's cue, tour.js, rather than opening the menu). */
 
 import { model, node } from "./model.js";
 import { sendQuiet } from "./wire.js";
@@ -722,9 +723,10 @@ export function maybeIntro() {
   introAsked = sendQuiet({ type: "marketplace.intro" });
 }
 
-/** The gateway's answer: open on the Addons tab for the first caller on this box, nothing for any later one. */
+/** The gateway's answer: the first caller on this box lights the tour's cue around the face
+    (tour.js), whose Marketplace steps replace the menu opening by itself; any later one, nothing. */
 export function marketplaceIntro(value) {
-  if (value?.open) openMarketplace("addons");
+  if (value?.open) document.dispatchEvent(new CustomEvent("hai:tour-cue"));
 }
 
 // A button asking for a tab names it (`data-market-tab`); any other opener lands on Addons, never on a stale tab.

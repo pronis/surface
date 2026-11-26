@@ -157,7 +157,7 @@ window.haiShown = () => {
   try {
     const theme = localStorage.getItem("hai-theme");
     const mode = localStorage.getItem("hai-mode") || (theme === "light-blue" ? "light" : "dark");
-    document.documentElement.dataset.theme = theme === "cyberpunk" ? theme : "synthwave";
+    document.documentElement.dataset.theme = /^(synthwave|cyberpunk)$/.test(theme) ? theme : "default";
     if (mode === "light") document.documentElement.dataset.mode = "light";
     else delete document.documentElement.dataset.mode;
   } catch (_) { /* blocked storage: keep what load chose */ }

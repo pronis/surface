@@ -10697,7 +10697,7 @@ def main() -> int:
                 # What the agent in a tab is doing reaches the row as a dot.
                 # Its colour is asserted; how it sits beside the name can only
                 # be judged from the picture saved next to the others.
-                # The theme's own amber: Synthwave, the default, has a yellower one.
+                # The theme's own amber: Synthwave's is yellower than Default's.
                 hue = cdp.evaluate(
                     "getComputedStyle(document.documentElement).getPropertyValue('--amber').trim()")
                 amber = f"rgb({hue})"

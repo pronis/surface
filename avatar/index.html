@@ -152,13 +152,13 @@ html[data-mode="light"] #toast .app{color:#0f766e}
 // Same origin as the cockpit (hai_window.py loads one webview at either URL),
 // so this reads the choice the cockpit's theme swatches wrote.
 try {
-  // Before the light/dark switch, "light-blue" was the light theme and "dark" the default:
-  // both read as Synthwave, in the mode they stood for.
+  // Before the light/dark switch, "light-blue" was the default theme's light look and "dark"
+  // its dark one: both read as Default, in the mode they stood for.
   const theme = localStorage.getItem("hai-theme");
   const mode = localStorage.getItem("hai-mode") || (theme === "light-blue" ? "light" : "dark");
-  document.documentElement.dataset.theme = theme === "cyberpunk" ? theme : "synthwave";
+  document.documentElement.dataset.theme = /^(synthwave|cyberpunk)$/.test(theme) ? theme : "default";
   if (mode === "light") document.documentElement.dataset.mode = "light";
-} catch (_) { /* private mode or blocked storage: falls back to Synthwave, dark */ }
+} catch (_) { /* private mode or blocked storage: falls back to Default, dark */ }
 </script>
 <div id="face">
   <canvas id="avatar-canvas" width="320" height="256"></canvas>

@@ -73,7 +73,15 @@ html[data-mode="light"] {
   --st-up: #15803d; --st-impaired: #9a5b00; --st-absent: #b91c1c;
 }
 /* Accent is text here too (links, the active page): each theme's neon on white read under 2:1,
-   so it is the same hue deepened to 5.8:1 (Synthwave's cyan) and 6.1:1 (Cyberpunk's green). */
+   so it is the same hue deepened: Default's teal to 6:1, Synthwave's cyan 5.8:1, Cyberpunk's green 6.1:1. */
+/* Default: teal and grey on black in dark (:root), blue and navy on a pale ground in light (the
+   former Light blue theme). */
+html[data-mode="light"][data-theme="default"] {
+  --bg: #eaf3fb; --line: #c9dcee; --ink: #16324a; --dim: #465d74;
+  --layer-2: rgba(22, 50, 74, .04); --layer-3: rgba(22, 50, 74, .08); --hair: rgba(22, 50, 74, .12);
+  --accent: #0a6b60;
+  --frame: rgba(22, 50, 74, .18); --head: rgba(40, 120, 200, .08); --shade: rgba(22, 50, 74, .14);
+}
 html[data-mode="light"][data-theme="synthwave"] {
   --bg: #f6eefb; --line: #e2c8ef; --ink: #2b1242; --dim: #6a4d86;
   --layer-2: rgba(214, 16, 154, .05); --layer-3: rgba(214, 16, 154, .10); --hair: rgba(214, 16, 154, .24);

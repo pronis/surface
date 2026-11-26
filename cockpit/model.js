@@ -102,12 +102,13 @@ export const text = (v) => (typeof v === "string" ? v : v === undefined ? "" : J
 export const clip = (v, cap = PREVIEW) => { const s = text(v); return s.length > cap ? s.slice(0, cap) + "…" : s; };
 // The themes the window menu offers, in order, the first the default. A theme is a token
 // block, html[data-theme="<id>"] in style.css, and its light mode a second one under
-// html[data-mode="light"][data-theme="<id>"]; data-mode is absent in dark.
+// html[data-mode="light"][data-theme="<id>"]; data-mode is absent in dark. Default's dark block is :root.
 // `swatch` (dark) and `light` are its icon there: the ground, then its two signature colours,
 // copied from those blocks (a change to a block's colours changes these too).
 // shortcut: the orb (avatar/body.js, avatar/index.html) and the window's notice cards
 // (window/cards.py) have one light tone for every theme, so a light theme far from it needs its own there.
 export const THEMES = [
+  { id: "default", name: "Default", swatch: ["#161c24", "#00e5cc", "#94a1ad"], light: ["#eaf3fb", "#60a5fa", "#16324a"] },
   { id: "synthwave", name: "Synthwave", swatch: ["#1a0f2b", "#ff2ec4", "#00f0ff"], light: ["#f6eefb", "#d6109a", "#0a6f85"] },
   { id: "cyberpunk", name: "Cyberpunk", swatch: ["#0b1618", "#00f0a0", "#8cff3c"], light: ["#e9f5ef", "#00a070", "#16a34a"] },
 ];

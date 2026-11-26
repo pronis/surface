@@ -156,8 +156,10 @@ window.haiShown = () => {
   // and index.html reads it only at load: the orb kept the old theme until a restart.
   try {
     const theme = localStorage.getItem("hai-theme");
-    if (theme && theme !== "dark") document.documentElement.dataset.theme = theme;
-    else delete document.documentElement.dataset.theme;
+    const mode = localStorage.getItem("hai-mode") || (theme === "light-blue" ? "light" : "dark");
+    document.documentElement.dataset.theme = theme === "cyberpunk" ? theme : "synthwave";
+    if (mode === "light") document.documentElement.dataset.mode = "light";
+    else delete document.documentElement.dataset.mode;
   } catch (_) { /* blocked storage: keep what load chose */ }
   reportDock(); reportHole(); showAsk();
   window.webkit?.messageHandlers?.hai?.postMessage({ music: { state: true } });

@@ -127,34 +127,38 @@ body:hover #dnd,#dnd.on{opacity:1}
 #toast .summary{font-weight:600;margin:0 0 2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #toast .body{opacity:.82;overflow:hidden;text-overflow:ellipsis;display:-webkit-box;
   -webkit-line-clamp:2;-webkit-box-orient:vertical}
-/* Light blue: only the dock's own colours, never the ring's (body.js's
+/* Light mode: only the dock's own colours, never the ring's (body.js's
    RING/CUE_RING are hardcoded state hues, untouched here) — cockpit/style.css
    carries the same reasoning. The window itself stays transparent either way;
    this repaints the text and chips that sit on top of whatever desktop shows
    through. */
-html[data-theme="light-blue"] #dock{color:#16324a}
-html[data-theme="light-blue"] #compose-input{color:#16324a;border-color:rgba(22,50,74,.18);
+html[data-mode="light"] #dock{color:#16324a}
+html[data-mode="light"] #compose-input{color:#16324a;border-color:rgba(22,50,74,.18);
   background:#eaf3fb}
-html[data-theme="light-blue"] #mic{color:#16324a;border-color:rgba(22,50,74,.18);
+html[data-mode="light"] #mic{color:#16324a;border-color:rgba(22,50,74,.18);
   background:#eaf3fb}
-html[data-theme="light-blue"] #mic.recording{color:#b91c1c;background:#fde8e8}
-html[data-theme="light-blue"] #hush{color:#16324a;border-color:rgba(22,50,74,.18);
+html[data-mode="light"] #mic.recording{color:#b91c1c;background:#fde8e8}
+html[data-mode="light"] #hush{color:#16324a;border-color:rgba(22,50,74,.18);
   background:#eaf3fb}
-html[data-theme="light-blue"] #hush[data-act="stop"]{color:#b45309;border-color:rgba(180,83,9,.4)}
-html[data-theme="light-blue"] #dnd{color:#16324a;border-color:rgba(22,50,74,.18);
+html[data-mode="light"] #hush[data-act="stop"]{color:#b45309;border-color:rgba(180,83,9,.4)}
+html[data-mode="light"] #dnd{color:#16324a;border-color:rgba(22,50,74,.18);
   background:#eaf3fb}
-html[data-theme="light-blue"] #dnd.on{color:#b45309;border-color:rgba(180,83,9,.4)}
-html[data-theme="light-blue"] #toast{background:rgba(255,255,255,.96);
+html[data-mode="light"] #dnd.on{color:#b45309;border-color:rgba(180,83,9,.4)}
+html[data-mode="light"] #toast{background:rgba(255,255,255,.96);
   border-color:rgba(22,50,74,.18);color:#16324a;box-shadow:0 6px 20px rgba(22,50,74,.18)}
-html[data-theme="light-blue"] #toast .app{color:#0f766e}
+html[data-mode="light"] #toast .app{color:#0f766e}
 </style>
 <script>
 // Same origin as the cockpit (hai_window.py loads one webview at either URL),
 // so this reads the choice the cockpit's theme swatches wrote.
 try {
+  // Before the light/dark switch, "light-blue" was the light theme and "dark" the default:
+  // both read as Synthwave, in the mode they stood for.
   const theme = localStorage.getItem("hai-theme");
-  if (theme && theme !== "dark") document.documentElement.dataset.theme = theme;
-} catch (_) { /* private mode or blocked storage: falls back to dark */ }
+  const mode = localStorage.getItem("hai-mode") || (theme === "light-blue" ? "light" : "dark");
+  document.documentElement.dataset.theme = theme === "cyberpunk" ? theme : "synthwave";
+  if (mode === "light") document.documentElement.dataset.mode = "light";
+} catch (_) { /* private mode or blocked storage: falls back to Synthwave, dark */ }
 </script>
 <div id="face">
   <canvas id="avatar-canvas" width="320" height="256"></canvas>
@@ -264,7 +268,7 @@ try {
     diag.visible = true;
     diag.shownAt = performance.now();
     var said = { app: diag.app, summary: diag.summary, body: diag.body, urgency: diag.urgency,
-                 theme: document.documentElement.dataset.theme || "", terminal: terminal || "",
+                 mode: document.documentElement.dataset.mode || "", terminal: terminal || "",
                  open: open || null };
     var hai = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.hai;
     if (hai) hai.postMessage({ toast: said });

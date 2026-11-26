@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-theme="synthwave">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -70,9 +70,13 @@
 // served from this same origin (hai_window.py swaps one webview between the
 // two URLs) — the same key there picks up this choice with no bridge needed.
 try {
+  // Before the light/dark switch, "light-blue" was the light theme and "dark" the default:
+  // both read as Synthwave, in the mode they stood for.
   const theme = localStorage.getItem("hai-theme");
-  if (theme && theme !== "dark") document.documentElement.dataset.theme = theme;
-} catch (_) { /* private mode or blocked storage: falls back to dark */ }
+  const mode = localStorage.getItem("hai-mode") || (theme === "light-blue" ? "light" : "dark");
+  document.documentElement.dataset.theme = theme === "cyberpunk" ? theme : "synthwave";
+  if (mode === "light") document.documentElement.dataset.mode = "light";
+} catch (_) { /* private mode or blocked storage: falls back to Synthwave, dark */ }
 </script>
 </head>
 <body>
@@ -274,63 +278,67 @@ try {
         </svg>
       </button>
       <div id="head-win-menu" class="head-menu" hidden>
-        <!-- Brings the running interface up to the code on disk: the gateway asks git_sync
-             which units are stale and restarts those alone (stack.refresh), then the page
-             reloads, which is all a cockpit/ change needs. It forces past work in flight, turns
-             amber (.cuts, header.js stackChecked) while it would cut some, and then takes two clicks. -->
-        <button type="button" id="head-refresh" class="head-btn"
-                title="Restart what changed and reload" aria-label="Restart what changed and reload">
-          <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" fill="none"
-               stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M13 8a5 5 0 1 1-1.5-3.6"/>
-            <path d="M13 2.5v2.5h-2.5"/>
-          </svg>
-        </button>
-        <button type="button" id="head-edit" class="head-btn" title="Edit the layout" aria-label="Edit layout">
-          <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" fill="none"
-               stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M10.5 2.5l3 3-8 8-3.5 1 1-3.5z"/>
-          </svg>
-        </button>
-        <button type="button" id="head-market" class="head-btn" title="Marketplace" aria-label="Marketplace">
-          <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" fill="none"
-               stroke="currentColor" stroke-width="1.3" stroke-linecap="round">
-            <path d="M8 3v10M3 8h10"/>
-          </svg>
-        </button>
+        <div class="menu-line">
+          <!-- Brings the running interface up to the code on disk: the gateway asks git_sync
+               which units are stale and restarts those alone (stack.refresh), then the page
+               reloads, which is all a cockpit/ change needs. It forces past work in flight, turns
+               amber (.cuts, header.js stackChecked) while it would cut some, and then takes two clicks. -->
+          <button type="button" id="head-refresh" class="head-btn"
+                  title="Restart what changed and reload" aria-label="Restart what changed and reload">
+            <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" fill="none"
+                 stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M13 8a5 5 0 1 1-1.5-3.6"/>
+              <path d="M13 2.5v2.5h-2.5"/>
+            </svg>
+          </button>
+          <button type="button" id="head-edit" class="head-btn" title="Edit the layout" aria-label="Edit layout">
+            <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" fill="none"
+                 stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M10.5 2.5l3 3-8 8-3.5 1 1-3.5z"/>
+            </svg>
+          </button>
+          <button type="button" id="head-market" class="head-btn" title="Marketplace" aria-label="Marketplace">
+            <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" fill="none"
+                 stroke="currentColor" stroke-width="1.3" stroke-linecap="round">
+              <path d="M8 3v10M3 8h10"/>
+            </svg>
+          </button>
+        </div>
         <span class="menu-break" aria-hidden="true"></span>
-        <button type="button" id="head-full" class="head-btn" hidden aria-pressed="false"
-                title="Fullscreen (F11)" aria-label="Fullscreen">
-          <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" fill="none"
-               stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M2.5 6V2.5H6M10 2.5h3.5V6M13.5 10v3.5H10M6 13.5H2.5V10"/>
-          </svg>
-        </button>
-        <button type="button" id="head-mini" class="head-btn" hidden aria-pressed="false"
-                title="Small orb" aria-label="Small orb">
-          <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" fill="none"
-               stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round">
-            <circle class="orb-ring" cx="8" cy="8" r="6"/>
-            <circle cx="8" cy="8" r="2" fill="currentColor"/>
-          </svg>
-        </button>
-        <button type="button" id="head-minimise" class="head-btn" hidden
-                title="Hide the window" aria-label="Hide the window">
-          <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" fill="none"
-               stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round">
-            <rect x="2" y="3" width="12" height="10" rx="1.5"/>
-            <path d="M5 10h6"/>
-          </svg>
-        </button>
-        <button type="button" id="head-stop" class="head-btn" title="Shut down HAI OS"
-                aria-label="Shut down HAI OS">
-          <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" fill="none"
-               stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round">
-            <rect x="3" y="3" width="10" height="10" rx="1.5"/>
-          </svg>
-        </button>
-        <!-- The look, last: the themes as swatches of their own colours, in every page (header.js
-             fills them from model.js THEMES), then the orb's faces, only inside the window, which
+        <div class="menu-line">
+          <button type="button" id="head-full" class="head-btn" hidden aria-pressed="false"
+                  title="Fullscreen (F11)" aria-label="Fullscreen">
+            <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" fill="none"
+                 stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M2.5 6V2.5H6M10 2.5h3.5V6M13.5 10v3.5H10M6 13.5H2.5V10"/>
+            </svg>
+          </button>
+          <button type="button" id="head-mini" class="head-btn" hidden aria-pressed="false"
+                  title="Small orb" aria-label="Small orb">
+            <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" fill="none"
+                 stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round">
+              <circle class="orb-ring" cx="8" cy="8" r="6"/>
+              <circle cx="8" cy="8" r="2" fill="currentColor"/>
+            </svg>
+          </button>
+          <button type="button" id="head-minimise" class="head-btn" hidden
+                  title="Hide the window" aria-label="Hide the window">
+            <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" fill="none"
+                 stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round">
+              <rect x="2" y="3" width="12" height="10" rx="1.5"/>
+              <path d="M5 10h6"/>
+            </svg>
+          </button>
+          <button type="button" id="head-stop" class="head-btn" title="Shut down HAI OS"
+                  aria-label="Shut down HAI OS">
+            <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" fill="none"
+                 stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round">
+              <rect x="3" y="3" width="10" height="10" rx="1.5"/>
+            </svg>
+          </button>
+        </div>
+        <!-- The look, last: light or dark, then the themes as swatches of their own colours, in every
+             page (header.js fills them from model.js THEMES), then the orb's faces, only inside the window, which
              saves the pick for this box in window.json and redraws both pages at once. -->
         <span class="menu-break" aria-hidden="true"></span>
         <div id="head-themes" class="menu-row" role="group" aria-label="Theme"></div>

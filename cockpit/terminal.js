@@ -208,7 +208,7 @@
   screenHost.addEventListener("focusout", claimed);
 
   // xterm paints text from its own palette, not the page's, and that palette's
-  // default foreground is white: typed text vanished on the light-blue ground.
+  // default foreground is white: typed text vanished on a light ground.
   // The background stays transparent but carries the ground's colour, because
   // the contrast floor measures against it — that floor is what keeps a
   // program's own hard-coded colours (Claude Code's dark theme) legible there.
@@ -225,7 +225,7 @@
   // both scripts already share.
   new MutationObserver(() => {
     for (const tab of openTabs) if (tab.term) tab.term.options.theme = termTheme();
-  }).observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+  }).observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme", "data-mode"] });
 
   // Builds one tab's xterm, once. Its host starts hidden — appended before
   // any fit() — so the very first size measurement happens in activate(),

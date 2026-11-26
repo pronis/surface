@@ -5536,9 +5536,9 @@ def main() -> int:
             lambda ids: ids == ["dream-tick", "observe", "prospect-event"], 5)
         if jobs_rows != ["dream-tick", "observe", "prospect-event"]:
             return fail(f"the background panel did not list the jobs: {jobs_rows}")
-        # Each gate chip's hover says what that gate asks, not only its name.
+        # Each gate cell's hover says what that gate asks, not only its name.
         tips = cdp.evaluate("Object.fromEntries([...document.querySelector('#jobs-list .job')"
-                            ".querySelectorAll('.job-gates button.chip')]"
+                            ".querySelectorAll('.job-gates button.job-gate')]"
                             ".map(c => [c.textContent, c.title || c.dataset.tip]))")
         if len(tips or {}) != 5 or "10 minutes" not in tips.get("afk", "") \
                 or any("gate says yes" in t for t in tips.values()):
@@ -5611,7 +5611,7 @@ def main() -> int:
                 return fail(f"shift-arrow did not send prospect-event to the end: {moved}")
         # General settings stand alone at the top; the dream numbers sit right
         # above the dream job they steer, not in a footer.
-        blocks = cdp.evaluate("""[...document.querySelectorAll('#jobs-list > *')].map(n =>
+        blocks = cdp.evaluate("""[...document.querySelectorAll('#jobs-list > :not(.job-colhead)')].map(n =>
           n.classList.contains('job') ? n.querySelector('b').textContent
           : n.querySelector('h3').textContent + ':' + [...n.querySelectorAll('input')]
             .map(i => i.value).join(','))""")
@@ -5629,13 +5629,13 @@ def main() -> int:
         # and a change leaves as a jobs.save naming it.
         starts = cdp.evaluate("[...document.querySelectorAll('#jobs-list .job')]"
                               ".map(r => [r.querySelector('b').textContent,"
-                              " r.querySelector('input[placeholder=\"any time\"]').value])")
+                              " r.querySelector('input.job-start').value])")
         if sorted(starts) != [["dream-tick", ""], ["observe", ""], ["prospect-event", "17:00"]]:
             return fail(f"the jobs panel did not show each job's start time: {starts}")
         cdp.evaluate("""(() => {
           const row = [...document.querySelectorAll('#jobs-list .job')]
             .find(r => r.querySelector('b').textContent === 'prospect-event');
-          const at = row.querySelector('input[placeholder="any time"]');
+          const at = row.querySelector('input.job-start');
           at.value = '18:30';
           at.dispatchEvent(new Event('change'));
         })()""")
@@ -5697,6 +5697,22 @@ def main() -> int:
             if len(rows) != 3 or any(off > 2 or gap > 2 for _, off, gap in rows):
                 return fail(f"at {width}px a job row's arrows left the name's line or Run now"
                             f" left the right edge ([job, off line px, gap to right px]): {rows}")
+            # Wide, the gate names are said once in the header and each row's dot sits under
+            # its name; narrow, the header goes and each cell shows its own name.
+            cols = cdp.evaluate("""(() => { const list = document.querySelector('#jobs-list');
+              const xs = (n) => [...n.querySelectorAll('.job-gate')].map(c => {
+                const r = c.getBoundingClientRect(); return Math.round(r.left + r.width / 2); });
+              const head = list.querySelector('.job-colhead');
+              return {head: head.getClientRects().length ? xs(head) : null,
+                rows: [...list.querySelectorAll('.job')].map(xs),
+                named: [...list.querySelectorAll('.job .job-gate-name')]
+                  .every(n => n.getBoundingClientRect().width > 4)}; })()""")
+            if width == 1000:
+                if not cols["head"] or len(cols["head"]) != 5 \
+                        or any(r != cols["head"] for r in cols["rows"]) or cols["named"]:
+                    return fail(f"at {width}px the gate dots are not under the header's names: {cols}")
+            elif cols["head"] is not None or not cols["named"]:
+                return fail(f"at {width}px the header stayed or a gate lost its name: {cols}")
         cdp.evaluate("document.querySelector('#jobs-list').style.width = ''")
         cdp.key("2", "Digit2", text="2")
         until(lambda: cdp.evaluate(MODE_STATE), lambda st: st.get("mode") == "board", 5)
@@ -5711,7 +5727,7 @@ def main() -> int:
                          "tier:opus"]]]:
             return fail(f"the model picker is not on prospect-event alone: {pickers}")
         # A job that calls no model shows nothing for it: no label, no "no model".
-        # A disabled job's skip reason is left to its struck-through name, and the
+        # A disabled job's skip reason is left to its dimmed row, and the
         # runner's pass time to the hover.
         quiet = cdp.evaluate("""[...document.querySelectorAll('#jobs-list .job')].map(r => [
           r.querySelector('b').textContent,

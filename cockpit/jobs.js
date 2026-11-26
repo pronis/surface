@@ -143,44 +143,71 @@ function jobRow(job, gates, tiers, index, ids) {
   if (job.status === "FAILED") status.classList.add("bad");
   head.append(moveButtons(index, ids));
 
-  const chips = node("span", "job-gates");
+  // One cell per gate, in the column under its name in the header: a filled dot
+  // waits for it. The name is in the button too, shown when the panel is too narrow
+  // for the header and read by a screen reader always.
+  const cells = node("span", "job-gates job-gate-cells");
   for (const g of gates) {
     const on = job.gates.includes(g);
-    const chip = node("button", "chip" + (on ? " ok" : ""), g);
-    chip.type = "button";
-    chip.setAttribute("aria-pressed", String(on));
-    chip.title = gateTip(g, on, job);
-    chip.onclick = () => save({
+    const cell = node("button", "job-gate" + (on ? " on" : ""));
+    cell.type = "button";
+    cell.append(node("span", "job-gate-dot"), node("span", "job-gate-name", g));
+    cell.setAttribute("aria-pressed", String(on));
+    cell.title = gateTip(g, on, job);
+    cell.onclick = () => save({
       job: job.id,
       gates: on ? job.gates.filter((x) => x !== g) : [...job.gates, g],
     });
-    chips.append(chip);
+    cells.append(cell);
   }
-  const floor = field(job.min_interval, { type: "text", placeholder: "no floor", size: 6,
-    title: "run at most once per: 30m, 12h, 7d" }, (v) => save({ job: job.id, min_interval: v }));
-  const start = field(job.start, { type: "text", placeholder: "any time", size: 5,
-    title: "not before this time of day, local: 17:00" }, (v) => save({ job: job.id, start: v }));
-  // One wrapping line right of the arrows: each setting flows up while there is room,
-  // a label never wraps away from its field, and a wrapped line starts under the switch.
-  const rest = node("span", "job-rest");
-  rest.append(label, chips, pair("from", start), pair("every", floor));
-  // Only a job that calls a model gets the picker; the rest show nothing.
-  if (job.model != null) rest.append(pair("model", modelPick(job, tiers)));
-  if (job.count != null) rest.append(countPair(job));
-  if (job.folder != null) rest.append(folderPair(job));
+  const floor = field(job.min_interval, { type: "text", placeholder: "—", size: 6, className: "job-every",
+    title: "run at most once per: 30m, 12h, 7d; empty runs on every pass" },
+    (v) => save({ job: job.id, min_interval: v }));
+  const start = field(job.start, { type: "text", placeholder: "—", size: 5, className: "job-start",
+    title: "not before this time of day, local: 17:00; empty is any time" },
+    (v) => save({ job: job.id, start: v }));
+  const timing = node("span", "job-when");
+  timing.append(pair("every", floor), pair("from", start));
   const end = node("span", "job-actions");
   if (job.running) end.append(runningNote(job));
   end.append(runNow(job));
   if (job.own) end.append(editButton(job), removeButton(job.id));
-  // The last pass shortens before Run now drops to a line of its own.
-  const tail = node("span", "job-tail");
-  tail.append(status, end);
-  rest.append(tail);
-  head.append(rest);
+  head.classList.add("job-grid");
+  head.append(label, cells, timing, status, end);
   row.append(head);
+  // Only a job that calls a model gets the picker, and only one that has a count or a
+  // folder gets those: on a line of their own, so the columns above stay one line.
+  const more = [];
+  if (job.model != null) more.push(pair("model", modelPick(job, tiers)));
+  if (job.count != null) more.push(countPair(job));
+  if (job.folder != null) more.push(folderPair(job));
+  if (more.length) {
+    const line = node("div", "job-more");
+    line.append(...more);
+    row.append(line);
+  }
   if (job.config) row.append(focusLine(job.config));
   if (job.own) row.append(ownLine(job));
   return row;
+}
+
+// The gate names once, above the rows' dots; the words are short so a column stays narrow.
+const GATE_SHORT = { battery: "mains", "signed-in": "login", "soft-budget": "budget" };
+
+function columnHead(gates) {
+  const head = node("div", "job-grid job-colhead");
+  head.setAttribute("aria-hidden", "true");
+  const cells = node("span", "job-gate-cells");
+  for (const g of gates) {
+    const cell = node("span", "job-gate", GATE_SHORT[g] ?? g);
+    cell.title = `${g}: waits until ${GATE_HELP[g]?.(last) ?? `the "${g}" gate says yes`}`;
+    cells.append(cell);
+  }
+  const when = node("span", "job-when");
+  when.append(node("span", null, "every"), node("span", null, "from"));
+  head.append(node("span", "job-move"), node("span", "job-switch", "job"), cells, when,
+    node("span", "job-status", "last pass"), node("span", "job-actions"));
+  return head;
 }
 
 // What a job added on this box runs, on one shortened line; the hover has all of it.
@@ -415,6 +442,8 @@ function render(view, rebuild = false) {
   const firstDream = ids.findIndex((id) => id.startsWith("dream-"));
   view.jobs.forEach((job, i) => {
     if (i === firstDream) rows.push(dreamBlock(view));
+    // The column names sit right above the first row, below a dream block that leads.
+    if (i === 0) rows.push(columnHead(view.gates || []));
     rows.push(jobRow(job, view.gates || [], view.tiers || [], i, ids));
   });
   reconcile(host, rows, rebuild);

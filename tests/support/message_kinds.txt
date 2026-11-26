@@ -112,3 +112,4 @@ clearance.cancel
 clearance.remove
 clearance.estimate.cost
 clearance.estimate.start
+tour.say

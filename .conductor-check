@@ -18,6 +18,10 @@ unset DISPLAY WAYLAND_DISPLAY
 . "$(dirname "$0")/gpu-quiet.sh"
 . "$(dirname "$0")/gate-cpu.sh"
 cd "$(dirname "$0")"
+# A commit landing mid-run (git_sync merging the other box, a peer) changes files the legs
+# are still reading: a red or a green then judges neither commit (2026-11-26: a selftest
+# loaded before a merge graded the merged jobs.js and failed on markup it never knew).
+head0=$(git rev-parse HEAD)
 # A worktree whose .venv links to the live one would re-sync it onto this tree, and
 # hai-surface.service would then run (or fail on) the worktree's code (2026-09-28, 2026-11-12).
 if [ -L .venv ]; then
@@ -188,6 +192,11 @@ for leg in $legs; do
   if [ "$leg" = python ]; then ran="$ran $(cat "$logs/python.ran")"; else ran="$ran ./$leg/check.sh"; fi
 done
 for leg in $skipped; do ran="$ran ./$leg/check.sh(unchanged)"; done
+head1=$(git rev-parse HEAD)
+if [ "$head1" != "$head0" ]; then
+  echo "MOVED: HEAD went from $(git rev-parse --short "$head0") to $(git rev-parse --short "$head1") during the run, so the legs read a tree that changed under them and this run judges neither commit — rerun"
+  exit 75
+fi
 if [ -n "$failed" ]; then
   # A browser leg that failed while its browsers were starved says nothing about the code; the
   # python leg's tests do not race the clock, so its failure always counts.

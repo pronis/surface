@@ -4,10 +4,10 @@
 
      -> {"type":"sharing"}                                   re-asked every minute
      -> {"type":"sharing.set", on | policy | models | boxes | add_guest + daily_tokens (null: no cap) | guest + pick_models | remove_guest
-                               | priority | background_yield | max_tokens, max_body_bytes, requests_per_login, guest_turn_after, queue_wait_s
+                               | priority | background_yield | owner_first | max_tokens, max_body_bytes, requests_per_login, guest_turn_after, queue_wait_s
                                | add_remote + url | remove_remote}
      -> {"type":"models.shared"}                             the "check" button, as the menu does
-     <- CUSTOM sharing.state {on, policy, priority, background_yield, models, boxes, own_boxes, guests:{login:{daily_tokens, today, last_30_days,
+     <- CUSTOM sharing.state {on, policy, priority, background_yield, owner_first, models, boxes, own_boxes, guests:{login:{daily_tokens, today, last_30_days,
                               tailnet: "admitted"|"blocked"|"unseen" (absent when unreadable)}},
                               max_tokens, max_body_bytes, requests_per_login,
                               guest_turn_after, queue_wait_s, queue:{card, boxes:{name: {owner_requests, running, waiting}}}|null,
@@ -54,6 +54,11 @@ const YIELD_NOTE = {
   everyone: "Everyone: your scheduled jobs wait while you or a friend is using the model.",
   owner: "Only you: your scheduled jobs wait for your own requests; a friend waits behind them.",
   nobody: "Nobody: your scheduled jobs are served like any request of yours.",
+};
+
+const OWNER_FIRST_NOTE = {
+  on: "On: a background job running on a model box is stopped and tries again a minute later, and your request goes next.",
+  off: "Off: a background job running on a model box finishes first, and your request goes after it.",
 };
 
 const TAILNET_LINE = {
@@ -280,6 +285,8 @@ export function sharingState(value) {
   $("sharing-turn-after").disabled = value.priority !== "turns";
   for (const s of $("sharing-yield").children) s.classList.toggle("lit", s.dataset.yield === value.background_yield);
   $("sharing-yield-note").textContent = YIELD_NOTE[value.background_yield] || "";
+  $("sharing-owner-first").checked = !!value.owner_first;
+  $("sharing-owner-first-note").textContent = value.owner_first ? OWNER_FIRST_NOTE.on : OWNER_FIRST_NOTE.off;
   renderQueue(value);
   const box = $("sharing-model");
   box.disabled = !value.loaded;
@@ -308,6 +315,7 @@ export function initSharing() {
   for (const s of $("sharing-policy").children) s.onclick = () => set({ policy: s.dataset.policy });
   for (const s of $("sharing-priority").children) s.onclick = () => set({ priority: s.dataset.priority });
   for (const s of $("sharing-yield").children) s.onclick = () => set({ background_yield: s.dataset.yield });
+  $("sharing-owner-first").onchange = (e) => set({ owner_first: e.target.checked });
   $("sharing-model").onchange = (e) => {
     const state = model.sharing;
     if (!state || !state.loaded) return;

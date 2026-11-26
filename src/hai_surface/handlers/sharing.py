@@ -158,6 +158,7 @@ def normalized(raw: dict) -> dict:
         "priority": "turns" if raw.get("priority") == "turns" else "strict",
         "background_yield": raw["background_yield"]
         if raw.get("background_yield") in BACKGROUND_YIELDS else "everyone",
+        "owner_first": raw.get("owner_first") is True,
         "models": [m for m in listed if isinstance(m, str)] if isinstance(listed, list) else [],
         "boxes": [b for b in lent if isinstance(b, str)] if isinstance(lent, list) else [],
         "guests": kept,
@@ -182,7 +183,7 @@ def _cap(message: dict) -> int | None:
 
 
 def apply(raw: dict, message: dict) -> dict:
-    """`raw` with one change from the panel applied: `on`, `policy`, `priority`, `background_yield`, `models`, `boxes`, `add_guest`
+    """`raw` with one change from the panel applied: `on`, `policy`, `priority`, `background_yield`, `owner_first`, `models`, `boxes`, `add_guest`
     (`login` + `daily_tokens`, which also changes a cap; null is no daily cap), `guest` + `pick_models` (true
     lets that friend pick any model on a lent box; false removes the key), `remove_guest` or any of `LIMITS`.
     Keys this build does not know stay exactly where they are, in the file and inside a
@@ -204,6 +205,10 @@ def apply(raw: dict, message: dict) -> dict:
         if message["background_yield"] not in BACKGROUND_YIELDS:
             raise ValueError(f"background_yield is one of {', '.join(BACKGROUND_YIELDS)}")
         out["background_yield"] = message["background_yield"]
+    if "owner_first" in message:
+        if not isinstance(message["owner_first"], bool):
+            raise ValueError("owner_first is true or false")
+        out["owner_first"] = message["owner_first"]
     if "models" in message:
         listed = message["models"]
         if not isinstance(listed, list) or not all(

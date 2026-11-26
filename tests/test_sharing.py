@@ -47,7 +47,7 @@ def file(tmp_path):
 def test_a_missing_file_is_off_and_nobody_named():
     assert sharing.normalized(sharing.read()) == {
         "on": False, "policy": "finish", "models": [], "boxes": [], "guests": {},
-        "priority": "strict", "background_yield": "everyone",
+        "priority": "strict", "background_yield": "everyone", "owner_first": False,
         "max_tokens": 4096, "max_body_bytes": 4 * 1024 * 1024, "requests_per_login": 1,
         "guest_turn_after": 3, "queue_wait_s": 600}
 
@@ -82,6 +82,18 @@ def test_the_background_setting_is_written_read_back_and_unknown_reads_as_everyo
         assert json.loads(file.read_text())["background_yield"] == choice
     file.write_text('{"background_yield": "friends"}')
     assert sharing.normalized(sharing.read())["background_yield"] == "everyone"
+
+
+def test_owner_first_is_off_unless_the_file_says_true_and_is_set_only_from_a_bool(file):
+    assert sharing.normalized(sharing.read())["owner_first"] is False
+    for stored in ("true", '"yes"', "1", "null"):
+        file.write_text('{"owner_first": ' + stored + "}")
+        assert sharing.normalized(sharing.read())["owner_first"] is (stored == "true")
+    file.write_text('{"future": 1}')
+    assert sharing.change({"owner_first": True})["owner_first"] is True
+    assert json.loads(file.read_text()) == {"future": 1, "owner_first": True}
+    assert sharing.change({"owner_first": False})["owner_first"] is False
+    assert json.loads(file.read_text())["owner_first"] is False
 
 
 def test_a_change_keeps_every_key_it_does_not_know_and_the_file_private(file):
@@ -123,6 +135,7 @@ def test_a_change_keeps_every_key_it_does_not_know_and_the_file_private(file):
     {"max_tokens": 100, "requests_per_login": 0},
     {"priority": "fair"}, {"priority": True}, {"priority": None},
     {"background_yield": "friends"}, {"background_yield": True}, {"background_yield": None},
+    {"owner_first": "true"}, {"owner_first": 1}, {"owner_first": None},
     {"guest_turn_after": 0}, {"guest_turn_after": -2}, {"guest_turn_after": 2.5},
     {"guest_turn_after": "3"}, {"queue_wait_s": 0}, {"queue_wait_s": True},
     {"queue_wait_s": 86_401},

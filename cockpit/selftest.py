@@ -469,7 +469,7 @@ _USED = {"prompt_tokens": 700, "completion_tokens": 300, "requests": 4, "searche
 SHARING_VIEW = {
     "on": True, "policy": "finish", "models": ["Tiny-Model-1B"], "usage_error": "",
     "max_tokens": 4096, "max_body_bytes": 4 * 1024 * 1024, "requests_per_login": 1,
-    "priority": "strict", "background_yield": "everyone", "guest_turn_after": 3,
+    "priority": "strict", "background_yield": "everyone", "owner_first": False, "guest_turn_after": 3,
     "queue_wait_s": 600, "queue_error": "",
     "queue": {"card": {"owner_requests": 1, "running": "ada@example.test",
                        "waiting": ["bo@example.test"]},
@@ -2087,7 +2087,7 @@ class Handler(BaseHTTPRequestHandler):
                 else:
                     if message["type"] == "sharing.set":
                         sharing_frames.append(message)
-                        for key in ("on", "policy", "priority", "background_yield", "models", "boxes", "max_tokens",
+                        for key in ("on", "policy", "priority", "background_yield", "owner_first", "models", "boxes", "max_tokens",
                                     "max_body_bytes", "requests_per_login",
                                     "guest_turn_after", "queue_wait_s"):
                             if key in message:
@@ -6571,6 +6571,22 @@ def main() -> int:
         if sharing_frames != [{"type": "sharing.set", "background_yield": "owner"}] \
                 or yield_lit != [["everyone", False], ["only you", True], ["nobody", False]]:
             return fail(f"choosing only you sent {sharing_frames}, panel {yield_lit}")
+        # The owner-first switch: off as the file says, one press sends the bool, the note follows.
+        of_js = ("[document.getElementById('sharing-owner-first').checked,"
+                 " document.getElementById('sharing-owner-first-note').textContent]")
+        if cdp.evaluate(of_js)[0] is not False or not cdp.evaluate(of_js)[1].startswith("Off"):
+            return fail(f"the owner-first switch reads {cdp.evaluate(of_js)} for a file without it")
+        sharing_frames.clear()
+        cdp.evaluate("document.getElementById('sharing-owner-first').click()")
+        until(lambda: sharing_frames, bool, 5)
+        of_now = until(lambda: cdp.evaluate(of_js), lambda v: v[0] is True and v[1].startswith("On"), 5)
+        if sharing_frames != [{"type": "sharing.set", "owner_first": True}] or not of_now:
+            return fail(f"pressing the owner-first switch sent {sharing_frames}, panel {of_now}")
+        sharing_frames.clear()
+        cdp.evaluate("document.getElementById('sharing-owner-first').click()")
+        until(lambda: sharing_frames, bool, 5)
+        if sharing_frames != [{"type": "sharing.set", "owner_first": False}]:
+            return fail(f"pressing the owner-first switch again sent {sharing_frames}")
         wait = cdp.evaluate("document.getElementById('sharing-queue-min').value")
         if wait != "10":
             return fail(f"the longest wait reads {wait!r} minutes, not 10")

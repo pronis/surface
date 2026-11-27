@@ -349,6 +349,25 @@ def test_a_shared_model_is_pickable_and_a_silent_remote_is_left_out_with_its_rea
     assert choices.shared_options([]) == []
 
 
+@pytest.mark.parametrize(("load", "state", "meta", "hint"), [
+    ({"loaded": False, "waiting": 0}, "idle", "ada-box · not loaded",
+     "; not loaded there now, so the first answer waits while their box loads it"),
+    ({"loaded": True, "waiting": 0}, "running", "ada-box · loaded",
+     "; loaded there, so it answers right away"),
+    ({"loaded": True, "waiting": 2}, "busy", "ada-box · busy",
+     "; busy: 2 request(s) ahead of yours, the one answering now included"),
+])
+def test_a_friends_row_says_whether_their_box_has_the_model_loaded_and_any_shared_agrees(
+        load, state, meta, hint):
+    # The owner (2026-11-27) could not tell from a friend's row whether the model was loaded there.
+    listed = [{"id": ID, "hai_shared": {"remote": "ada-box", "available": True}, "hai_load": load},
+              {"id": "shared/any", "hai_shared": {"remote": "ada-box", "available": True,
+                                                  "any": True, "label": "Tiny-Model-1B"}}]
+    anyrow, row = choices.shared_options(listed)
+    assert (row["state"], row["meta"], row["hint"]) == (state, meta, "answers on ada-box's box" + hint)
+    assert (anyrow["label"], anyrow["state"], anyrow["meta"]) == ("any shared", state, "now ada-box")
+
+
 @pytest.mark.parametrize(("typed", "kept"), [
     ("https://ada-box.tail1.ts.net:18710", "https://ada-box.tail1.ts.net:18710"),
     ("ada-box.tail1.ts.net", "https://ada-box.tail1.ts.net:18710"),
@@ -562,10 +581,10 @@ def test_a_box_is_a_group_of_its_own_with_the_running_model_marked():
     assert choices.shared_options([*BOX_LISTED, greyed]) == [
         {"id": BOX_ID, "label": "Qwen3-8B", "kind": "box", "group": "tiiny",
          "state": "idle", "meta": "loads on pick",
-         "hint": "installed on your tiiny; picking it loads it there",
+         "hint": "installed on your tiiny, not loaded; picking it loads it there and unloads the model loaded now",
          "modes": ["agent", "completion"]},
         {"id": "box/tiiny/Llama-3.2-3B", "label": "Llama-3.2-3B", "kind": "box",
-         "group": "tiiny", "state": "running", "meta": "running", "hint": "running on your tiiny", "modes": ["agent", "completion"]}]
+         "group": "tiiny", "state": "running", "meta": "loaded", "hint": "loaded on your tiiny: it answers right away", "modes": ["agent", "completion"]}]
     assert choices.shared_status([*BOX_LISTED, greyed]) == {"tiiny": "", "spare": "no key"}
 
 
@@ -678,7 +697,7 @@ def test_another_own_box_is_a_group_of_its_own_beside_the_friends():
          "hint": "installed on the tiiny plugged into your hai; picking it loads it",
          "modes": both},
         {"id": "shared/hai/box/tiiny/Ornith", "label": "Ornith", "kind": "box",
-         "group": "hai", "state": "running", "meta": "running", "hint": "running on the tiiny plugged into your hai", "modes": both},
+         "group": "hai", "state": "running", "meta": "loaded", "hint": "loaded on the tiiny plugged into your hai", "modes": both},
         {"id": "shared/friend/model-b", "label": "model-b", "kind": "shared",
          "group": "shared", "meta": "friend", "hint": "answers on a friend's box", "modes": both}]
 
@@ -713,7 +732,7 @@ def test_the_box_row_says_until_when_and_a_busy_models_row_says_only_busy():
     assert (rows["shared/hai/box/tiiny/Ornith"]["state"], rows["shared/hai/box/tiiny/Ornith"]["meta"]) == (
         "busy", "busy")
     assert rows["shared/hai/box/tiiny/Ornith"]["hint"] == (
-        f"running on the tiiny plugged into your hai; the tiiny answers one request at a time"
+        f"loaded on the tiiny plugged into your hai; the tiiny answers one request at a time"
         f" for all its models: 2 ahead of yours, the one answering now included; a long job is"
         f" using it until about {clock}. You can still pick it: your request is queued with the"
         f" job's calls, so expect it to take longer than usual")

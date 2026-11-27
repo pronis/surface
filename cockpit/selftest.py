@@ -496,7 +496,7 @@ SHARING_VIEW = {
 SHARED_BUSY_UNTIL = (datetime.now(UTC) + timedelta(hours=3)).replace(second=0, microsecond=0)
 SHARED_VIEW = {"options": [
     {"id": "box/tiiny/Qwen/Qwen3-8B", "label": "Qwen3-8B", "kind": "box", "group": "tiiny",
-     "state": "running", "meta": "running", "hint": "running on your tiiny", "modes": ["agent", "completion"],
+     "state": "running", "meta": "loaded", "hint": "loaded on your tiiny: it answers right away", "modes": ["agent", "completion"],
      # choices.box_rest: the box rests for an hour from now, one request waits it out
      "rest_until": time.time() + 3600, "waiting": 1},
     {"id": "shared/ada-box/Tiny-Model-1B", "label": "Tiny-Model-1B", "kind": "shared",
@@ -778,7 +778,7 @@ _JOB_OPTS = [*({**o, "mode": "completion"} for o in _TIER_OPTS),
               "mode": "agent"}]
 _GGUF_OPTS = [
     {"id": "local:/m/Qwen3-0.6B-Q8_0.gguf", "label": "Qwen3 0.6B", "kind": "local",
-     "group": "local", "modes": ["agent", "completion"], "state": "running", "meta": "running"},
+     "group": "local", "modes": ["agent", "completion"], "state": "running", "meta": "loaded"},
     {"id": "local:/m/Nemotron-4B.gguf", "label": "Nemotron 4B", "kind": "local",
      "group": "local", "modes": ["agent", "completion"], "state": "idle", "meta": "loads on pick"},
 ]
@@ -6279,7 +6279,7 @@ def main() -> int:
                   " [o.textContent, o.value, o.title])]; })()")
         box_group = until(lambda: cdp.evaluate(box_js), bool, 5)
         if box_group != ["local", [["Qwen3-8B", "box/tiiny/Qwen/Qwen3-8B",
-                                    "running on your tiiny"]]]:
+                                    "loaded on your tiiny: it answers right away"]]]:
             return fail(f"the Tiiny's group is not below the local models as sent: {box_group}")
         # Clearance: the Local model panel lists every model of this computer and the Tiiny the
         # moment the page connects (no menu opened), the estimator bar then the benchmark bar come

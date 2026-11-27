@@ -1,6 +1,6 @@
 import json
 import os
-from datetime import datetime
+from datetime import datetime, timedelta
 
 import pytest
 
@@ -26,6 +26,15 @@ def desk(monkeypatch):
 
 
 @pytest.fixture
+def journal(tmp_path):
+    """Last night's note, which names something for today."""
+    folder = tmp_path / "Daily Journal"
+    folder.mkdir(exist_ok=True)
+    (folder / f"{NOW - timedelta(days=1):%Y-%m-%d}.md").write_text(
+        "## Journal\n\nTomorrow I finish the gate.\n")
+
+
+@pytest.fixture
 def box(monkeypatch, tmp_path):
     """No state dir, no files, no mail, no repositories: every source is faked."""
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
@@ -34,6 +43,8 @@ def box(monkeypatch, tmp_path):
     monkeypatch.setenv("HAI_JOURNAL_DIR", str(tmp_path / "Daily Journal"))
     monkeypatch.delenv("HAI_TASKS_FILE", raising=False)
     monkeypatch.setenv(brief.WHY_ENV, str(tmp_path / "WHY.md"))  # never the owner's own
+    # One source, so the morning has something to draw on (a box with none asks no model).
+    (tmp_path / "WHY.md").write_text("Ship the gate.")
     monkeypatch.setattr(brief.morning, "find_profile", lambda root: None)
     monkeypatch.setattr(day, "activity", lambda start, end=None: None)
     monkeypatch.setattr(day.runs, "read", lambda: [])
@@ -82,7 +93,16 @@ def test_the_file_goes_to_the_user_message_as_data_never_to_the_system_prompt(
     assert call["user"].count("</data>") == call["user"].count("<data ")
 
 
-def test_a_second_ask_is_answered_from_the_cache_without_the_model(box):
+def test_a_box_with_nothing_to_go_on_asks_no_model_and_keeps_nothing(box, desk, tmp_path):
+    # A new box: no journal, WHY.md, task list, mail or commit, only desk time. The final
+    # call given nothing wrote a made-up office day ("a mail from john about the budget").
+    (tmp_path / "WHY.md").unlink()
+    answer = brief.read("tok", "dawn", now=NOW)
+    assert answer["text"] == brief.NOTHING_TO_GO_ON and answer["cached"] is False
+    assert box == [] and brief.cached(f"{NOW:%Y-%m-%d}") == {}
+
+
+def test_a_second_ask_is_answered_from_the_cache_without_the_model(box, journal):
     first = brief.read("tok", "dawn", now=NOW)
     again = brief.read("tok", "dawn", now=NOW)
     # Yesterday's stage and the final call; no tasks, mail or calendar to read.
@@ -96,7 +116,7 @@ def test_a_second_ask_is_answered_from_the_cache_without_the_model(box):
     assert len(box) == 3 and box[2]["system"].startswith(brief.DAWN_SYSTEM)
 
 
-def test_a_failure_is_one_plain_line_and_is_not_cached(box, monkeypatch, tmp_path):
+def test_a_failure_is_one_plain_line_and_is_not_cached(box, journal, monkeypatch, tmp_path):
     focus = tmp_path / "Focus.md"
     focus.write_text("private plans")
     monkeypatch.setenv(brief.FILES_ENV, str(focus))

@@ -62,6 +62,7 @@ async def on_voice_say(
 #: can tell the tour's lines from the model's replies.
 TOUR_ID = re.compile(r"tour-[a-z0-9-]{1,60}")
 TOUR_MAX_CHARS = 2000
+TALK_NAME_CHARS = 80
 
 
 @handles("tour.say", principal=COCKPIT_ONLY)
@@ -70,11 +71,17 @@ async def on_tour_say(
 ) -> None:
     """A step of the first-run tour (cockpit/tour.js): its fixed words go into the live talk
     as the box's own message, so the next turn carries them to the model, and are read
-    aloud when `speak` asks for it and the box speaks."""
+    aloud when `speak` asks for it and the box speaks. A talk nobody has written in yet takes
+    the tour's name (`talk`), or the list shows it as an untitled talk."""
     text, message_id = message.get("text"), message.get("id")
     if not (isinstance(text, str) and text.strip() and len(text) <= TOUR_MAX_CHARS
             and isinstance(message_id, str) and TOUR_ID.fullmatch(message_id)):
         return
+    name = message.get("talk")
+    if (isinstance(name, str) and name.strip() and len(name) <= TALK_NAME_CHARS
+            and "name" not in gw._talk_meta
+            and not any(m.get("role") == "user" for m in gw.state.messages)):
+        gw._talk_meta["name"] = " ".join(name.split())
     await say_in_talk(gw, gw._talk_id, message_id, text)
     if message.get("speak") is True:
         await say_aloud(gw, text)

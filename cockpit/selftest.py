@@ -8729,9 +8729,12 @@ def main() -> int:
                   edit: Boolean(document.body.dataset.edit), menu: !document.getElementById('head-win-menu').hidden,
                   reader: document.getElementById('reader').open ? document.getElementById('reader-title').textContent : null,
                   tab: document.querySelector('#reader .reader-tab.on')?.textContent || null,
+                  where: [document.querySelector('#modes button.active')?.dataset.mode || null,
+                          document.getElementById('reader').open, window.haiPanels.isOpen('marketplace'),
+                          !document.getElementById('head-win-menu').hidden, Boolean(document.body.dataset.edit)],
                   end: [...card.querySelectorAll('.tour-foot > button')].filter((b) => !b.hidden).map((b) => b.textContent)};
         })()"""
-        said, pressed, titles = [], [], []
+        said, pressed, titles, wheres = [], [], [], []
         # The steps about no one control, shown as a card alone.
         unringed = {"Under the hood", "Closing to the orb"}
         shots = {"Move and resize": "cockpit-tour-edit.png", "The Marketplace": "cockpit-tour-plus.png",
@@ -8745,6 +8748,12 @@ def main() -> int:
                 return fail(f"tour step {i} is not ringed, inside the window and clickable: {state!r}")
             said.append(state["text"])
             titles.append(state["title"])
+            # Next never just drops the person somewhere: a step that lands on another page or opens or
+            # closes the library, the Marketplace, the menu or edit mode follows one that rang the control.
+            if wheres and state["where"] != wheres[-1] and titles[-2] not in pressed:
+                return fail(f"tour step {i} ({state['title']}) moved the page from {wheres[-1]} to {state['where']}"
+                            f" without the step before ringing the control that does it")
+            wheres.append(state["where"])
             # What each kind of step opened is open while it shows.
             if state["title"] == "Move and resize" and not state["edit"]:
                 return fail(f"the edit-mode steps did not turn edit mode on: {state}")
@@ -8767,13 +8776,15 @@ def main() -> int:
                                and v["reader"] == "What this box runs under" and v["tab"] == "How-to", 5)
                 if not opened or opened["index"] != 1 or opened["tab"] != "How-to":
                     return fail(f"clicking the ringed face did not open the library on How-to as the next step: {opened}")
-            # A click on the name lands on its document, the same as Next would.
-            if state["title"] == "The main document" and state["press"]:
-                opened = until(lambda: cdp.evaluate(tour_state), lambda v, i=i: bool(v) and v["index"] == i + 1
-                               and (v["reader"] or "").startswith("HAI OS"), 5)
-                if not opened or not (opened["reader"] or "").startswith("HAI OS"):
-                    return fail(f"clicking the ringed name did not open the main document as the next step: {opened}")
-        if pressed != ["Welcome", "The main document", "The window menu", "Edit the layout", "The Marketplace"]:
+            # The library's exit, clicked, closes it: the next step is back on the page.
+            if state["title"] == "Closing the library":
+                closed = until(lambda: cdp.evaluate(tour_state), lambda v, i=i: bool(v) and v["index"] == i + 1
+                               and v["reader"] is None, 5)
+                if not closed or closed["reader"] is not None:
+                    return fail(f"clicking the library's Close did not close it as the next step: {closed}")
+        if pressed != ["Welcome", "Closing the library", "Four pages", "Setup", "Coding", "Cockpit", "The window menu",
+                       "Edit the layout", "Leaving edit mode", "The pencil again", "The Marketplace", "Companions",
+                       "Blueprint", "Closing the Marketplace"]:
             return fail(f"the steps that ask for a click are not the ones that should: {pressed}")
         if "Closing to the orb" not in titles:
             return fail(f"inside the window the tour did not say a right click closes it: {titles}")
@@ -8784,6 +8795,8 @@ def main() -> int:
                       and v["inside"] and v["end"] == ["Keep discovering", "Ask here"], 5)
         if not state or state["title"] != "Talk" or state["end"] != ["Keep discovering", "Ask here"] or not state["lit"]:
             return fail(f"the tour does not end on Talk with Ask here and Keep discovering: {state!r}")
+        if state["where"] != wheres[-1] and titles[-1] not in pressed:
+            return fail(f"the last step moved the page from {wheres[-1]} to {state['where']} on its own")
         said.append(state["text"])
         time.sleep(0.8)
         shot.with_name("cockpit-tour-talk.png").write_bytes(
@@ -8804,7 +8817,7 @@ def main() -> int:
         got = until(lambda: list(TOUR_FRAMES), lambda v: len(v) == len(said), 5)
         if [m.get("text") for m in got] != said or not all(
                 re.fullmatch(rf"tour-welcome-{i}-[a-z0-9]+", str(m.get("id"))) and isinstance(m.get("speak"), bool)
-                for i, m in enumerate(got)):
+                and m.get("talk") == "The tour of HAI OS" for i, m in enumerate(got)):
             return fail(f"the tour's steps did not reach the talk as said: {got}")
         # As in a browser tab (no window): an earlier leg's handler stub comes back after the replay.
         cdp.evaluate("delete window.webkit; null")
@@ -8878,7 +8891,7 @@ def main() -> int:
         send_frame(PAGE_SOCKET[0], json.dumps({"type": "CUSTOM", "name": "setup.read",
                    "value": SETUP_VIEW}).encode(), mask=False)
         print("ok tour      a box without its tour lights the cue, the face starts the tour and marks it done, every step ringed and"
-              " said into Talk, each ringed control clicked to move on (the face opens the library, the name the handbook),"
+              " said into Talk, each ringed control clicked to move on (the face opens the library, its Close closes it), no step moves the page unless the one before rang the control,"
               " edit mode on and off, the window-only step, the end in Talk (Ask here, Keep discovering), the play button"
               " under the face, a panel's tour, Escape, the palette", flush=True)
         print("ok market    tabs, cards with picture or letter, the + way in, Blueprint ask", flush=True)

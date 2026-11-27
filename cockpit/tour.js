@@ -123,7 +123,7 @@ function go(index) {
   const prev = steps[active.index], step = steps[index];
   active.index = index;
   undo(prev, step);
-  act(step);
+  act(step, prev);
   render(step);
   narrate(step, index);
   // A page switch, a dialog opening or a library answer arriving settles over a few frames.
@@ -152,10 +152,12 @@ function undo(prev, next) {
   if (prev.edit && !next.edit) delete document.body.dataset.edit;
 }
 
-function act(step) {
+function act(step, prev) {
+  // Already showing (the step before opened the same): opened again it would read it afresh and lose its scroll.
+  const same = (key) => prev?.[key] === step[key] && $("reader")?.open;
   if (step.page) document.querySelector(`#modes button[data-mode="${step.page}"]`)?.click();
-  if (step.library) document.dispatchEvent(new CustomEvent("hai:library-tab", { detail: step.library }));
-  if (step.doc) document.dispatchEvent(new CustomEvent("hai:library", { detail: step.doc }));
+  if (step.library && !same("library")) document.dispatchEvent(new CustomEvent("hai:library-tab", { detail: step.library }));
+  if (step.doc && !same("doc")) document.dispatchEvent(new CustomEvent("hai:library", { detail: step.doc }));
   if (step.market) openMarketplace(step.market);
   if (step.menu && $("head-win-menu")?.hidden) $("head-win")?.click();
   // header.js's pencil toggles the same attribute; edit.js reacts to it, not to the click.
@@ -235,7 +237,9 @@ function narrate(step, index) {
   active.said.add(index);
   const speak = !muted && voiceOn();
   // The id is new per run: the same step played twice is two messages, never one rewritten.
-  sendQuiet({ type: "tour.say", id: `tour-${active.name}-${index}-${active.run}`, text: step.text, speak });
+  // `talk` names a talk nobody has written in yet, which would otherwise be listed untitled.
+  const talk = active.name === "welcome" ? "The tour of HAI OS" : `Tour of ${active.tour.title}`;
+  sendQuiet({ type: "tour.say", id: `tour-${active.name}-${index}-${active.run}`, text: step.text, speak, talk });
   if (speak) active.spoke = true;
 }
 

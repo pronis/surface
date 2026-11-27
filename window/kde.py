@@ -94,6 +94,25 @@ def active(run=None) -> bool:
     return owned == "(true,)"
 
 
+SESSION = ("org.kde.ksmserver", "/KSMServer", "org.kde.KSMServerInterface")
+
+
+def logging_out(run=None) -> bool:
+    """True while Plasma is ending the session (log out, shut down, restart).
+
+    plasma-shutdown has ksmserver close the session before KWin asks every
+    window to close, and KWin then waits two minutes for any that refuses
+    (`SessionManager::closeWaylandWindows`), so the window's close-to-orb
+    held a shutdown for exactly that long (2026-11-27). ksmserver has no
+    D-Bus activation file, so asking it off Plasma starts nothing; any
+    failure reads as "not logging out", which keeps the orb.
+    """
+    try:
+        return _call(run or DEFAULT_RUN, "isShuttingDown", dest=SESSION) == "(true,)"
+    except KdeError:
+        return False
+
+
 def qt_key(key: str) -> int:
     """`SUPER + F10` (Hyprland's form, as the keys are written) to Qt's int, Meta|F10."""
     parts = [p.strip() for p in key.split("+") if p.strip()]

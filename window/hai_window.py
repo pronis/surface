@@ -127,6 +127,8 @@ TALK_ID = re.compile(r"^[0-9a-f]{12}$")
 
 
 SCREEN_SETTLE_MS = 1500  # monitor hotplug to the dpi change that follows it
+# Closed by Plasma's logout: `Restart=on-failure` brings this back, so a cancelled logout keeps the orb.
+LOGOUT_EXIT = 75
 
 
 def parse_args(argv=None):
@@ -897,8 +899,19 @@ def main(argv=None):
     # away. Collapsing rather than hiding is what keeps the orb on screen, which
     # is the only handle this window has: it is skip-taskbar and skip-pager by
     # design, and the avatar and the cockpit are one window, so anything that
-    # takes the window off screen takes the avatar with it.
-    win.connect("delete-event", lambda _w, _e: (show_avatar(), True)[1])
+    # takes the window off screen takes the avatar with it. The one close let
+    # through is Plasma's at logout: refusing it held the shutdown two minutes.
+    # That exit is non-zero, so a logout the owner cancels gets the orb back.
+    closed_for_logout = []
+
+    def on_delete(_w, _e):
+        if kde.logging_out():
+            closed_for_logout.append(True)
+            return False
+        show_avatar()
+        return True
+
+    win.connect("delete-event", on_delete)
 
     #: One file per state, because the states look different and a check that
     #: overwrote one with the next could only ever grade the last of them.
@@ -1025,7 +1038,7 @@ def main(argv=None):
         messages.make_cinny(other_base, False)
     feed_watchdog(GLib)
     Gtk.main()
-    return 0
+    return LOGOUT_EXIT if closed_for_logout else 0
 
 
 if __name__ == "__main__":

@@ -170,3 +170,29 @@ def test_off_plasma_the_keyboard_is_quietly_not_asked():
     fake = FakeKwinKeyboard(code=1)
     assert kde.show_keyboard(fake) is False
     assert len(fake.methods) == 1
+
+
+@pytest.mark.parametrize("answer,code,want", [
+    ("(true,)", 0, True),     # what ksmserver printed mid-logout on Plasma 6, 2026-11-27
+    ("(false,)", 0, False),
+    ("", 1, False),           # no ksmserver: off Plasma, or the session already gone
+])
+def test_logging_out_reads_ksmserver(answer, code, want):
+    # KWin asks every window to close at logout and waits two minutes for any that
+    # refuses; the window lets the close through only while this says True.
+    asked = []
+
+    def bus(argv, **kw):
+        asked.append(argv)
+        return subprocess.CompletedProcess(argv, code, answer + "\n", "no such name")
+
+    assert kde.logging_out(bus) is want
+    assert asked[0][asked[0].index("--dest") + 1] == "org.kde.ksmserver"
+    assert asked[0][-1] == "org.kde.KSMServerInterface.isShuttingDown"
+
+
+def test_logging_out_is_false_when_gdbus_hangs():
+    def hung(argv, **kw):
+        raise subprocess.TimeoutExpired(argv, kw.get("timeout"))
+
+    assert kde.logging_out(hung) is False

@@ -574,3 +574,24 @@ def test_a_503_that_is_not_a_cut_is_not_posted_again(monkeypatch):
     with pytest.raises(httpx.HTTPStatusError):
         complete(sleep=lambda s: pytest.fail("slept"))
     assert len(sent) == 1
+
+
+def test_a_resting_box_tells_its_rows_when_the_rest_ends_and_how_many_wait():
+    """hai-context's queue route says each USB box's rest left and the requests waiting it out
+    (`pace`); the model menu shows them on that box's group. Rows of other groups are untouched,
+    and a box that is not resting and has nobody waiting adds nothing."""
+    rows = [
+        {"id": "box/tiiny/Qwen3-8B", "label": "Qwen3-8B", "kind": "box", "group": "tiiny"},
+        {"id": "box/tiiny-2/Arete", "label": "Arete", "kind": "box", "group": "tiiny-2"},
+        {"id": "shared/hai/box/tiiny/Ornith", "label": "Ornith", "kind": "box", "group": "hai"},
+        {"id": "shared/friend/model-b", "label": "model-b", "kind": "shared", "group": "shared"},
+    ]
+    queue = {"boxes": {
+        "tiiny": {"owner_requests": 0, "pace": {"busy": False, "waiting": 2, "rest_s": 40.0}},
+        "tiiny-2": {"owner_requests": 0, "pace": {"busy": False, "waiting": 0, "rest_s": 0.0}},
+    }}
+    out = choices.box_rest(rows, queue, now=1000.0)
+    assert out[0] == {**rows[0], "rest_until": 1040.0, "waiting": 2}
+    assert out[1:] == rows[1:]
+    assert choices.box_rest(rows, {}, now=1000.0) == rows
+    assert choices.box_rest(rows, {"boxes": {"tiiny": {"pace": {"rest_s": "x"}}}}, now=1.0) == rows

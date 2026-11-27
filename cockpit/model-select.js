@@ -50,7 +50,19 @@ let serial = 0;
 const rowOf = (o, group) => ({
   id: o.id, label: String(o.label || o.id), group, state: o.state || "", meta: o.meta || "",
   hint: o.hint || "", on: o.on, disabled: !!o.disabled,
+  rest_until: o.rest_until || 0, waiting: o.waiting || 0,
 });
+
+/** A box group's state, for its header: the rest left counting down, and who waits it out. */
+const restWords = (rows) => {
+  const until = Math.max(0, ...rows.map((r) => r.rest_until || 0));
+  const waiting = Math.max(0, ...rows.map((r) => r.waiting || 0));
+  const left = Math.ceil(until - Date.now() / 1000);
+  const words = [];
+  if (left > 0) words.push(`resting ${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")}`);
+  if (waiting) words.push(`${waiting} waiting`);
+  return words.join(" · ");
+};
 
 function paint(m) {
   const { select, consumer, opts } = m;
@@ -254,6 +266,12 @@ function open(m) {
   window.addEventListener("resize", m.moved);
   window.addEventListener("scroll", m.moved, true);
   renderList(m);
+  // The box's rest counts down while the menu is open; a still text, no motion beyond the digits.
+  m.tick = setInterval(() => {
+    for (const at of m.ui.list.querySelectorAll(".model-group-state")) {
+      at.textContent = restWords(m.rows.filter((r) => r.group === at.dataset.group));
+    }
+  }, 1000);
   input.focus();
   if (window.haiKeyboard) window.haiKeyboard.refresh();
 }
@@ -261,6 +279,7 @@ function open(m) {
 function close(m, back) {
   if (!m.open) return;
   m.open = false;
+  clearInterval(m.tick);
   const { ui } = m;
   document.removeEventListener("pointerdown", m.away, true);
   window.removeEventListener("resize", m.moved);
@@ -306,6 +325,13 @@ function renderList(m) {
         const name = GROUP_NAME[group] || group;
         const head = node("div", name);
         head.className = "model-group";
+        const inGroup = shown.filter((x) => x.group === group);
+        if (inGroup.some((x) => x.rest_until || x.waiting)) {
+          const state = node("span", restWords(inGroup));
+          state.className = "model-group-state";
+          state.dataset.group = group;
+          head.append(state);
+        }
         head.setAttribute("aria-hidden", "true");
         box.setAttribute("aria-label", name);
         box.append(head);

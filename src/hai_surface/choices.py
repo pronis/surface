@@ -304,6 +304,26 @@ def _load_word(raw: object) -> dict:
     return out
 
 
+def box_rest(options: list[dict], queue: dict, now: float) -> list[dict]:
+    """The rows of a USB box (`box/<name>/…`) with what hai-context's queue route says of its
+    pace: `rest_until` (epoch seconds) while the box rests, `waiting` while requests wait it out.
+    The menu shows both on the box's group. A field that is not a number is left out."""
+    paces = {name: (box or {}).get("pace") for name, box in ((queue or {}).get("boxes") or {}).items()}
+    out = []
+    for row in options:
+        ident = str(row.get("id", ""))
+        pace = paces.get(ident[len(BOX):].split("/", 1)[0]) if ident.startswith(BOX) else None
+        extra = {}
+        if isinstance(pace, dict):
+            rest, waiting = pace.get("rest_s"), pace.get("waiting")
+            if isinstance(rest, (int, float)) and not isinstance(rest, bool) and rest > 0:
+                extra["rest_until"] = now + rest
+            if isinstance(waiting, int) and not isinstance(waiting, bool) and waiting > 0:
+                extra["waiting"] = waiting
+        out.append({**row, **extra})
+    return out
+
+
 def shared_load(listed: list[dict]) -> dict[str, dict]:
     """What each friend's box says it is doing, for the Sharing panel's friend rows: its
     models (`loaded` marking the one running now), how many wait on the box and, only when the

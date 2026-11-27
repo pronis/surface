@@ -483,6 +483,7 @@ body[data-edit] #head-win { color: var(--accent); border-color: rgba(var(--teal)
   padding: 8px 10px 3px; font-size: var(--fs-0); letter-spacing: var(--track-wide);
   text-transform: uppercase; color: var(--dim);
 }
+.model-group-state { float: right; letter-spacing: normal; text-transform: none; font-variant-numeric: tabular-nums; }
 .model-row {
   position: relative; display: flex; align-items: center; gap: 9px; height: 30px; padding: 0 10px;
   border-radius: var(--r-s); cursor: pointer;

@@ -496,7 +496,9 @@ SHARING_VIEW = {
 SHARED_BUSY_UNTIL = (datetime.now(UTC) + timedelta(hours=3)).replace(second=0, microsecond=0)
 SHARED_VIEW = {"options": [
     {"id": "box/tiiny/Qwen/Qwen3-8B", "label": "Qwen3-8B", "kind": "box", "group": "tiiny",
-     "state": "running", "meta": "running", "hint": "running on your tiiny", "modes": ["agent", "completion"]},
+     "state": "running", "meta": "running", "hint": "running on your tiiny", "modes": ["agent", "completion"],
+     # choices.box_rest: the box rests for an hour from now, one request waits it out
+     "rest_until": time.time() + 3600, "waiting": 1},
     {"id": "shared/ada-box/Tiny-Model-1B", "label": "Tiny-Model-1B", "kind": "shared",
      "group": "shared", "meta": "ada-box", "hint": "answers on ada-box's box", "modes": ["completion"]},
 ], "status": {"ada-box": "", "bo-box": "offline", "tiiny": ""},
@@ -6222,6 +6224,13 @@ def main() -> int:
         model_frames.clear()
         cdp.click(*rect)
         until(lambda: cdp.evaluate(menu_js), bool, 5)
+        # The box's group header says its rest and its queue, and the rest counts down while open.
+        rest_js = ("(() => { const e = document.querySelector('.model-menu .model-group-state');"
+                   " return e && e.textContent; })()")
+        first = until(lambda: cdp.evaluate(rest_js), bool, 5)
+        later = until(lambda: cdp.evaluate(rest_js), lambda v: v and v != first, 3)
+        if not first or not re.fullmatch(r"resting \d+:\d\d · 1 waiting", first) or later == first:
+            return fail(f"the box's group does not count its rest down: {first!r} then {later!r}")
         cdp.key("Escape", "Escape")
         closed = until(lambda: cdp.evaluate("[!document.querySelector('.model-menu'),"
                                             f" document.activeElement === {btn_js}]"),

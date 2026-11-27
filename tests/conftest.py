@@ -6,9 +6,10 @@ import tempfile
 import uuid
 from pathlib import Path
 
+import httpx
 import pytest
 
-from hai_surface import agent_spend, boxes, dnd, inbox, morning, runs, talks
+from hai_surface import agent_spend, boxes, dnd, inbox, morning, runs, sources, talks
 from hai_surface.handlers import inbox as inbox_area
 from hai_surface.terminals import records as terminal_records
 from hai_surface.terminals import table as terminal_table
@@ -46,6 +47,16 @@ def agent_transcripts_in_tmp(monkeypatch, tmp_path):
     # Past sessions list omp's profiles and the tabs' own session directories too (transcripts.roots).
     monkeypatch.setenv("HAI_OMP_PROFILES", str(tmp_path / "omp-profiles"))
     monkeypatch.setattr(terminal_records, "STATE_DIR", tmp_path / "state")
+
+
+@pytest.fixture(autouse=True)
+def no_live_queue(monkeypatch):
+    """No test reaches the live hai-context's queue: the Sharing panel and the model menu both
+    read it. A test that wants one sets it."""
+    async def down(*_a, **_k):
+        raise httpx.ConnectError("refused")
+
+    monkeypatch.setattr(sources, "guest_queue", down)
 
 
 @pytest.fixture(autouse=True)

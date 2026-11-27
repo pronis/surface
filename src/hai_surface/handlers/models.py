@@ -5,8 +5,10 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import time
 from typing import TYPE_CHECKING
 
+import httpx
 from websockets.asyncio.server import ServerConnection
 
 from hai_surface import boxes, choices, coding, models, sources, thinking
@@ -144,7 +146,12 @@ async def shared_menu(gw) -> dict:
     last look is found first (boxes.refresh), so plugging one in is all it takes."""
     await boxes.refresh()
     listed = await sources.shared_models(gw.config)
-    return {"options": choices.shared_options(listed), "status": choices.shared_status(listed),
+    options = choices.shared_options(listed)
+    try:  # the box's rest and its queue, for its group in the menu; the list stands without them
+        options = choices.box_rest(options, await sources.guest_queue(gw.config), time.time())
+    except httpx.HTTPError as exc:
+        logger.debug("no box rest for the menu: %s", exc)
+    return {"options": options, "status": choices.shared_status(listed),
             "load": choices.shared_load(listed),
             "boxes": await asyncio.to_thread(boxes.state)}
 

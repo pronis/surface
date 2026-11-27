@@ -7,12 +7,13 @@ import dataclasses
 import json
 import os
 import stat
+import time
 from datetime import UTC, datetime, timedelta
 
 import httpx
 import pytest
 
-from hai_surface import choices, jobs, models, sources
+from hai_surface import boxes, choices, jobs, models, sources
 from hai_surface.config import COCKPIT, GATEWAY, SURFACE, Config
 from hai_surface.gateway import Gateway, _Client
 from hai_surface.handlers import COCKPIT_ONLY, HANDLERS, sharing
@@ -28,15 +29,6 @@ def config() -> Config:
 
 
 REAL_QUEUE = sources.guest_queue
-
-
-@pytest.fixture(autouse=True)
-def no_live_queue(monkeypatch):
-    """A view must never reach the live hai-context for the queue; a test that wants one sets it."""
-    async def down(*_a, **_k):
-        raise httpx.ConnectError("refused")
-
-    monkeypatch.setattr(sources, "guest_queue", down)
 
 
 @pytest.fixture
@@ -434,6 +426,26 @@ async def test_the_menu_asks_the_friends_for_their_models_and_names_a_failure(mo
     assert [m["id"] for m in listed] == [ID]
     monkeypatch.setattr(sources, "shared_models", _listing(*listed))
     assert (await models_area.shared_menu(Gateway(config())))["options"][0]["id"] == ID
+
+
+async def test_the_menu_shows_the_plugged_box_resting_and_still_lists_it_without_the_queue(
+        monkeypatch):
+    """The box's group carries its rest from hai-context's queue; a queue that does not answer
+    leaves the rows as they were, never the menu empty."""
+    box = {"id": "box/tiiny/Qwen3-8B", "owned_by": "tiiny",
+           "hai_box": {"available": True, "loaded": True}}
+    monkeypatch.setattr(sources, "shared_models", _listing(box))
+    monkeypatch.setattr(boxes, "refresh", lambda: _async(None))
+    gateway = Gateway(config())
+    plain = (await models_area.shared_menu(gateway))["options"]
+    assert [o["id"] for o in plain] == ["box/tiiny/Qwen3-8B"] and "rest_until" not in plain[0]
+
+    async def queue(_config, **_k):
+        return {"boxes": {"tiiny": {"pace": {"busy": False, "waiting": 1, "rest_s": 40.0}}}}
+
+    monkeypatch.setattr(sources, "guest_queue", queue)
+    (row,) = (await models_area.shared_menu(gateway))["options"]
+    assert row["waiting"] == 1 and 0 < row["rest_until"] - time.time() <= 40
 
 
 async def test_only_a_listed_available_shared_model_can_be_picked(monkeypatch):

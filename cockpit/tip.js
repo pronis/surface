@@ -60,8 +60,8 @@
     parked = [];
   };
 
-  document.addEventListener("pointerover", (e) => {
-    const el = e.target.closest?.("[title]:not([title='']), [data-tip]");
+  const take = (target, delay) => {
+    const el = target.closest?.("[title]:not([title='']), [data-tip]");
     if (el === host) return;
     release();
     if (!el || !el.getAttribute("title")) return;
@@ -71,10 +71,17 @@
       a.removeAttribute("title");
       parked.push(a);
     }
-    timer = setTimeout(show, DELAY_MS);
-  });
+    timer = setTimeout(show, delay);
+  };
+  document.addEventListener("pointerover", (e) => take(e.target, DELAY_MS));
   document.addEventListener("pointerout", (e) => {
     if (host && !host.contains(e.relatedTarget)) release();
+  });
+  // Tab reaches the same help: shown at once, as the keyboard has no hover to wait out.
+  // Only a keyboard focus (:focus-visible); a click's focus is the pointer's, already handled.
+  document.addEventListener("focusin", (e) => { if (e.target.matches?.(":focus-visible")) take(e.target, 0); });
+  document.addEventListener("focusout", (e) => {
+    if (host?.contains(e.target) && !host.contains(e.relatedTarget)) release();
   });
   // Acting on the element or moving the page dismisses the help, as a native one does.
   for (const type of ["pointerdown", "keydown", "wheel"]) document.addEventListener(type, hide, true);

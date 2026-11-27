@@ -718,7 +718,7 @@ PAGE_VIEW = {
 # the handler are what a hostile file would carry; the page must rebuild the markup without them.
 HANDBOOK_VIEW = {
     "id": "handbook", "editable": True, "path": "/tmp/HAI-OS.html",
-    "title": "HAI OS — Documentation", "max_chars": 0, "drift": False, "kind": "html",
+    "title": "Pronis — Documentation", "max_chars": 0, "drift": False, "kind": "html",
     "text": '<article class="doc" data-title="HAI OS">'
             '<section id="what" data-label="What it is"><h2>What HAI OS is</h2>'
             '<p onclick="window.__hostile = 1">A box that works for its owner. <a data-doc="soul">SOUL.md</a> is its constitution.</p>'
@@ -4647,6 +4647,19 @@ def main() -> int:
         if index_box["w"] >= index_box["vw"]:
             return fail(f"the library index kept the page's full window: {index_box}")
 
+        # The name's letters reach a keyboard user too: a keyboard focus on the name draws the same
+        # help the pointer gets. A key first, so Chrome counts the focus as the keyboard's (:focus-visible).
+        cdp.evaluate("document.getElementById('reader').close()")
+        cdp.key("Shift", "ShiftLeft")
+        cdp.evaluate("document.querySelector('#link .brand').focus()")
+        tip_text = until(lambda: cdp.evaluate(
+            "(() => { const t = document.getElementById('tip');"
+            " return document.activeElement?.matches('#link .brand') && t?.classList.contains('on')"
+            " ? t.textContent : ''; })()"), lambda v: "Notices, Interprets, Serves" in (v or ""), 5)
+        if "Personal Reasoning Orchestrator" not in (tip_text or ""):
+            return fail(f"Tab onto the name did not spell out its letters: {tip_text!r}")
+        cdp.evaluate("document.activeElement.blur()")
+
         # The name top left is the way to the introduction, before any panel. It is drawn natively:
         # the handbook's article, a section list beside it, and a link that opens a library entry.
         cdp.evaluate("document.getElementById('link').click()")
@@ -4658,7 +4671,7 @@ def main() -> int:
                      " hostile: document.querySelectorAll('#reader-body script, #reader-body [onclick]').length,"
                      " ran: window.__hostile === 1}; })()")
         intro = until(lambda: cdp.evaluate(doc_state), lambda v: v.get("drawn"), 5)
-        if not intro or intro.get("title") != "HAI OS — Documentation":
+        if not intro or intro.get("title") != "Pronis — Documentation":
             return fail(f"the hai title did not open the documentation page: {intro}")
         if intro["frame"]:
             return fail(f"the documentation page was framed: {intro}")
@@ -4678,8 +4691,8 @@ def main() -> int:
                        lambda v: v == "", 5)
         if missed:
             return fail(f"after the followed link (handbook): {missed}; reader: {cdp.evaluate(READER_TEXT)!r}")
-        if until(lambda: cdp.evaluate(reader_title), lambda v: v == "HAI OS — Documentation", 5) \
-                != "HAI OS — Documentation":
+        if until(lambda: cdp.evaluate(reader_title), lambda v: v == "Pronis — Documentation", 5) \
+                != "Pronis — Documentation":
             return fail("Back from the handbook's link did not reopen the handbook")
 
         # Share on the reader's heading row: the page without scripts, its library link as words.
@@ -7409,12 +7422,14 @@ def main() -> int:
         # 2026-11-25 when the theme button left the row for the window menu: edit mode at 840
         # now takes a step less, and with six pages so do 680, and 800 and 880 in edit mode.
         # Normal mode at 800 takes step 1 with seven pages too (24px to spare, 2026-11-26).
+        # Re-measured on 2026-11-27 when the name became PRONIS (three letters wider than HAI):
+        # normal mode at 800 and edit mode at 840 take one step more, edit mode at 760 folds as at 680.
         FIT = {(False, 1440): "", (False, 1100): "1", (False, 1000): "1", (False, 880): "1",
-               (False, 840): "1", (False, 800): "1", (False, 760): "2", (False, 680): "3",
+               (False, 840): "1", (False, 800): "2", (False, 760): "2", (False, 680): "3",
                (False, 600): "6", (False, 540): "6", (False, 450): "6", (False, 400): "6",
                (False, 320): "7",
                (True, 1440): "1", (True, 1100): "1", (True, 1000): "1", (True, 880): "2",
-               (True, 840): "2", (True, 800): "3", (True, 760): "3", (True, 680): "6",
+               (True, 840): "3", (True, 800): "3", (True, 760): "6", (True, 680): "6",
                (True, 600): "6", (True, 540): "6", (True, 450): "6", (True, 400): "6",
                (True, 320): "6"}
         if not HAVE_PROSPECTS:

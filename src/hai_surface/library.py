@@ -249,7 +249,7 @@ MANIFEST: tuple[Entry, ...] = (
           "COLLABORATING.md", DOCUMENTATION, _DOCS),
     # The How-to tab in the order a newcomer needs them: what it is and a running box, then
     # their accounts, keeping it alive, sharing it, and last building on it.
-    Entry("handbook", "HAI OS — Documentation",
+    Entry("handbook", "Pronis — Documentation",
           "What HAI OS is and why, for someone meeting it for the first time",
           "docs/HAI-OS.html", HOW_TO, _START, kind="html"),
     Entry("first-box", "Your first box", "The tutorial: from a fresh account to a working box",

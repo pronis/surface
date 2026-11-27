@@ -150,6 +150,9 @@ h1 {
    strip and the setup banner beside it draw only what is wrong. app.js keys it
    off data-health and leaves data-link carrying the socket's own word; the
    tooltip spells all three out. */
+/* The name is a button inside the title so Tab reaches it; it looks like the title. */
+h1 .brand { all: unset; cursor: pointer; border-radius: var(--r-s); }
+h1 .brand:focus-visible { outline: 1px solid rgba(var(--teal), .7); outline-offset: 3px; }
 h1::before {
   content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--accent);
   box-shadow: 0 0 8px var(--glow);

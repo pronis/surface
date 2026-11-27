@@ -68,7 +68,8 @@ export function renderLight() {
   const short = model.setupShort;
   const down = model.link !== "live" || model.impaired.length;
   el.link.dataset.health = down ? "bad" : short.length || model.missing.length ? "warn" : "ok";
-  el.link.title = [
+  // The name's letters first, then the three answers: the name is what the pointer is on.
+  el.link.title = "Personal Reasoning Orchestrator:\nNotices, Interprets, Serves\n\n" + [
     model.link === "live" ? "link live"
       : `link ${model.link}${model.linkWhy ? ` (${model.linkWhy})` : ""}`,
     model.impaired.length
@@ -80,7 +81,7 @@ export function renderLight() {
     !model.setup || model.setup.error ? null
       : short.length ? `setup short: ${short.map((s) => s.label).join(", ")}`
         : "install.sh has finished here",
-    "click: what HAI OS is",
+    "click: what Pronis is",
   ].filter(Boolean).join(" · ");
 }
 

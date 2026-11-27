@@ -8649,7 +8649,10 @@ def main() -> int:
             "Page.captureScreenshot", format="png",
             clip={"x": width - 560, "y": 0, "width": 560, "height": 150, "scale": 1})["data"]))
         # The face, clicked where the owner clicks it, starts the welcome tour instead of the library,
-        # and tells the gateway, so no other cockpit on the box lights the cue again.
+        # and tells the gateway, so no other cockpit on the box lights the cue again. Played as in
+        # the desktop window (its message handler stubbed), so the window-only step is in the walk.
+        cdp.evaluate("window.__webkitWas = window.webkit;"
+                     " window.webkit = {messageHandlers: {hai: {postMessage() {}}}}; null")
         problem = press("#avatar-canvas")
         if problem:
             return fail(problem)
@@ -8680,18 +8683,24 @@ def main() -> int:
                   next: Boolean(hit && hit.closest('.tour-next')), x: n.left + n.width / 2, y: n.top + n.height / 2,
                   px, py, pressable: Boolean(ph && !card.contains(ph)),
                   edit: Boolean(document.body.dataset.edit), menu: !document.getElementById('head-win-menu').hidden,
-                  reader: document.getElementById('reader').open ? document.getElementById('reader-title').textContent : null};
+                  reader: document.getElementById('reader').open ? document.getElementById('reader-title').textContent : null,
+                  tab: document.querySelector('#reader .reader-tab.on')?.textContent || null,
+                  end: [...card.querySelectorAll('.tour-foot > button')].filter((b) => !b.hidden).map((b) => b.textContent)};
         })()"""
-        said, pressed = [], []
+        said, pressed, titles = [], [], []
+        # The steps about no one control, shown as a card alone.
+        unringed = {"Under the hood", "Closing to the orb"}
         shots = {"Move and resize": "cockpit-tour-edit.png", "The Marketplace": "cockpit-tour-plus.png",
                  "Companions": "cockpit-tour-companions.png"}
-        for i in range(on["steps"]):
+        for i in range(on["steps"] - 1):
             state = until(lambda: cdp.evaluate(tour_state),
-                          lambda v, i=i: bool(v) and v["index"] == i and v["lit"] and v["inside"] and v["next"]
-                          and (v["pressable"] or not v["press"]), 5)
-            if not state or state["index"] != i or not (state["lit"] and state["inside"] and state["next"]):
+                          lambda v, i=i: bool(v) and v["index"] == i and (v["lit"] or v["title"] in unringed)
+                          and v["inside"] and v["next"] and (v["pressable"] or not v["press"]), 5)
+            if not state or state["index"] != i or not (
+                    (state["lit"] or state["title"] in unringed) and state["inside"] and state["next"]):
                 return fail(f"tour step {i} is not ringed, inside the window and clickable: {state!r}")
             said.append(state["text"])
+            titles.append(state["title"])
             # What each kind of step opened is open while it shows.
             if state["title"] == "Move and resize" and not state["edit"]:
                 return fail(f"the edit-mode steps did not turn edit mode on: {state}")
@@ -8708,16 +8717,40 @@ def main() -> int:
                 cdp.click(state["px"], state["py"])
             else:
                 cdp.click(state["x"], state["y"])
+            # The face, clicked on the first step, lands on the library, as it does outside the tour.
+            if i == 0:
+                opened = until(lambda: cdp.evaluate(tour_state), lambda v: bool(v) and v["index"] == 1
+                               and v["reader"] == "What this box runs under" and v["tab"] == "How-to", 5)
+                if not opened or opened["index"] != 1 or opened["tab"] != "How-to":
+                    return fail(f"clicking the ringed face did not open the library on How-to as the next step: {opened}")
             # A click on the name lands on its document, the same as Next would.
             if state["title"] == "The main document" and state["press"]:
                 opened = until(lambda: cdp.evaluate(tour_state), lambda v, i=i: bool(v) and v["index"] == i + 1
                                and (v["reader"] or "").startswith("HAI OS"), 5)
                 if not opened or not (opened["reader"] or "").startswith("HAI OS"):
                     return fail(f"clicking the ringed name did not open the main document as the next step: {opened}")
-        if pressed != ["The main document", "The library", "The window menu", "Edit the layout", "The Marketplace"]:
+        if pressed != ["Welcome", "The main document", "The window menu", "Edit the layout", "The Marketplace"]:
             return fail(f"the steps that ask for a click are not the ones that should: {pressed}")
+        if "Closing to the orb" not in titles:
+            return fail(f"inside the window the tour did not say a right click closes it: {titles}")
+        # The last step is Talk, with its two ways out in place of Back and Next; Ask here ends
+        # the tour in Talk's box.
+        last = on["steps"] - 1
+        state = until(lambda: cdp.evaluate(tour_state), lambda v: bool(v) and v["index"] == last and v["lit"]
+                      and v["inside"] and v["end"] == ["Keep discovering", "Ask here"], 5)
+        if not state or state["title"] != "Talk" or state["end"] != ["Keep discovering", "Ask here"] or not state["lit"]:
+            return fail(f"the tour does not end on Talk with Ask here and Keep discovering: {state!r}")
+        said.append(state["text"])
+        time.sleep(0.8)
+        shot.with_name("cockpit-tour-talk.png").write_bytes(
+            base64.b64decode(cdp.call("Page.captureScreenshot", format="png")["data"]))
+        problem = press("#tour-card .tour-ask")
+        if problem:
+            return fail(problem)
         if until(lambda: cdp.evaluate("window.haiTours.active()"), lambda v: v is None, 5) is not None:
-            return fail("the last step's Done did not end the tour")
+            return fail("Ask here did not end the tour")
+        if cdp.evaluate("document.activeElement?.id") != "compose-input":
+            return fail(f"Ask here did not leave the cursor in Talk's box: {cdp.evaluate('document.activeElement?.id')}")
         left = cdp.evaluate("[document.getElementById('tour-card').matches(':popover-open'),"
                             " document.getElementById('reader').open, window.haiPanels.isOpen('marketplace'),"
                             " !document.getElementById('head-win-menu').hidden, Boolean(document.body.dataset.edit)]")
@@ -8729,6 +8762,39 @@ def main() -> int:
                 re.fullmatch(rf"tour-welcome-{i}-[a-z0-9]+", str(m.get("id"))) and isinstance(m.get("speak"), bool)
                 for i, m in enumerate(got)):
             return fail(f"the tour's steps did not reach the talk as said: {got}")
+        # As in a browser tab (no window): an earlier leg's handler stub comes back after the replay.
+        cdp.evaluate("delete window.webkit; null")
+        # The play button under the face replays the tour once the cue is gone; in a browser the
+        # window-only step is left out. Keep discovering ends it with the button outlined.
+        shot.with_name("cockpit-tour-main.png").write_bytes(base64.b64decode(cdp.call(
+            "Page.captureScreenshot", format="png",
+            clip={"x": width - 560, "y": 0, "width": 560, "height": 150, "scale": 1})["data"]))
+        problem = press("#tour-main")
+        if problem:
+            return fail(problem)
+        again = until(lambda: cdp.evaluate("window.haiTours.active()"),
+                      lambda v: bool(v) and v.get("name") == "welcome" and v.get("index") == 0, 5)
+        if not again or again["steps"] != on["steps"] - 1:
+            return fail(f"the play button under the face did not replay the tour without the window's step: {again!r}")
+        problem = press("#tour-card .tour-dot:last-of-type")
+        if problem:
+            return fail(problem)
+        state = until(lambda: cdp.evaluate(tour_state), lambda v: bool(v) and v["index"] == again["steps"] - 1
+                      and v["end"] == ["Keep discovering", "Ask here"], 5)
+        if not state or state["index"] != again["steps"] - 1:
+            return fail(f"the last dot did not reach the last step: {state!r}")
+        # The outline lasts a few seconds, and a devtools call on a loaded box can take longer: recorded as it lands.
+        cdp.evaluate("""(() => { const b = document.getElementById('tour-main'); window.__hinted = false;
+          new MutationObserver(() => { if (b.classList.contains('hint')) window.__hinted = true; })
+            .observe(b, {attributes: true, attributeFilter: ['class']}); })()""")
+        problem = press("#tour-card .tour-keep")
+        if problem:
+            return fail(problem)
+        if until(lambda: cdp.evaluate("window.haiTours.active()"), lambda v: v is None, 5) is not None:
+            return fail("Keep discovering did not end the tour")
+        if until(lambda: cdp.evaluate("window.__hinted"), lambda v: v is True, 5) is not True:
+            return fail("Keep discovering did not point at the play button under the face")
+        cdp.evaluate("if (window.__webkitWas !== undefined) window.webkit = window.__webkitWas; null")
         # A panel's tour: its button sits left of the panel's "?", starts that tour, and Escape ends it.
         cdp.evaluate("document.querySelector('#modes button[data-mode=coding]').click()")
         btn = until(lambda: cdp.evaluate(
@@ -8768,8 +8834,9 @@ def main() -> int:
         send_frame(PAGE_SOCKET[0], json.dumps({"type": "CUSTOM", "name": "setup.read",
                    "value": SETUP_VIEW}).encode(), mask=False)
         print("ok tour      a box without its tour lights the cue, the face starts the tour and marks it done, every step ringed and"
-              " said into Talk, each ringed control clicked to move on (the name opens the handbook), edit mode on and off,"
-              " a panel's tour, Escape, the palette", flush=True)
+              " said into Talk, each ringed control clicked to move on (the face opens the library, the name the handbook),"
+              " edit mode on and off, the window-only step, the end in Talk (Ask here, Keep discovering), the play button"
+              " under the face, a panel's tour, Escape, the palette", flush=True)
         print("ok market    tabs, cards with picture or letter, the + way in, Blueprint ask", flush=True)
         # Messages (D.76): one button per answer, and a press sends exactly that
         # answer. Off, not own: own starts the installer's terminal tab.

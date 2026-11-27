@@ -491,6 +491,9 @@ export function marketplaceRead(value) {
   if (value.run) runs = value.run;
   // "hey jarvis" belongs to the Voice addon: its composer choice shows only while that addon is on.
   if (value.addons) {
+    // The Blueprint's "This box" is drawn from these: a changed set redraws it on its next opening.
+    const on = value.addons.filter((a) => a.enabled).map((a) => a.id);
+    if (String(on) !== String(model.addonsOn)) { model.addonsOn = on; blueprintLoaded = false; }
     const off = !value.addons.some((a) => a.id === "voice" && a.enabled);
     const field = $("compose-wake-phrase");
     if (off && field) field.hidden = true;

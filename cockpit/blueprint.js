@@ -6,8 +6,10 @@
    `location` or a global id. Its data is docs/hai-os-blueprint.json (the tables the old page held
    in its script); its styles are blueprint.css, under `.blueprint`.
 
-   mountBlueprint(host, { data, state, onDoc, onAsk, standalone, tools }) -> { state() }
+   mountBlueprint(host, { data, state, enabled, onDoc, onAsk, standalone, tools }) -> { state() }
      state       a selection string as state() makes it ("play=core:oj,router:policy"), restored on mount
+     enabled     the addon ids switched on on this box (the Marketplace's rows); given, it opens on "This box",
+                 where an option carrying `addon` shows only while that addon is on; none, on "HAI OS default"
      onDoc(id)   a link to a library page; none (or standalone), and the title is plain text
      onAsk(md)   Ask an AI; none, and the Markdown is downloaded as a .md file
      tools       elements the host adds to the bar, before full screen (the cockpit's Share) */
@@ -18,13 +20,15 @@ const esc = (s) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replac
 const cut = (s, n) => (s.length > n ? `${s.slice(0, n - 1)}…` : s);
 const PIPS = 8;   // the most pips drawn before "+n"
 
-export function mountBlueprint(host, { data, state = "", onDoc = null, onAsk = null, standalone = false, tools = [] } = {}) {
+export function mountBlueprint(host, { data, state = "", enabled = null, onDoc = null, onAsk = null, standalone = false, tools = [] } = {}) {
   const { slots: SLOTS, p0: P0, here: HERE, docs: DOCS, doc: DOC, presets: PRESETS, tag: TAG, body: BODY,
     shapes: SHAPES, calls: CALLS, order: ORDER, research: RESEARCH, schematic: SCH, addons: ADDONS = {}, checked: CHECKED = "" } = data;
   const arrow = `bp-arr-${++mounts}`;   // a marker id is document-global, so each mount owns one
   const linked = !standalone && typeof onDoc === "function";
   const sel = {};   // slot id -> Set of option ids
-  let openId = null, hotId = null, presetName = "HAI OS default";
+  const ON = Array.isArray(enabled) ? new Set(enabled) : null;
+  const start = ON ? "This box" : "HAI OS default";
+  let openId = null, hotId = null, presetName = start;
   let view = "figure";
   try { if (localStorage.getItem("hai-play-view") === "schematic") view = "schematic"; } catch { /* storage blocked: the view lasts for the visit */ }
   const build = { gives: "", gaps: "", posture: "" };   // the last summary, reused by the empty-state panels
@@ -66,7 +70,9 @@ export function mountBlueprint(host, { data, state = "", onDoc = null, onAsk = n
 
   function picked(name, s, o) {
     const p = PRESETS[name];
-    return (p.tags || []).includes(o.tag) || (p.here && (HERE[s.id] || []).includes(o.id))
+    // This box: what a fresh install runs plus what this composition adds, an addon's option only while it is on
+    if (p.here && o.addon && ON) return ON.has(o.addon);
+    return (p.tags || []).includes(o.tag) || (p.here && (o.tag === "default" || (HERE[s.id] || []).includes(o.id)))
       || (p.ids || []).includes(o.id) || (p.pairs || []).some(([a, b]) => a === s.id && b === o.id);
   }
   function applyPreset(name) {
@@ -198,7 +204,7 @@ export function mountBlueprint(host, { data, state = "", onDoc = null, onAsk = n
   function slotFacts(s) {
     const ad = (s.addons || []).filter((id) => ADDONS[id]);
     const addon = ad.length
-      ? `<div class="bp-i-fact"><span class="bp-lbl">Filled by</span>${ad.length > 1 ? "the addons " : "the addon "}${ad.map((id) => `<b>${esc(ADDONS[id].name)}</b> (${ADDONS[id].default ? "on in a fresh install" : "off until you switch it on in the Marketplace"})`).join(", ")}</div>`
+      ? `<div class="bp-i-fact"><span class="bp-lbl">Filled by</span>${ad.length > 1 ? "the addons " : "the addon "}${ad.map((id) => `<b>${esc(ADDONS[id].name)}</b> (${ON ? (ON.has(id) ? "on on this box" : "off on this box; switch it on in the Marketplace") : ADDONS[id].default ? "on in a fresh install" : "off until you switch it on in the Marketplace"})`).join(", ")}</div>`
       : "";
     const [key, path] = s.change || [];
     const change = DOC[key] && path
@@ -215,7 +221,7 @@ export function mountBlueprint(host, { data, state = "", onDoc = null, onAsk = n
     if (!openId) {
       const filled = SLOTS.filter((s) => chosen(s).length).length;
       inspEl.classList.add("start");
-      inspEl.innerHTML = `<div class="bp-lbl">Start here · AI system builder</div><div class="bp-i-title">Build your own AI system</div><div class="bp-i-what">The robot is an AI system taken apart: each part is a job (the core, the router, memory, voice…) and you choose what fills it. It starts on <b>${esc(presetName)}</b>, ${filled} of ${SLOTS.length} parts filled; below is what that build gives you.</div><ul class="bp-list">${build.gives}</ul><div class="bp-i-then"><b>Then</b> hover a part of the drawing for what it does today, click it to change what fills it and to open the pages that explain it. <b>HAI OS default</b> is what a fresh install runs, each choice with the decision behind it; <b>This box</b> adds what this composition runs on top; the other presets in the strip above swap the whole build. <b>Ask an AI</b> sends the build you see to your AI chat as a Markdown file, with the question of how much it would take to build.</div>`;
+      inspEl.innerHTML = `<div class="bp-lbl">Start here · AI system builder</div><div class="bp-i-title">Build your own AI system</div><div class="bp-i-what">The robot is an AI system taken apart: each part is a job (the core, the router, memory, voice…) and you choose what fills it. It starts on <b>${esc(presetName)}</b>, ${filled} of ${SLOTS.length} parts filled; below is what that build gives you.</div><ul class="bp-list">${build.gives}</ul><div class="bp-i-then"><b>Then</b> hover a part of the drawing for what it does today, click it to change what fills it and to open the pages that explain it. <b>HAI OS default</b> is what a fresh install runs, each choice with the decision behind it; <b>This box</b> is what this computer runs: the default, what this composition adds, and each addon as it is switched on in the Marketplace; the other presets in the strip above swap the whole build. <b>Ask an AI</b> sends the build you see to your AI chat as a Markdown file, with the question of how much it would take to build.</div>`;
       return;
     }
     inspEl.classList.remove("start");
@@ -355,6 +361,8 @@ export function mountBlueprint(host, { data, state = "", onDoc = null, onAsk = n
   function buildMarkdown() {
     const L = ["# How much would it take to build this system?", "",
       "Below is a build picked on the HAI OS blueprint (the Blueprint tab of the Marketplace; its data is `docs/hai-os-blueprint.json` in the hai-os repository): one or more choices for each of the sixteen parts of a personal AI system. Estimate how much effort it would take to build a system made this way, starting from what a fresh HAI OS install runs today (marked \"HAI OS default\" per part). For each part, say what already exists, what would have to be built or changed, and a rough size; then give a total and the riskiest parts. Read the pointers (`DECISIONS.md` entries and the pages named) before estimating rather than guessing what they say; where a part is unclear, say what you would need to know.", "",
+      "## Keeping the blueprint true", "",
+      "The blueprint is data kept by hand in `docs/hai-os-blueprint.json`; the cockpit draws whatever it says. Each part (`slots`) lists its options, one line each: `tag` says whether a fresh install runs it (`default`), `why` points at the decision behind a default, and `addon` names the Marketplace addon that carries an option (\"This box\" shows it only while that addon is switched on). `here` lists what this composition runs beyond the defaults. If you go on to build any of this, or find that the system already runs something the blueprint lacks or describes wrongly, update the JSON in the same change: add or correct the option, put its id in `here` when this box runs it, give it `addon` when an addon installs it, and give a new default a `why`. Then run `hai-surface/tests/test_library.py`, which checks that every pointer in the file resolves.", "",
       `Build: ${presetName} · ${new Date().toISOString().slice(0, 10)} · selection: \`${buildHash()}\``, ""];
     SLOTS.forEach((s) => {
       const ch = chosen(s), def = s.options.filter((o) => o.tag === "default");
@@ -411,7 +419,7 @@ export function mountBlueprint(host, { data, state = "", onDoc = null, onAsk = n
   function render() { updateSheet(); renderPanel(); renderInspector(); renderResearch(); }   // panel first: the start card reads build.gives
 
   buildSheet();
-  if (!restore(state)) applyPreset("HAI OS default");
+  if (!restore(state)) applyPreset(start);
   render();
   return { state: buildHash };
 }

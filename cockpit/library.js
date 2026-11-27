@@ -2,7 +2,7 @@
    buttons on the panels they explain. Also a note read, and a memory tier opened. */
 
 import { openReader, readerBack, readerMessage, renderDocPage, outline, renderEditor, renderLibrary, renderMarkdown } from "./reader.js";
-import { $, el } from "./model.js";
+import { $, el, model } from "./model.js";
 import { send } from "./wire.js";
 import { mountBlueprint } from "./blueprint.js";
 import { renderPage } from "./docpage.js";
@@ -213,6 +213,7 @@ export function mountBlueprintPage(host, value) {
   const share = shareButton(value.id, () => blueprintDocument(value.title || "HAI OS blueprint", data, view.state()));
   view = mountBlueprint(host, {
     data,
+    enabled: model.addonsOn,
     tools: [share],
     onDoc: (id, title) => document.dispatchEvent(new CustomEvent("hai:library", { detail: { id, title: title || id, follow: true } })),
     onAsk: (text) => document.dispatchEvent(new CustomEvent("hai:ask", { detail: { id: value.id, text } })),

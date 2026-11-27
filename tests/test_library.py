@@ -478,6 +478,21 @@ def test_the_blueprint_says_one_line_per_option_and_points_at_the_rest():
     )
 
 
+def test_an_option_an_addon_carries_names_a_catalogue_addon():
+    """"This box" shows an option with `addon` only while that addon is switched on
+    (blueprint.js `picked`), so a misspelt or renamed addon id would hide it for good."""
+    import tomllib
+    data = _blueprint()
+    catalogue = tomllib.loads((Path(__file__).parents[2] / "machine/addons/catalogue.toml").read_text())["addons"]
+    tied = [(s, o) for s in data["slots"] for o in s["options"] if "addon" in o]
+    assert len(tied) >= 6 and len(catalogue) >= 6, "no option names its addon: the data changed shape"
+    wrong = sorted(f"{s['id']}.{o['id']}:{o['addon']}" for s, o in tied
+                   if o["addon"] not in catalogue or o["addon"] not in data["addons"])
+    assert wrong == [], f"options naming an addon the catalogue lacks: {wrong}"
+    voice = next(o for s, o in tied if o["id"] == "haivoice")
+    assert voice["addon"] == "voice"
+
+
 def test_why_md_is_listed_read_and_saved_where_batman_reads_it(box, tmp_path, monkeypatch):
     why = tmp_path / "WHY.md"
     monkeypatch.setenv("HAI_BRIEF_WHY", str(why))

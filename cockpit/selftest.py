@@ -497,8 +497,8 @@ SHARED_BUSY_UNTIL = (datetime.now(UTC) + timedelta(hours=3)).replace(second=0, m
 SHARED_VIEW = {"options": [
     {"id": "box/tiiny/Qwen/Qwen3-8B", "label": "Qwen3-8B", "kind": "box", "group": "tiiny",
      "state": "running", "meta": "running", "hint": "running on your tiiny", "modes": ["agent", "completion"]},
-    {"id": "shared/ada-box/Tiny-Model-1B", "label": "ada-box: Tiny-Model-1B", "kind": "shared",
-     "group": "shared", "hint": "answers on ada-box's box", "modes": ["completion"]},
+    {"id": "shared/ada-box/Tiny-Model-1B", "label": "Tiny-Model-1B", "kind": "shared",
+     "group": "shared", "meta": "ada-box", "hint": "answers on ada-box's box", "modes": ["completion"]},
 ], "status": {"ada-box": "", "bo-box": "offline", "tiiny": ""},
     # choices.shared_load's shape: bo-box is offline and sent no `hai_load`, so it has none.
     "load": {"ada-box": {"models": [{"id": "Tiny-Model-1B", "loaded": True},
@@ -6236,7 +6236,7 @@ def main() -> int:
                      " [o.textContent, o.value, o.disabled, o.title])]; })()")
         shared_group = until(lambda: cdp.evaluate(shared_js), bool, 5)
         if shared_group != ["tiiny", [
-                ["ada-box: Tiny-Model-1B", "shared/ada-box/Tiny-Model-1B", False,
+                ["Tiny-Model-1B", "shared/ada-box/Tiny-Model-1B", False,
                  "answers on ada-box's box"]]]:
             return fail(f"the Shared group is not below the own box's as sent: {shared_group}")
         # The owner's own box is a group of its own directly below the local models, and the

@@ -189,7 +189,8 @@ def shared_options(listed: list[dict]) -> list[dict]:
                         else f"installed on your {remote}; picking it loads it there",
                         "modes": list(chat_modes(ident))})
             continue
-        label = f"{remote}: {ident.removeprefix(SHARED + remote + '/')}"
+        # The friend is the row's grey word, not a prefix: one name per row keeps the menu narrow.
+        label = ident.removeprefix(SHARED + remote + "/")
         out.append({"id": ident, "label": label, "kind": "shared", "group": "shared",
                     "meta": remote, "hint": f"answers on {remote}'s box", "modes": list(chat_modes(ident))})
     return out

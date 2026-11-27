@@ -351,7 +351,7 @@ def test_a_shared_model_is_pickable_and_a_silent_remote_is_left_out_with_its_rea
                                               "reason": "offline"}},
     ]
     assert choices.shared_options(listed) == [
-        {"id": ID, "label": "ada-box: Tiny-Model-1B", "kind": "shared", "group": "shared", "meta": "ada-box",
+        {"id": ID, "label": "Tiny-Model-1B", "kind": "shared", "group": "shared", "meta": "ada-box",
          "hint": "answers on ada-box's box", "modes": ["agent", "completion"]}]
     assert choices.shared_status(listed) == {"ada-box": "", "bo-box": "offline"}
     assert choices.shared_options([]) == []
@@ -667,7 +667,7 @@ def test_another_own_box_is_a_group_of_its_own_beside_the_friends():
          "modes": both},
         {"id": "shared/hai/box/tiiny/Ornith", "label": "Ornith", "kind": "box",
          "group": "hai", "state": "running", "meta": "running", "hint": "running on the tiiny plugged into your hai", "modes": both},
-        {"id": "shared/friend/model-b", "label": "friend: model-b", "kind": "shared",
+        {"id": "shared/friend/model-b", "label": "model-b", "kind": "shared",
          "group": "shared", "meta": "friend", "hint": "answers on a friend's box", "modes": both}]
 
 

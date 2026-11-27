@@ -60,9 +60,11 @@ sub kwinplace ./kwinplacecheck.sh
 sub term env XVFB_FROM=190 ./termcheck.sh
 # A page's download saved under a free name and shown in the file manager (downloadcheck.py).
 sub download env XVFB_FROM=210 ./downloadcheck.sh
+# A screenshot pasted into Messages reaching Cinny as a file (pastecheck.py).
+sub paste env XVFB_FROM=230 ./pastecheck.sh
 wait
 failed=""
-for name in music window keep options kwinfocus kwinplace term download; do
+for name in music window keep options kwinfocus kwinplace term download paste; do
   [ -f "$out/$name.log" ] || continue
   cat "$out/$name.log"
   [ "$(cat "$out/$name.rc" 2>/dev/null)" = 0 ] || failed="$failed $name"

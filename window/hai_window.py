@@ -303,6 +303,7 @@ def main(argv=None):
     gi.require_version("GdkPixbuf", "2.0")
     gi.require_version("Gtk", "3.0")
     gi.require_version("WebKit2", "4.1")
+    gi.require_version("JavaScriptCore", "4.1")  # messages.py imports it: never 6.0
     # The window's parts import gi at their top, so they load here, after the
     # environment above is set, and not at the top of this file.
     from cards import Cards

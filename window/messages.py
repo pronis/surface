@@ -8,12 +8,13 @@ hook attribute `main()` assigns before the first view is made.
 
 from __future__ import annotations
 
+import base64
 import json
 import os
 import pathlib
 import urllib.parse
 
-from gi.repository import Gdk, Gio, GLib, WebKit2
+from gi.repository import Gdk, Gio, GLib, Gtk, JavaScriptCore, WebKit2
 from shared import loopback_base
 
 # The gateway's do-not-disturb switch (`src/hai_surface/dnd.py` writes it). The window
@@ -40,6 +41,52 @@ def free_download_uri(suggested):
         n += 1
         path = folder / f"{pathlib.PurePath(name).stem} ({n}){pathlib.PurePath(name).suffix}"
     return Gio.File.new_for_path(str(path)).get_uri()
+
+
+# Cinny uploads a paste only from `clipboardData.files`, and WebKitGTK hands a page no file for
+# an image on the clipboard: a Spectacle screenshot (image/png only) pasted nothing (2026-11-27).
+# In a world of its own, so Cinny's page cannot read the clipboard through the handler.
+PASTE_WORLD, PASTE_MAX_BYTES = "hai-paste", 50 * 1024 * 1024
+PASTE_SCRIPT = """
+document.addEventListener('paste', ev => {
+  const d = ev.clipboardData;
+  if (!ev.isTrusted || !d || d.files.length || d.getData('text/plain')) return;
+  // Nothing for WebKit's own paste to insert: the image arrives through the window.
+  ev.preventDefault();
+  const target = ev.target;
+  window.webkit.messageHandlers.haiPaste.postMessage(null).then(async b64 => {
+    if (!b64) return;
+    const blob = await (await fetch('data:image/png;base64,' + b64)).blob();
+    const dt = new DataTransfer();
+    dt.items.add(new File([blob], 'pasted-image.png', {type: 'image/png'}));
+    target.dispatchEvent(new ClipboardEvent('paste', {clipboardData: dt, bubbles: true, cancelable: true}));
+  });
+}, true);
+"""
+
+
+def add_image_paste(manager):
+    """A paste with no file and no text in a Cinny view gets the clipboard's PNG, read by the
+    window (GTK reads it), re-sent to the page as a pasted file."""
+    manager.add_script(WebKit2.UserScript.new_for_world(
+        PASTE_SCRIPT, WebKit2.UserContentInjectedFrames.TOP_FRAME,
+        WebKit2.UserScriptInjectionTime.START, PASTE_WORLD, None, None))
+    manager.register_script_message_handler_with_reply("haiPaste", PASTE_WORLD)
+
+    def asked(_manager, value, reply):
+        ctx = value.get_context()
+
+        def got(_clipboard, data):
+            raw = data.get_data() if data is not None and data.get_length() > 0 else b""
+            if raw and len(raw) <= PASTE_MAX_BYTES:
+                reply.return_value(JavaScriptCore.Value.new_string(ctx, base64.b64encode(raw).decode()))
+            else:
+                reply.return_value(JavaScriptCore.Value.new_null(ctx))
+
+        Gtk.Clipboard.get(Gdk.SELECTION_CLIPBOARD).request_contents(Gdk.Atom.intern("image/png", False), got)
+        return True
+
+    manager.connect("script-message-with-reply-received::haiPaste", asked)
 
 
 def watch_download(download, open_folder, bus=None):
@@ -193,6 +240,7 @@ class Messages:
 
     def make_cinny(self, base, hai):
         manager = WebKit2.UserContentManager()
+        add_image_paste(manager)
         if hai:  # only this view may ask to be signed in
             manager.register_script_message_handler("haiCinny")
             manager.connect("script-message-received::haiCinny", self.on_cinny_message)

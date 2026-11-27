@@ -14,7 +14,7 @@ import os
 import pathlib
 import urllib.parse
 
-from gi.repository import Gdk, Gio, GLib, Gtk, JavaScriptCore, WebKit2
+from gi.repository import Gdk, Gio, GLib, Gtk, WebKit2
 from shared import loopback_base
 
 # The gateway's do-not-disturb switch (`src/hai_surface/dnd.py` writes it). The window
@@ -74,14 +74,15 @@ def add_image_paste(manager):
     manager.register_script_message_handler_with_reply("haiPaste", PASTE_WORLD)
 
     def asked(_manager, value, reply):
-        ctx = value.get_context()
+        # JSC's class off the value: importing JavaScriptCore here loads 6.0 unless pinned first.
+        ctx, jsc = value.get_context(), type(value)
 
         def got(_clipboard, data):
             raw = data.get_data() if data is not None and data.get_length() > 0 else b""
             if raw and len(raw) <= PASTE_MAX_BYTES:
-                reply.return_value(JavaScriptCore.Value.new_string(ctx, base64.b64encode(raw).decode()))
+                reply.return_value(jsc.new_string(ctx, base64.b64encode(raw).decode()))
             else:
-                reply.return_value(JavaScriptCore.Value.new_null(ctx))
+                reply.return_value(jsc.new_null(ctx))
 
         Gtk.Clipboard.get(Gdk.SELECTION_CLIPBOARD).request_contents(Gdk.Atom.intern("image/png", False), got)
         return True

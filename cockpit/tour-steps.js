@@ -11,6 +11,9 @@
    rings the target without darkening the page, for a step that is about the page behind it.
    `press: true` marks a step that rings a control the next step uses: the card says "Click
    it, or press Next", and a click on it moves on instead of doing its own thing.
+   `when` (a function) keeps a step only where it holds when the tour starts, such as inside
+   the desktop window. `end: true` marks the last step: its card offers "Ask here" (Talk's
+   box) and "Keep discovering" instead of Back and Next.
 
    `welcome` is the first-run tour the gold cue around the face starts; every other key is
    a panel's `data-surface`, and that panel's heading gets a tour button beside its "?",
@@ -57,11 +60,30 @@ export const TOURS = {
   welcome: {
     title: "Welcome",
     steps: [
-      { title: "Welcome", target: "#avatar-canvas",
-        text: "Hello, I'm the box you just installed. This tour shows you around the cockpit in about five minutes. "
-          + "Everything I say is also written into Talk, so you can ask me about it afterwards. "
-          + "When I ring a button, you can click it yourself or press Next. "
+      { title: "Welcome", target: "#avatar-canvas", press: true,
+        text: "Hello, I'm the box you just installed. This tour shows you around the cockpit in about six minutes. "
+          + "Everything I say is also written into Talk, our conversation on the Cockpit page, "
+          + "and the tour ends there so you can ask me about any of it. "
+          + "When I ring something, click it yourself or press Next. Let's start with my face. "
           + "Jump around with the dots, or end the tour with Escape." },
+      { title: "The library", library: "how-to", target: "#reader",
+        text: "My face opens the library: every guide and document on this box in one place. "
+          + "How-to holds the guides, starting with your first box. Documentation explains each part, "
+          + "starting with The box. Instructions holds the files every agent here is handed, and you can edit them. "
+          + "Every panel's question mark opens its own page here, and Control K jumps to any page or panel by name." },
+      { title: "The main document", target: "#link", press: true,
+        text: "The name up here opens the main document: what HAI OS is, why it exists and how its parts fit. "
+          + "It is the place to start reading." },
+      { title: "The main document", doc: { id: "handbook", title: "HAI OS — Documentation",
+        blurb: "What HAI OS is and why, for someone meeting it for the first time" }, target: "#reader",
+        text: "Here it is. Its list of sections jumps to any part, and Share saves the whole page as one file "
+          + "you can send to someone. I'll close it when we move on." },
+      { title: "Working on it together", doc: { id: "collaborating", title: "COLLABORATING.md",
+        blurb: "The current state for anyone building on it or running their own box" }, target: "#reader",
+        text: "COLLABORATING is the page to read before changing anything. Many people run this on their own machines, "
+          + "so a disagreement usually becomes a setting with a safe default, anything risky ships switched off, "
+          + "and a new feature most likely starts as an addon. A bug fix goes straight in once the repository's check passes; "
+          + "a change to how something works goes through a pull request, with its reasons in DECISIONS." },
       { title: "Home", page: "morning", target: mode("morning"), dim: false,
         text: "The cockpit has four pages, switched here or with the keys 1 to 4. "
           + "Home is your day: the clock, the night's mail and today's agenda. "
@@ -77,25 +99,6 @@ export const TOURS = {
       { title: "Cockpit", page: "cockpit", target: mode("cockpit"), dim: false,
         text: "Cockpit is where you talk to me: past talks on the left, the live one on the right, "
           + "with your vault's latest notes and what I remember beside them." },
-      { title: "The main document", target: "#link", press: true,
-        text: "The name up here opens the main document: what HAI OS is, why it exists and how its parts fit. "
-          + "It is the place to start reading." },
-      { title: "The main document", doc: { id: "handbook", title: "HAI OS — Documentation",
-        blurb: "What HAI OS is and why, for someone meeting it for the first time" }, target: "#reader",
-        text: "Here it is. Its list of sections jumps to any part, and Share saves the whole page as one file "
-          + "you can send to someone. I'll close it when we move on." },
-      { title: "The library", target: "#avatar-canvas", press: true,
-        text: "My face opens the library: every guide and document on this box in one place." },
-      { title: "The library", library: "how-to", target: "#reader",
-        text: "How-to holds the guides, starting with your first box. Documentation explains each part, "
-          + "starting with The box. Instructions holds the files every agent here is handed, and you can edit them. "
-          + "Every panel's question mark opens its own page here, and Control K jumps to any page or panel by name." },
-      { title: "Working on it together", doc: { id: "collaborating", title: "COLLABORATING.md",
-        blurb: "The current state for anyone building on it or running their own box" }, target: "#reader",
-        text: "COLLABORATING is the page to read before changing anything. Many people run this on their own machines, "
-          + "so a disagreement usually becomes a setting with a safe default, anything risky ships switched off, "
-          + "and a new feature most likely starts as an addon. A bug fix goes straight in once the repository's check passes; "
-          + "a change to how something works goes through a pull request, with its reasons in DECISIONS." },
       { title: "The window menu", target: "#head-win", press: true,
         text: "This button opens the window menu: restart what changed, edit the layout, the Marketplace, "
           + "fullscreen, the small orb, hide, and shutting HAI OS down." },
@@ -115,14 +118,29 @@ export const TOURS = {
       { title: "Blueprint", market: "blueprint", target: marketTab("blueprint"),
         text: "The blueprint draws every part of the system as a slot: what fills it now, "
           + "and the alternatives that were weighed for it. To change a part, ask an AI from right here." },
-      { title: "Under the hood", target: "#model-select",
+      { title: "The model that answers", target: "#model-select",
+        text: "This menu picks what answers you. This computer's model comes first. Under it come a model box plugged into it, "
+          + "your other computers and the models friends lend you; cloud models, paid per token, "
+          + "and a Claude subscription come last. Above them, no model stops the local one, "
+          + "load when needed lets it sleep until it is asked, and share with friends lends it out. "
+          + "A greyed row says why when you point at it, and cloud spending stays under the trust dial's caps. "
+          + "The Local model panel on Setup says which work each model is cleared for." },
+      { title: "Lending and borrowing", page: "setup", target: 'section[data-surface="sharing"]',
+        text: "Sharing lends your loaded model to friends on your Tailscale network, through a door that only answers chat. "
+          + "You pick who may use it, each friend's daily limit, and who goes first when you both want it. "
+          + "It works the other way too: a friend's box added here puts their model in your menu." },
+      { title: "Under the hood",
         text: "Under all of this runs OpenJarvis, an open agent engine, in our own fork, EvolveJarvis. "
-          + "It owns the tools I use, and the terminal's openjarvis button opens its own page. "
-          + "This menu picks the model that answers: the small one on this computer, a model box, a friend's, "
-          + "or a cloud model whose spending the trust dial caps. You can lend your own model to friends from the Sharing panel." },
-      { title: "Your turn", page: "cockpit", target: "#compose-input",
-        text: "That's the tour. Each panel has a tour of its own: the play button beside its question mark, "
-          + "or Control K and type tour. Now ask me anything, right here." },
+          + "It owns the tools I use, and the terminal's openjarvis button opens its own page." },
+      { title: "Closing to the orb", when: () => Boolean(window.webkit?.messageHandlers?.hai),
+        text: "A right click anywhere in the cockpit closes it back to the orb, and a click on the orb opens it again. "
+          + "A right click on a notification card puts it away without opening it." },
+      { title: "Tours any time", target: "#tour-main",
+        text: "This play button under my face plays this tour again. "
+          + "Every panel has a play button of its own, beside its question mark, for a shorter tour of that panel." },
+      { title: "Talk", page: "cockpit", target: 'section[data-surface="talk"]', end: true,
+        text: "This is Talk, where we end. You write to me here, and every step of this tour is already in this conversation. "
+          + "Ask me something, or keep looking around." },
     ],
   },
 

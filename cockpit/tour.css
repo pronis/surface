@@ -101,6 +101,10 @@ body.tour-cue .dock-face canvas { box-shadow: 0 0 0 1px rgba(var(--gold), .8); }
 .tour-back { background: none; color: var(--dim); }
 .tour-next { border-color: rgba(var(--gold), .6); background: rgba(var(--gold), .16); }
 .tour-next:hover { border-color: rgb(var(--gold)); background: rgba(var(--gold), .24); }
+/* The last step's two ways out wrap under the dots when they do not fit beside them. */
+.tour-foot { flex-wrap: wrap; row-gap: 8px; }
+.tour-foot > button[hidden] { display: none; }
+.tour-keep { margin-left: auto; }
 .tour-note { margin: 8px 0 0; font-size: var(--fs-0); color: var(--dim); }
 :is(.tour-card, .tour-chip) button:focus-visible { outline: 1px solid rgb(var(--gold)); outline-offset: 2px; }
 
@@ -114,3 +118,16 @@ body.tour-cue .dock-face canvas { box-shadow: 0 0 0 1px rgba(var(--gold), .8); }
 .tour-btn:hover { color: var(--gold-ink); border-color: rgba(var(--gold), .6); background: none; }
 .tour-btn:last-child { margin-right: var(--edge, 24px); }
 body[data-edit] .tour-btn:last-child { margin-right: 0; }
+
+/* -- the welcome tour's own button, under the face's bottom-right ------------
+   Opposite the tailnet dots (style.css), clear of the round face; hidden while the cue
+   asks the same thing. "Keep discovering" outlines it for a few seconds, still. */
+.dock-face .tour-main {
+  position: absolute; top: 40px; right: -14px; width: 16px; height: 16px; padding: 0;
+  display: inline-flex; align-items: center; justify-content: center;
+  border: 1px solid var(--hair); border-radius: 50%; background: var(--layer-2); color: var(--dim);
+}
+.tour-main svg { width: 9px; height: 9px; margin-left: 1px; }
+.tour-main:hover { color: var(--gold-ink); border-color: rgba(var(--gold), .6); background: var(--layer-2); }
+.tour-main.hint { color: var(--gold-ink); border-color: rgb(var(--gold)); box-shadow: 0 0 0 2px rgba(var(--gold), .35); }
+body.tour-cue .tour-main { display: none; }

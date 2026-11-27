@@ -4,7 +4,8 @@
 
    Ways in: the gold cue around the face, lit in every cockpit on the box until the welcome
    tour is taken or dismissed in any of them (`tour.state`, one file per box, asked on every
-   connect: app.js askTour); a panel's tour button, beside its "?"; and the palette
+   connect: app.js askTour); the play button under the face (#tour-main), for the welcome
+   tour again; a panel's tour button, beside its "?"; and the palette
    (modes.js reads `window.haiTours.list()`).
 
    A step that rings a control (`press`) says so on the card: clicking that control, or Next,
@@ -55,6 +56,7 @@ const ui = {
   title: mk("h3", "tour-title"), text: mk("p", "tour-text"),
   dots: mk("div", "tour-dots"), back: mk("button", "tour-back", "Back"), next: mk("button", "tour-next", "Next"),
   press: mk("p", "tour-press", "Click it, or press Next."),
+  keep: mk("button", "tour-back tour-keep", "Keep discovering"), ask: mk("button", "tour-next tour-ask", "Ask here"),
   note: mk("p", "tour-note", "Also written in Talk, so you can ask about it."),
 };
 ui.title.id = "tour-title";
@@ -65,12 +67,12 @@ ui.end.setAttribute("aria-label", "End the tour");
 const top = mk("div", "tour-top");
 top.append(ui.name, ui.count, ui.mute, ui.end);
 const foot = mk("div", "tour-foot");
-foot.append(ui.dots, ui.back, ui.next);
+foot.append(ui.dots, ui.back, ui.next, ui.keep, ui.ask);
 card.append(top, ui.title, ui.text, ui.press, foot, ui.note);
 for (const n of [spot, card]) if (n.showPopover) n.popover = "manual";
 document.body.append(spot, card);
 
-let active = null;   // { name, tour, index, run, said: Set<step index>, spoke }
+let active = null;   // { name, tour, steps (those whose `when` holds), index, run, said: Set<step index>, spoke }
 let muted = window.haiStore.get(MUTE) === "1";
 
 const shown = (n) => (n.showPopover ? n.matches(":popover-open") : n.classList.contains("on"));
@@ -104,7 +106,8 @@ function start(name) {
   if (!tour) return false;
   if (active) finish();
   if (name === "welcome") clearCue();
-  active = { name, tour, index: -1, run: Date.now().toString(36), said: new Set(), spoke: false };
+  const steps = tour.steps.filter((s) => (s.when ? s.when() : true));
+  active = { name, tour, steps, index: -1, run: Date.now().toString(36), said: new Set(), spoke: false };
   // A panel's tour starts where the panel is (modes.js: its page, or on top of this one).
   if (document.querySelector(`section[data-surface="${CSS.escape(name)}"]`)) document.dispatchEvent(new CustomEvent("hai:jump", { detail: { surface: name } }));
   document.addEventListener("keydown", onKey, true);
@@ -115,7 +118,7 @@ function start(name) {
 
 function go(index) {
   if (!active || index < 0) return;
-  const steps = active.tour.steps;
+  const steps = active.steps;
   if (index >= steps.length) { finish(); return; }
   const prev = steps[active.index], step = steps[index];
   active.index = index;
@@ -124,12 +127,12 @@ function go(index) {
   render(step);
   narrate(step, index);
   // A page switch, a dialog opening or a library answer arriving settles over a few frames.
-  for (const ms of [60, 250, 700, 1500]) setTimeout(() => active?.tour.steps[active.index] === step && reshow(), ms);
+  for (const ms of [60, 250, 700, 1500]) setTimeout(() => active?.steps[active.index] === step && reshow(), ms);
 }
 
 function finish() {
   if (!active) return;
-  undo(active.tour.steps[active.index], {});
+  undo(active.steps[active.index], {});
   if (active.spoke && !muted) sendQuiet({ type: "voice.hush" });
   active = null;
   document.removeEventListener("keydown", onKey, true);
@@ -160,8 +163,7 @@ function act(step) {
 }
 
 function render(step) {
-  const { tour, index } = active;
-  const steps = tour.steps;
+  const { tour, steps, index } = active;
   ui.name.textContent = tour.title === "Welcome" ? "Tour" : `Tour · ${tour.title}`;
   ui.count.textContent = `${index + 1} / ${steps.length}`;
   ui.title.textContent = step.title;
@@ -169,6 +171,9 @@ function render(step) {
   ui.press.hidden = !step.press;
   ui.back.disabled = index === 0;
   ui.next.textContent = index === steps.length - 1 ? "Done" : "Next";
+  // The last step hands over: to Talk's box, or back to the page with the way to replay shown.
+  ui.back.hidden = ui.next.hidden = Boolean(step.end);
+  ui.keep.hidden = ui.ask.hidden = !step.end;
   ui.dots.replaceChildren(...steps.map((s, i) => {
     const d = mk("button", i === index ? "tour-dot on" : "tour-dot");
     d.setAttribute("aria-label", `Step ${i + 1}: ${s.title}`);
@@ -179,7 +184,7 @@ function render(step) {
   }));
   paintMute();
   reshow();
-  ui.next.focus({ preventScroll: true });
+  (step.end ? ui.ask : ui.next).focus({ preventScroll: true });
 }
 
 /* Into the open modal, or back to the page, then shown again in order (ring, then card),
@@ -198,7 +203,7 @@ function reshow() {
 
 function place() {
   if (!active) return;
-  const step = active.tour.steps[active.index];
+  const step = active.steps[active.index];
   const r = resolve(step.target);
   spot.classList.toggle("lit", Boolean(r));
   spot.classList.toggle("dim", Boolean(r) && step.dim !== false);
@@ -258,7 +263,7 @@ function onKey(e) {
 // The ringed control of a `press` step: its click is the step's Next, so the next step opens
 // what it opens (a click that also did its own thing would open it twice, or toggle it shut).
 function pressed(e) {
-  const step = active?.tour.steps[active.index];
+  const step = active?.steps[active.index];
   if (!step?.press || !(e.target instanceof Element)) return;
   const t = typeof step.target === "function" ? step.target() : document.querySelector(step.target);
   if (!t?.contains(e.target)) return;
@@ -271,6 +276,14 @@ document.addEventListener("click", pressed, true);
 ui.next.onclick = () => go(active.index + 1);
 ui.back.onclick = () => go(active.index - 1);
 ui.end.onclick = () => finish();
+ui.ask.onclick = () => { finish(); $("compose-input")?.focus(); };
+// A still outline, no motion (the cue is the one thing that moves): where the tour waits.
+ui.keep.onclick = () => {
+  finish();
+  tourMain.classList.add("hint");
+  clearTimeout(tourMain.hintTimer);
+  tourMain.hintTimer = setTimeout(() => tourMain.classList.remove("hint"), 4000);
+};
 ui.mute.onclick = () => {
   muted = !muted;
   window.haiStore.set(MUTE, muted ? "1" : "0");
@@ -288,13 +301,22 @@ const face = $("avatar-canvas");
 const ring = mk("span", "tour-ring");
 ring.setAttribute("aria-hidden", "true");
 face?.after(ring);
+// The way back into the welcome tour once the cue is gone: under the face's bottom-right,
+// drawn like a panel's tour button, the play sign every tour starts from.
+const tourMain = mk("button", "tour-main");
+tourMain.id = "tour-main";
+tourMain.innerHTML = svg(ICON_PLAY);
+tourMain.title = "The tour of HAI OS, said aloud and written into Talk";
+tourMain.setAttribute("aria-label", "Take the tour");
+tourMain.onclick = () => start("welcome");
+face?.parentNode.append(tourMain);
 const chip = mk("div", "tour-chip");
 chip.id = "tour-chip";
 const chipGo = mk("button", "tour-chip-go");
 chipGo.innerHTML = `${svg(ICON_PLAY)}<span>New here? Take the tour</span>`;
 const chipX = mk("button", "tour-icon tour-chip-x");
 chipX.innerHTML = svg('<path d="M4 4l8 8M12 4l-8 8"/>');
-chipX.title = "Not now: the tour stays in Ctrl+K";
+chipX.title = "Not now: the play button under the face starts it later";
 chipX.setAttribute("aria-label", "Dismiss the tour");
 chip.append(chipGo, chipX);
 chip.hidden = true;
@@ -362,6 +384,6 @@ window.haiTours = {
   start,
   end: finish,
   list: () => Object.entries(TOURS).map(([key, t]) => ({ key, title: t.title })),
-  active: () => active && { name: active.name, index: active.index, steps: active.tour.steps.length },
+  active: () => active && { name: active.name, index: active.index, steps: active.steps.length },
   cue: lightCue,
 };

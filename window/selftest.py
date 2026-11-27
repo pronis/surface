@@ -39,6 +39,9 @@ _SPEC = importlib.util.spec_from_file_location(
 hai_window = importlib.util.module_from_spec(_SPEC)
 _SPEC.loader.exec_module(hai_window)  # imports gi lazily, so this needs no display
 
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "src"))
+from hai_surface.name import module_source as name_module  # noqa: E402
+
 TITLE = "HAI OS avatar"
 #: The closed window: an orb over its dock, which is the only size it has when
 #: it is not the cockpit. `ORB_BOTTOM` is where the canvas ends inside it — the
@@ -73,6 +76,14 @@ class QuietHandler(http.server.SimpleHTTPRequestHandler):
 
     def do_GET(self):
         QuietHandler.paths.append(self.path)
+        if self.path.split("?")[0] == "/name.js":  # the cockpit server's answer, for the page's import
+            body = name_module()
+            self.send_response(200)
+            self.send_header("Content-Type", "text/javascript")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            return
         super().do_GET()
 
     def log_message(self, *_args):

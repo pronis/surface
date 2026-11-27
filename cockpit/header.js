@@ -4,6 +4,18 @@
 
 import { $, el, THEMES } from "./model.js";
 import { sendQuiet } from "./wire.js";
+import { NAME } from "./name.js";
+
+// The system's name in index.html's static text: an element's `data-tpl-text` / `data-tpl-<attribute>`
+// holds its words with `{name}` and `{lname}` (the brand and the page title are lowercase on purpose).
+for (const node of document.querySelectorAll("*")) {
+  for (const { name: attr, value } of [...node.attributes]) {
+    if (!attr.startsWith("data-tpl-")) continue;
+    const text = value.replaceAll("{name}", NAME).replaceAll("{lname}", NAME.toLowerCase());
+    if (attr === "data-tpl-text") node.textContent = text;
+    else node.setAttribute(attr.slice("data-tpl-".length), text);
+  }
+}
 
 // Edit mode itself is Phase 4's; this is only the seam it lands on — a data
 // attribute so any panel or style can key off "is the layout editable" without
@@ -306,7 +318,7 @@ window.haiWindowOptions = (o) => {
   for (const b of faceButtons) b.setAttribute("aria-pressed", String(b.dataset.face === (o.face || "classic")));
 };
 function minimiseText() {
-  const ways = ["click the Pronis icon in the system tray"];
+  const ways = [`click the ${NAME} icon in the system tray`];
   if (windowState.summon) ways.push(`press ${windowState.summon}`);
   const back = windowState.minutes > 0
     ? `, or wait: it returns by itself after ${windowState.minutes} minutes` : "";
@@ -327,7 +339,7 @@ if (windowHost) {
 }
 // Shut down HAI OS (the gateway runs `haictl down`; cockpit principal only), also in a browser.
 $("head-stop").onclick = () => askConfirm(
-  "Shut down Pronis?",
+  `Shut down ${NAME}?`,
   "This stops the whole interface: the window, the cockpit, the gateway and the background "
   + "jobs, and closes the terminals (each is remembered and reopens resumed when a cockpit "
   + "next connects). There is no launcher icon: start it again with `haictl up` in a "

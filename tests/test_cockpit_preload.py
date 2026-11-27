@@ -14,6 +14,8 @@ import re
 from pathlib import Path
 
 COCKPIT = Path(__file__).resolve().parent.parent / "cockpit"
+#: Not a file in `cockpit/`: the static server answers it from the repo's `NAME` file (`machine/boot/cockpit_server.py`).
+SERVED = "name.js"
 IMPORT = re.compile(r"""^\s*(?:import|export)\b(?:[^;]*?\bfrom)?\s*["'](\.[^"']+)["']""", re.M)
 
 
@@ -25,6 +27,8 @@ def graph(entry: str = "app.js") -> set[str]:
         if module in seen:
             continue
         seen.add(module)
+        if module == SERVED:
+            continue
         source = (COCKPIT / module).read_text(encoding="utf-8")
         for target in IMPORT.findall(source):
             todo.append(posixpath.normpath(posixpath.join(posixpath.dirname(module), target)))

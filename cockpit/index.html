@@ -3,12 +3,13 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>pronis cockpit</title>
+<title data-tpl-text="{lname} cockpit"></title>
 <!-- app.js's imports, fetched beside it rather than after it: a module's
      imports are found only once it has been fetched and parsed, which on a
      cold open came after the classic scripts below had run. -->
 <link rel="modulepreload" href="app.js">
 <link rel="modulepreload" href="gateway.js">
+<link rel="modulepreload" href="name.js">
 <link rel="modulepreload" href="avatar/state.js">
 <link rel="modulepreload" href="avatar/mic.js">
 <link rel="modulepreload" href="reader.js">
@@ -86,7 +87,7 @@ try {
 <header>
   <!-- The title's light is the link indicator: the socket's state has one dot
        on the page rather than a pill of its own beside the face. -->
-  <h1 id="link" data-link="connecting" title="connecting…"><button type="button" class="brand">pronis</button></h1>
+  <h1 id="link" data-link="connecting" title="connecting…"><button type="button" class="brand" data-tpl-text="{lname}"></button></h1>
   <!-- One shell, five layouts of the same surfaces; layout.js's fetched
        document is the table now, so modes.js builds these buttons rather
        than this markup listing them (LAYOUT.md). -->
@@ -270,7 +271,7 @@ try {
     <span id="head-win-wrap" class="head-more">
       <button type="button" id="head-win" class="head-btn" aria-expanded="false"
               aria-controls="head-win-menu"
-              title="Window and page: restart what changed, edit the layout, Marketplace, fullscreen, small orb, hide, shut down Pronis"
+              data-tpl-title="Window and page: restart what changed, edit the layout, Marketplace, fullscreen, small orb, hide, shut down {name}"
               aria-label="Window and page controls">
         <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" fill="none"
              stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round">
@@ -332,8 +333,8 @@ try {
               <path d="M5 10h6"/>
             </svg>
           </button>
-          <button type="button" id="head-stop" class="head-btn" title="Shut down Pronis"
-                  aria-label="Shut down Pronis">
+          <button type="button" id="head-stop" class="head-btn" data-tpl-title="Shut down {name}"
+                  data-tpl-aria-label="Shut down {name}">
             <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" fill="none"
                  stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round">
               <rect x="3" y="3" width="10" height="10" rx="1.5"/>
@@ -600,7 +601,7 @@ try {
       <!-- Which agent an HAI OS notice's "ask" opens (terminal.js paintAsk); shown once
            the gateway has named two installed launchers that take an ask. Right of self-compact, left of the ⛶. -->
       <label id="terminal-ask" class="term-ask" hidden
-             title="Which agent opens when you double-click an Pronis notice to ask about it; only the agents installed here">debug tool<select id="terminal-ask-agent"></select></label>
+             data-tpl-title="Which agent opens when you double-click a {name} notice to ask about it; only the agents installed here">debug tool<select id="terminal-ask-agent"></select></label>
       <!-- After the heading's rule, left of the "?" (style.css .term-max). -->
       <button type="button" id="terminal-max" class="term-max" aria-pressed="false"
               title="Float this terminal over the cockpit; drag its heading to move it, its corner to resize it; click again to put it back">⛶</button></h2>

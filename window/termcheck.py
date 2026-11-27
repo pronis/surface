@@ -44,6 +44,7 @@ sys.path.insert(0, str(ROOT / "src"))
 import websockets  # noqa: E402
 
 from hai_surface import terminal  # noqa: E402
+from hai_surface.name import module_source as name_module  # noqa: E402
 from hai_surface.terminals import records as terminal_records  # noqa: E402
 from hai_surface.terminals import tmux as terminal_tmux  # noqa: E402
 
@@ -120,6 +121,12 @@ class Page(http.server.SimpleHTTPRequestHandler):
             self.send_header("Content-Type", "text/html")
             self.end_headers()
             self.wfile.write(PAGE)
+            return
+        if self.path == "/name.js":  # terminal.js imports it
+            self.send_response(200)
+            self.send_header("Content-Type", "text/javascript")
+            self.end_headers()
+            self.wfile.write(name_module())
             return
         super().do_GET()
 

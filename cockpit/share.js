@@ -10,6 +10,7 @@
    folder (library.share); the page window cannot download. */
 
 import { sendQuiet } from "./wire.js";
+import { NAME } from "./name.js";
 
 /* Every custom property the cockpit's stylesheets define on the root or a theme. */
 function tokenNames() {
@@ -88,7 +89,7 @@ export async function standalone({ title, body, css = [], script = "" }) {
     `<style>\n${inert(themeRule(), "style")}\n${BASE}\n${inert(elementRules(), "style")}\n${sheets.map((s) => inert(s, "style")).join("\n")}\n</style>`,
     "</head>",
     "<body>",
-    `<header class="shared-head"><b>${escapeHtml(title)}</b><span>Shared from Pronis on ${when}</span></header>`,
+    `<header class="shared-head"><b>${escapeHtml(title)}</b><span>Shared from ${escapeHtml(NAME)} on ${when}</span></header>`,
     body,
     script ? `<script type="module">\n${inert(script, "script")}\n</script>` : "",
     "</body>",
@@ -177,6 +178,6 @@ export async function blueprintDocument(title, data, state) {
     body: '<main class="shared-blueprint"></main>',
     css: ["blueprint.css"],
     script: `${source}\nmountBlueprint(document.querySelector("main.shared-blueprint"), `
-      + `{ data: ${JSON.stringify(data)}, state: ${JSON.stringify(state)}, standalone: true });\n`,
+      + `{ data: ${JSON.stringify(data)}, state: ${JSON.stringify(state)}, name: ${JSON.stringify(NAME)}, standalone: true });\n`,
   });
 }

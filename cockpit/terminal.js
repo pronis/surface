@@ -757,14 +757,18 @@
   // The row starts with one button per agent, claude and omp; each variant below
   // shows once the owner turns it on from its agent's card (`runnerCard`), which the
   // agent's first click opens, and a shift-click opens again.
+  // The system's name lives in a module (`name.js`) and this is a classic script that cannot import it, so
+  // the note starts generic and is rewritten once the module loads: only a click on the agent's card reads it.
+  const claudeHaiNote = (name) => `Claude Code with the shared ${name} setup (instructions, rules, hooks and plugins) ` +
+    "in place of your own settings, MCP servers and CLAUDE.md. Same login, same cost.";
   const VARIANTS = {
-    "claude-hai": ["claude", "Claude Code with the shared Pronis setup (instructions, rules, hooks and plugins) " +
-      "in place of your own settings, MCP servers and CLAUDE.md. Same login, same cost."],
+    "claude-hai": ["claude", claudeHaiNote("this system")],
     "omp-hai": ["omp", "omp through hai-context, on your own local model (the Tiiny, or this computer's): " +
       "every turn counted, redacted and logged, every tool call checked by the permission gate first."],
     "omp-cloud": ["omp", "omp on your ChatGPT plan, straight to OpenAI, its tool calls still checked by the gate. " +
       "Sign in once per computer: omp --profile cloud login openai-codex."],
   };
+  import("./name.js").then(({ NAME }) => { VARIANTS["claude-hai"][1] = claudeHaiNote(NAME); });
   const SHOWN_VARIANTS = "hai.terminal.variants";
   const CARD_SEEN = "hai.terminal.runnerCardSeen";
   const storedList = (k) => { try { return JSON.parse(window.haiStore.get(k)) || []; } catch { return []; } };

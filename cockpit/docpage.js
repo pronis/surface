@@ -9,8 +9,10 @@
    into an inert document, and each element of the allowed vocabulary is
    created anew here with only the allowed attributes copied across. A script,
    a handler attribute, a style or a link anywhere but a library page or the
-   web never reaches the cockpit. This module imports nothing, so share.js can
-   inline the built page as it stands. */
+   web never reaches the cockpit. Only the system's name is imported (`name.js`):
+   share.js inlines the HTML this builds, not this source, so the shared file needs no module. */
+
+import { NAME } from "./name.js";
 
 const HTML_TAGS = new Set([
   "article", "section", "h2", "h3", "p", "ul", "ol", "li", "table", "thead", "tbody", "tr",
@@ -123,7 +125,7 @@ export function renderPage(host, text, { onDoc = null, scroller = null } = {}) {
         onDoc(a.dataset.doc, a.textContent);
       });
     } else {
-      a.replaceWith(`${a.textContent}, in the Pronis library`);
+      a.replaceWith(`${a.textContent}, in the ${NAME} library`);
     }
   }
   const page = document.createElement("div");

@@ -25,6 +25,7 @@
 
 import { model, node } from "./model.js";
 import { sendQuiet } from "./wire.js";
+import { NAME } from "./name.js";
 import { renderMarkdown } from "./reader.js";
 import { mountBlueprintPage } from "./library.js";
 
@@ -110,7 +111,7 @@ function addonChips(addon) {
   const tier = addon.tier || "unknown";
   if (tier !== "supported") {
     const mark = node("span", "chip market-tier", tier[0].toUpperCase() + tier.slice(1));
-    mark.title = tier === "community" ? "Made by its community: Pronis does not maintain it" : `Tier "${tier}" in the catalogue`;
+    mark.title = tier === "community" ? `Made by its community: ${NAME} does not maintain it` : `Tier "${tier}" in the catalogue`;
     chips.push(mark);
   }
   return chips;

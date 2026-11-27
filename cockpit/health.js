@@ -2,6 +2,7 @@
 
 import { sinceEpoch } from "./history.js";
 import { clip, DOCTOR, el, model, node, OK_STATUS, qs, text } from "./model.js";
+import { NAME } from "./name.js";
 
 // -- the impaired strip (R12) -----------------------------------------------
 
@@ -81,7 +82,7 @@ export function renderLight() {
     !model.setup || model.setup.error ? null
       : short.length ? `setup short: ${short.map((s) => s.label).join(", ")}`
         : "install.sh has finished here",
-    "click: what Pronis is",
+    `click: what ${NAME} is`,
   ].filter(Boolean).join(" · ");
 }
 

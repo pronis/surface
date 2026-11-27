@@ -42,6 +42,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from . import desktop, facts, mail_picks, prospects, soul, statefile
+from .name import NAME
 
 #: `[system_prompt] user_max_chars` in `~/.openjarvis/config.toml`, restated
 #: for the same reason `soul.MAX_CHARS` is: past it the engine cuts the middle
@@ -175,7 +176,7 @@ MANIFEST: tuple[Entry, ...] = (
           "docs/agents-and-coding.md", DOCUMENTATION, _HUBS),
     Entry("your-day", "Your day", "The Morning page, prospecting, and the jobs that run on a schedule",
           "docs/your-day.md", DOCUMENTATION, _HUBS),
-    Entry("readme", "README.md", "What Pronis is",
+    Entry("readme", "README.md", f"What {NAME} is",
           "README.md", DOCUMENTATION, _DOCS),
     Entry("system", "SYSTEM.md", "The processes and what each one owns",
           "SYSTEM.md", DOCUMENTATION, _DOCS, panels=("composition",)),
@@ -217,7 +218,7 @@ MANIFEST: tuple[Entry, ...] = (
           panels=("trust", "gate", "approvals"), hub="agents-and-coding"),
     Entry("sharing", "Sharing", "Lend your model to friends, and use the ones they lend you",
           "docs/sharing.md", DOCUMENTATION, _DOCS, panels=("sharing",), hub="talk-and-models"),
-    Entry("messages", "Messages", "Encrypted chat between Pronis boxes, and your own apps bridged in",
+    Entry("messages", "Messages", f"Encrypted chat between {NAME} boxes, and your own apps bridged in",
           "docs/messages.md", DOCUMENTATION, _DOCS, panels=("messages",), hub="messaging"),
     Entry("mail", "Mail", "Where the morning's mail comes from and how the mail that matters is picked",
           "docs/mail.md", DOCUMENTATION, _DOCS, panels=("mail",), hub="messaging"),
@@ -249,8 +250,8 @@ MANIFEST: tuple[Entry, ...] = (
           "COLLABORATING.md", DOCUMENTATION, _DOCS),
     # The How-to tab in the order a newcomer needs them: what it is and a running box, then
     # their accounts, keeping it alive, sharing it, and last building on it.
-    Entry("handbook", "Pronis — Documentation",
-          "What Pronis is and why, for someone meeting it for the first time",
+    Entry("handbook", f"{NAME} — Documentation",
+          f"What {NAME} is and why, for someone meeting it for the first time",
           "docs/HAI-OS.html", HOW_TO, _START, kind="html"),
     Entry("first-box", "Your first box", "The tutorial: from a fresh account to a working box",
           "docs/tutorials/first-box.md", HOW_TO, _START),
@@ -280,7 +281,7 @@ MANIFEST: tuple[Entry, ...] = (
     Entry("pool-laptops", "Pool several laptops into one model",
           "When it pays, keeping the worker private, the two drop-ins",
           "docs/how-to/pool-laptops.md", HOW_TO, _SHARE),
-    Entry("blueprint", "Pronis — Blueprint", "Every part of the system, what fills it and how to change it",
+    Entry("blueprint", f"{NAME} — Blueprint", "Every part of the system, what fills it and how to change it",
           "docs/hai-os-blueprint.json", HOW_TO, _BUILD, kind="blueprint", hidden=True),
     Entry("coding-agent", "Work on it with a coding agent", "What an agent loads, where it writes",
           "docs/how-to/work-on-hai-os-with-a-coding-agent.md", HOW_TO, _BUILD),

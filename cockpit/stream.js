@@ -2,6 +2,7 @@
 
 import { $, clip, clock, el, MAX_ROWS, model, node, ROW_CAP, svg, text } from "./model.js";
 import { link, sendQuiet } from "./wire.js";
+import { NAME } from "./name.js";
 import { HELD_NOTICE, renderApprovals } from "./approvals.js";
 import { showTopNotice } from "./dock.js";
 
@@ -276,10 +277,10 @@ el.stream.addEventListener("dblclick", (e) => {
 function askAbout(value, timestamp) {
   const job = value.key ? String(value.key).split(":")[0] : "";
   return [
-    `Look into this Pronis notice${job ? ` from the background job \`${job}\`` : ""} (jobs' code is under background/ in hai-os).`,
+    `Look into this ${NAME} notice${job ? ` from the background job \`${job}\`` : ""} (jobs' code is under background/ in hai-os).`,
     `Arrived ${new Date(timestamp * 1000).toLocaleString()}.`,
     value.key && `Key: ${value.key}.`,
-    `${value.summary || value.app || "Pronis"}:`,
+    `${value.summary || value.app || NAME}:`,
     value.body,
   ].filter(Boolean).join(" ");
 }

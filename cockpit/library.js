@@ -4,6 +4,7 @@
 import { openReader, readerBack, readerMessage, renderDocPage, outline, renderEditor, renderLibrary, renderMarkdown } from "./reader.js";
 import { $, el, model } from "./model.js";
 import { send } from "./wire.js";
+import { NAME } from "./name.js";
 import { mountBlueprint } from "./blueprint.js";
 import { renderPage } from "./docpage.js";
 import { blueprintDocument, shareButton, standalone } from "./share.js";
@@ -81,7 +82,7 @@ function show(entry) {
 
 $("avatar-canvas")?.addEventListener("click", () => openLibrary());
 // The name top left opens the introduction: what the box is, before any panel.
-el.link.addEventListener("click", () => openGoverning({ id: "handbook", title: "Pronis — Documentation",
+el.link.addEventListener("click", () => openGoverning({ id: "handbook", title: `${NAME} — Documentation`,
   blurb: "What the box is and how its parts fit" }));
 // A file's way back is to the tab it is listed under, not the index's first.
 const tabOf = (id) => libraryIndex?.tabs.find((t) =>
@@ -210,7 +211,7 @@ function readerBlueprint(host, value) {
 export function mountBlueprintPage(host, value) {
   const data = JSON.parse(value.text);
   let view = null;
-  const share = shareButton(value.id, () => blueprintDocument(value.title || "Pronis blueprint", data, view.state()));
+  const share = shareButton(value.id, () => blueprintDocument(value.title || `${NAME} blueprint`, data, view.state()));
   view = mountBlueprint(host, {
     data,
     enabled: model.addonsOn,

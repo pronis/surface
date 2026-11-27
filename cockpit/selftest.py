@@ -91,6 +91,7 @@ def skip_prospects(what: str) -> None:
 from hai_surface.agui import EventType as AG  # noqa: E402
 from hai_surface.agui import event  # noqa: E402
 from hai_surface.layout import validate as layout_validate  # noqa: E402
+from hai_surface.name import NAME, module_source as name_module  # noqa: E402
 from hai_surface.state import SurfaceState  # noqa: E402
 from hai_surface.translate import Translator  # noqa: E402
 
@@ -718,7 +719,7 @@ PAGE_VIEW = {
 # the handler are what a hostile file would carry; the page must rebuild the markup without them.
 HANDBOOK_VIEW = {
     "id": "handbook", "editable": True, "path": "/tmp/HAI-OS.html",
-    "title": "Pronis — Documentation", "max_chars": 0, "drift": False, "kind": "html",
+    "title": f"{NAME} — Documentation", "max_chars": 0, "drift": False, "kind": "html",
     "text": '<article class="doc" data-title="HAI OS">'
             '<section id="what" data-label="What it is"><h2>What HAI OS is</h2>'
             '<p onclick="window.__hostile = 1">A box that works for its owner. <a data-doc="soul">SOUL.md</a> is its constitution.</p>'
@@ -1613,10 +1614,13 @@ class Handler(BaseHTTPRequestHandler):
             return self.addon((PROSPECTS / "cockpit" / file).read_bytes(),
                               self.types[Path(file).suffix])
         name = self.static.get(path)
-        if name is None:
+        if path == "/name.js":  # the real server's answer, from the one NAME file
+            name, body = "name.js", name_module()
+        elif name is None:
             return self.send_error(404)
-        body = (json.dumps(gate_layout()).encode() if path == "/layout-default.json"
-                else (HERE / name).read_bytes())
+        else:
+            body = (json.dumps(gate_layout()).encode() if path == "/layout-default.json"
+                    else (HERE / name).read_bytes())
         self.send_response(200)
         self.send_header("Content-Type", self.types[Path(name).suffix])
         self.send_header("Content-Length", str(len(body)))
@@ -4671,7 +4675,7 @@ def main() -> int:
                      " hostile: document.querySelectorAll('#reader-body script, #reader-body [onclick]').length,"
                      " ran: window.__hostile === 1}; })()")
         intro = until(lambda: cdp.evaluate(doc_state), lambda v: v.get("drawn"), 5)
-        if not intro or intro.get("title") != "Pronis — Documentation":
+        if not intro or intro.get("title") != f"{NAME} — Documentation":
             return fail(f"the hai title did not open the documentation page: {intro}")
         if intro["frame"]:
             return fail(f"the documentation page was framed: {intro}")
@@ -4691,8 +4695,8 @@ def main() -> int:
                        lambda v: v == "", 5)
         if missed:
             return fail(f"after the followed link (handbook): {missed}; reader: {cdp.evaluate(READER_TEXT)!r}")
-        if until(lambda: cdp.evaluate(reader_title), lambda v: v == "Pronis — Documentation", 5) \
-                != "Pronis — Documentation":
+        if until(lambda: cdp.evaluate(reader_title), lambda v: v == f"{NAME} — Documentation", 5) \
+                != f"{NAME} — Documentation":
             return fail("Back from the handbook's link did not reopen the handbook")
 
         # Share on the reader's heading row: the page without scripts, its library link as words.
@@ -4713,7 +4717,7 @@ def main() -> int:
             return fail("the shared handbook lost its text or its section list")
         if "<script" in html or "onclick" in html:
             return fail("the shared handbook carries a script or a handler")
-        if "SOUL.md, in the Pronis library" not in html or "data-doc" in html:
+        if f"SOUL.md, in the {NAME} library" not in html or "data-doc" in html:
             return fail("the shared handbook's library link did not become text")
         saved = until(lambda: cdp.evaluate(status_expr), lambda v: v.startswith("Saved"), 5)
         if saved != "Saved as hai-os-handbook-20261125-120000.html in /tmp/Downloads":
@@ -7436,7 +7440,7 @@ def main() -> int:
         # 2026-11-25 when the theme button left the row for the window menu: edit mode at 840
         # now takes a step less, and with six pages so do 680, and 800 and 880 in edit mode.
         # Normal mode at 800 takes step 1 with seven pages too (24px to spare, 2026-11-26).
-        # Re-measured on 2026-11-27 when the name became PRONIS (three letters wider than HAI):
+        # Re-measured on 2026-11-27 when the system's name got three letters wider:
         # normal mode at 800 and edit mode at 840 take one step more, edit mode at 760 folds as at 680.
         FIT = {(False, 1440): "", (False, 1100): "1", (False, 1000): "1", (False, 880): "1",
                (False, 840): "1", (False, 800): "2", (False, 760): "2", (False, 680): "3",
@@ -7825,7 +7829,7 @@ def main() -> int:
                                  " b.querySelectorAll('b').length,"
                                  " b.textContent.includes('<b>hai-texting')]; })()")
             if brief != [["What the service sees", "Reported bans", "What triggers trouble",
-                          "What Pronis does", "What is kept on this box", "If it goes wrong"],
+                          f"What {NAME} does", "What is kept on this box", "If it goes wrong"],
                          ["https://support.discord.com/hc/en-us/articles/115002192352-Automated-user-accounts-self-bots"],
                          0, True]:
                 return fail(f"the connect detail view does not show the briefing: {brief!r}")
@@ -8344,7 +8348,7 @@ def main() -> int:
             " right: Math.round(c.getBoundingClientRect().right - w.getBoundingClientRect().right),"
             " top: Math.round(w.getBoundingClientRect().top - c.getBoundingClientRect().top),"
             " over: w.getBoundingClientRect().bottom <= c.querySelector('.market-shot').getBoundingClientRect().bottom}; })()")
-        if badges != {"supported": False, "tier": "Community", "why": "Made by its community: Pronis does not maintain it",
+        if badges != {"supported": False, "tier": "Community", "why": f"Made by its community: {NAME} does not maintain it",
                       "others": 1, "role": "switch", "checked": "true", "name": "Beta radar on this box", "words": "",
                       "foot": False, "right": 13, "top": 13, "over": True}:
             return fail(f"the addon cards' badges or switch are wrong: {badges}")
@@ -8884,7 +8888,7 @@ def main() -> int:
         got = until(lambda: list(TOUR_FRAMES), lambda v: len(v) == len(said), 5)
         if [m.get("text") for m in got] != said or not all(
                 re.fullmatch(rf"tour-welcome-{i}-[a-z0-9]+", str(m.get("id"))) and isinstance(m.get("speak"), bool)
-                and m.get("talk") == "The tour of Pronis" for i, m in enumerate(got)):
+                and m.get("talk") == f"The tour of {NAME}" for i, m in enumerate(got)):
             return fail(f"the tour's steps did not reach the talk as said: {got}")
         # As in a browser tab (no window): an earlier leg's handler stub comes back after the replay.
         cdp.evaluate("delete window.webkit; null")

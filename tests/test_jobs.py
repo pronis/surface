@@ -13,6 +13,7 @@ from pathlib import Path
 import pytest
 
 from hai_surface.jobs import JobsError, read, save, set_key, start
+from hai_surface.name import NAME
 
 JOBS = """# the manifest's own comment
 [jobs.dream-tick]
@@ -685,7 +686,7 @@ def test_a_prompt_job_keeps_a_multiline_prompt_with_any_characters(files, tmp_pa
 
 @pytest.mark.parametrize("job, words", [
     ({"id": "Bad Name", "command": "x"}, "lowercase"),
-    ({"id": "observe", "command": "x"}, "ships with Pronis"),
+    ({"id": "observe", "command": "x"}, f"ships with {NAME}"),
     ({"id": "a", "command": "x", "prompt": "y"}, "exactly one"),
     ({"id": "a"}, "exactly one"),
     ({"id": "a", "prompt": "y", "model": "nope"}, "runs on a model"),

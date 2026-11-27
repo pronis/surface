@@ -60,10 +60,11 @@ KEYBOARD = ("org.kde.KWin", "/VirtualKeyboard", "org.kde.kwin.VirtualKeyboard")
 def show_keyboard(run=None) -> bool:
     """Open KWin's on-screen keyboard for the focused field; True when asked to.
 
-    The window runs under XWayland on Plasma, and an X11 client has no
-    text-input protocol, so KWin never opens the keyboard for it by itself.
-    `forceActivate` opens it anyway, and KWin types what it commits into the
-    window as key presses (inputmethod.cpp, `commitString`). It is asked only
+    `forceActivate` opens it for the focused field even where KWin would
+    not open it by itself. On Plasma the window is a native Wayland client (`gdk_backend`),
+    so what the keyboard commits arrives through GTK's input method as text,
+    not key presses, and `cockpit/terminal.js` (`softKeys`) turns it into
+    what the tab sends. It is asked only
     when `willShowOnActive` is true — the keyboard is enabled and the last input
     was a touch or a pen — which is KWin's own rule for a native window, so a
     mouse click never opens it. False off Plasma or when KWin says no.

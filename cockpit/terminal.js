@@ -249,6 +249,109 @@
     else fallback();
   }
 
+  // An on-screen keyboard (Plasma's on the TV, a phone's) types no keys: it
+  // rewrites the word in xterm's hidden textarea, reopening it as a
+  // composition, selecting and replacing it, deleting around the caret.
+  // xterm's own handling assumes text only ever lands at the box's end, so
+  // "still" reached the pane as "sttitiltilltill till" (2026-11-27). Here the
+  // box is the record instead: whatever it holds outside a composition is
+  // compared with what was already sent, and only the change goes down, one
+  // DEL per character the keyboard took back. A real key still goes to xterm,
+  // and what it leaves in the box (Chrome puts its character there) counts as
+  // sent, so it never reaches the pane twice. Capture
+  // phase on the host, an ancestor, so this runs before xterm's listeners on
+  // the textarea and stopPropagation keeps them from sending the same text.
+  function softKeys(term, host) {
+    const box = term.textarea;
+    const view = host.querySelector(".composition-view");
+    let sent = "";
+    let composing = false;
+    const unsent = () => {
+      const now = box.value;
+      let same = 0;
+      while (same < now.length && same < sent.length && now[same] === sent[same]) same++;
+      return { now, same };
+    };
+    // A keyboard reads the text before the caret to know the word it is
+    // replacing; WebKit and Chrome can leave the caret at the box's start
+    // after an insert, so it goes back to the end after every change.
+    const toEnd = () => box.setSelectionRange(box.value.length, box.value.length);
+    const settle = () => {
+      if (composing) return;
+      const { now, same } = unsent();
+      const change = "\x7f".repeat(sent.length - same) + now.slice(same);
+      sent = now;
+      toEnd();
+      if (change) term.input(change, true);
+    };
+    // Text a real key put in the box is xterm's: it sent it already.
+    let keyed = false;
+    const keyedDone = () => {
+      keyed = false;
+      if (composing) return;
+      sent = box.value;
+      toEnd();
+    };
+    // The open word, as far as it is not sent yet, in xterm's composition box
+    // at the cursor, so a keyboard that holds the word until the space shows it.
+    const preview = () => {
+      if (!view) return;
+      const { now, same } = unsent();
+      const text = composing ? now.slice(same) : "";
+      view.classList.toggle("active", !!text);
+      view.textContent = text;
+      if (!text) return;
+      const cells = host.querySelector(".xterm-screen");
+      const w = cells.clientWidth / term.cols;
+      const h = cells.clientHeight / term.rows;
+      const buf = term.buffer.active;
+      Object.assign(view.style, {
+        left: `${buf.cursorX * w}px`, top: `${(buf.cursorY + buf.baseY - buf.viewportY) * h}px`,
+        height: `${h}px`, lineHeight: `${h}px`,
+        fontFamily: term.options.fontFamily, fontSize: `${term.options.fontSize}px`,
+      });
+    };
+    const mine = (e) => {
+      if (e.target !== box) return false;
+      e.stopPropagation();
+      return true;
+    };
+    host.addEventListener("compositionstart", (e) => { if (mine(e)) composing = true; }, true);
+    // The box takes the new text only after this event; WebKit and Chrome
+    // disagree on whether an input event follows, so the preview waits a tick.
+    host.addEventListener("compositionupdate", (e) => { if (mine(e)) setTimeout(preview); }, true);
+    host.addEventListener("compositionend", (e) => {
+      if (!mine(e)) return;
+      composing = false;
+      preview();
+      setTimeout(settle);
+    }, true);
+    host.addEventListener("input", (e) => {
+      if (e.target !== box || keyed) return;
+      mine(e);
+      if (composing) preview();
+      else settle();
+    }, true);
+    host.addEventListener("keydown", (e) => {
+      if (e.target !== box) return;
+      // A key the input method is handling (229, "Process"): its text arrives
+      // as a change to the box, never as the key.
+      if (composing || e.isComposing || e.keyCode === 229) {
+        e.stopPropagation();
+        return;
+      }
+      // xterm also empties the box on Enter and Ctrl+C, without an input event.
+      keyed = true;
+      setTimeout(keyedDone);
+    }, true);
+    host.addEventListener("focusout", (e) => {
+      if (e.target !== box) return;
+      composing = false;
+      preview();
+      setTimeout(keyedDone);
+    }, true);
+  }
+
   function screen(tab) {
     const host = document.createElement("div");
     host.className = "term-tab";
@@ -280,6 +383,7 @@
     term.open(host);
     term.registerLinkProvider(fileLinks(term, tab));
     term.onData((data) => sendOn(tab, { input: data }));
+    softKeys(term, host);
     // An image pasted in a browser other than hai-window's (the cockpit
     // opened from another machine, whose clipboard the pane's `xclip` cannot
     // reach). In hai-window, Claude Code's own Ctrl+V reads the image through

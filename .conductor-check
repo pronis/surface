@@ -15,6 +15,7 @@ if [ -z "${GATE_NICED:-}" ]; then
   GATE_NICED=1 exec nice -n 19 ionice -c 2 -n 7 /bin/sh "$0" "$@"
 fi
 unset DISPLAY WAYLAND_DISPLAY
+gate_t0=$(date +%s)
 . "$(dirname "$0")/gpu-quiet.sh"
 . "$(dirname "$0")/gate-cpu.sh"
 cd "$(dirname "$0")"
@@ -235,4 +236,7 @@ for leg in $legs; do
 done
 [ -n "$ran" ] || { echo "OK: nothing to gate yet"; exit 0; }
 if [ "$partial" -gt 0 ]; then echo "PARTIAL OK:$ran — not the gate, run it with no arguments"; exit 0; fi
+# The 10-minute test budget (hai-memoryfield rules/slow-tests.md); a gate run in the background is past the hook that times a foreground one.
+took=$(( $(date +%s) - gate_t0 ))
+[ "$took" -le "${TEST_BUDGET_SECONDS:-600}" ] || echo "WARN: this gate took ${took}s, past the $(( ${TEST_BUDGET_SECONDS:-600} / 60 ))-minute test budget: read ~/.claude/rules/slow-tests.md and fix its speed in this task"
 echo "OK:$ran"

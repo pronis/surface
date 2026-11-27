@@ -236,7 +236,8 @@ for leg in $legs; do
 done
 [ -n "$ran" ] || { echo "OK: nothing to gate yet"; exit 0; }
 if [ "$partial" -gt 0 ]; then echo "PARTIAL OK:$ran — not the gate, run it with no arguments"; exit 0; fi
-# The 10-minute test budget (hai-memoryfield rules/slow-tests.md); a gate run in the background is past the hook that times a foreground one.
+# The test budget (hai-memoryfield rules/slow-tests.md): .test-budget seconds, else TEST_BUDGET_SECONDS, else 300; a gate run in the background is past the hook that times a foreground one.
 took=$(( $(date +%s) - gate_t0 ))
-[ "$took" -le "${TEST_BUDGET_SECONDS:-600}" ] || echo "WARN: this gate took ${took}s, past the $(( ${TEST_BUDGET_SECONDS:-600} / 60 ))-minute test budget: read ~/.claude/rules/slow-tests.md and fix its speed in this task"
+budget=$(cat .test-budget 2>/dev/null); case $budget in '' | *[!0-9]*) budget=${TEST_BUDGET_SECONDS:-300} ;; esac
+[ "$took" -le "$budget" ] || echo "WARN: this gate took ${took}s, past this repo's ${budget}s test budget: read ~/.claude/rules/slow-tests.md and fix its speed in this task"
 echo "OK:$ran"

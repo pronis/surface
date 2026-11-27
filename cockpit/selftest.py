@@ -7811,7 +7811,7 @@ def main() -> int:
                                  " b.querySelectorAll('b').length,"
                                  " b.textContent.includes('<b>hai-texting')]; })()")
             if brief != [["What the service sees", "Reported bans", "What triggers trouble",
-                          "What HAI OS does", "What is kept on this box", "If it goes wrong"],
+                          "What Pronis does", "What is kept on this box", "If it goes wrong"],
                          ["https://support.discord.com/hc/en-us/articles/115002192352-Automated-user-accounts-self-bots"],
                          0, True]:
                 return fail(f"the connect detail view does not show the briefing: {brief!r}")

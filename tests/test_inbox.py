@@ -617,7 +617,7 @@ async def test_a_bridged_chat_is_drafted_from_the_whole_room(tmp_path, monkeypat
     await inbox_area._inbox_take(gw, {"app_name": "Messages", "summary": "Ana", "body": "can I bring Bo?",
                                       "sender": "signal_ana", "cinny": "/direct/%21r%3Abox/%24e3/"})
     for _ in range(100):
-        if asked:
+        if asked and waiting(gw.inbox) and waiting(gw.inbox)[0]["draft"]:
             break
         await asyncio.sleep(0.02)
 

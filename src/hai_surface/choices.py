@@ -172,7 +172,7 @@ def shared_options(listed: list[dict]) -> list[dict]:
         if _lent(entry).get("any"):  # hai-context's "any shared" and where it would go now
             now = f"{remote}: {_lent(entry).get('label') or 'a model'}"
             # The model it would use has its own row below; naming it here widened the menu.
-            out.insert(0, {"id": ident, "label": f"any shared · now {remote}", "kind": "shared",
+            out.insert(0, {"id": ident, "label": "any shared", "meta": f"now {remote}", "kind": "shared",
                            "group": "shared", "modes": list(chat_modes(ident)),
                            "hint": "one of your boxes when it is free, else the first friend's"
                                    " that is, else whoever lends; picked again for every"
@@ -183,34 +183,36 @@ def shared_options(listed: list[dict]) -> list[dict]:
             continue
         if "hai_box" in entry:
             running = bool(entry["hai_box"].get("loaded"))
-            out.append({"id": ident, "label": ident.rsplit("/", 1)[-1] + (" ✓" if running else ""),
-                        "kind": "box", "group": remote,
+            out.append({"id": ident, "label": ident.rsplit("/", 1)[-1],
+                        "kind": "box", "group": remote, **_run_state(running),
                         "hint": f"running on your {remote}" if running
                         else f"installed on your {remote}; picking it loads it there",
                         "modes": list(chat_modes(ident))})
             continue
         label = f"{remote}: {ident.removeprefix(SHARED + remote + '/')}"
         out.append({"id": ident, "label": label, "kind": "shared", "group": "shared",
-                    "hint": f"answers on {remote}'s box", "modes": list(chat_modes(ident))})
+                    "meta": remote, "hint": f"answers on {remote}'s box", "modes": list(chat_modes(ident))})
     return out
 
 
 def _own_option(entry: dict, remote: str, ident: str, listed: list[dict]) -> dict:
     """A row for another of the owner's own boxes on the tailnet (hai-context own.py): the box
     itself (its door's `local`, whichever model it answers with, so the pick outlives a model
-    change), or one model on a box plugged into it, marked ✓ when it runs there. The box's row
+    change), or one model on a box plugged into it, its `state` running when it runs there. The box's row
     says it is in use or busy until, summed over every model it holds; a model's row says only
-    `busy` when its box is (owner, 2026-11-26), its hover hint says it whole."""
+    `busy` when its box is (owner, 2026-11-26), its hover hint says it whole. Both say it in
+    `state` and `meta`, never in the label."""
     lent = _lent(entry)
     rest = ident.removeprefix(f"{SHARED}{remote}/")
     if rest.startswith(BOX):
         box = rest[len(BOX):].split("/", 1)[0]
         running = bool(lent.get("loaded"))
-        label = ident.rsplit("/", 1)[-1] + (" ✓" if running else "")
+        label = ident.rsplit("/", 1)[-1]
         hint = (f"running on the {box} plugged into your {remote}" if running
                 else f"installed on the {box} plugged into your {remote}; picking it loads it")
         doing, said = _doing(entry.get("hai_load"), box)
-        label += " · busy" if doing else ""  # owner, 2026-11-26: a bare name read as free
+        # owner, 2026-11-26: a bare name read as free
+        shown = {"state": "busy", "meta": "busy"} if doing else _run_state(running)
     else:
         now = str(lent.get("label") or "")
         label = f"{remote} · now {now}" if now else remote
@@ -221,9 +223,15 @@ def _own_option(entry: dict, remote: str, ident: str, listed: list[dict]) -> dic
             if _lent(other).get("own") and _remote(other) == remote:
                 _busiest(word, _load_word(other.get("hai_load")))
         doing, said = _doing(word, remote)
-        label += doing
-    return {"id": ident, "label": label, "kind": "box", "group": remote,
+        shown = {"state": "busy", "meta": doing.removeprefix(" · ")} if doing else {}
+    return {"id": ident, "label": label, "kind": "box", "group": remote, **shown,
             "hint": hint + said, "modes": list(chat_modes(ident))}
+
+
+def _run_state(running: bool) -> dict:
+    """A model row's dot and grey word: running where it is loaded, else idle, picking loads it."""
+    return ({"state": "running", "meta": "running"} if running
+            else {"state": "idle", "meta": "loads on pick"})
 
 
 def _busiest(into: dict, word: dict) -> None:
@@ -332,21 +340,22 @@ def model_options(consumer: str, *, local: list[dict], cloud: dict, tiers: list[
         options = [
             {"id": models.NONE, "label": "no model", "kind": "power", "hint": ""},
             {"id": models.ON_DEMAND, "kind": "power",
-             "label": ("✓ " if on_demand else "") + "load when needed",
+             "label": "load when needed", "on": on_demand,
              "hint": "Unload the local models after a few idle minutes; the next request "
                      "loads them again"},
             {"id": SHARING, "kind": "power",
-             "label": ("✓ " if sharing else "") + "share with friends",
+             "label": "share with friends", "on": sharing,
              "hint": "Let the friends on your guest list use the loaded model; the Sharing "
                      "panel sets who and how much"},
         ]
         if stt_box:  # only an owner with a keyed box is offered the switch
             options.append({
-                "id": STT, "kind": "power", "label": ("✓ " if stt else "") + "transcribe on " + stt_box,
+                "id": STT, "kind": "power", "label": "transcribe on " + stt_box, "on": stt,
                 "hint": "Your words go to your own box for their transcript; the laptop "
                         "transcribes when the box is away"})
         options += [{"id": m["id"], "label": m.get("label") or short_model(m["name"]),
-                     "kind": "local", "hint": "loads this model", "modes": list(chat_modes(""))}
+                     "kind": "local", "hint": "loads this model", "modes": list(chat_modes("")),
+                     **_run_state(bool(m.get("active")))}
                     for m in local if not is_embedder(m["name"])]
     elif consumer == "morning":
         options.append({"id": local_tier(tiers) or LOCAL, "label": loaded or "local model",

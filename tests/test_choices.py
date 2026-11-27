@@ -53,6 +53,29 @@ def test_every_picker_has_options_each_says_what_it_is_and_none_is_greyed(consum
         assert "disabled" not in option, option
 
 
+STATES = {"running", "loaded", "idle", "busy"}
+LISTED = [
+    {"id": "shared/any", "owned_by": "hai", "hai_shared": {
+        "remote": "hai", "available": True, "any": True, "label": "model-a"}},
+    {"id": "shared/friend/model-b", "owned_by": "friend",
+     "hai_shared": {"remote": "friend", "available": True}},
+    {"id": "box/tiiny/Q", "owned_by": "tiiny", "hai_box": {"available": True, "loaded": True}},
+    {"id": "shared/hai/local", "owned_by": "hai", "hai_load": {"waiting": 1},
+     "hai_shared": {"remote": "hai", "own": True, "available": True, "label": "m"}},
+]
+
+
+@pytest.mark.parametrize("consumer", choices.CONSUMERS)
+def test_every_option_of_every_picker_has_a_known_state_and_no_tick_in_its_label(consumer):
+    listed = [*options(consumer), *choices.shared_options(LISTED)]
+    assert len(listed) > 4
+    for option in listed:
+        assert option.get("state", "idle") in STATES, option
+        assert "✓" not in option["label"], option
+        assert isinstance(option.get("meta", ""), str) and isinstance(option.get("on", False), bool)
+    assert {"running", "busy"} <= {o["state"] for o in listed if "state" in o}
+
+
 def labels(consumer: str, **kw) -> list[str]:
     return [o["label"] for o in options(consumer, **kw)]
 
@@ -177,18 +200,19 @@ def test_the_local_tier_is_the_one_completion_on_the_loaded_gguf():
     assert choices.local_tier([t for t in TIERS if t["name"] != "ctx-local"]) == ""
 
 
-def test_the_on_demand_choice_is_ticked_when_it_is_on():
+def test_the_on_demand_choice_says_on_when_it_is_on():
     listed = choices.model_options("header", local=[], cloud=CLOUD, tiers=[], on_demand=True)
-    assert [o["label"] for o in listed] == ["no model", "✓ load when needed", "share with friends"]
+    assert [o["label"] for o in listed] == ["no model", "load when needed", "share with friends"]
+    assert [o.get("on") for o in listed] == [None, True, False]
 
 
-def test_the_transcription_row_needs_a_keyed_box_and_is_ticked_when_on():
+def test_the_transcription_row_needs_a_keyed_box_and_says_on_when_on():
     def row(**kw):
         listed = choices.model_options("header", local=[], cloud=CLOUD, tiers=[], **kw)
         return [o for o in listed if o["id"] == choices.STT]
     assert row() == [] and row(stt=True) == []
     assert row(stt_box="tiiny")[0]["label"] == "transcribe on tiiny"
-    assert row(stt_box="tiiny", stt=True)[0]["label"] == "✓ transcribe on tiiny"
+    assert row(stt_box="tiiny", stt=True)[0]["on"] is True and row(stt_box="tiiny")[0]["on"] is False
     assert row(stt_box="tiiny")[0]["group"] == "power"
 
 

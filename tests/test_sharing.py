@@ -337,7 +337,8 @@ def test_the_header_lists_the_switch_marked_when_on():
     on = choices.model_options("header", local=local, cloud={}, tiers=[], sharing=True)
     off = choices.model_options("header", local=local, cloud={}, tiers=[])
     pick = lambda options: next(o for o in options if o["id"] == choices.SHARING)  # noqa: E731
-    assert pick(on)["label"] == "✓ share with friends" and pick(on)["group"] == "power"
+    assert pick(on)["label"] == "share with friends" and pick(on)["group"] == "power"
+    assert pick(on)["on"] is True and pick(off)["on"] is False
     assert pick(off)["label"] == "share with friends"
     assert not any(o["id"] == choices.SHARING for o in choices.model_options(
         "coder", local=local, cloud={}, tiers=[]))
@@ -350,7 +351,7 @@ def test_a_shared_model_is_pickable_and_a_silent_remote_is_left_out_with_its_rea
                                               "reason": "offline"}},
     ]
     assert choices.shared_options(listed) == [
-        {"id": ID, "label": "ada-box: Tiny-Model-1B", "kind": "shared", "group": "shared",
+        {"id": ID, "label": "ada-box: Tiny-Model-1B", "kind": "shared", "group": "shared", "meta": "ada-box",
          "hint": "answers on ada-box's box", "modes": ["agent", "completion"]}]
     assert choices.shared_status(listed) == {"ada-box": "", "bo-box": "offline"}
     assert choices.shared_options([]) == []
@@ -548,10 +549,11 @@ def test_a_box_is_a_group_of_its_own_with_the_running_model_marked():
               "hai_box": {"box": "spare", "available": False, "reason": "no key"}}
     assert choices.shared_options([*BOX_LISTED, greyed]) == [
         {"id": BOX_ID, "label": "Qwen3-8B", "kind": "box", "group": "tiiny",
+         "state": "idle", "meta": "loads on pick",
          "hint": "installed on your tiiny; picking it loads it there",
          "modes": ["agent", "completion"]},
-        {"id": "box/tiiny/Llama-3.2-3B", "label": "Llama-3.2-3B ✓", "kind": "box",
-         "group": "tiiny", "hint": "running on your tiiny", "modes": ["agent", "completion"]}]
+        {"id": "box/tiiny/Llama-3.2-3B", "label": "Llama-3.2-3B", "kind": "box",
+         "group": "tiiny", "state": "running", "meta": "running", "hint": "running on your tiiny", "modes": ["agent", "completion"]}]
     assert choices.shared_status([*BOX_LISTED, greyed]) == {"tiiny": "", "spare": "no key"}
 
 
@@ -660,12 +662,13 @@ def test_another_own_box_is_a_group_of_its_own_beside_the_friends():
          "hint": "whichever model your hai answers with, so this pick holds when it changes;"
                  " now model-a", "modes": both},
         {"id": OWN_TIINY, "label": "Qwen3-8B", "kind": "box", "group": "hai",
+         "state": "idle", "meta": "loads on pick",
          "hint": "installed on the tiiny plugged into your hai; picking it loads it",
          "modes": both},
-        {"id": "shared/hai/box/tiiny/Ornith", "label": "Ornith ✓", "kind": "box",
-         "group": "hai", "hint": "running on the tiiny plugged into your hai", "modes": both},
+        {"id": "shared/hai/box/tiiny/Ornith", "label": "Ornith", "kind": "box",
+         "group": "hai", "state": "running", "meta": "running", "hint": "running on the tiiny plugged into your hai", "modes": both},
         {"id": "shared/friend/model-b", "label": "friend: model-b", "kind": "shared",
-         "group": "shared", "hint": "answers on a friend's box", "modes": both}]
+         "group": "shared", "meta": "friend", "hint": "answers on a friend's box", "modes": both}]
 
 
 def test_the_other_box_itself_is_a_row_naming_its_model_even_when_its_tiiny_serves_it():
@@ -691,8 +694,12 @@ def test_the_box_row_says_until_when_and_a_busy_models_row_says_only_busy():
                                           "busy_until": "2020-01-01T00:00:00Z"}}
     rows = {o["id"]: o for o in choices.shared_options([card, busy, idle])}
     assert len(rows) == 3
-    assert rows["shared/hai/local"]["label"] == f"hai · now model-a · busy until {clock}"
-    assert rows["shared/hai/box/tiiny/Ornith"]["label"] == "Ornith ✓ · busy"
+    assert rows["shared/hai/local"]["label"] == "hai · now model-a"
+    assert (rows["shared/hai/local"]["state"], rows["shared/hai/local"]["meta"]) == (
+        "busy", f"busy until {clock}")
+    assert rows["shared/hai/box/tiiny/Ornith"]["label"] == "Ornith"
+    assert (rows["shared/hai/box/tiiny/Ornith"]["state"], rows["shared/hai/box/tiiny/Ornith"]["meta"]) == (
+        "busy", "busy")
     assert rows["shared/hai/box/tiiny/Ornith"]["hint"] == (
         f"running on the tiiny plugged into your hai; the tiiny answers one request at a time"
         f" for all its models: 2 ahead of yours, the one answering now included; a long job is"
@@ -702,10 +709,10 @@ def test_the_box_row_says_until_when_and_a_busy_models_row_says_only_busy():
     assert rows[OWN_TIINY]["hint"].endswith("; nothing ahead of yours on the tiiny")
     inuse = {**OWN_LISTED[1], "hai_load": {"loaded": False, "waiting": 1}}
     rows = {o["id"]: o for o in choices.shared_options([OWN_LISTED[0], inuse])}
-    assert rows["shared/hai/local"]["label"] == "hai · now model-a · hai in use"
-    assert rows[OWN_TIINY]["label"] == "Qwen3-8B · busy"
+    assert rows["shared/hai/local"]["meta"] == "hai in use"
+    assert (rows[OWN_TIINY]["label"], rows[OWN_TIINY]["state"]) == ("Qwen3-8B", "busy")
     stale = {o["id"]: o for o in choices.shared_options([card])}
-    assert stale["shared/hai/local"]["label"] == "hai · now model-a"  # a past end is not said
+    assert "state" not in stale["shared/hai/local"]  # a past end is not said
 
 
 async def test_picking_a_model_on_the_other_boxs_tiiny_loads_it_there(monkeypatch):
@@ -922,7 +929,7 @@ def test_any_shared_heads_the_shared_group_and_names_where_it_goes_now():
     rows = choices.shared_options([friend, *OWN_LISTED, ANY])
     shared = [o for o in rows if o["group"] == "shared"]
     assert [o["id"] for o in shared] == ["shared/any", "shared/friend/model-b"]
-    assert shared[0]["label"] == "any shared · now hai"
+    assert (shared[0]["label"], shared[0]["meta"]) == ("any shared", "now hai")
     assert shared[0]["modes"] == ["agent", "completion"]
     assert shared[0]["hint"].endswith("picked again for every request, now hai: model-a")
     assert choices.shared_status([friend, ANY]) == {"friend": ""}  # no Sharing row of its own

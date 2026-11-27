@@ -346,9 +346,12 @@
     }, true);
     host.addEventListener("focusout", (e) => {
       if (e.target !== box) return;
+      // Synchronously: xterm's blur listener has emptied the box already, and
+      // a word composed right after the next focus must not be compared with
+      // the one before (a timer here lost it when a composition began first).
       composing = false;
       preview();
-      setTimeout(keyedDone);
+      keyedDone();
     }, true);
   }
 

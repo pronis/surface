@@ -137,18 +137,24 @@ const sendTimes = () => sendQuiet({ type: "shutdown.schedule", at: el.timeAt.val
 el.timeAt.onchange = sendTimes;
 el.timeWake.onchange = sendTimes;
 // The soft shutdown is a file of its own in the Claude Code profile, shared by both boxes.
-const sendSoft = () => sendQuiet({ type: "packup.set", at: el.timeSoft.value || null });
-el.timeSoft.onchange = sendSoft;
+// One click switches it: off keeps the hour, so on brings back the last one set.
+let packUp = { at: null, hour: "19:00" };
+el.timeSoft.onchange = () => sendQuiet({ type: "packup.set", at: el.timeSoft.value || packUp.hour });
+$("time-soft-toggle").onclick = () => sendQuiet({ type: "packup.set", at: packUp.at ? null : el.timeSoft.value || packUp.hour });
 for (const b of document.querySelectorAll(".time-clear")) {
-  b.onclick = () => { document.getElementById(b.dataset.for).value = ""; (b.dataset.for === "time-soft" ? sendSoft : sendTimes)(); };
+  b.onclick = () => { document.getElementById(b.dataset.for).value = ""; sendTimes(); };
 }
 // The hook counts whole hours, so the gateway answers with the hour it stored.
 export function renderPackUp(v) {
   if (!v || v.error) { sendQuiet({ type: "packup" }); return; }
+  packUp = v;
   el.timeSoftRow.hidden = !v.hooked;
-  if (document.activeElement !== el.timeSoft) el.timeSoft.value = v.at || "";
+  if (document.activeElement !== el.timeSoft) el.timeSoft.value = v.at || v.hour || "";
   el.timeSoftRow.classList.toggle("off", !v.at);
   el.timeSoftRow.querySelector(".time-state").textContent = v.at ? "on" : "off: agents work on";
+  const toggle = $("time-soft-toggle");
+  toggle.textContent = v.at ? "Turn off" : "Turn on";
+  toggle.title = v.at ? "Agents work on past this hour" : `Agents wind down from ${v.hour || "19:00"}`;
 }
 // The times drawer stays as the owner left it, across reloads too (a restart reloads the page).
 const TIMES_OPEN_KEY = "hai.timesOpen";

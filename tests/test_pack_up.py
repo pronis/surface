@@ -26,6 +26,13 @@ def test_turning_it_off_keeps_the_hour():
     assert json.loads(pack_up.path().read_text()) == {"on": False, "hour": 18}
 
 
+def test_off_still_names_the_hour_one_click_turns_back_on():
+    assert pack_up.read()["hour"] == "19:00"
+    pack_up.write("22:00")
+    off = pack_up.write(None)
+    assert (off["at"], off["hour"]) == (None, "22:00")
+
+
 @pytest.mark.parametrize("at", ["24:00", "7pm", "19", 19])
 def test_a_malformed_time_is_refused_and_nothing_is_written(at):
     with pytest.raises(ValueError, match="HH:MM"):

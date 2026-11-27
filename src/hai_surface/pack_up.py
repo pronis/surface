@@ -31,16 +31,19 @@ def hooked() -> bool:
 
 
 def read() -> dict:
-    """`{"at": "HH:00" or None, "hooked": bool}`. Off without the file, as the hook is;
-    an unreadable file reads as off too, since the hook then keeps quiet as well."""
+    """`{"at": "HH:00" or None, "hour": "HH:00", "hooked": bool}`. Off without the file,
+    as the hook is; an unreadable file reads as off too, since the hook then keeps quiet
+    as well. `hour` is the stored hour even while off, so one click turns it back on."""
     try:
         raw = statefile.read_json(path(), {})
     except (OSError, ValueError):
         raw = {}
     raw = raw if isinstance(raw, dict) else {}
     hour = raw.get("hour", DEFAULT_HOUR)
-    on = raw.get("on") is True and isinstance(hour, int) and not isinstance(hour, bool) and 0 <= hour <= 23
-    return {"at": f"{hour:02d}:00" if on else None, "hooked": hooked()}
+    valid = isinstance(hour, int) and not isinstance(hour, bool) and 0 <= hour <= 23
+    hour = hour if valid else DEFAULT_HOUR
+    on = raw.get("on") is True and valid
+    return {"at": f"{hour:02d}:00" if on else None, "hour": f"{hour:02d}:00", "hooked": hooked()}
 
 
 def write(at: str | None) -> dict:

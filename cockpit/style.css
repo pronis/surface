@@ -2625,7 +2625,7 @@ button.job-gate:hover .job-gate-dot { opacity: .9; }
 .time-state { font-weight: 600; }
 .head-times label.off input { opacity: .45; }
 .head-times label.off .time-state { color: var(--warn, #e0a040); }
-.time-clear { font: inherit; color: inherit; background: transparent; border: 1px solid var(--line, #444); border-radius: 4px; padding: 0 6px; cursor: pointer; }
+.time-clear, .time-toggle { font: inherit; color: inherit; background: transparent; border: 1px solid var(--line, #444); border-radius: 4px; padding: 0 6px; cursor: pointer; }
 .head-times label.off .time-clear { display: none; }
 /* Background panel: the runner's line, the timer and unlisted sections, jobs added here, the Add form. */
 .job-scheduler { display: flex; align-items: center; gap: 8px; color: var(--dim); font-size: var(--fs-1); padding: 2px 0 4px; }

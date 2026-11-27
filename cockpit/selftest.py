@@ -290,7 +290,7 @@ TRANSCRIPT_SAVED: list[str] = []
 #: The terminal heading's self-compact setting, as the fake gateway keeps it.
 COMPACT: dict = {"on": True, "tokens": 170_000}
 #: The power drawer's soft shutdown, as the fake gateway keeps it (pack_up.py's shape).
-PACKUP: dict = {"at": "19:00", "hooked": True}
+PACKUP: dict = {"at": "19:00", "hour": "19:00", "hooked": True}
 #: Every message the fake terminal socket received that carried a `launch` or a `cd`.
 TERMINAL_LAUNCH_MSGS: list[dict] = []
 #: Every `library.ask` the fake gateway received, and the prefill its answer names (library.ask's shape).
@@ -2368,6 +2368,7 @@ class Handler(BaseHTTPRequestHandler):
                 if message["type"] == "packup.set":
                     at = message.get("at")
                     PACKUP["at"] = f"{at[:2]}:00" if at else None
+                    PACKUP["hour"] = PACKUP["at"] or PACKUP["hour"]
                 reply = {"type": "CUSTOM", "name": "packup.state", "value": dict(PACKUP)}
                 send_frame(self.connection, json.dumps(reply).encode(), mask=False)
                 continue
@@ -5067,11 +5068,13 @@ def main() -> int:
         if not inside or inside["seen"] < 3 or inside["out"]:
             problems.append(f"a times control is hidden or covered with the drawer open: {inside}")
         # The soft shutdown row: shown from the gateway's answer, a change sends packup.set,
-        # the field takes the whole hour back, and Turn off clears it.
+        # the field takes the whole hour back, and the one toggle turns it off and back on
+        # at the same hour.
         soft_state = """(() => {
           const r = document.getElementById('time-soft-row'), i = document.getElementById('time-soft');
           return {hidden: r.hidden, value: i.value, off: r.classList.contains('off'),
-                  state: r.querySelector('.time-state').textContent};
+                  state: r.querySelector('.time-state').textContent,
+                  button: document.getElementById('time-soft-toggle').textContent};
         })()"""
         soft = until(lambda: cdp.evaluate(soft_state), lambda s: s["value"] == "19:00", 5)
         if soft["hidden"] or soft["value"] != "19:00" or soft["off"]:
@@ -5081,10 +5084,14 @@ def main() -> int:
         soft = until(lambda: cdp.evaluate(soft_state), lambda s: s["value"] == "21:00", 5)
         if soft["value"] != "21:00" or PACKUP["at"] != "21:00":
             problems.append(f"a soft shutdown change did not round-trip as a whole hour: {soft} {PACKUP}")
-        cdp.evaluate("document.querySelector('[data-for=\"time-soft\"]').click()")
+        cdp.evaluate("document.getElementById('time-soft-toggle').click()")
         soft = until(lambda: cdp.evaluate(soft_state), lambda s: s["off"], 5)
-        if not soft["off"] or soft["value"] or PACKUP["at"] is not None:
-            problems.append(f"Turn off did not switch the soft shutdown off: {soft} {PACKUP}")
+        if not soft["off"] or soft["value"] != "21:00" or soft["button"] != "Turn on" or PACKUP["at"] is not None:
+            problems.append(f"Turn off did not switch the soft shutdown off keeping its hour: {soft} {PACKUP}")
+        cdp.evaluate("document.getElementById('time-soft-toggle').click()")
+        soft = until(lambda: cdp.evaluate(soft_state), lambda s: not s["off"], 5)
+        if soft["off"] or soft["button"] != "Turn off" or PACKUP["at"] != "21:00":
+            problems.append(f"one click on Turn on did not bring the soft shutdown back at 21:00: {soft} {PACKUP}")
         cdp.evaluate("(() => { const i = document.getElementById('time-soft');"
                      " i.value = '19:00'; i.dispatchEvent(new Event('change')); })()")
         until(lambda: cdp.evaluate(soft_state), lambda s: s["value"] == "19:00", 5)

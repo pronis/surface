@@ -6221,9 +6221,28 @@ def main() -> int:
         until(lambda: cdp.evaluate("[document.querySelector('#model-select').value,"
                                    " document.querySelector('#model-select').disabled]"),
               lambda v: v == ["local:/m/Nemotron-4B.gguf", False], 5)
+        # The Tiiny's row is chosen for this opening: it carries a hint, as the owner's did.
+        tiiny = "box/tiiny/Qwen/Qwen3-8B"
+        pick_in("#model-select", tiiny)
+        until(lambda: cdp.evaluate("[document.querySelector('#model-select').value,"
+                                   " document.querySelector('#model-select').disabled]"),
+              lambda v: v == [tiiny, False], 5)
         model_frames.clear()
         cdp.click(*rect)
         until(lambda: cdp.evaluate(menu_js), bool, 5)
+        # Opening shows no hover card on the chosen row (the owner saw it as a stuck hover); a
+        # pointer resting on a row with a hint shows it.
+        tip_js = "!document.querySelector('.model-menu .model-tip').hidden"
+        shown = until(lambda: cdp.evaluate(tip_js), bool, 0.8)
+        hint_at = cdp.evaluate(
+            "(() => { const r = document.querySelector('.model-menu .model-row.active');"
+            " const b = r.getBoundingClientRect();"
+            " return [b.left + b.width / 2, b.top + b.height / 2]; })()")
+        cdp.call("Input.dispatchMouseEvent", type="mouseMoved", x=hint_at[0], y=hint_at[1] - 2)
+        cdp.call("Input.dispatchMouseEvent", type="mouseMoved", x=hint_at[0], y=hint_at[1])
+        rested = until(lambda: cdp.evaluate(tip_js), bool, 3)
+        if shown or not rested:
+            return fail(f"the hover card was {'on at open' if shown else 'never shown on a rest'}")
         # The box's group header says its rest and its queue, and the rest counts down while open.
         rest_js = ("(() => { const e = document.querySelector('.model-menu .model-group-state');"
                    " return e && e.textContent; })()")
@@ -6237,6 +6256,10 @@ def main() -> int:
                        lambda v: v == [True, True], 5)
         if closed != [True, True] or model_frames:
             return fail(f"Escape did not close the menu onto its button quietly: {closed} {model_frames}")
+        pick_in("#model-select", "local:/m/Nemotron-4B.gguf")
+        until(lambda: cdp.evaluate("[document.querySelector('#model-select').value,"
+                                   " document.querySelector('#model-select').disabled]"),
+              lambda v: v == ["local:/m/Nemotron-4B.gguf", False], 5)
         print("ok picker    the drawn menu opens by click, picks by keyboard, closes on Escape",
               flush=True)
         shared_js = ("(() => { const g ="

@@ -44,6 +44,7 @@ const node = (tag, text) => {
 
 const GROUP_NAME = { local: "this computer", power: "settings" };
 const MENU_W = 340, MENU_H = 600, GAP = 4, EDGE = 8;
+const TIP_DELAY = 400;  // ms a pointer rests on a row before its card shows
 let serial = 0;
 
 // What a row says: the option's own fields, as the gateway sent them.
@@ -252,12 +253,17 @@ function open(m) {
   };
   list.onpointermove = (ev) => {
     const row = ev.target.closest(".model-row");
-    if (row && !row.classList.contains("off") && row.dataset.id !== m.active) {
+    if (!row || row.classList.contains("off")) return;
+    if (row.dataset.id !== m.active) {
       m.active = row.dataset.id;
       mark(m, false);
+    } else if (!tip.hidden || m.tipWait) {
+      return;
     }
+    // The card waits for the pointer to rest on a row, so passing over rows shows none.
+    m.tipWait = setTimeout(() => { m.tipWait = 0; showTip(m); }, TIP_DELAY);
   };
-  list.onpointerleave = () => { tip.hidden = true; };
+  list.onpointerleave = () => { clearTimeout(m.tipWait); m.tipWait = 0; tip.hidden = true; };
   m.away = (ev) => {
     if (!menu.contains(ev.target) && !ui.btn.contains(ev.target)) close(m, false);
   };
@@ -280,6 +286,7 @@ function close(m, back) {
   if (!m.open) return;
   m.open = false;
   clearInterval(m.tick);
+  clearTimeout(m.tipWait);
   const { ui } = m;
   document.removeEventListener("pointerdown", m.away, true);
   window.removeEventListener("resize", m.moved);
@@ -378,9 +385,10 @@ function renderList(m) {
   mark(m, true);
 }
 
-/** Show which row is active: the highlight, `aria-activedescendant`, and the hover card. */
+/** Show which row is active: the highlight and `aria-activedescendant`; the card is hidden
+ * until a hover rests or a key moves (`showTip`), so opening the menu shows none. */
 function mark(m, scroll) {
-  const { list, input, tip, menu } = m.ui;
+  const { list, input, tip } = m.ui;
   let found = null;
   for (const row of list.querySelectorAll(".model-row")) {
     const is = row.dataset.id === m.active;
@@ -393,6 +401,16 @@ function mark(m, scroll) {
   } else {
     input.removeAttribute("aria-activedescendant");
   }
+  clearTimeout(m.tipWait);
+  m.tipWait = 0;
+  tip.hidden = true;
+}
+
+/** The hover card for the active row: its full name and hint, when either says more. */
+function showTip(m) {
+  const { list, tip, menu } = m.ui;
+  if (!menu) return;
+  const found = [...list.querySelectorAll(".model-row")].find((x) => x.dataset.id === m.active);
   const r = found && m.rows.find((x) => x.id === m.active);
   const cut = found && found.querySelector(".model-name");
   if (!r || !(r.hint || (cut && cut.scrollWidth > cut.clientWidth))) { tip.hidden = true; return; }
@@ -411,7 +429,7 @@ function mark(m, scroll) {
 function keys(m, ev) {
   const live = [...m.ui.list.querySelectorAll(".model-row:not(.off)")].map((r) => r.dataset.id);
   const at = live.indexOf(m.active);
-  const go = (to) => { m.active = live[to]; mark(m, true); };
+  const go = (to) => { m.active = live[to]; mark(m, true); showTip(m); };
   if (ev.key === "Escape") {
     ev.preventDefault(); ev.stopPropagation(); close(m, true);
   } else if (ev.key === "Tab") {

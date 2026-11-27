@@ -88,7 +88,7 @@ export async function standalone({ title, body, css = [], script = "" }) {
     `<style>\n${inert(themeRule(), "style")}\n${BASE}\n${inert(elementRules(), "style")}\n${sheets.map((s) => inert(s, "style")).join("\n")}\n</style>`,
     "</head>",
     "<body>",
-    `<header class="shared-head"><b>${escapeHtml(title)}</b><span>Shared from HAI OS on ${when}</span></header>`,
+    `<header class="shared-head"><b>${escapeHtml(title)}</b><span>Shared from Pronis on ${when}</span></header>`,
     body,
     script ? `<script type="module">\n${inert(script, "script")}\n</script>` : "",
     "</body>",

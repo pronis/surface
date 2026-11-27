@@ -210,7 +210,7 @@ function readerBlueprint(host, value) {
 export function mountBlueprintPage(host, value) {
   const data = JSON.parse(value.text);
   let view = null;
-  const share = shareButton(value.id, () => blueprintDocument(value.title || "HAI OS blueprint", data, view.state()));
+  const share = shareButton(value.id, () => blueprintDocument(value.title || "Pronis blueprint", data, view.state()));
   view = mountBlueprint(host, {
     data,
     enabled: model.addonsOn,

@@ -4713,7 +4713,7 @@ def main() -> int:
             return fail("the shared handbook lost its text or its section list")
         if "<script" in html or "onclick" in html:
             return fail("the shared handbook carries a script or a handler")
-        if "SOUL.md, in the HAI OS library" not in html or "data-doc" in html:
+        if "SOUL.md, in the Pronis library" not in html or "data-doc" in html:
             return fail("the shared handbook's library link did not become text")
         saved = until(lambda: cdp.evaluate(status_expr), lambda v: v.startswith("Saved"), 5)
         if saved != "Saved as hai-os-handbook-20261125-120000.html in /tmp/Downloads":
@@ -8330,7 +8330,7 @@ def main() -> int:
             " right: Math.round(c.getBoundingClientRect().right - w.getBoundingClientRect().right),"
             " top: Math.round(w.getBoundingClientRect().top - c.getBoundingClientRect().top),"
             " over: w.getBoundingClientRect().bottom <= c.querySelector('.market-shot').getBoundingClientRect().bottom}; })()")
-        if badges != {"supported": False, "tier": "Community", "why": "Made by its community: HAI OS does not maintain it",
+        if badges != {"supported": False, "tier": "Community", "why": "Made by its community: Pronis does not maintain it",
                       "others": 1, "role": "switch", "checked": "true", "name": "Beta radar on this box", "words": "",
                       "foot": False, "right": 13, "top": 13, "over": True}:
             return fail(f"the addon cards' badges or switch are wrong: {badges}")
@@ -8870,7 +8870,7 @@ def main() -> int:
         got = until(lambda: list(TOUR_FRAMES), lambda v: len(v) == len(said), 5)
         if [m.get("text") for m in got] != said or not all(
                 re.fullmatch(rf"tour-welcome-{i}-[a-z0-9]+", str(m.get("id"))) and isinstance(m.get("speak"), bool)
-                and m.get("talk") == "The tour of HAI OS" for i, m in enumerate(got)):
+                and m.get("talk") == "The tour of Pronis" for i, m in enumerate(got)):
             return fail(f"the tour's steps did not reach the talk as said: {got}")
         # As in a browser tab (no window): an earlier leg's handler stub comes back after the replay.
         cdp.evaluate("delete window.webkit; null")

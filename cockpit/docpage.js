@@ -123,7 +123,7 @@ export function renderPage(host, text, { onDoc = null, scroller = null } = {}) {
         onDoc(a.dataset.doc, a.textContent);
       });
     } else {
-      a.replaceWith(`${a.textContent}, in the HAI OS library`);
+      a.replaceWith(`${a.textContent}, in the Pronis library`);
     }
   }
   const page = document.createElement("div");

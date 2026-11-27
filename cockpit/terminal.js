@@ -758,7 +758,7 @@
   // shows once the owner turns it on from its agent's card (`runnerCard`), which the
   // agent's first click opens, and a shift-click opens again.
   const VARIANTS = {
-    "claude-hai": ["claude", "Claude Code with the shared HAI OS setup (instructions, rules, hooks and plugins) " +
+    "claude-hai": ["claude", "Claude Code with the shared Pronis setup (instructions, rules, hooks and plugins) " +
       "in place of your own settings, MCP servers and CLAUDE.md. Same login, same cost."],
     "omp-hai": ["omp", "omp through hai-context, on your own local model (the Tiiny, or this computer's): " +
       "every turn counted, redacted and logged, every tool call checked by the permission gate first."],

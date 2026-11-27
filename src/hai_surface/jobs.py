@@ -566,7 +566,7 @@ def add(jobs_toml: str, job: object, replace: bool = False) -> None:
         raise JobsError("a job's name is lowercase letters, digits and dashes, up to 40, such as deploy-site")
     manifest, tracked = _manifest(jobs_path), _tracked(jobs_path)
     if job_id in tracked:
-        raise JobsError(f"{job_id} ships with HAI OS: pick another name")
+        raise JobsError(f"{job_id} ships with Pronis: pick another name")
     if job_id in manifest and not replace:
         raise JobsError(f"there is already a job named {job_id}")
     if replace and job_id not in manifest:
@@ -649,7 +649,7 @@ def remove(jobs_toml: str, job_id: object) -> None:
     if not isinstance(job_id, str) or job_id not in _manifest(jobs_path):
         raise JobsError(f"no job {job_id!r}")
     if job_id in _tracked(jobs_path):
-        raise JobsError(f"{job_id} ships with HAI OS: switch it off instead")
+        raise JobsError(f"{job_id} ships with Pronis: switch it off instead")
     dreamfile.drop_table(jobs_path, f"jobs.{job_id}")
 
 

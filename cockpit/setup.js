@@ -163,7 +163,7 @@ export function renderSetup() {
   const messages = short.find((s) => s.id === "messages" && s.chosen == null && s.options?.length);
   if (messages) {
     const box = node("div", "setup-options setup-messages");
-    box.append(node("p", "setup-note", "Messages — chat with other HAI OS boxes:"));
+    box.append(node("p", "setup-note", "Messages — chat with other Pronis boxes:"));
     const labels = { off: "Off", own: "My own server", friend: "A friend's server" };
     const row = node("div", "setup-buttons");
     for (const option of messages.options) {

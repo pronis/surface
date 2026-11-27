@@ -685,7 +685,7 @@ def test_a_prompt_job_keeps_a_multiline_prompt_with_any_characters(files, tmp_pa
 
 @pytest.mark.parametrize("job, words", [
     ({"id": "Bad Name", "command": "x"}, "lowercase"),
-    ({"id": "observe", "command": "x"}, "ships with HAI OS"),
+    ({"id": "observe", "command": "x"}, "ships with Pronis"),
     ({"id": "a", "command": "x", "prompt": "y"}, "exactly one"),
     ({"id": "a"}, "exactly one"),
     ({"id": "a", "prompt": "y", "model": "nope"}, "runs on a model"),

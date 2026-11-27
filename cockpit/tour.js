@@ -238,7 +238,7 @@ function narrate(step, index) {
   const speak = !muted && voiceOn();
   // The id is new per run: the same step played twice is two messages, never one rewritten.
   // `talk` names a talk nobody has written in yet, which would otherwise be listed untitled.
-  const talk = active.name === "welcome" ? "The tour of HAI OS" : `Tour of ${active.tour.title}`;
+  const talk = active.name === "welcome" ? "The tour of Pronis" : `Tour of ${active.tour.title}`;
   sendQuiet({ type: "tour.say", id: `tour-${active.name}-${index}-${active.run}`, text: step.text, speak, talk });
   if (speak) active.spoke = true;
 }
@@ -310,7 +310,7 @@ face?.after(ring);
 const tourMain = mk("button", "tour-main");
 tourMain.id = "tour-main";
 tourMain.innerHTML = svg(ICON_PLAY);
-tourMain.title = "The tour of HAI OS, said aloud and written into Talk";
+tourMain.title = "The tour of Pronis, said aloud and written into Talk";
 tourMain.setAttribute("aria-label", "Take the tour");
 tourMain.onclick = () => start("welcome");
 face?.parentNode.append(tourMain);

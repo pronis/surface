@@ -110,7 +110,7 @@ function addonChips(addon) {
   const tier = addon.tier || "unknown";
   if (tier !== "supported") {
     const mark = node("span", "chip market-tier", tier[0].toUpperCase() + tier.slice(1));
-    mark.title = tier === "community" ? "Made by its community: HAI OS does not maintain it" : `Tier "${tier}" in the catalogue`;
+    mark.title = tier === "community" ? "Made by its community: Pronis does not maintain it" : `Tier "${tier}" in the catalogue`;
     chips.push(mark);
   }
   return chips;

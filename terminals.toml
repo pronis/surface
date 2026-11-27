@@ -64,7 +64,7 @@ cwd = "~/.local/share/hai/root"
 # `--append-system-prompt-file`. Same login and sessions as `claude`; no
 # `CLAUDE_CONFIG_DIR`, which would mean a second login.
 [terminals.claude-hai]
-title = "Claude Code — the shared HAI OS setup, none of your own settings"
+title = "Claude Code — the shared Pronis setup, none of your own settings"
 claude_profile = "~/.local/share/hai/root/hai-memoryfield/claude"
 argv = [
   "~/.local/bin/claude",

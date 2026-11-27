@@ -306,7 +306,7 @@ window.haiWindowOptions = (o) => {
   for (const b of faceButtons) b.setAttribute("aria-pressed", String(b.dataset.face === (o.face || "classic")));
 };
 function minimiseText() {
-  const ways = ["click the HAI OS icon in the system tray"];
+  const ways = ["click the Pronis icon in the system tray"];
   if (windowState.summon) ways.push(`press ${windowState.summon}`);
   const back = windowState.minutes > 0
     ? `, or wait: it returns by itself after ${windowState.minutes} minutes` : "";
@@ -327,7 +327,7 @@ if (windowHost) {
 }
 // Shut down HAI OS (the gateway runs `haictl down`; cockpit principal only), also in a browser.
 $("head-stop").onclick = () => askConfirm(
-  "Shut down HAI OS?",
+  "Shut down Pronis?",
   "This stops the whole interface: the window, the cockpit, the gateway and the background "
   + "jobs, and closes the terminals (each is remembered and reopens resumed when a cockpit "
   + "next connects). There is no launcher icon: start it again with `haictl up` in a "

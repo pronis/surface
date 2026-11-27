@@ -48,8 +48,8 @@ const helped = () => [...document.querySelectorAll("#grid section[data-surface] 
 const PENCIL = { title: "Edit the layout", menu: true, target: "#head-edit", press: true,
   text: "The pencil in the window menu starts edit mode, where the interface becomes yours to change." };
 
-const HANDBOOK = { id: "handbook", title: "HAI OS — Documentation",
-  blurb: "What HAI OS is and why, for someone meeting it for the first time" };
+const HANDBOOK = { id: "handbook", title: "Pronis — Documentation",
+  blurb: "What Pronis is and why, for someone meeting it for the first time" };
 const COLLABORATING = { id: "collaborating", title: "COLLABORATING.md",
   blurb: "The current state for anyone building on it or running their own box" };
 
@@ -69,7 +69,7 @@ const EDITING = [
       + "The plus at the end of the strip adds a new page." },
   { title: "Fit and restore", edit: true, target: "#edit-fit",
     text: "Beside the window menu, this button fits this page to the window, "
-      + "and the one next to it puts back the layout HAI OS shipped with, after a second click." },
+      + "and the one next to it puts back the layout Pronis shipped with, after a second click." },
 ];
 
 // Edit mode is left the way it was entered, so the tour never just switches it off under you.
@@ -100,7 +100,7 @@ export const TOURS = {
           + "and your messaging apps, finding out what is broken, backing up, sharing the box over Tailscale, "
           + "and working on it with a coding agent. They are in the order a newcomer needs them." },
       { title: "The main document", doc: HANDBOOK, target: "#reader",
-        text: "The first guide is the main document: what HAI OS is, why it exists and how its parts fit. "
+        text: "The first guide is the main document: what Pronis is, why it exists and how its parts fit. "
           + "The name at the top left of the cockpit opens it too. Its list of sections jumps to any part, "
           + "and Share saves the whole page as one file you can send to someone." },
       { title: "Working on it together", doc: COLLABORATING, target: "#reader",
@@ -139,7 +139,7 @@ export const TOURS = {
           + "with your vault's latest notes and what I remember beside them." },
       { title: "The window menu", page: "cockpit", target: "#head-win", press: true,
         text: "This button opens the window menu: restart what changed, edit the layout, the Marketplace, "
-          + "fullscreen, the small orb, hide, and shutting HAI OS down." },
+          + "fullscreen, the small orb, hide, and shutting Pronis down." },
       PENCIL,
       ...EDITING,
       ...LEAVE_EDIT,
@@ -151,7 +151,7 @@ export const TOURS = {
           + "voice and messages wait for you. Switching one on installs it in the background, "
           + "and switching it off never deletes anything." },
       { title: "Companions", market: "addons", target: marketTab("companions"), press: true,
-        text: "Companions are the programs that live beside HAI OS: Obsidian for your notes, Syncthing, ActivityWatch, "
+        text: "Companions are the programs that live beside Pronis: Obsidian for your notes, Syncthing, ActivityWatch, "
           + "Zed, Claude Code, omp, Tailscale, Sunshine and a few more. Install any of them from here, "
           + "and the box keeps them up to date." },
       { title: "Blueprint", market: "companions", target: marketTab("blueprint"), press: true,
@@ -190,8 +190,8 @@ export const TOURS = {
       { title: "claude", target: launcher("claude"),
         text: "claude starts Claude Code with your own account and settings. When it asks permission, "
           + "the same question shows up in the cockpit's approvals, so you can answer it from anywhere. "
-          + "Its variant claude-hai starts it with the shared HAI OS setup instead of yours: "
-          + "the rules, hooks and plugins we advise for working on HAI OS." },
+          + "Its variant claude-hai starts it with the shared Pronis setup instead of yours: "
+          + "the rules, hooks and plugins we advise for working on Pronis." },
       { title: "omp and omp-hai", target: launcher("omp"),
         text: "omp starts the oh-my-pi coding agent as you configured it. Click it once and a card lists its variants. "
           + "omp-hai sends every model call through hai-context, counted and logged, to your model box or this computer, "

@@ -64,9 +64,9 @@ def render(days: int = 1, today: date | None = None, profile: Path | None = ...)
         unread += [f"calendar {_line(c['name'])}: {_line(c['error'])}" for c in listed if c.get("error")]
     except calendars.CalendarError as exc:
         listed = []
-        unread.append(f"calendars kept in HAI OS: {_line(exc)}")
+        unread.append(f"calendars kept in Pronis: {_line(exc)}")
     if not profile and not listed:
-        unread.append("calendar: this box has no Thunderbird profile and no calendar added in HAI OS")
+        unread.append("calendar: this box has no Thunderbird profile and no calendar added in Pronis")
     for day in wanted if by_day else []:
         head = "Calendar today" if day == today else f"Calendar {day:%A} {day.isoformat()}"
         events = by_day[day]

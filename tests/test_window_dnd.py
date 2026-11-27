@@ -28,7 +28,8 @@ class View:
     def set_is_muted(self, on): self.muted = on
 
 state = types.SimpleNamespace(args=types.SimpleNamespace(mute=False), ui={}, cinny={"views": {}})
-m = messages.Messages(None, state, None, None)
+context = types.SimpleNamespace(connect=lambda *_: None)  # the constructor hooks downloads on it
+m = messages.Messages(None, state, context, None)
 early = View(); state.cinny["views"]["a"] = early
 path = os.environ["HAI_DND_FILE"]
 seen = []

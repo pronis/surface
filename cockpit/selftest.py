@@ -495,8 +495,8 @@ SHARING_VIEW = {
 #: Tiiny on USB, a group of its own, plugged in since the page connected and still keyless.
 SHARED_BUSY_UNTIL = (datetime.now(UTC) + timedelta(hours=3)).replace(second=0, microsecond=0)
 SHARED_VIEW = {"options": [
-    {"id": "box/tiiny/Qwen/Qwen3-8B", "label": "Qwen3-8B ✓", "kind": "box", "group": "tiiny",
-     "hint": "running on your tiiny", "modes": ["agent", "completion"]},
+    {"id": "box/tiiny/Qwen/Qwen3-8B", "label": "Qwen3-8B", "kind": "box", "group": "tiiny",
+     "state": "running", "meta": "running", "hint": "running on your tiiny", "modes": ["agent", "completion"]},
     {"id": "shared/ada-box/Tiny-Model-1B", "label": "ada-box: Tiny-Model-1B", "kind": "shared",
      "group": "shared", "hint": "answers on ada-box's box", "modes": ["completion"]},
 ], "status": {"ada-box": "", "bo-box": "offline", "tiiny": ""},
@@ -776,16 +776,16 @@ _JOB_OPTS = [*({**o, "mode": "completion"} for o in _TIER_OPTS),
               "mode": "agent"}]
 _GGUF_OPTS = [
     {"id": "local:/m/Qwen3-0.6B-Q8_0.gguf", "label": "Qwen3 0.6B", "kind": "local",
-     "group": "local", "modes": ["agent", "completion"]},
+     "group": "local", "modes": ["agent", "completion"], "state": "running", "meta": "running"},
     {"id": "local:/m/Nemotron-4B.gguf", "label": "Nemotron 4B", "kind": "local",
-     "group": "local", "modes": ["agent", "completion"]},
+     "group": "local", "modes": ["agent", "completion"], "state": "idle", "meta": "loads on pick"},
 ]
 _HEADER_OPTS = [
     {"id": "none", "label": "no model", "kind": "power", "group": "power"},
-    {"id": "on-demand", "label": "load when needed", "kind": "power", "group": "power"},
-    {"id": "sharing", "label": "share with friends", "kind": "power", "group": "power"},
+    {"id": "on-demand", "label": "load when needed", "kind": "power", "group": "power", "on": False},
+    {"id": "sharing", "label": "share with friends", "kind": "power", "group": "power", "on": False},
     # Listed by the gateway only with a keyed box; this one is the owner's tiiny, keyed.
-    {"id": "stt", "label": "transcribe on tiiny", "kind": "power", "group": "power"},
+    {"id": "stt", "label": "transcribe on tiiny", "kind": "power", "group": "power", "on": False},
     *_GGUF_OPTS,
     *({**o, "modes": ["completion"]} for o in _TIER_OPTS[1:]),
 ]
@@ -1847,7 +1847,7 @@ class Handler(BaseHTTPRequestHandler):
                 if message["type"] == "voice.stt":
                     MODELS_VIEW["voice"]["stt"] = message["on"]
                     stt_row = next(o for o in _HEADER_OPTS if o["id"] == "stt")
-                    stt_row["label"] = ("✓ " if message["on"] else "") + "transcribe on tiiny"
+                    stt_row["on"] = message["on"]
                 if message["type"] == "brief.model":
                     MODELS_VIEW["choices"]["morning"]["selected"] = message["model"]
                 view = json.loads(json.dumps(MODELS_VIEW))
@@ -6184,9 +6184,52 @@ def main() -> int:
         if sharing_frames:
             return fail("the friends' models were asked for before the menu opened: "
                         f"{sharing_frames}")
-        cdp.evaluate("document.querySelector('#model-select')"
-                     ".dispatchEvent(new MouseEvent('mousedown'))")
+        # The drawn menu (model-select.js): a real click on the button opens it and asks for the
+        # friends' models; the listbox is on screen and holds the own box's row once they arrive;
+        # ArrowDown then Enter picks the next row, which leaves as the message the header owns and
+        # sets the hidden select; Escape closes it with the focus back on the button.
+        btn_js = "document.querySelector('#model-select').nextElementSibling"
+        rect = cdp.evaluate(f"(() => {{ const r = {btn_js}.getBoundingClientRect();"
+                            " return [r.left + r.width / 2, r.top + r.height / 2]; })()")
+        cdp.click(*rect)
         until(lambda: sharing_frames, bool, 5)
+        menu_js = ("(() => { const l = document.querySelector('.model-menu [role=listbox]');"
+                   " if (!l) return null; const r = l.getBoundingClientRect();"
+                   " return {rows: [...l.querySelectorAll('[role=option]')].map(o => o.textContent),"
+                   " expanded: " + btn_js + ".getAttribute('aria-expanded'),"
+                   " inside: r.left >= 0 && r.top >= 0 && r.right <= innerWidth"
+                   " && r.bottom <= innerHeight,"
+                   " active: !!document.getElementById("
+                   "document.activeElement.getAttribute('aria-activedescendant'))}; })()")
+        drawn = until(lambda: cdp.evaluate(menu_js),
+                      lambda v: v and any("Qwen3-8B" in r for r in v["rows"]), 5)
+        if not drawn or drawn["expanded"] != "true" or not drawn["inside"] or not drawn["active"] \
+                or not any(r.startswith("Nemotron 4B") for r in drawn["rows"]):
+            return fail(f"clicking the model button did not draw a usable listbox: {drawn}")
+        model_frames.clear()
+        cdp.key("ArrowDown", "ArrowDown")
+        cdp.key("Enter", "Enter", text="\r")
+        sent = until(lambda: model_frames, bool, 5)
+        now = cdp.evaluate("document.querySelector('#model-select').value")
+        if not sent or sent != [{"type": "model.select", "model": now}] \
+                or now == "local:/m/Nemotron-4B.gguf" or cdp.evaluate(menu_js) is not None:
+            return fail(f"ArrowDown + Enter sent {sent} with the select at {now!r}")
+        until(lambda: not cdp.evaluate("document.querySelector('#model-select').disabled"), bool, 5)
+        pick_in("#model-select", "local:/m/Nemotron-4B.gguf")
+        until(lambda: cdp.evaluate("[document.querySelector('#model-select').value,"
+                                   " document.querySelector('#model-select').disabled]"),
+              lambda v: v == ["local:/m/Nemotron-4B.gguf", False], 5)
+        model_frames.clear()
+        cdp.click(*rect)
+        until(lambda: cdp.evaluate(menu_js), bool, 5)
+        cdp.key("Escape", "Escape")
+        closed = until(lambda: cdp.evaluate("[!document.querySelector('.model-menu'),"
+                                            f" document.activeElement === {btn_js}]"),
+                       lambda v: v == [True, True], 5)
+        if closed != [True, True] or model_frames:
+            return fail(f"Escape did not close the menu onto its button quietly: {closed} {model_frames}")
+        print("ok picker    the drawn menu opens by click, picks by keyboard, closes on Escape",
+              flush=True)
         shared_js = ("(() => { const g ="
                      " document.querySelector('#model-select optgroup[label=shared]');"
                      " return g && [g.previousElementSibling.label, [...g.children].map(o =>"
@@ -6203,7 +6246,7 @@ def main() -> int:
                   " return g && [g.previousElementSibling.label, [...g.children].map(o =>"
                   " [o.textContent, o.value, o.title])]; })()")
         box_group = until(lambda: cdp.evaluate(box_js), bool, 5)
-        if box_group != ["local", [["Qwen3-8B ✓", "box/tiiny/Qwen/Qwen3-8B",
+        if box_group != ["local", [["Qwen3-8B", "box/tiiny/Qwen/Qwen3-8B",
                                     "running on your tiiny"]]]:
             return fail(f"the Tiiny's group is not below the local models as sent: {box_group}")
         # Clearance: the Local model panel lists every model of this computer and the Tiiny the
@@ -6452,10 +6495,11 @@ def main() -> int:
         model_frames.clear()
         pick_in("#model-select", "stt")
         until(lambda: model_frames, bool, 5)
-        ticked = until(lambda: cdp.evaluate(stt_js), lambda v: v and v[0].startswith("✓"), 5)
+        on_js = ("document.querySelector('#model-select option[value=stt]').dataset.on")
+        ticked = until(lambda: cdp.evaluate(on_js), lambda v: v == "true", 5)
         kept = cdp.evaluate("document.querySelector('#model-select').value")
         if model_frames != [{"type": "voice.stt", "on": True}] \
-                or ticked != ["✓ transcribe on tiiny", "SELECT"] \
+                or ticked != "true" \
                 or kept != "shared/ada-box/Tiny-Model-1B":
             return fail(f"the transcription row sent {model_frames}, shows {ticked}, pick {kept}")
         pick_in("#model-select", "local:/m/Nemotron-4B.gguf")
@@ -7298,11 +7342,11 @@ def main() -> int:
         else:
             skip_messages("the dock button")
         covered = cdp.evaluate(COVERED % json.dumps(
-            "header button, header input, header select, header .gpu-dot"))
+            "header button, header input, header select:not([data-drawn]), header .gpu-dot"))
         if not covered or covered["seen"] < 5 or covered["out"]:
             return fail(f"a header control is covered by another one: {covered!r}")
         overlapping = cdp.evaluate(OVERLAPPING % json.dumps(
-            "header button, header input, header select, header .deck-track, header .gpu-dot,"
+            "header button, header input, header select:not([data-drawn]), header .deck-track, header .gpu-dot,"
             " header .strip"))
         if not overlapping or overlapping["seen"] < 5 or overlapping["out"]:
             return fail(f"two header controls are drawn over each other: {overlapping!r}")
@@ -7549,7 +7593,7 @@ def main() -> int:
             cdp.call("Emulation.setDeviceMetricsOverride", width=narrow, height=700,
                      deviceScaleFactor=1, mobile=False)
             squeezed = until(lambda: cdp.evaluate(OVERLAPPING % json.dumps(
-                "header h1, header button, header select, header .gpu-dot")),
+                "header h1, header button, header select:not([data-drawn]), header .gpu-dot")),
                 lambda v: v and v["seen"] >= 5 and not v["out"], 3)
             # A refit after a width or edit change lands a frame later: wait for the step the
             # table wants, then the check below re-asserts it on what comes back.
@@ -11250,14 +11294,14 @@ def main() -> int:
                              " const o = s.selectedOptions[0];"
                              " return [s.value, o && o.textContent,"
                              " o && o.parentElement.label]; })()")
-                want_pick = [box_pick, "Qwen3-8B ✓", "tiiny"]
+                want_pick = [box_pick, "Qwen3-8B", "tiiny"]
                 shown_pick = until(lambda js=picked_js: cdp.evaluate(js),
                                    lambda v, want=want_pick: v == want, 10)
                 MODELS_VIEW["choices"]["header"]["selected"] = header_pick
                 # The transcription switch pressed above is still ticked in the reloaded menu.
-                stt_back = until(lambda: cdp.evaluate(stt_js),
-                                 lambda v: v == ["✓ transcribe on tiiny", "SELECT"], 10)
-                if stt_back != ["✓ transcribe on tiiny", "SELECT"]:
+                stt_back = until(lambda: cdp.evaluate(on_js),
+                                 lambda v: v == "true", 10)
+                if stt_back != "true":
                     return fail(f"a reload lost the transcription tick: {stt_back}")
                 if sharing_frames != [{"type": "models.shared"}] * 2 or shown_pick != want_pick:
                     return fail(f"after a reload the box pick read {shown_pick} and the page "

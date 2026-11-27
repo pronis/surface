@@ -5,8 +5,19 @@
    cannot run is left out by the gateway, never greyed. `keepMode` narrows the list to the
    selected option's `mode` (a job keeps the mode its tier has).
 
+   The menu is drawn here, not the platform's (which sizes itself to the longest name, cannot
+   cut one with an ellipsis and takes no theme beyond a background): a button beside the
+   select (a status dot, the name cut with "…", the wrapper's chevron) opens a listbox in the
+   page's own tokens, in the same order as the select's groups, with a dot and a grey word
+   (`state`, `meta`) on each row, a hover card with the full name and hint, a filter line
+   (name, word and group) and the keyboard of a combobox. The select stays in the page, hidden
+   from sight and from the tab order, as the one source of the value and the `change` event
+   every caller already reads, so a pick is `select.value = id` and one `change`. The
+   header's switches (`group: "power"`, `on`) are drawn last, as rows with a small switch.
+
      <- CUSTOM models.list  {choices: {header|planner|coder|jobs|morning:
-                                         {options:[{id,label,kind,group,hint,mode,modes}], selected}}}
+                                         {options:[{id,label,kind,group,hint,mode,modes,
+                                                    state,meta,on}], selected}}}
 
    An option's id says what picking it does: `tier:<name>`, or the header's `none` /
    `on-demand`. What a pick does is the caller's `onpick`; this module
@@ -31,6 +42,16 @@ const node = (tag, text) => {
   return el;
 };
 
+const GROUP_NAME = { local: "this computer", power: "settings" };
+const MENU_W = 340, MENU_H = 600, GAP = 4, EDGE = 8;
+let serial = 0;
+
+// What a row says: the option's own fields, as the gateway sent them.
+const rowOf = (o, group) => ({
+  id: o.id, label: String(o.label || o.id), group, state: o.state || "", meta: o.meta || "",
+  hint: o.hint || "", on: o.on, disabled: !!o.disabled,
+});
+
 function paint(m) {
   const { select, consumer, opts } = m;
   const entry = store[consumer];
@@ -39,28 +60,36 @@ function paint(m) {
   }));
   const held = select.value;
   select.replaceChildren();
+  const rows = [], power = [];
   if (opts.auto) {
     const auto = node("option", opts.auto);
     auto.value = "";
     select.append(auto);
+    rows.push({ id: "", label: opts.auto, group: "", state: "", meta: "", hint: "", disabled: false });
   }
   if (!entry && !opts.fallback) {
     select.append(node("option", "model…"));
-    return;
+    m.rows = rows;
+    adopt(m);
+    return refresh(m);
   }
   const groups = {};
   const want = opts.selected !== undefined ? opts.selected : ((entry && entry.selected) || held);
   // A job on a box model runs it as one completion (background/coder.py, Catalogue.tier).
   const current = opts.keepMode && (listed.find((o) => o.id === want)
     || (/^box\//.test(want || "") && { mode: "completion" }));
-  for (const o of listed) {
-    if (current && current.mode && o.mode && o.mode !== current.mode) continue;
-    const option = node("option", o.label);
+  const add = (o, group, option) => {
     option.value = o.id;
     if (o.hint) option.title = o.hint;
     if (o.disabled) option.disabled = true;
-    if (o.group === "power") { select.append(option); continue; }
-    (groups[o.group] ||= []).push(option);
+    if (o.on !== undefined) option.dataset.on = String(!!o.on);
+    if (group === "power") { select.append(option); power.push(rowOf(o, "power")); return; }
+    (groups[group] ||= []).push(option);
+    (groups[group].rows ||= []).push(rowOf(o, group));
+  };
+  for (const o of listed) {
+    if (current && current.mode && o.mode && o.mode !== current.mode) continue;
+    add(o, o.group, node("option", o.label));
   }
   // `shared: "box"` takes only the models on the box plugged in here, and only for one
   // completion: what a job or the Morning page can run.
@@ -68,11 +97,7 @@ function paint(m) {
   if (opts.shared && !(boxOnly && current && current.mode === "agent")) {
     for (const o of shared) {
       if (boxOnly && !/^box\//.test(o.id)) continue;
-      const option = node("option", o.label);
-      option.value = o.id;
-      option.title = o.hint || "";
-      option.disabled = !!o.disabled;
-      (groups[o.group || "shared"] ||= []).push(option);
+      add({ ...o, hint: o.hint || "" }, o.group || "shared", node("option", o.label));
     }
   }
   const own = Object.keys(groups).filter((name) => !ORDER.includes(name));
@@ -82,15 +107,324 @@ function paint(m) {
     box.label = name;
     box.append(...groups[name]);
     select.append(box);
+    rows.push(...groups[name].rows);
   }
   // A job's tier the catalogue no longer lists still shows, so the menu never lies about its file.
   if (want && ![...select.options].some((o) => o.value === want)) {
     const away = /^(shared|box)\//.test(want);
-    const gone = node("option", away ? want.replace(/^(shared|box)\//, "").replace("/", ": ") : tierName(want));
+    const text = away ? want.replace(/^(shared|box)\//, "").replace("/", ": ") : tierName(want);
+    const gone = node("option", text);
     gone.value = want;
     select.append(gone);
+    rows.push({ id: want, label: text, group: "", state: "", meta: "", hint: "", disabled: false });
   }
   select.value = want || "";
+  m.rows = [...rows, ...power];
+  adopt(m);
+  refresh(m);
+}
+
+/** The button follows the select (value, disabled, hidden, title); an open list is rebuilt only
+ *  when its rows changed, never under the pointer for an equal list. */
+function refresh(m) {
+  const ui = m.ui;
+  if (!ui) return;
+  const { select } = m;
+  const row = m.rows.find((r) => r.id === select.value && r.group !== "power");
+  const text = row ? row.label : (select.selectedOptions[0] || {}).textContent || "";
+  ui.name.textContent = text;
+  ui.dot.dataset.state = (row && row.state) || "";
+  ui.btn.disabled = select.disabled;
+  ui.btn.hidden = select.hidden;
+  if (ui.owned) ui.wrap.hidden = select.hidden;
+  const label = select.getAttribute("aria-label") || select.title || "model";
+  ui.btn.setAttribute("aria-label", `${label}: ${text}`);
+  ui.btn.title = select.title;
+  if (m.open) {
+    const sig = JSON.stringify(m.rows) + select.value;
+    if (sig !== m.sig) renderList(m);
+  }
+}
+
+// -- the drawn menu --------------------------------------------------------
+
+/** Wrap the select once it is in the page: the button beside it, the select out of sight. */
+function adopt(m) {
+  if (m.ui || !m.select.parentNode) return;
+  const { select } = m;
+  let wrap = select.parentNode.classList && select.parentNode.classList.contains("model-pick")
+    ? select.parentNode : null;
+  const owned = !wrap;
+  if (owned) {
+    wrap = node("span");
+    wrap.className = "model-pick";
+    wrap.dataset.free = "";
+    select.replaceWith(wrap);
+    wrap.append(select);
+  }
+  const btn = node("button");
+  btn.type = "button";
+  btn.className = "model-btn";
+  btn.setAttribute("aria-haspopup", "listbox");
+  btn.setAttribute("aria-expanded", "false");
+  const dot = node("span");
+  dot.className = "model-dot";
+  const name = node("span");
+  name.className = "model-name";
+  btn.append(dot, name);
+  select.after(btn);
+  select.dataset.drawn = "";
+  select.tabIndex = -1;
+  select.setAttribute("aria-hidden", "true");
+  m.ui = { wrap, btn, dot, name, owned, menu: null };
+  btn.onclick = () => (m.open ? close(m, true) : open(m));
+  btn.onkeydown = (ev) => {
+    if (ev.key === "ArrowDown" || ev.key === "ArrowUp") { ev.preventDefault(); open(m); }
+  };
+  select.addEventListener("change", () => refresh(m));
+  new MutationObserver(() => refresh(m)).observe(select, {
+    attributes: true, attributeFilter: ["disabled", "hidden", "title", "aria-label"],
+  });
+  refresh(m);
+}
+
+const visible = (m) => {
+  const q = m.query.trim().toLowerCase();
+  return m.rows.filter((r) => !q || `${r.label} ${r.meta} ${GROUP_NAME[r.group] || r.group}`
+    .toLowerCase().includes(q));
+};
+
+function open(m) {
+  const ui = m.ui;
+  if (!ui || ui.btn.disabled || m.open) return;
+  for (const other of mounted) if (other.open) close(other, false);
+  // `onopen` fires as the menu is opened, so what is only worth knowing then (the friends'
+  // models) is never fetched on a poll.
+  if (m.opts.onopen) m.opts.onopen();
+  m.open = true;
+  m.query = "";
+  const id = `model-menu-${m.id}`;
+  const menu = node("div");
+  menu.className = "model-menu";
+  const input = node("input");
+  input.type = "text";
+  input.className = "model-filter";
+  input.placeholder = "type to filter";
+  input.autocomplete = "off";
+  input.spellcheck = false;
+  input.setAttribute("role", "combobox");
+  input.setAttribute("aria-expanded", "true");
+  input.setAttribute("aria-autocomplete", "list");
+  input.setAttribute("aria-controls", id);
+  input.setAttribute("aria-label", "filter the models");
+  const list = node("div");
+  list.className = "model-list";
+  list.id = id;
+  list.setAttribute("role", "listbox");
+  list.setAttribute("aria-label", ui.btn.getAttribute("aria-label"));
+  const tip = node("div");
+  tip.className = "model-tip";
+  tip.hidden = true;
+  tip.append(node("div"), node("b"));
+  menu.append(input, list, tip);
+  document.body.append(menu);
+  Object.assign(ui, { menu, input, list, tip });
+  ui.btn.setAttribute("aria-expanded", "true");
+  m.active = m.select.value;
+  input.oninput = () => { m.query = input.value; m.active = ""; renderList(m); };
+  input.onkeydown = (ev) => keys(m, ev);
+  list.onmousedown = (ev) => ev.preventDefault();  // keeps the focus in the filter
+  list.onclick = (ev) => {
+    const row = ev.target.closest(".model-row");
+    if (row && !row.classList.contains("off")) pick(m, row.dataset.id);
+  };
+  list.onpointermove = (ev) => {
+    const row = ev.target.closest(".model-row");
+    if (row && !row.classList.contains("off") && row.dataset.id !== m.active) {
+      m.active = row.dataset.id;
+      mark(m, false);
+    }
+  };
+  list.onpointerleave = () => { tip.hidden = true; };
+  m.away = (ev) => {
+    if (!menu.contains(ev.target) && !ui.btn.contains(ev.target)) close(m, false);
+  };
+  m.moved = () => place(m);
+  document.addEventListener("pointerdown", m.away, true);
+  window.addEventListener("resize", m.moved);
+  window.addEventListener("scroll", m.moved, true);
+  renderList(m);
+  input.focus();
+  if (window.haiKeyboard) window.haiKeyboard.refresh();
+}
+
+function close(m, back) {
+  if (!m.open) return;
+  m.open = false;
+  const { ui } = m;
+  document.removeEventListener("pointerdown", m.away, true);
+  window.removeEventListener("resize", m.moved);
+  window.removeEventListener("scroll", m.moved, true);
+  ui.menu.remove();
+  ui.menu = null;
+  ui.btn.setAttribute("aria-expanded", "false");
+  if (back) ui.btn.focus();
+  if (window.haiKeyboard) window.haiKeyboard.refresh();
+}
+
+function pick(m, id) {
+  const { select } = m;
+  const row = m.rows.find((r) => r.id === id);
+  if (!row || row.disabled) return;
+  const before = select.value;
+  close(m, true);
+  if (id === before) return;
+  select.value = id;
+  select.dispatchEvent(new Event("change", { bubbles: true }));
+  // A switch is no model: the pick stays what it was, as the gateway's next list says.
+  if (row.group === "power") { select.value = before; refresh(m); }
+}
+
+/** Rebuild the rows from `m.rows` and the filter; the active row and the filter text survive. */
+function renderList(m) {
+  const { list, input } = m.ui;
+  const shown = visible(m);
+  m.sig = JSON.stringify(m.rows) + m.select.value;
+  const live = shown.filter((r) => !r.disabled);
+  if (!live.some((r) => r.id === m.active)) {
+    const chosen = live.find((r) => r.id === m.select.value && r.group !== "power");
+    m.active = chosen ? chosen.id : live[0] ? live[0].id : "";
+  }
+  list.replaceChildren();
+  let group = null, box = null;
+  shown.forEach((r, n) => {
+    if (r.group !== group || !box) {
+      group = r.group;
+      box = node("div");
+      box.setAttribute("role", "group");
+      if (group) {
+        const name = GROUP_NAME[group] || group;
+        const head = node("div", name);
+        head.className = "model-group";
+        head.setAttribute("aria-hidden", "true");
+        box.setAttribute("aria-label", name);
+        box.append(head);
+      }
+      list.append(box);
+    }
+    const row = node("div");
+    row.className = "model-row";
+    row.id = `model-opt-${m.id}-${n}`;
+    row.dataset.id = r.id;
+    row.setAttribute("role", "option");
+    const picked = r.group !== "power" && r.id === m.select.value;
+    row.setAttribute("aria-selected", String(picked));
+    if (picked) row.classList.add("sel");
+    if (r.disabled) { row.classList.add("off"); row.setAttribute("aria-disabled", "true"); }
+    const dot = node("span");
+    dot.className = "model-dot";
+    dot.dataset.state = r.group === "power" ? "switch" : r.state;
+    const name = node("span", r.label);
+    name.className = "model-name";
+    row.append(dot, name);
+    if (r.meta) {
+      const meta = node("span", r.meta);
+      meta.className = "model-meta";
+      row.append(meta);
+    }
+    if (r.group === "power") {
+      row.setAttribute("aria-checked", String(!!r.on));
+      row.dataset.on = String(!!r.on);
+      const sw = node("span");
+      sw.className = "model-switch";
+      sw.setAttribute("aria-hidden", "true");
+      row.append(sw);
+    }
+    box.append(row);
+  });
+  if (!shown.length) {
+    const none = node("div", "no model matches");
+    none.className = "model-none";
+    list.append(none);
+  }
+  input.setAttribute("aria-activedescendant", "");
+  place(m);
+  mark(m, true);
+}
+
+/** Show which row is active: the highlight, `aria-activedescendant`, and the hover card. */
+function mark(m, scroll) {
+  const { list, input, tip, menu } = m.ui;
+  let found = null;
+  for (const row of list.querySelectorAll(".model-row")) {
+    const is = row.dataset.id === m.active;
+    row.classList.toggle("active", is);
+    if (is) found = row;
+  }
+  if (found) {
+    input.setAttribute("aria-activedescendant", found.id);
+    if (scroll) found.scrollIntoView({ block: "nearest" });
+  } else {
+    input.removeAttribute("aria-activedescendant");
+  }
+  const r = found && m.rows.find((x) => x.id === m.active);
+  const cut = found && found.querySelector(".model-name");
+  if (!r || !(r.hint || (cut && cut.scrollWidth > cut.clientWidth))) { tip.hidden = true; return; }
+  tip.firstChild.textContent = r.label;
+  tip.lastChild.textContent = r.hint;
+  tip.lastChild.hidden = !r.hint;
+  tip.hidden = false;
+  // Kept inside the menu: under the row, or over it when the room below is short.
+  const box = menu.getBoundingClientRect(), at = found.getBoundingClientRect();
+  const high = tip.offsetHeight;
+  let top = at.bottom - box.top + 1;
+  if (top + high > box.height - 4) top = at.top - box.top - high - 1;
+  tip.style.top = `${Math.max(4, top)}px`;
+}
+
+function keys(m, ev) {
+  const live = [...m.ui.list.querySelectorAll(".model-row:not(.off)")].map((r) => r.dataset.id);
+  const at = live.indexOf(m.active);
+  const go = (to) => { m.active = live[to]; mark(m, true); };
+  if (ev.key === "Escape") {
+    ev.preventDefault(); ev.stopPropagation(); close(m, true);
+  } else if (ev.key === "Tab") {
+    close(m, true);
+  } else if (ev.key === "Enter") {
+    ev.preventDefault();
+    if (live.includes(m.active)) pick(m, m.active);
+  } else if (live.length && ev.key === "ArrowDown") {
+    ev.preventDefault(); go(Math.min(at + 1, live.length - 1));
+  } else if (live.length && ev.key === "ArrowUp") {
+    ev.preventDefault(); go(Math.max(at - 1, 0));
+  } else if (live.length && ev.key === "Home") {
+    ev.preventDefault(); go(0);
+  } else if (live.length && ev.key === "End") {
+    ev.preventDefault(); go(live.length - 1);
+  }
+}
+
+/** Under the button, or over it when there is no room; right-aligned to it near the edge. */
+function place(m) {
+  const { btn, menu, list } = m.ui;
+  if (!menu) return;
+  const r = btn.getBoundingClientRect();
+  const width = Math.min(MENU_W, window.innerWidth - 2 * EDGE);
+  let left = r.left;
+  if (left + width > window.innerWidth - EDGE) left = r.right - width;
+  left = Math.max(EDGE, Math.min(left, window.innerWidth - EDGE - width));
+  menu.style.width = `${width}px`;
+  menu.style.left = `${left}px`;
+  menu.style.maxHeight = "none";
+  list.style.maxHeight = "none";
+  const need = Math.min(menu.scrollHeight, MENU_H);
+  const below = window.innerHeight - r.bottom - GAP - EDGE, above = r.top - GAP - EDGE;
+  const down = below >= need || below >= above;
+  const room = Math.max(120, Math.min(MENU_H, down ? below : above));
+  menu.style.maxHeight = `${room}px`;
+  if (down) { menu.style.top = `${r.bottom + GAP}px`; menu.style.bottom = "auto"; }
+  else { menu.style.bottom = `${window.innerHeight - r.top + GAP}px`; menu.style.top = "auto"; }
+  menu.dataset.side = down ? "below" : "above";
 }
 
 /** Fill `select` for `consumer`. `opts`: `auto` (label of an empty first choice), `selected`
@@ -99,21 +433,22 @@ function paint(m) {
  *  the friends' and the owner's boxes' models too; "box": the box plugged in here only),
  *  `onopen()` and `onpick(id, select)`. */
 export function mount(select, consumer, opts = {}) {
-  const m = { select, consumer, opts };
+  const m = { select, consumer, opts, id: ++serial, rows: [], query: "", open: false };
   mounted.add(m);
   select.onchange = () => opts.onpick && opts.onpick(select.value, select);
-  // `onopen` fires as the menu is opened, so what is only worth knowing then (the friends'
-  // models) is never fetched on a poll.
-  if (opts.onopen) select.addEventListener("mousedown", () => opts.onopen());
   paint(m);
+  // A caller appends the select after mounting it (the jobs list): the button joins it then.
+  queueMicrotask(() => adopt(m));
 }
 
 export function feedModels(choices) {
   store = choices || {};
   for (const m of mounted) {
     // A repainted panel (the jobs list) leaves its old selects behind: forget them.
-    if (!m.select.isConnected) mounted.delete(m);
-    else paint(m);
+    if (!m.select.isConnected) {
+      if (m.open) close(m, false);
+      mounted.delete(m);
+    } else paint(m);
   }
 }
 

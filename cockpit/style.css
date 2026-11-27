@@ -433,10 +433,91 @@ body[data-edit] #head-win { color: var(--accent); border-color: rgba(var(--teal)
   overflow: hidden; white-space: nowrap; text-overflow: ellipsis; cursor: pointer;
 }
 .model-select:focus-visible { outline: 0; }
-/* The open menu is the platform's, and it inherits nothing: give the options
-   the page's own ground so light mode does not open a dark list. */
+/* The menu is drawn by model-select.js, not the platform: the select stays as the value and the
+   `change` every caller reads, laid under the button, invisible and out of the tab order. Its
+   options keep the page's ground for the platform's own list, which no longer opens. */
 .model-select option, .model-select optgroup { background: var(--layer-2); color: var(--ink); }
-.model-pick:has(.model-select:disabled) { opacity: .55; }
+.model-pick:has(select:disabled) { opacity: .55; }
+.model-pick[hidden] { display: none; }
+.model-pick > select[data-drawn] {
+  position: absolute !important; inset: 0; width: 100% !important; height: 100% !important;
+  margin: 0 !important; opacity: 0; pointer-events: none;
+}
+/* A picker that had no wrapper (the jobs list, the Morning page) gets one of the same look,
+   at a fixed width of its own for the same reason as above. */
+.model-pick[data-free] { width: 12em; height: 24px; margin-left: 6px; vertical-align: middle; }
+.model-btn {
+  display: flex; align-items: center; gap: 8px; width: 100%; height: 100%; padding: 0 22px 0 9px;
+  border: 0; border-radius: var(--r-s); background: transparent; color: var(--ink);
+  font: inherit; font-size: 12px; text-align: left; cursor: pointer; min-width: 0;
+}
+.model-btn:focus-visible { outline: 0; }
+.model-btn:disabled { cursor: default; }
+.model-name { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+/* One dot says what a model is doing: green running or loaded, amber busy, hollow idle, fainter
+   when the gateway says nothing. No motion: a still dot is read, a pulsing one is looked at. */
+.model-dot {
+  flex: none; width: 7px; height: 7px; border-radius: 50%; border: 1px solid var(--dim); opacity: .4;
+}
+.model-dot[data-state="idle"] { opacity: 1; }
+.model-dot[data-state="running"], .model-dot[data-state="loaded"] {
+  background: rgb(var(--green)); border-color: transparent; box-shadow: var(--live); opacity: 1;
+}
+.model-dot[data-state="busy"] { background: rgb(var(--amber)); border-color: transparent; opacity: 1; }
+.model-dot[data-state="switch"] { visibility: hidden; }
+.model-menu {
+  position: fixed; z-index: 60; display: flex; flex-direction: column; padding: 6px;
+  background: var(--panel); border: 1px solid var(--hair); border-radius: var(--r);
+  box-shadow: 0 18px 40px var(--shade); color: var(--ink); font: 12px/1.45 var(--mono);
+  animation: model-menu-in var(--t) var(--ease);
+}
+@keyframes model-menu-in { from { opacity: 0; } }
+.model-filter {
+  flex: none; height: 30px; margin: 0 0 4px; padding: 0 10px; border: 0; border-radius: 0;
+  border-bottom: 1px solid var(--line); background: transparent; color: var(--ink);
+  font: inherit; font-size: 12px; outline: 0;
+}
+.model-filter::placeholder { color: var(--dim); opacity: 1; }
+.model-list { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; }
+.model-group {
+  padding: 8px 10px 3px; font-size: var(--fs-0); letter-spacing: var(--track-wide);
+  text-transform: uppercase; color: var(--dim);
+}
+.model-row {
+  position: relative; display: flex; align-items: center; gap: 9px; height: 30px; padding: 0 10px;
+  border-radius: var(--r-s); cursor: pointer;
+}
+.model-row.active { background: var(--layer-3); }
+.model-row.sel { background: rgba(var(--teal), .1); }
+.model-row.sel.active { background: rgba(var(--teal), .18); }
+.model-row.sel::before {
+  content: ""; position: absolute; left: 0; top: 7px; bottom: 7px; width: 2px;
+  border-radius: 2px; background: var(--accent);
+}
+.model-row.sel .model-name { color: var(--accent); }
+.model-row.off { cursor: default; }
+.model-row.off .model-name, .model-row.off .model-meta { color: var(--dim); opacity: .6; }
+.model-meta { flex: none; max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--dim); font-size: var(--fs-1); }
+/* A switch row: the track is the hairline, lit teal when on. */
+.model-switch {
+  flex: none; position: relative; width: 22px; height: 12px; border-radius: 6px;
+  border: 1px solid var(--hair); background: var(--layer-2);
+}
+.model-switch::after {
+  content: ""; position: absolute; top: 1px; left: 1px; width: 8px; height: 8px; border-radius: 50%;
+  background: var(--dim);
+}
+.model-row[data-on="true"] .model-switch { background: rgba(var(--teal), .25); border-color: rgba(var(--teal), .5); }
+.model-row[data-on="true"] .model-switch::after { left: 11px; background: var(--accent); }
+.model-none { padding: 10px; color: var(--dim); }
+.model-tip {
+  position: absolute; left: 30px; right: 4px; z-index: 1; padding: 5px 8px; pointer-events: none;
+  background: var(--panel); border: 1px solid var(--hair); border-radius: var(--r-s);
+  box-shadow: 0 6px 16px var(--shade); font-size: var(--fs-1); overflow-wrap: anywhere;
+}
+.model-tip[hidden] { display: none; }
+.model-tip b { font-weight: 400; color: var(--dim); }
+.model-tip b[hidden] { display: none; }
 /* The GPU dot, left of the picker. Off is near-invisible, idle is a steady teal,
    a local model generating glows, and another
    process holding the card is amber. Hover text is the title (tip.js). */
@@ -1199,7 +1280,7 @@ select.chat-mode {
 .coder-form .model-pick { height: auto; width: 150px; }
 #coder-repo, #coder-check { width: 10rem; }
 #terminal-coder[aria-pressed="true"] { color: var(--accent); border-color: var(--accent); }
-.coder-form .model-select { font-size: var(--fs-1); padding-top: 3px; padding-bottom: 3px; }
+.coder-form .model-select, .coder-form .model-btn { font-size: var(--fs-1); padding-top: 3px; padding-bottom: 3px; }
 .coder-status { font-size: var(--fs-1); color: var(--dim); font-family: var(--mono); }
 
 /* Six short lines, kept whole however squeezed the column is: Setup, Coding

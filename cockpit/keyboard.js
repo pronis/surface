@@ -34,10 +34,11 @@
       pending = false;
       // Edit mode's inline fields (edit.js inlineEdit) and the brief's edit
       // box (morning.js) are the third: Escape there puts the old words back,
-      // and in the terminal's "+" form (terminal.js addCustom) it cancels the form.
+      // and in the terminal's "+" form (terminal.js addCustom) it cancels the form. A drawn
+      // model menu (model-select.js) is the same: its Escape closes the list and nothing else.
       const held = Boolean(document.querySelector("dialog[open]"))
         || Boolean(document.getElementById(TERMINAL)?.contains(document.activeElement))
-        || Boolean(document.activeElement?.closest(".edit-inline, .brief-edit, .term-add"))
+        || Boolean(document.activeElement?.closest(".edit-inline, .brief-edit, .term-add, .model-menu"))
         // A tour running (tour.js): Escape ends it. Its card is a popover, not a dialog, and an
         // engine without popovers would throw on the selector, so it is asked only where they exist.
         || touring();

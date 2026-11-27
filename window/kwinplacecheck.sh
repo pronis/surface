@@ -18,7 +18,7 @@ chmod 700 "$ISO/run"
 env -i PATH="$PATH" HOME="$ISO/home" XDG_CONFIG_HOME="$ISO/config" XDG_CACHE_HOME="$ISO/cache" \
   XDG_DATA_HOME="$ISO/data" XDG_RUNTIME_DIR="$ISO/run" LANG=C.UTF-8 W="$W" \
   KWIN_LOG="$ISO/run/kwin.log" GDK_BACKEND=wayland XDG_CURRENT_DESKTOP=KDE \
-  dbus-run-session -- sh -c '
+  dbus-run-session --config-file="$W/private-bus.conf" -- sh -c '
     : >"$KWIN_LOG"
     # The session app gets DISPLAY from KWin; its exit ends KWin, and its status is
     # written out because kwin_wayland does not pass it on.

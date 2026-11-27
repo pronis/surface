@@ -57,7 +57,10 @@ def _path(talk_id: str) -> Path:
     return talks_dir() / f"{talk_id}.json"
 
 
-def title_of(messages: list[dict]) -> str:
+def title_of(messages: list[dict], name: str | None = None) -> str:
+    # A name the talk was given (the tour's) outlasts what is said in it later.
+    if name:
+        return name[:TITLE_CHARS]
     first = next((m for m in messages if m.get("role") == "user"), None)
     text = " ".join(str(first.get("content", "")).split()) if first else ""
     return text[:TITLE_CHARS] or "(untitled talk)"
@@ -91,8 +94,9 @@ def save(talk_id: str, messages: list[dict], meta: dict | None = None) -> None:
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
         pass  # new, or unreadable: written whole below
     path.parent.mkdir(parents=True, exist_ok=True)
-    body = {**kept, **(meta or {}), "id": talk_id, "title": title_of(messages),
-            "updated": updated, "messages": messages}
+    body = {**kept, **(meta or {})}
+    body.update({"id": talk_id, "title": title_of(messages, body.get("name")),
+                 "updated": updated, "messages": messages})
     temp = path.with_suffix(".tmp")
     temp.write_text(json.dumps(body, ensure_ascii=False), encoding="utf-8")
     temp.rename(path)

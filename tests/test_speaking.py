@@ -25,6 +25,7 @@ from hai_surface.config import COCKPIT, Config  # noqa: E402
 from hai_surface.gateway import Gateway, _Client, reply_text  # noqa: E402
 from hai_surface.handlers import models as models_area  # noqa: E402
 from hai_surface.handlers import speech as speech_area  # noqa: E402
+from hai_surface.handlers.chat import _save_talk  # noqa: E402
 from hai_surface.handlers.speech import _SentenceSplitter  # noqa: E402
 from tests.fakes import chat_source, chunk  # noqa: E402
 
@@ -345,6 +346,35 @@ async def test_a_tour_step_is_written_into_the_talk_and_read_aloud(tmp_path, mon
     spoken = await until(lambda: said(log) or None)
     assert [m["text"] for m in spoken] == ["Home is your morning."]
     await speech_area._drop_speaker(gateway)
+
+
+async def test_a_talk_the_tour_starts_is_named_after_the_tour(tmp_path, monkeypatch):
+    """A talk holding only the tour's lines was listed as "(untitled talk)": the tour names
+    it, the name stays once the person asks something there, and a talk the person had
+    already started keeps the title their first message gave it."""
+    from hai_surface import talks
+
+    gateway, _ = speaking_gateway(tmp_path, monkeypatch)
+    gateway._voice = "off"
+
+    def say(i, text, **extra):
+        return gateway._on_client_message(None, _Client(COCKPIT), json.dumps(
+            {"type": "tour.say", "id": f"tour-welcome-{i}", "text": text, **extra}))
+
+    await say(0, "Hello.", talk="The tour of HAI OS")
+    await say(1, "The library.", talk="Something else")
+    toured = gateway._talk_id
+    assert talks.load(toured)["title"] == "The tour of HAI OS"
+
+    gateway.state.replace_messages([*gateway.state.messages, {"role": "user", "content": "what is a lane"}])
+    _save_talk(gateway)
+    assert talks.load(toured)["title"] == "The tour of HAI OS", "the question did not rename it"
+
+    gateway._talk_id, gateway._talk_meta = talks.new_id(), {}  # what talk.new leaves
+    gateway.state.replace_messages([{"role": "user", "content": "plan the week"}])
+    await say(2, "Hello.", talk="The tour of HAI OS")
+    assert talks.load(gateway._talk_id)["title"] == "plan the week"
+    assert gateway._talk_id != toured
 
 
 @pytest.mark.parametrize("message", [

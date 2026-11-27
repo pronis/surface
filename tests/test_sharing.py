@@ -922,7 +922,7 @@ def test_any_shared_heads_the_shared_group_and_names_where_it_goes_now():
     rows = choices.shared_options([friend, *OWN_LISTED, ANY])
     shared = [o for o in rows if o["group"] == "shared"]
     assert [o["id"] for o in shared] == ["shared/any", "shared/friend/model-b"]
-    assert shared[0]["label"] == "any shared · now hai: model-a"
+    assert shared[0]["label"] == "any shared · now hai"
     assert shared[0]["modes"] == ["agent", "completion"]
     assert shared[0]["hint"].endswith("picked again for every request, now hai: model-a")
     assert choices.shared_status([friend, ANY]) == {"friend": ""}  # no Sharing row of its own

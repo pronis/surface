@@ -171,7 +171,8 @@ def shared_options(listed: list[dict]) -> list[dict]:
         remote, ident = _remote(entry), str(entry.get("id") or "")
         if _lent(entry).get("any"):  # hai-context's "any shared" and where it would go now
             now = f"{remote}: {_lent(entry).get('label') or 'a model'}"
-            out.insert(0, {"id": ident, "label": f"any shared · now {now}", "kind": "shared",
+            # The model it would use has its own row below; naming it here widened the menu.
+            out.insert(0, {"id": ident, "label": f"any shared · now {remote}", "kind": "shared",
                            "group": "shared", "modes": list(chat_modes(ident)),
                            "hint": "one of your boxes when it is free, else the first friend's"
                                    " that is, else whoever lends; picked again for every"

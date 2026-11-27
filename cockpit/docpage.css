@@ -95,7 +95,9 @@ html[data-mode="light"] .doc * { --hue-ink: color-mix(in srgb, rgb(var(--hue)) 4
   background: linear-gradient(180deg, rgba(var(--teal), .07), transparent 70%), var(--layer-2);
   border: 1px solid var(--frame); border-radius: var(--r);
 }
-.doc .intro svg.face { width: 132px; height: 132px; color: var(--accent); grid-row: span 3; }
+.doc .intro svg.face { width: 132px; height: 132px; color: var(--accent); grid-row: 1 / span 4; }
+/* Every line beside the face is pinned to the text column: auto-placed, a fourth one fell under the face and its max-content width starved the text. */
+.doc .intro > :not(svg.face) { grid-column: 2; }
 .doc .intro h2 { margin: 0; font-size: 44px; line-height: 1.05; letter-spacing: -.01em; font-weight: 700; }
 .doc .intro p.lede { margin: 4px 0 0; max-width: 62ch; }
 .doc .chips { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0 0; padding: 0; list-style: none; }
@@ -238,6 +240,7 @@ html[data-mode="light"] .doc * { --hue-ink: color-mix(in srgb, rgb(var(--hue)) 4
   .doc .positions > div + div { border-left: 0; }
   .doc .intro { grid-template-columns: minmax(0, 1fr); }
   .doc .intro svg.face { grid-row: auto; width: 84px; height: 84px; }
+  .doc .intro > :not(svg.face) { grid-column: auto; }
 }
 
 .doc aside.note {

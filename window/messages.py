@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 import os
+import pathlib
 import urllib.parse
 
 from gi.repository import Gdk, Gio, GLib, WebKit2
@@ -25,6 +26,49 @@ DND_FILE = os.path.expanduser(os.environ.get("HAI_DND_FILE") or "~/.local/state/
 # install), and a box with Messages off has no Cinny at all, so it stays quiet.
 CINNY_RETRY_S, CINNY_RETRY_MAX_S = 5, 300
 
+FILE_MANAGER = "org.freedesktop.FileManager1"
+
+
+def free_download_uri(suggested):
+    """The downloads folder's URI for `suggested`, numbered like a browser's `name (1).pdf`
+    when taken: WebKit's own choice overwrites, so two attachments of one name kept one."""
+    folder = pathlib.Path(GLib.get_user_special_dir(GLib.UserDirectory.DIRECTORY_DOWNLOAD)
+                          or GLib.get_home_dir())
+    name = pathlib.PurePath(suggested or "").name or "download"
+    path, n = folder / name, 0
+    while path.exists():
+        n += 1
+        path = folder / f"{pathlib.PurePath(name).stem} ({n}){pathlib.PurePath(name).suffix}"
+    return Gio.File.new_for_path(str(path)).get_uri()
+
+
+def watch_download(download, open_folder, bus=None):
+    """WebKit saves a download (Cinny's Download button) into the downloads folder with no
+    sign at all, so the click looked dead (2026-11-27). Once saved, the file manager shows
+    the file selected; the file itself is never opened, as it came from a chat. Without a
+    FileManager1 service, `open_folder` gets the folder's URI instead."""
+    download.connect("decide-destination", lambda d, name: (d.set_destination(free_download_uri(name)), True)[1])
+    download.connect("failed", lambda _d, err: print(
+        f"hai-window: a download failed: {err.message}", flush=True))
+
+    def finished(d):
+        uri = d.get_destination()
+        if not uri or not Gio.File.new_for_uri(uri).query_exists(None):
+            return  # failed, said above
+        folder = Gio.File.new_for_uri(uri).get_parent().get_uri()
+
+        def shown(conn, result):
+            try:
+                conn.call_finish(result)
+            except GLib.Error:
+                open_folder(folder)
+
+        (bus or Gio.bus_get_sync(Gio.BusType.SESSION)).call(
+            FILE_MANAGER, "/org/freedesktop/FileManager1", FILE_MANAGER, "ShowItems",
+            GLib.Variant("(ass)", ([uri], "")), None, Gio.DBusCallFlags.NONE, 5000, None, shown)
+
+    download.connect("finished", finished)
+
 
 class Messages:
     """Hooks, set by `main()` before a view is made: `cockpit_view`, `shown`, `pages`,
@@ -38,6 +82,8 @@ class Messages:
         self.args = state.args
         self.ui = state.ui
         self.cinny = state.cinny
+        context.connect("download-started", lambda _c, d: watch_download(
+            d, lambda uri: self.pages.launch_external(uri)))
 
     # Messages is Cinny in a view of its own, stacked over the cockpit view. WebKitGTK
     # keeps a cross-origin frame's localStorage and IndexedDB in memory only, so Cinny

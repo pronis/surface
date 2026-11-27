@@ -25,6 +25,19 @@ function tokenNames() {
   return names;
 }
 
+/* The cockpit's element-wide rules a page's controls are drawn with: without them a shared
+   page's buttons fall back to the browser's own look. */
+const ELEMENT_RULES = new Set(["button", "button:hover"]);
+function elementRules() {
+  const out = [];
+  for (const sheet of document.styleSheets) {
+    let rules;
+    try { rules = sheet.cssRules; } catch { continue; } // a sheet from another origin
+    for (const rule of rules) if (ELEMENT_RULES.has(rule.selectorText)) out.push(rule.cssText);
+  }
+  return out.join("\n");
+}
+
 /** The theme as it stands, as one `:root` rule. */
 export function themeRule() {
   const computed = getComputedStyle(document.documentElement);
@@ -42,7 +55,9 @@ const escapeHtml = (text) => String(text).replace(/[&<>"]/g, (c) => ({ "&": "&am
 const BASE = `
 html, body { margin: 0; background: var(--bg); color: var(--ink); }
 body { font: var(--fs-3)/1.45 var(--mono); font-variant-numeric: tabular-nums; min-height: 100vh; }
-main.shared-blueprint { height: calc(100vh - 42px); }
+/* The blueprint fills what the header leaves, however many lines the header wraps to. */
+body:has(main.shared-blueprint) { display: flex; flex-direction: column; height: 100dvh; }
+main.shared-blueprint { flex: 1; min-height: 0; }
 .shared-head {
   display: flex; gap: 12px; align-items: baseline; justify-content: space-between;
   padding: 10px 24px; border-bottom: 1px solid var(--hair); background: var(--layer-2);
@@ -70,7 +85,7 @@ export async function standalone({ title, body, css = [], script = "" }) {
     '<meta charset="utf-8">',
     '<meta name="viewport" content="width=device-width, initial-scale=1">',
     `<title>${escapeHtml(title)}</title>`,
-    `<style>\n${inert(themeRule(), "style")}\n${BASE}\n${sheets.map((s) => inert(s, "style")).join("\n")}\n</style>`,
+    `<style>\n${inert(themeRule(), "style")}\n${BASE}\n${inert(elementRules(), "style")}\n${sheets.map((s) => inert(s, "style")).join("\n")}\n</style>`,
     "</head>",
     "<body>",
     `<header class="shared-head"><b>${escapeHtml(title)}</b><span>Shared from HAI OS on ${when}</span></header>`,

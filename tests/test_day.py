@@ -51,6 +51,19 @@ def test_todays_commits_by_this_checkout_only(tmp_path):
     assert [(r["repo"], r["subjects"]) for r in found] == [("proj", ["today's"])]
 
 
+def test_a_checkout_with_no_identity_counts_no_commit_as_its_own(tmp_path, monkeypatch):
+    # A new box with no git email: an empty --author filter would count every pulled
+    # commit, the owner's included, as this person's day.
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
+    repo = tmp_path / "code" / "proj"
+    repo.mkdir(parents=True)
+    git(repo, "init", "-q")
+    git(repo, "-c", "user.email=peer@example.com", "-c", "user.name=Peer", "commit", "-q",
+        "--allow-empty", "-m", "someone else's", when="2026-10-07T10:00:00")
+    assert day.commits(tmp_path / "code", day.midnight(NOW)) == []
+
+
 def test_commits_by_every_identity_the_owner_lists(tmp_path, monkeypatch):
     """The other box commits under another email; HAI_GIT_AUTHORS names both."""
     repo = tmp_path / "code" / "proj"

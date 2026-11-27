@@ -252,6 +252,8 @@ def _repo_commits(root: Path, repo: Path, since: datetime, until: datetime | Non
     try:
         me = authors or [subprocess.run(["git", "-C", str(repo), "config", "user.email"],
                                         capture_output=True, text=True, timeout=5).stdout.strip()]
+        if not any(me):
+            return None  # no identity: an empty --author would take everyone's commits as ours
         # --branches --remotes, not --all: --all walks the stash, whose
         # "index on main" commits are not work anyone did.
         log = subprocess.run(

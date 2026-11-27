@@ -10980,6 +10980,102 @@ def main() -> int:
                     if sent != [want]:
                         return fail(f"{name} in a terminal sent {sent}, wanted {[want]}")
 
+                # An on-screen keyboard (Plasma's on the TV, a phone's) types no
+                # keys: it rewrites the word in xterm's hidden textarea, through
+                # the browser's own input-method path. xterm alone turned "still"
+                # into "sttitiltilltill till" (2026-11-27). Each way a keyboard
+                # does it must reach the pane as "still " once, counting each
+                # DEL as the backspace it is.
+                box = ("document.querySelector('#terminal-screen"
+                       " .term-tab:not([hidden]) .xterm-helper-textarea')")
+
+                def soft_typed(at: int) -> str:
+                    line: list[str] = []
+                    for ch in "".join(TERMINAL_INPUTS[at:]):
+                        if ch == "\x7f":
+                            if line:
+                                line.pop()
+                        else:
+                            line.append(ch)
+                    return "".join(line)
+
+                def compose(text: str) -> None:
+                    cdp.call("Input.imeSetComposition", text=text,
+                             selectionStart=len(text), selectionEnd=len(text))
+
+                def reselect(box: str = box) -> None:
+                    # The keyboard taking the current word back to replace it.
+                    cdp.evaluate(f"(() => {{ const t = {box}; const v = t.value;"
+                                 " t.setSelectionRange(v.lastIndexOf(' ') + 1, v.length); })()")
+
+                def bare_key(code: int, key: str) -> None:
+                    cdp.call("Input.dispatchKeyEvent", type="rawKeyDown", key=key,
+                             code="", windowsVirtualKeyCode=code)
+                    cdp.call("Input.dispatchKeyEvent", type="keyUp", key=key,
+                             code="", windowsVirtualKeyCode=code)
+
+                def per_letter() -> None:
+                    for ch in "still ":
+                        cdp.call("Input.insertText", text=ch)
+
+                def preedit_word() -> None:
+                    for i in range(1, 6):
+                        compose("still"[:i])
+                    cdp.call("Input.insertText", text="still ")
+
+                previews: list = []
+
+                def reopen_word(previews: list = previews) -> None:
+                    cdp.call("Input.insertText", text="s")
+                    for i in range(2, 6):
+                        reselect()
+                        compose("still"[:i])
+                        previews.append(cdp.evaluate(
+                            "(() => { const v = document.querySelector('#terminal-screen"
+                            " .term-tab:not([hidden]) .composition-view');"
+                            " return v && v.classList.contains('active') ? v.textContent : null; })()"))
+                        bare_key(0, "Unidentified")
+                    cdp.call("Input.insertText", text="still ")
+
+                def replace_word(process_key: bool) -> None:
+                    for i in range(1, 6):
+                        reselect()
+                        if process_key:
+                            cdp.call("Input.dispatchKeyEvent", type="rawKeyDown", key="Process",
+                                     code="", windowsVirtualKeyCode=229)
+                        cdp.call("Input.insertText", text="still"[:i])
+                    cdp.call("Input.insertText", text=" ")
+
+                for label, typing in (
+                    ("a letter at a time", per_letter),
+                    ("the word as a preedit, committed with the space", preedit_word),
+                    ("the typed word reopened as a preedit, with bare key events", reopen_word),
+                    ("the whole word replaced at each letter", lambda: replace_word(False)),
+                    ("the whole word replaced after a Process key", lambda: replace_word(True)),
+                ):
+                    # A blur empties xterm's textarea: each way starts on a fresh word.
+                    cdp.evaluate(f"{box}.blur(); {box}.focus(); null")
+                    inputs_before = len(TERMINAL_INPUTS)
+                    typing()
+                    got = until(lambda at=inputs_before: soft_typed(at),
+                                lambda v: v == "still ", 3)
+                    if got != "still ":
+                        return fail(f"an on-screen keyboard typing {label} sent "
+                                    f"{TERMINAL_INPUTS[inputs_before:]} ({got!r}), wanted 'still '")
+                # While the keyboard holds the word open, the pane shows only what it
+                # has not sent yet ("s" went down already), in xterm's composition box.
+                if previews != ["t", "ti", "til", "till"]:
+                    return fail(f"the open word's preview showed {previews}, wanted "
+                                "['t', 'ti', 'til', 'till']")
+                # A real key still goes through xterm, once, after all of that.
+                inputs_before = len(TERMINAL_INPUTS)
+                cdp.key("o", "KeyO", text="o")
+                cdp.key("k", "KeyK", text="k")
+                sent = until(lambda at=inputs_before: TERMINAL_INPUTS[at:],
+                             lambda v: len(v) >= 2, 5)
+                if sent != ["o", "k"]:
+                    return fail(f"typing 'ok' on a real keyboard after the on-screen one sent {sent}")
+
                 # A terminal outlives its socket now, so the page is a switcher
                 # over several of them. Start a second one and the row must
                 # carry both, each with its own xterm still in the document:

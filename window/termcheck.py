@@ -329,6 +329,17 @@ def main() -> int:
         check(b"\x1b[200~pasted text" in got,
               f"Ctrl+Shift+V pasted the clipboard's text, bracketed: {got[-60:]!r}")
 
+        # Typed keys reach the program once each on the real window, now that
+        # terminal.js (`softKeys`) sends what lands in xterm's textarea for an
+        # on-screen keyboard. Chrome also puts a key's character there, which
+        # cockpit/selftest.py grades; WebKitGTK measured here does not.
+        mark = len(fs_log.read_bytes())
+        run("xdotool", "type", "--delay", "60", "okay")
+        got = until(lambda: fs_log.read_bytes()[mark:].endswith(b"y")
+                    and fs_log.read_bytes()[mark:], 5) or b""
+        check(got.replace(b"\x1b[I", b"").replace(b"\x1b[O", b"") == b"okay",
+              f"typing 'okay' on a real keyboard reached the program once: {got!r}")
+
         # Claude Code's image paste is its own Ctrl+V: the page passes ^V and
         # the program reads the clipboard itself, which needs the pane to have
         # the desktop's display. WebKitGTK hands a page nothing but text/plain

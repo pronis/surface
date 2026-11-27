@@ -91,7 +91,8 @@ def skip_prospects(what: str) -> None:
 from hai_surface.agui import EventType as AG  # noqa: E402
 from hai_surface.agui import event  # noqa: E402
 from hai_surface.layout import validate as layout_validate  # noqa: E402
-from hai_surface.name import NAME, module_source as name_module  # noqa: E402
+from hai_surface.name import NAME  # noqa: E402
+from hai_surface.name import module_source as name_module  # noqa: E402
 from hai_surface.state import SurfaceState  # noqa: E402
 from hai_surface.translate import Translator  # noqa: E402
 

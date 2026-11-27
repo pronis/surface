@@ -56,6 +56,7 @@ import selftest as cockpit  # noqa: E402 - the WebSocket wire, the CDP client an
 
 from hai_surface.__main__ import run as run_gateway  # noqa: E402
 from hai_surface.config import Config  # noqa: E402
+from hai_surface.name import module_source as name_module  # noqa: E402
 
 FAKE_PORT = cockpit.free_port()
 GW_PORT = cockpit.free_port()
@@ -164,6 +165,14 @@ class Engine(BaseHTTPRequestHandler):
             return self.bus()
         if path == "/v1/approvals/pending":
             return self._json({"actions": list(pending) if released.is_set() else []})
+        if path == "/name.js":
+            body = name_module()
+            self.send_response(200)
+            self.send_header("Content-Type", "text/javascript")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            return
         name = STATIC.get(path)
         # The page's own modules are served from cockpit/ as they stand: a
         # table row per module went stale every time the page gained one

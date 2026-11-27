@@ -42,6 +42,7 @@ cockpit avatar/state.js
 cockpit src/hai_surface/__init__.py
 cockpit src/hai_surface/agui.py
 cockpit src/hai_surface/layout.py
+cockpit src/hai_surface/name.py
 cockpit src/hai_surface/state.py
 cockpit src/hai_surface/translate.py
 
@@ -75,6 +76,7 @@ window src/hai_surface/dreamfile.py
 window src/hai_surface/favorites.py
 window src/hai_surface/llm.py
 window src/hai_surface/models.py
+window src/hai_surface/name.py
 window src/hai_surface/sources.py
 window src/hai_surface/statefile.py
 window src/hai_surface/subscription.py

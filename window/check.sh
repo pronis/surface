@@ -58,9 +58,11 @@ sub kwinplace ./kwinplacecheck.sh
 # The cockpit terminal inside this same window: wheel, copy and paste through
 # tmux to a program and the clipboard (termcheck.py).
 sub term env XVFB_FROM=190 ./termcheck.sh
+# A page's download saved under a free name and shown in the file manager (downloadcheck.py).
+sub download env XVFB_FROM=210 ./downloadcheck.sh
 wait
 failed=""
-for name in music window keep options kwinfocus kwinplace term; do
+for name in music window keep options kwinfocus kwinplace term download; do
   [ -f "$out/$name.log" ] || continue
   cat "$out/$name.log"
   [ "$(cat "$out/$name.rc" 2>/dev/null)" = 0 ] || failed="$failed $name"

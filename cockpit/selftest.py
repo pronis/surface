@@ -6191,6 +6191,12 @@ def main() -> int:
         # ArrowDown then Enter picks the next row, which leaves as the message the header owns and
         # sets the hidden select; Escape closes it with the focus back on the button.
         btn_js = "document.querySelector('#model-select').nextElementSibling"
+        # The header button draws no dot: the GPU dot beside it already says what this
+        # computer and its box run, and two dots side by side read as one thing twice.
+        shown = cdp.evaluate(f"(() => {{ const d = {btn_js}.querySelector('.model-dot');"
+                             " return !!d && getComputedStyle(d).display !== 'none'; })()")
+        if shown:
+            return fail("the header's model button draws a dot beside the GPU dot")
         rect = cdp.evaluate(f"(() => {{ const r = {btn_js}.getBoundingClientRect();"
                             " return [r.left + r.width / 2, r.top + r.height / 2]; })()")
         cdp.click(*rect)

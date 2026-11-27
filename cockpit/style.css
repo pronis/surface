@@ -465,6 +465,8 @@ body[data-edit] #head-win { color: var(--accent); border-color: rgba(var(--teal)
 }
 .model-dot[data-state="busy"] { background: rgb(var(--amber)); border-color: transparent; opacity: 1; }
 .model-dot[data-state="switch"] { visibility: hidden; }
+/* The header's GPU dot beside it already lights for this computer and its box. */
+.head-controls .model-btn .model-dot { display: none; }
 .model-menu {
   position: fixed; z-index: 60; display: flex; flex-direction: column; padding: 6px;
   background: var(--panel); border: 1px solid var(--hair); border-radius: var(--r);

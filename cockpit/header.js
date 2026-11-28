@@ -387,7 +387,18 @@ function setMenu(f, open) {
   f.btn.setAttribute("aria-expanded", String(open));
 }
 // One menu open at a time: both drop from the same spot under the controls, the hover too.
-menus[1].wrap.onpointerenter = () => setMenu(folds[0], false);
+// The hover outlives the pointer by half a second (.hover, style.css), so the straight
+// line from the button to the menu's far buttons, which leaves both, does not close it.
+const winWrap = menus[1].wrap;
+let winLeave = 0;
+winWrap.onpointerenter = () => {
+  clearTimeout(winLeave);
+  winWrap.classList.add("hover");
+  setMenu(folds[0], false);
+};
+winWrap.onpointerleave = () => {
+  winLeave = setTimeout(() => winWrap.classList.remove("hover"), 500);
+};
 for (const f of menus) {
   f.btn.onclick = () => {
     const open = f.menu.hidden;

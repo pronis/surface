@@ -208,16 +208,6 @@ try {
       </button>
       <div id="head-more-menu" class="head-menu" hidden></div>
     </span>
-    <!-- Drawn, not an emoji: this box has no emoji font, so a glyph here is a
-         tofu box (avatar/index.html's #mic carries the same note). Copied from
-         there rather than redrawn, so the two mic buttons stay one glyph. -->
-    <button type="button" id="head-mic" class="head-btn mic" title="Speak instead of typing" aria-label="Speak">
-      <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" fill="none"
-           stroke="currentColor" stroke-width="1.4" stroke-linecap="round">
-        <rect x="6" y="1.7" width="4" height="7" rx="2" fill="currentColor" stroke="none"/>
-        <path d="M3.8 7.2a4.2 4.2 0 0 0 8.4 0M8 11.4V14"/>
-      </svg>
-    </button>
     <!-- Do not disturb: no popup and no orange line, only the Activity rows.
          The gateway keeps the switch (src/hai_surface/dnd.py). The phones' do-not-disturb
          sign, a circle with a bar across: an outline while off, filled amber while on. -->
@@ -226,6 +216,16 @@ try {
       <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" fill="none"
            stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round">
         <circle class="dnd-disc" cx="8" cy="8" r="6"/><path class="dnd-bar" d="M5 8h6"/>
+      </svg>
+    </button>
+    <!-- Drawn, not an emoji: this box has no emoji font, so a glyph here is a
+         tofu box (avatar/index.html's #mic carries the same note). Copied from
+         there rather than redrawn, so the two mic buttons stay one glyph. -->
+    <button type="button" id="head-mic" class="head-btn mic" title="Speak instead of typing" aria-label="Speak">
+      <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" fill="none"
+           stroke="currentColor" stroke-width="1.4" stroke-linecap="round">
+        <rect x="6" y="1.7" width="4" height="7" rx="2" fill="currentColor" stroke="none"/>
+        <path d="M3.8 7.2a4.2 4.2 0 0 0 8.4 0M8 11.4V14"/>
       </svg>
     </button>
     <span id="deck" class="head-deck">
@@ -283,18 +283,6 @@ try {
       </button>
       <div id="head-win-menu" class="head-menu" hidden>
         <div class="menu-line">
-          <!-- Brings the running interface up to the code on disk: the gateway asks git_sync
-               which units are stale and restarts those alone (stack.refresh), then the page
-               reloads, which is all a cockpit/ change needs. It forces past work in flight, turns
-               amber (.cuts, header.js stackChecked) while it would cut some, and then takes two clicks. -->
-          <button type="button" id="head-refresh" class="head-btn"
-                  title="Restart what changed and reload" aria-label="Restart what changed and reload">
-            <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" fill="none"
-                 stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M13 8a5 5 0 1 1-1.5-3.6"/>
-              <path d="M13 2.5v2.5h-2.5"/>
-            </svg>
-          </button>
           <button type="button" id="head-edit" class="head-btn" title="Edit the layout" aria-label="Edit layout">
             <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" fill="none"
                  stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round">
@@ -307,22 +295,26 @@ try {
               <path d="M8 3v10M3 8h10"/>
             </svg>
           </button>
+          <!-- Brings the running interface up to the code on disk: the gateway asks git_sync
+               which units are stale and restarts those alone (stack.refresh), then the page
+               reloads, which is all a cockpit/ change needs. It forces past work in flight, turns
+               amber (.cuts, header.js stackChecked) while it would cut some, and then takes two clicks. -->
+          <button type="button" id="head-refresh" class="head-btn"
+                  title="Restart what changed and reload" aria-label="Restart what changed and reload">
+            <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" fill="none"
+                 stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M13 8a5 5 0 1 1-1.5-3.6"/>
+              <path d="M13 2.5v2.5h-2.5"/>
+            </svg>
+          </button>
         </div>
         <span class="menu-break" aria-hidden="true"></span>
         <div class="menu-line">
-          <button type="button" id="head-full" class="head-btn" hidden aria-pressed="false"
-                  title="Fullscreen (F11)" aria-label="Fullscreen">
+          <button type="button" id="head-stop" class="head-btn" data-tpl-title="Shut down {name}"
+                  data-tpl-aria-label="Shut down {name}">
             <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" fill="none"
                  stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M2.5 6V2.5H6M10 2.5h3.5V6M13.5 10v3.5H10M6 13.5H2.5V10"/>
-            </svg>
-          </button>
-          <button type="button" id="head-mini" class="head-btn" hidden aria-pressed="false"
-                  title="Small orb" aria-label="Small orb">
-            <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" fill="none"
-                 stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round">
-              <circle class="orb-ring" cx="8" cy="8" r="6"/>
-              <circle cx="8" cy="8" r="2" fill="currentColor"/>
+              <rect x="3" y="3" width="10" height="10" rx="1.5"/>
             </svg>
           </button>
           <button type="button" id="head-minimise" class="head-btn" hidden
@@ -333,11 +325,19 @@ try {
               <path d="M5 10h6"/>
             </svg>
           </button>
-          <button type="button" id="head-stop" class="head-btn" data-tpl-title="Shut down {name}"
-                  data-tpl-aria-label="Shut down {name}">
+          <button type="button" id="head-mini" class="head-btn" hidden aria-pressed="false"
+                  title="Small orb" aria-label="Small orb">
             <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" fill="none"
                  stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round">
-              <rect x="3" y="3" width="10" height="10" rx="1.5"/>
+              <circle class="orb-ring" cx="8" cy="8" r="6"/>
+              <circle cx="8" cy="8" r="2" fill="currentColor"/>
+            </svg>
+          </button>
+          <button type="button" id="head-full" class="head-btn" hidden aria-pressed="false"
+                  title="Fullscreen (F11)" aria-label="Fullscreen">
+            <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" fill="none"
+                 stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M2.5 6V2.5H6M10 2.5h3.5V6M13.5 10v3.5H10M6 13.5H2.5V10"/>
             </svg>
           </button>
         </div>

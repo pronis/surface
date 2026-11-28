@@ -259,7 +259,7 @@ header[data-tight="7"] .modes .palette-open { margin-left: 0; border-left: 0; bo
 }
 .head-btn:hover { color: var(--ink); }
 /* Groups, left to right from this page to the whole box (index.html #head-controls):
-   view, system, voice, notices, then the window's menu beside the face. */
+   view, system, notices, voice, then the window's menu beside the face. */
 .head-controls > :is(.power-wrap, #head-mic, #head-dnd, #head-win-wrap) { margin-left: 5px; }
 /* The refresh button while this page is older than the checkout (header.js haiStale). */
 /* The menu button carries both looks too: the refresh button is out of sight in its menu. */
@@ -385,7 +385,7 @@ header:has(.dock-say.notice) .deck-read { display: flex; }
 @media (max-width: 479px) { :is(#head-more-wrap, #head-win-wrap) { position: static; } }
 /* The window's controls open on hover as well as on a click (header.js menus); the
    strip above the menu bridges the 4px gap, so the pointer can travel down into it. */
-#head-win-wrap:hover > .head-menu { display: flex; }
+#head-win-wrap.hover > .head-menu { display: flex; }
 #head-win-menu::before { content: ""; position: absolute; left: 0; right: 0; top: -6px; height: 6px; }
 /* This page's tools on the first line, the window's on the second. */
 .menu-break { flex-basis: 100%; height: 1px; background: var(--hair); }
@@ -400,6 +400,8 @@ header:has(.dock-say.notice) .deck-read { display: flex; }
    the menu is exactly as wide as its widest line, whatever the lines hold. */
 #head-win-menu { flex-direction: column; align-items: stretch; max-width: none; }
 #head-win-menu .menu-line { display: flex; gap: 6px; }
+/* The page's tools hang from the right, refresh last: it sits under the menu's button. */
+#head-win-menu .menu-line:first-child { justify-content: flex-end; }
 #head-win-menu > :is(.menu-row, .menu-break) { flex: none; margin-right: 0; contain: none; flex-wrap: nowrap; }
 /* A theme's own colours whatever theme is on (model.js THEMES swatch): ground, half, dot. */
 .theme-swatch circle:first-child { fill: var(--sw-0); stroke: var(--sw-1); stroke-width: 1; }

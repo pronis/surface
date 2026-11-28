@@ -4868,11 +4868,11 @@ def main() -> int:
             if not dock_rect or r["right"] > dock_rect["x"] + 0.5:
                 head_problems.append(
                     f"#head-{name} overlaps or sits right of #dock: {r} vs {dock_rect}")
-        # The window menu is nearest the face and the mic sits left of do not disturb, as the owner
-        # swapped them (2026-11-25): the face's neighbour is the button for the whole interface.
+        # The window menu is nearest the face and do not disturb sits left of the mic, as the owner
+        # swapped them back (2026-11-28): the face's neighbour is the button for the whole interface.
         win_r, mic_r, dnd_r = rects.get("win"), rects.get("mic"), rects.get("dnd")
-        if win_r and mic_r and dnd_r and not (mic_r["right"] <= dnd_r["x"] and dnd_r["right"] <= win_r["x"]):
-            head_problems.append(f"the head controls are not mic, do not disturb, window menu: {rects}")
+        if win_r and mic_r and dnd_r and not (dnd_r["right"] <= mic_r["x"] and mic_r["right"] <= win_r["x"]):
+            head_problems.append(f"the head controls are not do not disturb, mic, window menu: {rects}")
         # One row, not two: the buttons carry the same gestures as the mode
         # strip beside them and read as one band with it. They used to be
         # centred on the face instead, which is taller than the header's row
@@ -7507,6 +7507,16 @@ def main() -> int:
             cdp.call("Input.dispatchMouseEvent", type="mouseMoved", x=button["x"], y=button["y"])
             if until(lambda: cdp.evaluate(shown), lambda v: v is True, 3) is not True:
                 return f"hovering the window menu button did not open its menu at step {step}"
+            # Refresh, last on the menu's first line, sits right under the button.
+            under = cdp.evaluate("(() => { const r = document.getElementById('head-refresh')"
+                                 ".getBoundingClientRect(); return r.x + r.width / 2; })()")
+            if abs(under - button["x"]) > 8:
+                return f"the refresh button is not under the window menu button at step {step}: {under} vs {button['x']}"
+            # A pointer that slips off the menu on its way to a far button finds it still open.
+            away()
+            if cdp.evaluate(shown) is not True:
+                return f"the window menu closed the moment the pointer left it at step {step}"
+            cdp.call("Input.dispatchMouseEvent", type="mouseMoved", x=button["x"], y=button["y"])
             # The pointer travels down across the gap into the menu, which stays open.
             stop = cdp.evaluate("(() => { const r = document.getElementById('head-stop')"
                                 ".getBoundingClientRect(); return {x: r.x + r.width / 2,"
@@ -8141,8 +8151,20 @@ def main() -> int:
         # Entering edit mode on a page already fitted, with no refit of its
         # own to follow, has to bring the tail too: without it the owner
         # could not scroll until a page switch refit the grid.
-        for _ in range(2):
-            press_pencil(cdp)
+        # The way out sits in the row, right left of the window menu: one click leaves.
+        leave = cdp.evaluate("""(() => { const b = document.getElementById('edit-leave');
+          const w = document.getElementById('head-win-wrap');
+          if (!b || !b.checkVisibility()) return null;
+          const r = b.getBoundingClientRect(), cx = r.x + r.width / 2, cy = r.y + r.height / 2;
+          return {x: cx, y: cy, next: b.nextElementSibling === w,
+                  hit: document.elementFromPoint(cx, cy)?.closest('#edit-leave') === b}; })()""")
+        if not leave or not leave["next"] or not leave["hit"]:
+            return fail(f"edit mode's own pencil is not right left of the window menu: {leave!r}")
+        cdp.click(leave["x"], leave["y"])
+        if until(lambda: cdp.evaluate(EDIT_STATE), lambda v: v is None, 3) is not None:
+            return fail("the pencil beside the window menu did not leave edit mode")
+        cdp.call("Input.dispatchMouseEvent", type="mouseMoved", x=0, y=0)
+        press_pencil(cdp)
         reentered = until(
             lambda: cdp.evaluate("(() => { const m = document.querySelector('main');"
                                  " return {edit: document.body.dataset.edit || null,"
@@ -9394,8 +9416,11 @@ def main() -> int:
         if not 1 <= resized["n"] <= 3:
             return fail(f"the day line drew {resized['n']} times in 1s after a resize while the"
                         " journal had the focus, wanted 1 to 3")
-        # So does edit mode: the panels' drags repaint the page behind it.
-        cdp.evaluate("document.body.dataset.edit = '1'; window.__lineDraws = 0")
+        # So does edit mode: the panels' drags repaint the page behind it. Counted once the
+        # header has taken edit mode's buttons: that refit resizes the line, which earns one frame.
+        cdp.evaluate("document.body.dataset.edit = '1'")
+        time.sleep(0.5)
+        cdp.evaluate("window.__lineDraws = 0")
         time.sleep(1)
         draws = cdp.evaluate("(() => { const n = window.__lineDraws;"
                              " delete document.body.dataset.edit; return n; })()")

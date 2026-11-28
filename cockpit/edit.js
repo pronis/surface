@@ -761,4 +761,13 @@
     text: "↺", onclick: () => armed(restoreBtn, restoreDefaults),
   });
   winMenu.before(restoreBtn);
+
+  // The way out, next to the menu that holds it: the menu's pencil stays, this one saves
+  // opening the menu each time. Same button, same click.
+  const pencil = document.getElementById("head-edit");
+  const leaveBtn = pencil.cloneNode(true);
+  Object.assign(leaveBtn, { id: "edit-leave", title: "Leave edit mode", onclick: () => pencil.click() });
+  leaveBtn.setAttribute("aria-label", "Leave edit mode");
+  leaveBtn.classList.add("edit-only");
+  winMenu.before(leaveBtn);
 })();

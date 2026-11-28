@@ -100,11 +100,24 @@ function card(id, name, image, description, chips, control, problem, open) {
   return li;
 }
 
+const STABILITY = {
+  stable: { tone: "ok", title: "Stable: in daily use, expected to work" },
+  beta: { tone: "warn", title: "Beta: works, with rough edges still being fixed" },
+  experimental: { tone: "bad", title: "Experimental: not ready, expect it to break" },
+};
+
 function addonChips(addon) {
   const chips = [];
   if (addon.new) {
     const mark = node("span", "chip warn market-new", "new");
     mark.title = "You have not looked at this addon yet: switching it, or Keep as is on the setup card, clears this";
+    chips.push(mark);
+  }
+  // How far along it is, on every card that says so: green stable, amber beta, red experimental.
+  const level = STABILITY[addon.stability];
+  if (level) {
+    const mark = node("span", `chip ${level.tone} market-stability`, addon.stability[0].toUpperCase() + addon.stability.slice(1));
+    mark.title = level.title;
     chips.push(mark);
   }
   // Every addon HAI OS ships is supported, so a badge there says nothing: only the exception is marked.

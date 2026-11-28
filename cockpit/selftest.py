@@ -362,10 +362,10 @@ addons_change_frames: list[dict] = []
 ADDON_ROWS = [
     {"id": "alpha", "name": "Alpha notes", "description": "Keeps short notes next to your day.",
      "default": False, "enabled": False, "new": True, "installed": True, "slots": ["knowledge"],
-     "tier": "supported", "error": None, "image": "/addons/alpha/shot.png", "art": "/addon-art/alpha.webp"},
+     "tier": "supported", "error": None, "image": "/addons/alpha/shot.png", "art": "/addon-art/alpha.webp", "stability": "experimental"},
     {"id": "beta", "name": "Beta radar", "description": "Watches a feed for you.",
      "default": True, "enabled": True, "new": True, "installed": True, "slots": ["background"],
-     "tier": "community", "error": None, "image": "/addons/beta/shot.png", "art": "/addon-art/beta.webp", "docs": True,
+     "tier": "community", "error": None, "image": "/addons/beta/shot.png", "art": "/addon-art/beta.webp", "docs": True, "stability": "stable",
      "adds": {"panels": [{"id": "radar", "category": "monitor"}], "jobs": [{"id": "radar-scan", "description": "Scans a feed"}],
               "units": ["hai-radar.service"], "tools": ["radar_search"]},
      "requires": {"addons": ["alpha"], "apps": []}},
@@ -8360,6 +8360,12 @@ def main() -> int:
                       "others": 1, "role": "switch", "checked": "true", "name": "Beta radar on this box", "words": "",
                       "foot": False, "right": 13, "top": 13, "over": True}:
             return fail(f"the addon cards' badges or switch are wrong: {badges}")
+        # How far along each addon is: a coloured chip beside the name, none for a row the catalogue left unrated.
+        stability = cdp.evaluate(
+            "Object.fromEntries(['alpha', 'beta', 'gamma'].map(id => { const t = document.querySelector("
+            "`#market-addons [data-card=${id}] .market-stability`); return [id, t ? `${t.textContent} ${t.className}` : null]; }))")
+        if stability != {"alpha": "Experimental chip bad market-stability", "beta": "Stable chip ok market-stability", "gamma": None}:
+            return fail(f"the addon cards' stability chips are wrong: {stability}")
         # An addon whose apps are not on the box says their size before the press (the Voice engines, 1.7 GB).
         size = cdp.evaluate("document.querySelector('#market-addons [data-card=gamma] .market-body > .market-state')?.textContent")
         if size != "Downloads 1.7 GB when switched on":

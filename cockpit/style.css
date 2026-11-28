@@ -1607,7 +1607,7 @@ html[data-mode="light"] .market { --sel: #0b8576; --sel-rgb: 11, 133, 118; --sel
 .market-switch:focus-visible { outline: 0; box-shadow: 0 0 0 2px var(--panel), 0 0 0 4px rgba(var(--sel-rgb), .55); }
 .market-switch:disabled { opacity: .5; cursor: default; }
 .market-detail .market-switch { margin-left: 4px; }
-.market-tier { cursor: help; }
+.market-tier, .market-stability { cursor: help; }
 .market-error { margin: 8px 0 0; color: var(--bad); font-size: var(--fs-1); line-height: 1.6; }
 .market-error .market-log { margin-left: 6px; vertical-align: 1px; }
 .market-empty { margin: 4px 2px; color: var(--dim); }

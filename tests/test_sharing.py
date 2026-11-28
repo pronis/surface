@@ -39,7 +39,7 @@ def file(tmp_path):
 def test_a_missing_file_is_off_and_nobody_named():
     assert sharing.normalized(sharing.read()) == {
         "on": False, "policy": "finish", "models": [], "boxes": [], "guests": {},
-        "priority": "strict", "background_yield": "everyone", "owner_first": False, "owner_swap": False,
+        "priority": "strict", "background_yield": "everyone", "owner_first": False, "owner_swap": True,
         "max_tokens": 4096, "max_body_bytes": 4 * 1024 * 1024, "requests_per_login": 1,
         "guest_turn_after": 3, "queue_wait_s": 600}
 
@@ -78,7 +78,7 @@ def test_the_background_setting_is_written_read_back_and_unknown_reads_as_everyo
 
 def test_owner_first_is_off_unless_the_file_says_true_and_is_set_only_from_a_bool(file):
     assert sharing.normalized(sharing.read())["owner_first"] is False
-    for stored in ("true", '"yes"', "1", "null"):
+    for stored in ("true", "false", '"yes"', "1", "null"):
         file.write_text('{"owner_first": ' + stored + "}")
         assert sharing.normalized(sharing.read())["owner_first"] is (stored == "true")
     file.write_text('{"future": 1}')
@@ -88,11 +88,11 @@ def test_owner_first_is_off_unless_the_file_says_true_and_is_set_only_from_a_boo
     assert json.loads(file.read_text())["owner_first"] is False
 
 
-def test_owner_swap_is_off_unless_the_file_says_true_and_is_set_only_from_a_bool(file):
-    assert sharing.normalized(sharing.read())["owner_swap"] is False
-    for stored in ("true", '"yes"', "1", "null"):
+def test_owner_swap_is_on_unless_the_file_says_false_and_is_set_only_from_a_bool(file):
+    assert sharing.normalized(sharing.read())["owner_swap"] is True
+    for stored in ("true", "false", '"yes"', "1", "null"):
         file.write_text('{"owner_swap": ' + stored + "}")
-        assert sharing.normalized(sharing.read())["owner_swap"] is (stored == "true")
+        assert sharing.normalized(sharing.read())["owner_swap"] is (stored != "false")
     file.write_text('{"future": 1}')
     assert sharing.change({"owner_swap": True})["owner_swap"] is True
     assert json.loads(file.read_text()) == {"future": 1, "owner_swap": True}

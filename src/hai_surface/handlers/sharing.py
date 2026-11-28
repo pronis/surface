@@ -159,7 +159,7 @@ def normalized(raw: dict) -> dict:
         "background_yield": raw["background_yield"]
         if raw.get("background_yield") in BACKGROUND_YIELDS else "everyone",
         "owner_first": raw.get("owner_first") is True,
-        "owner_swap": raw.get("owner_swap") is True,
+        "owner_swap": raw.get("owner_swap") is not False,
         "models": [m for m in listed if isinstance(m, str)] if isinstance(listed, list) else [],
         "boxes": [b for b in lent if isinstance(b, str)] if isinstance(lent, list) else [],
         "guests": kept,

@@ -38,6 +38,8 @@ let shown = null; // the last listing
 let leaving = false; // the answer ended and the talk on screen was asked to become live
 let turning = false; // the last chat_turn seen
 let mine = []; // research pages the owner asked for himself (asked_by "owner")
+let filter = "all"; // the #talk-filter pick: "all", "chat" (@jarvis talks) or "mine" (the rest)
+const FILTER_KEY = "hai-talk-filter";
 
 // research.js's listing: only his own pages join this list; the rest are behind All research.
 document.addEventListener("hai:research-pages", (e) => {
@@ -52,6 +54,15 @@ function ask(message) {
 export function initTalk(sendMessage) {
   send = sendMessage;
   $("talk-new").addEventListener("click", () => ask({ type: "talk.new" }));
+  const pick = $("talk-filter");
+  try { filter = localStorage.getItem(FILTER_KEY) || "all"; } catch { /* storage blocked: the pick lasts for the visit */ }
+  if (![...pick.options].some((o) => o.value === filter)) filter = "all";
+  pick.value = filter;
+  pick.addEventListener("change", () => {
+    filter = pick.value;
+    try { localStorage.setItem(FILTER_KEY, filter); } catch { /* storage blocked */ }
+    drawList();
+  });
 }
 
 function view(id, messages) {
@@ -108,16 +119,21 @@ function drawList() {
   const list = $("talk-list");
   $("talk-status").textContent = model.viewing
     ? "Reading. The answer goes on; this talk takes over when it ends." : "";
-  const talks = (value && value.talks) || [];
+  // The talk on screen stays listed whatever the pick, so New talk never vanishes from the list.
+  const chat = (talk) => talk.source?.kind === "jarvis";
+  const talks = ((value && value.talks) || []).filter((talk) => filter === "all" || talk.id === onScreen
+    || (filter === "chat") === chat(talk));
+  const pages = filter === "all" ? mine : [];
   list.replaceChildren();
-  if (!talks.length && !mine.length) {
-    list.append(node("p", "empty", "No past talks yet. New talk keeps this one here."));
+  if (!talks.length && !pages.length) {
+    list.append(node("p", "empty", filter === "chat" ? "No answers to your chat messages yet."
+      : filter === "mine" ? "No talks of yours yet." : "No past talks yet. New talk keeps this one here."));
     return;
   }
   // Newest first, talks and his research together; a talk with no time yet is the new one, on top.
   const when = (iso) => (iso ? Date.parse(iso) || 0 : Infinity);
   const rows = [...talks.map((talk) => ({ talk, at: when(talk.updated) })),
-                ...mine.map((page) => ({ page, at: when(page.modified || page.updated) }))]
+                ...pages.map((page) => ({ page, at: when(page.modified || page.updated) }))]
     .sort((a, b) => b.at - a.at);
   for (const { talk, page } of rows) {
     if (page) { list.append(researchRow(page)); continue; }
@@ -132,7 +148,7 @@ function drawList() {
       dot.setAttribute("aria-label", "Answering");
       title.prepend(dot);
     }
-    const from = talk.source?.kind === "jarvis";
+    const from = chat(talk);
     // `@claude` and `@axela` calls are jarvis talks too; the word says which one was called.
     const word = `@${talk.source?.trigger || "jarvis"}`;
     if (talk.unread) {

@@ -477,6 +477,13 @@ try {
     </h2>
     <div class="talk-body">
       <div class="talk-side">
+        <!-- Which talks the list shows (talk.js); the one on screen is always listed. -->
+        <select id="talk-filter" class="chat-mode" aria-label="Which talks the list shows"
+                title="Show every talk, only the answers to your @jarvis, @claude and @axela chat messages, or only the talks you had here">
+          <option value="all">show: all</option>
+          <option value="chat">show: chats</option>
+          <option value="mine">show: mine</option>
+        </select>
         <button id="talk-new" type="button">New talk</button>
         <!-- Every research page, whoever started it, on top of the screen (overlay.js); this
              list below shows only the ones the owner asked for himself. -->

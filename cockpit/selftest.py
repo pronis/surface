@@ -11688,6 +11688,43 @@ def main() -> int:
                     lambda v: v == [["my own question", True], ["why is the orb grey", False]], 5)
                 if listed != [["my own question", True], ["why is the orb grey", False]]:
                     return fail(f"Talk's list did not show only the owner's research by time: {listed}")
+                # The filter at the list's top: chat answers keep the @jarvis talks, my talks
+                # the rest, everything adds his research back; the talk on screen (a new one
+                # here) stays listed under any pick, and the pick is kept for the next visit.
+                jarvis = TALK_LIST["talks"][1]
+                filtered = {"current": "cccccccccccc", "talks": [
+                    {"id": "cccccccccccc", "title": "New talk", "updated": None, "count": 0},
+                    jarvis,
+                    {"id": "dddddddddddd", "title": "fix the printer", "updated": "2026-10-07T09:00:00",
+                     "count": 2}]}
+                send_frame(PAGE_SOCKET[0], json.dumps({"type": "CUSTOM", "name": "talk.list",
+                                                       "value": filtered}).encode(), mask=False)
+                titles_js = ("[...document.querySelectorAll('#talk-list .session-title')]"
+                             ".map(e => e.textContent)")
+                seen = {}
+                for pick, want in (("all", ["New talk", "my own question", "why is the orb grey",
+                                            "fix the printer"]),
+                                   ("chat", ["New talk", "why is the orb grey"]),
+                                   ("mine", ["New talk", "fix the printer"])):
+                    cdp.evaluate(f"(() => {{ const s = document.getElementById('talk-filter');"
+                                 f" s.value = '{pick}'; s.dispatchEvent(new Event('change')); }})()")
+                    seen[pick] = until(lambda: cdp.evaluate(titles_js), lambda v, w=want: v == w, 5)
+                kept = cdp.evaluate("localStorage.getItem('hai-talk-filter')")
+                first = cdp.evaluate("document.querySelector('.talk-side').firstElementChild.id")
+                shot.with_name("cockpit-talk-filter.png").write_bytes(
+                    base64.b64decode(cdp.call("Page.captureScreenshot", format="png")["data"]))
+                cdp.evaluate("(() => { const s = document.getElementById('talk-filter');"
+                             " s.value = 'all'; s.dispatchEvent(new Event('change')); })()")
+                send_frame(PAGE_SOCKET[0], json.dumps({"type": "CUSTOM", "name": "talk.list", "value": {
+                    "current": "bbbbbbbbbbbb", "talks": [jarvis]}}).encode(), mask=False)
+                if seen != {"all": ["New talk", "my own question", "why is the orb grey", "fix the printer"],
+                            "chat": ["New talk", "why is the orb grey"],
+                            "mine": ["New talk", "fix the printer"]} \
+                        or kept != "mine" or first != "talk-filter":
+                    return fail(f"Talk's filter did not sort the list: {seen}, kept {kept!r}, "
+                                f"first in the column {first!r}")
+                print("ok talk filt the list's filter shows everything, chat answers or my talks, "
+                      "keeps the talk on screen and the pick", flush=True)
                 lifted_js = ("(() => { const d = document.querySelector('dialog.lift[open]');"
                              " return d ? d.dataset.panel : null; })()")
                 del research_reads[:]

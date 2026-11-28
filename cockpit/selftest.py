@@ -373,10 +373,18 @@ ADDON_ROWS = [
      "tier": "community", "error": None, "image": "/addons/beta/shot.png", "art": "/addon-art/beta.webp", "docs": True, "stability": "stable",
      "adds": {"panels": [{"id": "radar", "category": "monitor"}], "jobs": [{"id": "radar-scan", "description": "Scans a feed"}],
               "units": ["hai-radar.service"], "tools": ["radar_search"]},
-     "requires": {"addons": ["alpha"], "apps": []}},
+     "requires": {"addons": ["alpha"], "apps": []},
+     # hai-os addons.py rows(): present before a clone; alpha above has neither (an older hai-os sends none).
+     "brings": [{"id": "actual", "label": "Actual Budget", "installed": False}],
+     "suggests": [{"id": "obsidian", "label": "Obsidian", "installed": False},
+                  {"id": "activitywatch", "label": "ActivityWatch", "installed": False},
+                  {"id": "zotero", "label": "Zotero", "installed": False},
+                  {"id": "thunderbird", "label": "Thunderbird", "installed": True}]},
     {"id": "gamma", "name": "Gamma desk", "description": None,
      "default": False, "enabled": False, "new": False, "installed": True, "slots": ["surface"],
-     "tier": "supported", "error": None, "image": None, "art": None, "download": "1.7 GB"},
+     "tier": "supported", "error": None, "image": None, "art": None, "download": "1.7 GB",
+     "brings": [{"id": "voice", "label": "Voice", "installed": False}, {"id": "mic", "label": "Mic Kit", "installed": True}],
+     "suggests": []},
 ]
 
 #: The Marketplace's background apply (marketplace.py `_RUNS`) as the fake gateway plays it: the beta addon
@@ -8436,7 +8444,9 @@ def main() -> int:
             {"id": "anneal", "label": "anneal-memory", "version": "0.4.0", "why": "Memory for agents", "chosen": True,
              "installed": True, "outdated": False, "needs_sudo": False, "image": None, "section": "ai"},
             {"id": "voice", "label": "Voice", "version": "1.7 GB", "why": "Speech in and out", "chosen": True,
-             "installed": False, "outdated": False, "needs_sudo": False, "image": None, "addon": "voice"}]
+             "installed": False, "outdated": False, "needs_sudo": False, "image": None, "addon": "gamma"},
+            {"id": "actual", "label": "Actual Budget", "version": "26.11.0", "why": "Budget app", "chosen": False,
+             "installed": False, "outdated": False, "needs_sudo": False, "image": None, "addon": "money"}]
         APP_RUN.update(queue=[], step=0, state="idle", error=None, hold=False, failed={})
         APP_FAILS.clear()
         del APP_INSTALLS[:]
@@ -8457,8 +8467,15 @@ def main() -> int:
             "(() => { const p = document.getElementById('market-companions');"
             " return [...p.children].map((e) => e.classList.contains('market-group') ? 'h:' + e.textContent"
             " : [...e.querySelectorAll('[data-card]')].map((c) => c.dataset.card).join(',')); })()")
-        if groups != ["obsidian,omp", "h:AI apps and models", "anneal"]:
-            return fail(f"the Companions tab does not keep the AI apps apart, or shows an addon's app: {groups}")
+        if groups != ["obsidian,omp,voice,actual", "h:AI apps and models", "anneal"]:
+            return fail(f"the Companions tab does not keep the AI apps apart, or hides an addon's app: {groups}")
+        # An addon-bound app says which addon brings it (the name from the addons rows, the id when none has it);
+        # an app with no addon says nothing.
+        tags = cdp.evaluate(
+            "Object.fromEntries(['obsidian', 'voice', 'actual'].map((id) => [id, document.querySelector("
+            "`#market-companions [data-card=${id}] .market-with`)?.textContent || null]))")
+        if tags != {"obsidian": None, "voice": "Comes with Gamma desk", "actual": "Comes with money"}:
+            return fail(f"the Companions tab's addon tags are wrong: {tags}")
         # An app's picture is its icon, drawn at icon size, not as a card-wide banner.
         if companion != {"w": 64, "tick": False, "save": False, "action": "Install", "update": "Update to 18.18.1", "icon": 40}:
             return fail(f"the Companions tab did not draw the app's card with its one action: {companion}")
@@ -8507,6 +8524,12 @@ def main() -> int:
             return fail(f"focus on a card's docs link did not draw the card: {rest!r} then {focused!r}")
         shot.with_name("cockpit-market-companions.png").write_bytes(
             base64.b64decode(cdp.call("Page.captureScreenshot", format="png")["data"]))
+        for mode in ("light", "dark"):
+            cdp.evaluate(look_js(f"{THEME_IDS[-1]}-{mode}"))
+            time.sleep(0.3)
+            shot.with_name(f"cockpit-market-companions-tag-{mode}.png").write_bytes(
+                base64.b64decode(cdp.call("Page.captureScreenshot", format="png")["data"]))
+        cdp.evaluate(look_js(LOOKS[-1]))
         # Install: the press sends companions.install, the card shows the download with its size, then Installed
         # once the run ends and the check is read again. No terminal opens.
         cdp.evaluate("document.querySelector('#market-companions [data-card=obsidian] .market-install').click()")
@@ -8695,6 +8718,107 @@ def main() -> int:
             return fail(f"Back did not return to the grid and its card: {back}")
         BETA["on"] = True
         cdp.evaluate("window.startTerminal = window.__realTerm")
+        # Companions an addon brings or suggests (hai-os addons.py rows): the card says what comes with it, the details
+        # list both, and right after a switch-on made here succeeds each suggestion not on the box is offered, never
+        # installed by itself. Alpha's row carries neither key (an older hai-os): it says nothing.
+        BETA["on"] = False
+        send_frame(PAGE_SOCKET[0], json.dumps({"type": "CUSTOM", "name": "addons.read",
+                   "value": {"addons": current_rows()}}).encode(), mask=False)
+        card_text = "Object.fromEntries(['alpha', 'beta', 'gamma'].map((id) => { const c = document.querySelector(" \
+                    "`#market-addons [data-card=${id}]`); return [id, c ? [...c.querySelectorAll('.market-with')]" \
+                    ".map((e) => e.textContent).concat(c.querySelectorAll('.market-suggest').length ? ['strip'] : []) : null]; }))"
+        said = until(lambda: cdp.evaluate(card_text), lambda v: bool(v.get("beta")), 5)
+        if said != {"alpha": [], "beta": ["Comes with Actual Budget"], "gamma": ["Comes with Voice and Mic Kit"]}:
+            return fail(f"the addon cards do not say what comes with them (or offer before any switch-on): {said}")
+        # The details: both facts; an installed suggestion reads installed, the others carry a Get button.
+        cdp.evaluate("document.querySelector('#market-addons [data-card=beta] .market-desc').click()")
+        facts = until(lambda: cdp.evaluate(
+            "(() => { const d = document.querySelector('#market-addons .market-detail'); if (!d) return null;"
+            " const f = (t) => [...d.querySelectorAll('.market-fact')].find((r) => r.querySelector('dt').textContent === t);"
+            " return {brings: f('Comes with')?.querySelector('dd').textContent,"
+            " goes: [...(f('Goes well with')?.querySelectorAll('.market-goes') || [])].map((e) => e.textContent),"
+            " gets: [...d.querySelectorAll('.market-fact .market-get')].map((b) => b.getAttribute('aria-label') || b.textContent),"
+            " strip: d.querySelectorAll('.market-suggest').length}; })()"),
+            lambda v: bool(v) and bool(v["brings"]), 5)
+        if facts != {"brings": "Actual Budget", "goes": ["ObsidianGet Obsidian", "ActivityWatchGet ActivityWatch",
+                                                          "ZoteroGet Zotero", "Thunderbirdinstalled"],
+                     "gets": ["Get Obsidian", "Get ActivityWatch", "Get Zotero"], "strip": 0}:
+            return fail(f"the details do not list what comes with the addon and what goes well with it: {facts}")
+        for mode in ("light", "dark"):
+            cdp.evaluate(look_js(f"{THEME_IDS[-1]}-{mode}"))
+            time.sleep(0.3)
+            shot.with_name(f"cockpit-market-with-details-{mode}.png").write_bytes(
+                base64.b64decode(cdp.call("Page.captureScreenshot", format="png")["data"]))
+        cdp.evaluate(look_js(LOOKS[-1]))
+        # Its Get sends what the Companions tab's Install sends, and the same run answers it.
+        del APP_INSTALLS[:]
+        APP_ROWS[:] = []
+        APP_RUN.update(queue=[], step=0, state="idle", error=None, hold=True, failed={})
+        cdp.evaluate("document.querySelector('#market-addons .market-detail .market-fact .market-get[data-get=obsidian]').click()")
+        got = until(lambda: list(APP_INSTALLS), bool, 5)
+        if got != [{"type": "companions.install", "id": "obsidian", "update": False}]:
+            return fail(f"a details Get did not send the Companions tab's install request: {got}")
+        waiting = until(lambda: cdp.evaluate(
+            "document.querySelector('#market-addons .market-detail .market-fact .market-goes .market-state')?.textContent"),
+            bool, 5)
+        if waiting != "installing…":
+            return fail(f"a details Get did not turn into the install's progress: {waiting!r}")
+        # Let that install end: the box then has Obsidian, and the page's rows say so.
+        APP_RUN["hold"] = False
+        until(lambda: APP_RUN["state"], lambda v: v != "running", 20)
+        next(r for r in ADDON_ROWS if r["id"] == "beta")["suggests"][0]["installed"] = True
+        send_frame(PAGE_SOCKET[0], json.dumps({"type": "CUSTOM", "name": "addons.read", "value": {
+            "addons": current_rows(), "run": {"addons": {"state": "idle", "error": None},
+                                              "companions": app_run_value()}}}).encode(), mask=False)
+        until(lambda: cdp.evaluate("document.querySelector('#market-addons .market-fact .market-get[data-get=obsidian]') === null"),
+              bool, 5)
+        cdp.evaluate("document.querySelector('#market-addons .market-back').click()")
+        # The switch-on: the offer comes only once the run has finished, one row per suggestion not installed.
+        del addons_change_frames[:], APP_INSTALLS[:]
+        cdp.evaluate("document.querySelector('#market-addons [data-card=beta] .market-switch').click()")
+        early = cdp.evaluate("document.querySelectorAll('#market-addons .market-suggest').length")
+        offer = "(() => { const c = document.querySelector('#market-addons [data-card=beta]');" \
+                " return [...c.querySelectorAll('.market-suggest')].map((r) => ({id: r.dataset.suggest," \
+                " text: r.querySelector('.market-suggest-text').textContent," \
+                " get: r.querySelector('.market-get')?.getAttribute('aria-label') || r.querySelector('.market-get')?.textContent," \
+                " later: r.querySelector('.market-later')?.getAttribute('aria-label'), bar: !!r.querySelector('[role=progressbar]')})); })()"
+        offered = until(lambda: cdp.evaluate(offer), bool, 15)
+        if early != 0 or addons_change_frames != [{"type": "addons.change", "action": "enable", "ids": ["beta"]}] \
+                or APP_INSTALLS or offered != [
+                    {"id": "activitywatch", "text": "Goes well with ActivityWatch", "get": "Get ActivityWatch",
+                     "later": "Not now: hide the ActivityWatch suggestion", "bar": False},
+                    {"id": "zotero", "text": "Goes well with Zotero", "get": "Get Zotero",
+                     "later": "Not now: hide the Zotero suggestion", "bar": False}]:
+            return fail(f"a finished switch-on did not offer its suggestions, or installed one by itself: {early} {offered} {APP_INSTALLS}")
+        for mode in ("light", "dark"):
+            cdp.evaluate(look_js(f"{THEME_IDS[-1]}-{mode}"))
+            time.sleep(0.3)
+            shot.with_name(f"cockpit-market-with-strip-{mode}.png").write_bytes(
+                base64.b64decode(cdp.call("Page.captureScreenshot", format="png")["data"]))
+        cdp.evaluate(look_js(LOOKS[-1]))
+        # Not now hides that one suggestion (the focus goes back to the card), and the other stays.
+        cdp.evaluate("document.querySelector('#market-addons [data-later=activitywatch]').focus()")
+        cdp.evaluate("document.querySelector('#market-addons [data-later=activitywatch]').click()")
+        left = cdp.evaluate(offer)
+        focus = cdp.evaluate("document.activeElement?.className + ' ' + document.activeElement?.closest('[data-card]')?.dataset.card")
+        if [r["id"] for r in left] != ["zotero"] or "market-open" not in focus or APP_INSTALLS:
+            return fail(f"Not now did not hide just its own suggestion, or installed something: {left} {focus!r} {APP_INSTALLS}")
+        # Get Zotero: the Companions tab's request, and the card shows that install's progress in the strip.
+        cdp.evaluate("document.querySelector('#market-addons [data-get=zotero]').click()")
+        pulling = until(lambda: cdp.evaluate(offer), lambda v: bool(v) and v[0]["bar"], 8)
+        if APP_INSTALLS != [{"type": "companions.install", "id": "zotero", "update": False}] \
+                or not pulling or pulling[0].get("get") is not None:
+            return fail(f"Get Zotero did not send the install request and show its progress in the strip: {APP_INSTALLS} {pulling}")
+        # Once the box has it, the row says nothing more.
+        next(r for r in ADDON_ROWS if r["id"] == "beta")["suggests"][2]["installed"] = True
+        until(lambda: APP_RUN["state"], lambda v: v != "running", 20)
+        send_frame(PAGE_SOCKET[0], json.dumps({"type": "CUSTOM", "name": "addons.read", "value": {
+            "addons": current_rows(), "run": {"addons": {"state": "idle", "error": None},
+                                              "companions": app_run_value()}}}).encode(), mask=False)
+        if until(lambda: cdp.evaluate(offer), lambda v: v == [], 5) != []:
+            return fail("an installed suggestion kept its row")
+        del APP_INSTALLS[:]
+        APP_RUN.update(queue=[], step=0, state="idle", error=None, hold=False, failed={})
         send_frame(PAGE_SOCKET[0], json.dumps({"type": "CUSTOM", "name": "setup.read",
                    "value": companions}).encode(), mask=False)
         print("ok market    card details with the addon's page in place, a switch that stays in the Marketplace with its result, Log, restart", flush=True)

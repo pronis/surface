@@ -1634,6 +1634,22 @@ html[data-mode="light"] .market { --sel: #0b8576; --sel-rgb: 11, 133, 118; --sel
   margin-top: 10px; padding: 8px 14px; border-top: 1px solid var(--line);
 }
 .market-state { color: var(--dim); font-size: var(--fs-1); }
+/* What an addon brings along (and, on the Companions tab, which addon brings an app): quieter than the text above it. */
+.market-with { margin: 6px 0 0; color: var(--dim); font-size: var(--fs-1); }
+.market-card.app .market-with { margin-top: 2px; }
+/* The offer right after a switch-on: one row per companion, its words, Get and Not now; the install's bar replaces them. */
+.market-suggest {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin-top: 10px; padding: 8px 10px;
+  border: 1px solid var(--line); border-radius: 6px; background: rgba(var(--sel-rgb), .06);
+}
+.market-suggest-text { flex: 1 1 100%; color: var(--ink); font-size: var(--fs-1); }
+.market-suggest .market-install { padding: 3px 12px; }
+.market-suggest .market-error { flex: 1 1 100%; margin: 0; }
+.market-suggest .market-progress { flex: 1 1 100%; }
+.market-detail > .market-suggest { margin: 0 0 14px; }
+.market-goes { display: flex; align-items: center; gap: 8px; min-height: 24px; }
+.market-goes > :first-child { white-space: nowrap; }
+.market-goes .market-install { padding: 1px 10px; font-size: var(--fs-1); }
 .market-body > .market-state { display: block; margin-top: 8px; }
 /* On a card the switch sits on the picture's top right corner, the card's own corner, a shadow keeping it readable
    on a light picture; the details keep it in their head. */

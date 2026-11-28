@@ -49,6 +49,8 @@ let logText = null;   // the open log: { kind, text }
 let pendingStack = { restarting: [], cuts: [] };  // header.js's last `stack.check`
 let armedUntil = 0;
 const switched = new Set();  // addons whose switch, pressed here, finished: a stale gateway matters only for these
+const offered = new Set();   // addons whose switch-on, pressed here, finished: their suggestions show on the card
+const later = new Set();     // "addon/app" suggestions the owner put off with Not now; kept in this page only, never stored
 let pollTimer = null;
 const asked = new Set();     // companion ids pressed here whose install has not finished: "Starting" until the run names them
 const ran = new Set();       // every companion this run named `current`: the ones to show Finishing at its end
@@ -144,7 +146,8 @@ function addonSwitch(addon) {
   toggle.onclick = () => {
     clicked = addon.id;
     if (!sendQuiet({ type: "addons.change", action: on ? "disable" : "enable", ids: [addon.id] })) return;
-    switching = { id: addon.id, words: on ? "Turning off…" : addon.installed ? "Turning on…" : "Downloading and turning on…" };
+    switching = { id: addon.id, enabling: !on,
+      words: on ? "Turning off…" : addon.installed ? "Turning on…" : "Downloading and turning on…" };
     // The knob moves at the press; the rows the gateway answers with then say the same.
     toggle.setAttribute("aria-checked", String(!on));
     for (const b of document.querySelectorAll("#market-addons .market-switch")) b.disabled = true;
@@ -200,14 +203,68 @@ function addonCard(addon, failure) {
   // The switch at the top right, beside the name it switches; its words, when it has any, under the text.
   const li = card(addon.id, addon.name, addon.art || addon.image, addon.description,
     [...addonChips(addon), addonSwitch(addon)], [], addonProblem(addon, failure), () => openDetail(addon.id));
-  li.querySelector(".market-desc").after(...addonState(addon));
+  li.querySelector(".market-desc").after(...withLine(addon.brings), ...addonState(addon));
+  li.querySelector(".market-body").append(...suggestions(addon));
   return li;
 }
 
-/** A labelled row of the details view; nothing when there is nothing to say. */
+/** "Comes with Actual Budget": the companions installed with the addon, before and after a clone. An older hai-os
+ *  sends no `brings`, and then nothing is said. */
+function withLine(apps, lead = "Comes with") {
+  const names = (apps || []).map((a) => a.label);
+  return names.length ? [node("p", "market-with", `${lead} ${names.join(" and ")}`)] : [];
+}
+
+/** Start one companion's install: the request the Companions tab's Install sends, and the same run to follow. */
+function installApp(option) {
+  if (!sendQuiet({ type: "companions.install", id: option.id, update: !!option.outdated })) return;
+  asked.add(option.id);
+  beginRun("companions");
+  renderAll();
+}
+
+/** A suggested companion's Get button (the details' fact and the strip share it). */
+function getButton(app) {
+  const go = node("button", "market-install market-get", `Get ${app.label}`);
+  go.type = "button";
+  go.dataset.get = app.id;
+  go.title = `Download and install ${app.label}`;
+  go.onclick = () => installApp(app);
+  return go;
+}
+
+/** Right after a switch-on made here succeeds, each companion that goes well with the addon and is not on the box:
+ *  Get (the press installs, nothing before it) or Not now (hidden until the page reloads). Its install shows the
+ *  Companions tab's own progress. */
+function suggestions(addon) {
+  if (!addon.enabled || !offered.has(addon.id)) return [];
+  return (addon.suggests || []).filter((a) => !a.installed && !later.has(`${addon.id}/${a.id}`)).map((app) => {
+    const row = node("div", "market-suggest");
+    row.dataset.suggest = app.id;
+    const at = appRun(app.id);
+    if (at && at.kind !== "failed") { row.append(node("span", "market-suggest-text", `Goes well with ${app.label}`), progress(app, at)); return row; }
+    const defer = node("button", "chip market-later", "Not now");
+    defer.type = "button";
+    defer.dataset.later = app.id;
+    defer.setAttribute("aria-label", `Not now: hide the ${app.label} suggestion`);
+    defer.onclick = () => {
+      later.add(`${addon.id}/${app.id}`);
+      renderAddons();
+      document.querySelector(`#market-addons [data-card="${CSS.escape(addon.id)}"] .market-open`)?.focus();
+    };
+    row.append(node("span", "market-suggest-text", `Goes well with ${app.label}`), getButton(app), defer);
+    const problem = appProblem(app);
+    if (problem) row.append(problem);
+    return row;
+  });
+}
+
+/** A labelled row of the details view: text, or nodes. */
 function fact(label, text) {
   const row = node("div", "market-fact");
-  row.append(node("dt", null, label), node("dd", null, text));
+  const dd = node("dd");
+  dd.append(...[text].flat());
+  row.append(node("dt", null, label), dd);
   return row;
 }
 
@@ -293,8 +350,21 @@ function addonDetails(addon, failure) {
       : "Known once it is downloaded."),
     fact("In a fresh install", addon.default ? "On" : "Off"),
   ];
-  return detailShell(addon.name, addon.image || addon.art, addonChips(addon), addon.description, facts,
+  if (addon.brings?.length) facts.push(fact("Comes with", addon.brings.map((a) => a.label).join(" and ")));
+  if (addon.suggests?.length) {
+    const list = addon.suggests.map((a) => {
+      const part = node("span", "market-goes");
+      const at = appRun(a.id);
+      part.append(node("span", null, a.label), a.installed ? node("span", "market-installed", "installed")
+        : at && at.kind !== "failed" ? node("span", "market-state", "installing…") : getButton(a));
+      return part;
+    });
+    facts.push(fact("Goes well with", list));
+  }
+  const box = detailShell(addon.name, addon.image || addon.art, addonChips(addon), addon.description, facts,
     [...addonState(addon), addonSwitch(addon)], addonProblem(addon, failure), addonPage(addon));
+  box.querySelector(".market-cols").before(...suggestions(addon));
+  return box;
 }
 
 /** The version, kept at the card's top right whatever the name's length. */
@@ -361,12 +431,7 @@ function appAction(option) {
     go.dataset.install = option.id;
     go.title = option.outdated ? `Replace the installed copy with version ${option.version}`
       : `Download and install ${option.label} ${option.version}`;
-    go.onclick = () => {
-      if (!sendQuiet({ type: "companions.install", id: option.id, update: !!option.outdated })) return;
-      asked.add(option.id);
-      beginRun("companions");
-      renderApps();
-    };
+    go.onclick = () => installApp(option);
     parts.push(go);
   }
   if (option.needs_sudo) {
@@ -428,7 +493,8 @@ function renderAddons() {
   const open = rows.addons.find((a) => a.id === detail);
   // The focus survives a redraw (a press and each poll redraw): it goes back to the same control.
   const had = document.activeElement?.closest?.("#market-addons") ? document.activeElement : null;
-  const where = had && { id: had.closest("[data-card]")?.dataset.card, cls: had.classList[0] };
+  const where = had && { id: had.closest("[data-card]")?.dataset.card, cls: had.classList[0],
+    key: had.dataset.get || had.dataset.later };
   if (open) box.replaceChildren(addonDetails(open, rows.error && open.id === clicked ? rows.error : null));
   else {
     const grid = node("div", "market-grid");
@@ -437,7 +503,9 @@ function renderAddons() {
   }
   if (where?.cls) {
     const scope = where.id ? box.querySelector(`[data-card="${CSS.escape(where.id)}"]`) : box;
-    scope?.querySelector(`.${CSS.escape(where.cls)}`)?.focus();
+    const same = where.key && scope?.querySelector(`.${CSS.escape(where.cls)}[data-get="${CSS.escape(where.key)}"],`
+      + `.${CSS.escape(where.cls)}[data-later="${CSS.escape(where.key)}"]`);
+    (same || scope?.querySelector(`.${CSS.escape(where.cls)}`))?.focus();
   }
 }
 
@@ -459,6 +527,10 @@ function companionCard(option) {
   const control = appAction(option);
   if (option.docs) control.unshift(docsLink(option));
   const li = card(option.id, option.label, option.image, option.why, [versionTag(option)], control, null, null);
+  if (option.addon) {
+    const owner = rows?.addons?.find((a) => a.id === option.addon)?.name || option.addon;
+    li.querySelector(".market-desc").after(node("p", "market-with", `Comes with ${owner}`));
+  }
   const problem = appProblem(option);
   if (problem) li.querySelector(".market-foot").before(problem);
   li.classList.add("app");
@@ -480,9 +552,9 @@ export function renderApps() {
   // The focus survives a redraw (each poll redraws the cards): it goes back to the same card's control.
   const focus = document.activeElement?.closest?.("#market-companions [data-card]");
   const where = focus && { id: focus.dataset.card, docs: document.activeElement.classList.contains("market-docs") };
-  // An app that belongs to an addon (the Voice engines) is installed by switching that addon on, so it has no card
-  // here; the AI apps and models come last, under their own heading.
-  const shown = step.options.filter((o) => !o.addon);
+  // An app that belongs to an addon is installed with it, yet useful alone: its card says which addon brings it.
+  // The AI apps and models come last, under their own heading.
+  const shown = step.options;
   const grid = node("div", "market-grid");
   grid.append(...shown.filter((o) => o.section !== "ai").map((o) => companionCard(o)));
   const ai = shown.filter((o) => o.section === "ai");
@@ -581,7 +653,11 @@ export function marketplaceRun(value) {
     schedulePoll();
   } else if (kind && state) {
     ranKind = null;
-    if (kind === "addons" && state === "done" && clicked) switched.add(clicked);
+    if (kind === "addons" && state === "done" && clicked) {
+      switched.add(clicked);
+      // Only a switch-on that finished offers its companions; a turn-off or a failed run withdraws them.
+      if (switching?.id === clicked && switching.enabling) offered.add(clicked); else offered.delete(clicked);
+    }
     marketplaceAsk();             // the rows and the companion check now say what changed
     sendQuiet({ type: "stack.check" });
     $("market-status").textContent = state === "done" ? "Done." : "";

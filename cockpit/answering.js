@@ -210,11 +210,15 @@ if (el.composeToolsMenu) {
       sendTools();
     };
   }
-  // A top-layer popover sits where the UA puts it; this pins it under its button.
-  el.composeToolsMenu.addEventListener("toggle", (e) => {
-    if (e.newState !== "open") return;
-    const at = el.composeTools.getBoundingClientRect();
-    const menu = el.composeToolsMenu;
+}
+
+// A top-layer popover sits where the UA puts it; this pins each menu under its button
+// (the tools menu, Talk's new-talk menu).
+for (const menu of document.querySelectorAll(".tools-menu[popover]")) {
+  const button = document.querySelector(`[popovertarget="${menu.id}"]`);
+  menu.addEventListener("toggle", (e) => {
+    if (e.newState !== "open" || !button) return;
+    const at = button.getBoundingClientRect();
     menu.style.top = `${Math.round(at.bottom + 4)}px`;
     menu.style.left = `${Math.round(Math.max(8, Math.min(at.left, innerWidth - menu.offsetWidth - 8)))}px`;
   });

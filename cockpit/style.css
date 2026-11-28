@@ -1253,6 +1253,39 @@ select.chat-mode {
 .talk-side .reader-note:empty { display: none; }
 /* Right padding keeps the cross clear of the 21px overlay scrollbar, as #history does. */
 #talk-list { flex: 1; min-height: 0; padding-right: 12px; }
+/* Filter, New talk and its menu on one line; the list starts right under them. */
+.talk-bar { display: flex; align-items: center; gap: 6px; padding-right: 12px; }
+.talk-bar #talk-filter { flex: 1; min-width: 0; text-overflow: ellipsis; }
+/* New talk and its menu read as one control: + then a chevron, split by a hairline. */
+.talk-new { flex: none; display: inline-flex; border: 1px solid var(--hair); border-radius: var(--r-s); background: var(--layer-2); }
+.talk-new button {
+  display: inline-flex; align-items: center; justify-content: center; height: 26px; padding: 0 7px;
+  border: 0; border-radius: 0; background: transparent; color: var(--ink); cursor: pointer;
+}
+.talk-new button + button { border-left: 1px solid var(--hair); padding: 0 4px; color: var(--dim); }
+.talk-new button:hover { background: var(--layer-3); color: rgb(var(--teal)); }
+.talk-new button:focus-visible { outline: 1px solid rgba(var(--teal), .7); outline-offset: -1px; }
+.talk-new svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+.talk-new button + button svg { width: 13px; height: 13px; }
+.talk-new-menu { display: none; width: min(260px, calc(100vw - 16px)); }
+.talk-new-menu:popover-open { display: flex; flex-direction: column; gap: 6px; }
+.talk-new-menu select.chat-mode { width: 100%; line-height: 1.9; }
+.talk-new-menu .reader-note { margin: 0; color: var(--dim); }
+/* All research: a quiet line under the list, not a third big button over it. */
+.talk-more {
+  align-self: flex-start; display: inline-flex; align-items: center; gap: 5px; margin: 0; padding: 2px 4px; white-space: nowrap;
+  font: inherit; font-size: var(--fs-1); color: var(--dim); background: none; border: 0; cursor: pointer;
+}
+.talk-more:hover, .talk-more:focus-visible { color: rgb(var(--teal)); }
+.talk-more svg { width: 12px; height: 12px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+/* A chat's earlier talks: a thin fold line under its newest, then the talks, slightly indented. */
+#talk-list .talk-earlier {
+  align-self: flex-start; min-width: 0; margin: -2px 0 0 8px; padding: 0 6px; line-height: 1.7;
+  white-space: nowrap; border-color: transparent; background: none; color: var(--dim);
+}
+#talk-list .talk-earlier:hover, #talk-list .talk-earlier:focus-visible { color: rgb(var(--teal)); border-color: rgba(var(--teal), .35); }
+#talk-list .session-group:has(> .session-older) { margin-left: 14px; }
+#talk-list .session-older .session-title { font-size: var(--fs-2); color: var(--dim); }
 /* The cross floats over the row's corner, shown on hover or while armed, so it
    takes no width from a title; red is the whole "click again". */
 #talk-list .session-group { position: relative; }

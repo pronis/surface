@@ -243,7 +243,7 @@ export const TOURS = {
     steps: [
       { title: "Your talks", target: "#talk-list",
         text: "Past talks are on the left, the most recently answered first, and the live one is on the right. "
-          + "New talk starts a fresh one, and so do ten quiet minutes." },
+          + "The + at the top starts a fresh one, and so do ten quiet minutes. One chat's @jarvis talks share one row." },
       { title: "Writing", target: "#compose-input",
         text: "Type here and press Enter to send. The Talk button beside Send is the microphone." },
       { title: "agent", target: "#compose-mode",

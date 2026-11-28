@@ -477,30 +477,45 @@ try {
     </h2>
     <div class="talk-body">
       <div class="talk-side">
-        <!-- Which talks the list shows (talk.js); the one on screen is always listed. -->
-        <select id="talk-filter" class="chat-mode" aria-label="Which talks the list shows"
-                title="Show every talk, only the answers to your @jarvis, @claude and @axela chat messages, or only the talks you had here">
-          <option value="all">show: all</option>
-          <option value="chat">show: chats</option>
-          <option value="mine">show: mine</option>
-        </select>
-        <button id="talk-new" type="button">New talk</button>
-        <!-- Every research page, whoever started it, on top of the screen (overlay.js); this
-             list below shows only the ones the owner asked for himself. -->
-        <button id="talk-research" type="button" data-open-panel="research"
-                title="Every research page, the ones hai started itself included">All research</button>
-        <!-- Under the button whose press it repeats: the heading clips its last switches
-             in a narrow panel. The gateway does the switch (chat.py fresh_once). -->
-        <select id="talk-fresh" class="chat-mode" aria-label="Start a new talk after this long with nothing said"
-                title="Start a new talk on its own once this one has had nothing said in it for this long; the old one stays in the list">
-          <option value="0">auto: off</option>
-          <option value="5">auto: 5m</option>
-          <option value="10" selected>auto: 10m</option>
-          <option value="30">auto: 30m</option>
-          <option value="60">auto: 1h</option>
-        </select>
+        <!-- One bar: which talks the list shows (talk.js; the one on screen is always listed),
+             then New talk, whose menu holds the same press done on its own after a silence (the
+             gateway does the switch: chat.py fresh_once). A popover, so the panel never clips it. -->
+        <div class="talk-bar">
+          <select id="talk-filter" class="chat-mode" aria-label="Which talks the list shows"
+                  title="Show every talk, only the answers to your @jarvis, @claude and @axela chat messages, or only the talks you had here">
+            <option value="all">show: all</option>
+            <option value="chat">show: chats</option>
+            <option value="mine">show: mine</option>
+          </select>
+          <span class="talk-new">
+            <button id="talk-new" type="button" aria-label="New talk" title="New talk; this one stays in the list">
+              <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 3v10M3 8h10"/></svg>
+            </button>
+            <button id="talk-new-more" type="button" popovertarget="talk-new-menu"
+                    aria-label="When a new talk starts on its own" title="When a new talk starts on its own">
+              <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4.5 6.5 8 10l3.5-3.5"/></svg>
+            </button>
+          </span>
+          <div id="talk-new-menu" class="tools-menu talk-new-menu" popover>
+            <label for="talk-fresh">Start a new talk on its own after</label>
+            <select id="talk-fresh" class="chat-mode">
+              <option value="0">never</option>
+              <option value="5">5 minutes of silence</option>
+              <option value="10" selected>10 minutes of silence</option>
+              <option value="30">30 minutes of silence</option>
+              <option value="60">1 hour of silence</option>
+            </select>
+            <p class="reader-note">The old talk stays in the list.</p>
+          </div>
+        </div>
         <p id="talk-status" class="reader-note"></p>
         <div id="talk-list" class="history"><p class="empty">Looking for past talks…</p></div>
+        <!-- Every research page, whoever started it, on top of the screen (overlay.js); the list
+             above shows only the ones the owner asked for himself. -->
+        <button id="talk-research" class="talk-more" type="button" data-open-panel="research"
+                title="Every research page, the ones hai started itself included">All research
+          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8h9M8.5 4.5 12 8l-3.5 3.5"/></svg>
+        </button>
       </div>
       <div class="talk-thread">
         <div id="transcript" class="transcript"><p class="empty">Nothing said yet.</p></div>

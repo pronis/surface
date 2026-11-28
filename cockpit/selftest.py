@@ -11623,7 +11623,8 @@ def main() -> int:
                     "[d.getAttribute('aria-label'), getComputedStyle(d).animationName, r.title, "
                     "r.querySelector('.session-source')?.textContent] : null; })")
                 if unread != [None, ["Unread @jarvis answer", "none", "why is the orb grey \u00b7 2 "
-                                     "messages \u00b7 from @jarvis", "@jarvis \u00b7 whatsapp"]]:
+                                     "messages \u00b7 from @jarvis in family on whatsapp",
+                                     "@jarvis \u00b7 family"]]:
                     return fail(f"an unread @jarvis talk is not marked in the list: {unread}")
                 del TALK_ASKS[:]
                 cdp.evaluate("document.getElementById('talk-new').click()")
@@ -11710,7 +11711,7 @@ def main() -> int:
                                  f" s.value = '{pick}'; s.dispatchEvent(new Event('change')); }})()")
                     seen[pick] = until(lambda j=titles_js: cdp.evaluate(j), lambda v, w=want: v == w, 5)
                 kept = cdp.evaluate("localStorage.getItem('hai-talk-filter')")
-                first = cdp.evaluate("document.querySelector('.talk-side').firstElementChild.id")
+                first = cdp.evaluate("document.querySelector('.talk-side > .talk-bar').firstElementChild.id")
                 shot.with_name("cockpit-talk-filter.png").write_bytes(
                     base64.b64decode(cdp.call("Page.captureScreenshot", format="png")["data"]))
                 cdp.evaluate("(() => { const s = document.getElementById('talk-filter');"
@@ -11725,6 +11726,61 @@ def main() -> int:
                                 f"first in the column {first!r}")
                 print("ok talk filt the list's filter shows everything, chat answers or my talks, "
                       "keeps the talk on screen and the pick", flush=True)
+                # One chat reads as one row: its earlier talks fold under the newest behind a
+                # count, the fold opens on a click, and opens by itself when one of them is on
+                # screen. Another chat, or the same chat called with another word, keeps its own row.
+                fam = {"kind": "jarvis", "network": "whatsapp", "room": "family"}
+                grouped = [
+                    {"id": "eeeeeeeeeeee", "title": "and tomorrow?", "updated": "2026-10-09T08:00:00",
+                     "count": 2, "source": fam},
+                    jarvis,
+                    {"id": "ffffffffffff", "title": "ask ana", "updated": "2026-10-08T12:00:00",
+                     "count": 2, "unread": True, "source": {**fam, "trigger": "axela"}},
+                    {"id": "gggggggggggg", "title": "who won", "updated": "2026-10-06T12:00:00",
+                     "count": 2, "source": fam}]
+                send_frame(PAGE_SOCKET[0], json.dumps({"type": "CUSTOM", "name": "talk.list", "value": {
+                    "current": "dddddddddddd", "talks": grouped}}).encode(), mask=False)
+                rows_js = ("[...document.querySelectorAll('#talk-list .session-group')].map(g =>"
+                           " [g.querySelector('.session-title').textContent,"
+                           " g.nextElementSibling?.matches('.talk-earlier') ? g.nextElementSibling.textContent : '',"
+                           " Boolean(g.querySelector('.session-unread'))])")
+                # His research row ("my own question", newest) stays in the list on "all".
+                folded = until(lambda: cdp.evaluate(rows_js), lambda v: len(v) == 3, 5)
+                cdp.evaluate("document.querySelector('#talk-list .talk-earlier').click()")
+                unfolded = until(lambda: cdp.evaluate(rows_js), lambda v: len(v) == 5, 5)
+                shot.with_name("cockpit-talk-grouped.png").write_bytes(
+                    base64.b64decode(cdp.call("Page.captureScreenshot", format="png")["data"]))
+                cdp.evaluate("document.querySelector('#talk-list .talk-earlier').click()")
+                send_frame(PAGE_SOCKET[0], json.dumps({"type": "CUSTOM", "name": "talk.list", "value": {
+                    "current": "gggggggggggg", "talks": grouped}}).encode(), mask=False)
+                onscreen = until(lambda: cdp.evaluate(
+                    "[...document.querySelectorAll('#talk-list .session')].map(r =>"
+                    " r.getAttribute('aria-current'))"), lambda v: "true" in v, 5)
+                # A folded head wears the unread dot of any talk it hides.
+                mine_row = ["my own question", "", False]
+                if folded != [mine_row, ["and tomorrow?", "\u25b8 2 earlier", True], ["ask ana", "", True]] \
+                        or unfolded != [mine_row, ["and tomorrow?", "\u25be 2 earlier", True],
+                                        ["why is the orb grey", "", True], ["who won", "", False],
+                                        ["ask ana", "", True]] \
+                        or onscreen != [None, "false", "false", "true", "false"]:
+                    return fail(f"one chat's talks did not fold under its newest: {folded}, "
+                                f"unfolded {unfolded}, on screen {onscreen}")
+                # New talk's menu: the chevron opens the auto-new choice under it, in the viewport.
+                cdp.evaluate("document.getElementById('talk-new-more').click()")
+                menu = until(lambda: cdp.evaluate(
+                    "(() => { const m = document.getElementById('talk-new-menu'), r = m.getBoundingClientRect(),"
+                    " b = document.getElementById('talk-new-more').getBoundingClientRect();"
+                    " return m.matches(':popover-open') && r.top >= b.bottom && r.right <= innerWidth"
+                    " && m.contains(document.getElementById('talk-fresh')); })()"), lambda v: v is True, 5)
+                shot.with_name("cockpit-talk-new-menu.png").write_bytes(
+                    base64.b64decode(cdp.call("Page.captureScreenshot", format="png")["data"]))
+                cdp.evaluate("document.getElementById('talk-new-menu').hidePopover()")
+                send_frame(PAGE_SOCKET[0], json.dumps({"type": "CUSTOM", "name": "talk.list", "value": {
+                    "current": "bbbbbbbbbbbb", "talks": [jarvis]}}).encode(), mask=False)
+                if menu is not True:
+                    return fail(f"New talk's menu did not open under its chevron with the auto-new choice: {menu}")
+                print("ok talk grp  one chat's talks fold under its newest and open on a click or when one"
+                      " is on screen; New talk's menu holds the auto-new choice", flush=True)
                 lifted_js = ("(() => { const d = document.querySelector('dialog.lift[open]');"
                              " return d ? d.dataset.panel : null; })()")
                 del research_reads[:]

@@ -40,6 +40,7 @@ let turning = false; // the last chat_turn seen
 let mine = []; // research pages the owner asked for himself (asked_by "owner")
 let filter = "all"; // the #talk-filter pick: "all", "chat" (@jarvis talks) or "mine" (the rest)
 const FILTER_KEY = "hai-talk-filter";
+const opened = new Set(); // the chats whose earlier talks are unfolded, for this visit
 
 // research.js's listing: only his own pages join this list; the rest are behind All research.
 document.addEventListener("hai:research-pages", (e) => {
@@ -131,65 +132,101 @@ function drawList() {
     return;
   }
   // Newest first, talks and his research together; a talk with no time yet is the new one, on top.
+  // Chat talks from one chat (room, app and word) fold under their newest, so a person reads as one row.
   const when = (iso) => (iso ? Date.parse(iso) || 0 : Infinity);
-  const rows = [...talks.map((talk) => ({ talk, at: when(talk.updated) })),
-                ...pages.map((page) => ({ page, at: when(page.modified || page.updated) }))]
-    .sort((a, b) => b.at - a.at);
-  for (const { talk, page } of rows) {
-    if (page) { list.append(researchRow(page)); continue; }
-    const row = node("button", "session");
-    row.type = "button";
-    row.setAttribute("aria-current", String(talk.id === onScreen));
-    const title = node("span", "session-title", talk.title);
-    if (talk.id === value.current && model.state.chat_turn) {
-      const dot = node("span", "session-answering");
-      dot.title = "Answering";
-      dot.setAttribute("role", "img");
-      dot.setAttribute("aria-label", "Answering");
-      title.prepend(dot);
-    }
-    const from = chat(talk);
-    // `@claude` and `@axela` calls are jarvis talks too; the word says which one was called.
-    const word = `@${talk.source?.trigger || "jarvis"}`;
-    if (talk.unread) {
-      // Static on purpose: a pulse reads as "answering".
-      const dot = node("span", "session-unread");
-      dot.title = `Unread ${from ? word : "@jarvis"} answer`;
-      dot.setAttribute("role", "img");
-      dot.setAttribute("aria-label", dot.title);
-      title.prepend(dot);
-    }
-    row.append(title);
-    row.title = `${talk.title} · ${talk.count} messages` + (from ? ` · from ${word}` : "");
-    const meta = node("span", "session-meta");
-    if (from) meta.append(node("span", "session-source", `${word} \u00b7 ${talk.source.network || "chat"}`));
-    meta.append(node("span", "session-when", talk.updated ? shortWhen(talk.updated) : ""));
-    row.append(meta);
-    // The live talk may have no file yet (gateway.talk_listing): opening it would fail,
-    // and going back to it is only a matter of showing it again.
-    if (talk.id === value.current) row.onclick = () => { if (model.viewing) { viewClosed(); drawList(); } };
-    else if (talk.id !== onScreen) row.onclick = () => ask({ type: "talk.open", id: talk.id });
-    // Two clicks, like history.js's bin: confirm() would freeze WebKitGTK. The talk on
-    // screen may go too (a new one takes its place); one only viewed during an answer,
-    // or an empty new one with no file, keeps no cross.
-    const del = node("button", "session-del", "\u00d7");
-    del.type = "button";
-    del.setAttribute("aria-label", "Delete talk");
-    del.title = "Move this talk to the Trash";
-    del.disabled = talk.id === value.current ? !talk.updated : talk.id === onScreen;
-    del.onclick = () => {
-      if (!del.classList.contains("armed")) {
-        del.classList.add("armed");
-        del.title = "Click again to delete";
-        setTimeout(() => { del.classList.remove("armed"); del.title = "Move this talk to the Trash"; }, 3000);
-        return;
-      }
-      ask({ type: "talk.delete", id: talk.id });
-    };
-    const group = node("div", "session-group");
-    group.append(row, del);
-    list.append(group);
+  const folds = new Map();
+  const rows = [];
+  for (const talk of [...talks].sort((x, y) => when(y.updated) - when(x.updated))) {
+    const key = chat(talk) && talk.source.room
+      ? [talk.source.network, talk.source.room, talk.source.trigger || "jarvis"].join("\u0000") : "";
+    if (key && folds.has(key)) { folds.get(key).push(talk); continue; }
+    if (key) folds.set(key, [talk]);
+    rows.push({ talk, key, at: when(talk.updated) });
   }
+  rows.push(...pages.map((page) => ({ page, at: when(page.modified || page.updated) })));
+  rows.sort((a, b) => b.at - a.at);
+  for (const { talk, page, key } of rows) {
+    if (page) { list.append(researchRow(page)); continue; }
+    const fold = key ? folds.get(key) : [talk]; // newest first, as the talks were walked
+    const head = fold[0];
+    const older = fold.slice(1);
+    // Open while one of its older talks is on screen, so the highlighted row is never hidden.
+    const open = older.length > 0 && (opened.has(key) || older.some((t) => t.id === onScreen));
+    list.append(talkRow(head, value, onScreen, { unread: fold.some((t) => t.unread) }));
+    if (!older.length) continue;
+    // A thin line under the row, like history.js's subagent fold, so the row keeps its width.
+    const more = node("button", "session-fold talk-earlier",
+      `${open ? "\u25be" : "\u25b8"} ${older.length} earlier`);
+    more.type = "button";
+    more.setAttribute("aria-expanded", String(open));
+    more.title = `${older.length} earlier talk${older.length > 1 ? "s" : ""} of this chat \u2014 ${open ? "hide" : "show"}`;
+    more.onclick = () => {
+      if (opened.has(key)) opened.delete(key); else opened.add(key);
+      drawList();
+    };
+    list.append(more);
+    if (open) for (const t of older) list.append(talkRow(t, value, onScreen, { inner: true }));
+  }
+}
+
+/** One talk's row and its cross; `inner` is an earlier talk of a chat, under its fold. */
+function talkRow(talk, value, onScreen, { unread = talk.unread, inner = false } = {}) {
+  const from = talk.source?.kind === "jarvis";
+  const row = node("button", inner ? "session session-older" : "session");
+  row.type = "button";
+  row.setAttribute("aria-current", String(talk.id === onScreen));
+  const title = node("span", "session-title", talk.title);
+  if (talk.id === value.current && model.state.chat_turn) {
+    const dot = node("span", "session-answering");
+    dot.title = "Answering";
+    dot.setAttribute("role", "img");
+    dot.setAttribute("aria-label", "Answering");
+    title.prepend(dot);
+  }
+  // `@claude` and `@axela` calls are jarvis talks too; the word says which one was called.
+  const word = `@${talk.source?.trigger || "jarvis"}`;
+  if (unread) {
+    // Static on purpose: a pulse reads as "answering".
+    const dot = node("span", "session-unread");
+    dot.title = `Unread ${from ? word : "@jarvis"} answer`;
+    dot.setAttribute("role", "img");
+    dot.setAttribute("aria-label", dot.title);
+    title.prepend(dot);
+  }
+  row.append(title);
+  row.title = `${talk.title} · ${talk.count} messages`
+    + (from ? ` · from ${word} in ${talk.source.room || "a chat"} on ${talk.source.network || "chat"}` : "");
+  const meta = node("span", "session-meta");
+  if (from && !inner) {
+    meta.append(node("span", "session-source", [word, talk.source.room || talk.source.network || "chat"]
+      .join(" \u00b7 ")));
+  }
+  meta.append(node("span", "session-when", talk.updated ? shortWhen(talk.updated) : ""));
+  row.append(meta);
+  // The live talk may have no file yet (gateway.talk_listing): opening it would fail,
+  // and going back to it is only a matter of showing it again.
+  if (talk.id === value.current) row.onclick = () => { if (model.viewing) { viewClosed(); drawList(); } };
+  else if (talk.id !== onScreen) row.onclick = () => ask({ type: "talk.open", id: talk.id });
+  // Two clicks, like history.js's bin: confirm() would freeze WebKitGTK. The talk on
+  // screen may go too (a new one takes its place); one only viewed during an answer,
+  // or an empty new one with no file, keeps no cross.
+  const del = node("button", "session-del", "\u00d7");
+  del.type = "button";
+  del.setAttribute("aria-label", "Delete talk");
+  del.title = "Move this talk to the Trash";
+  del.disabled = talk.id === value.current ? !talk.updated : talk.id === onScreen;
+  del.onclick = () => {
+    if (!del.classList.contains("armed")) {
+      del.classList.add("armed");
+      del.title = "Click again to delete";
+      setTimeout(() => { del.classList.remove("armed"); del.title = "Move this talk to the Trash"; }, 3000);
+      return;
+    }
+    ask({ type: "talk.delete", id: talk.id });
+  };
+  const group = node("div", "session-group");
+  group.append(row, del);
+  return group;
 }
 
 /** A research page he asked for: opens the Research panel on top, on that page. */

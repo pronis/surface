@@ -18,7 +18,13 @@ from typing import Any
 
 from hai_surface import transcripts
 from hai_surface.terminals import tmux
-from hai_surface.terminals.table import TerminalError, load_table
+from hai_surface.terminals.table import (
+    OPT_IN_LAUNCHERS,
+    TerminalError,
+    load_table,
+    reads_commands_interactively,
+    shell_opted_in,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -267,6 +273,14 @@ def launch_session(
     restore rebuilds the argv from the record and must not send it a second time.
     Raises `TerminalError` with the sentence the caller shows, nothing started.
     """
+    # A page's table is loaded once per connection; the dial may have left
+    # experimental since, so the shell gate is asked again at every start.
+    is_shell = key in OPT_IN_LAUNCHERS or reads_commands_interactively(spec["argv"])
+    if is_shell and not shell_opted_in():
+        raise TerminalError(
+            f"{key!r} runs commands with nobody asking first; it opens only on the "
+            "experimental dial or with HAI_TERMINAL_SHELL=1"
+        )
     name = tmux._next_name(key, tmux._list_sessions())
     record: dict[str, Any] = {"key": key, "cwd": cwd}
     try:

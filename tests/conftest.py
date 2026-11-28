@@ -188,6 +188,8 @@ def _terminal_state(monkeypatch, tmp_path):
     test may write there, and each one starts with nothing remembered."""
     monkeypatch.setattr(terminal_records, "STATE_DIR", tmp_path / "state")
     monkeypatch.setattr(socket, "gethostname", lambda: "box-a")
+    # The owner's live dial would opt the shell in (`table.shell_opted_in`).
+    monkeypatch.setenv("HAI_SURFACE_DREAM_TOML", str(tmp_path / "no-dream.toml"))
 
 
 @pytest.fixture

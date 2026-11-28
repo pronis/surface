@@ -10,6 +10,8 @@ from pathlib import Path
 from typing import Any
 
 from hai_surface import statefile
+from hai_surface.config import DEFAULT_DREAM_TOML
+from hai_surface.sources import read_dial
 
 DEFAULT_TABLE = Path(__file__).resolve().parent.parent.parent.parent / "terminals.toml"
 
@@ -45,7 +47,12 @@ OPT_IN_LAUNCHERS = ("shell", "nvim")
 
 
 def shell_opted_in() -> bool:
-    return os.environ.get("HAI_TERMINAL_SHELL") == "1"
+    if os.environ.get("HAI_TERMINAL_SHELL") == "1":
+        return True
+    # On the experimental dial `claude` runs with --dangerously-skip-permissions
+    # (`tmux._argv_for`): a token holder already has an unasked shell there.
+    dream = os.environ.get("HAI_SURFACE_DREAM_TOML", DEFAULT_DREAM_TOML)
+    return read_dial(dream) == "experimental"
 
 
 def reads_commands_interactively(argv: list[str]) -> bool:

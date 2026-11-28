@@ -210,6 +210,10 @@ export const TOURS = {
         text: "doctor, status and smoke each run one check. doctor shows what every part reports about itself, "
           + "status shows what is up, and smoke runs one test end to end. install runs the installer again. "
           + "Their output stays on screen." },
+      { title: "shell and nvim", target: launcher("shell"),
+        text: "shell opens your own login shell, and nvim opens Neovim on the folder below. "
+          + "Both run whatever you type with nobody asking first, so they show only on the unsafe trust position, "
+          + "where Claude Code already runs that way, or when HAI_TERMINAL_SHELL=1 is in surface.env." },
       { title: "Tabs", target: ".term-tabrow",
         text: "Every session is a tab that outlives a reload of this page. stop is the only way to end one, "
           + "and save keeps it under Past sessions." },
@@ -233,7 +237,8 @@ export const TOURS = {
           + "Type a number over one to set your own, or empty it to go back to the preset. "
           + "The bar shows today's spending against the daily cap." },
       { title: "unsafe", target: "#trust-dial",
-        text: "unsafe is partner plus one thing: Claude Code in the terminal runs without its permission prompts. "
+        text: "unsafe is partner plus two things: Claude Code in the terminal runs without its permission prompts, "
+          + "and the terminal offers a plain shell and Neovim. "
           + "It allows no more cloud use than partner does." },
     ],
   },

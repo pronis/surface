@@ -8,6 +8,7 @@ from pathlib import Path
 
 import pytest
 
+from hai_surface.terminals import records as terminal_records
 from hai_surface.terminals import table as terminal_table
 from hai_surface.terminals import tmux as terminal_tmux
 from tests.support.terminal_kit import TABLE
@@ -30,6 +31,37 @@ def test_the_shell_launcher_is_gated_on_the_environment_variable(tmp_path, monke
 
     monkeypatch.setenv("HAI_TERMINAL_SHELL", "1")
     assert key in terminal_table.load_table(path)
+
+
+@pytest.mark.parametrize("key", terminal_table.OPT_IN_LAUNCHERS)
+def test_the_experimental_dial_opts_in_to_the_shell(tmp_path, monkeypatch, key):
+    """On the experimental dial Claude Code already runs every command unasked,
+    so a token holder gains nothing from `shell` and it shows without the variable;
+    the dial read fresh, so moving it back takes the launcher away again."""
+    path = tmp_path / "terminals.toml"
+    path.write_text(f'[terminals.{key}]\nargv = ["/usr/bin/zsh", "-l"]\ncwd = "~"\n')
+    dream = tmp_path / "dream.toml"
+    monkeypatch.setenv("HAI_SURFACE_DREAM_TOML", str(dream))
+    monkeypatch.delenv("HAI_TERMINAL_SHELL", raising=False)
+
+    dream.write_text('[operator.gates]\ndial = "experimental"\n')
+    assert key in terminal_table.load_table(path)
+    dream.write_text('[operator.gates]\ndial = "observer"\n')
+    assert key not in terminal_table.load_table(path)
+
+
+def test_a_shell_is_refused_at_launch_once_the_dial_leaves_experimental(tmp_path, monkeypatch):
+    """A page loads its table once per connection: a `shell` button drawn while the
+    dial was experimental must not open after the owner moved it back."""
+    dream = tmp_path / "dream.toml"
+    dream.write_text('[operator.gates]\ndial = "observer"\n')
+    monkeypatch.setenv("HAI_SURFACE_DREAM_TOML", str(dream))
+    monkeypatch.delenv("HAI_TERMINAL_SHELL", raising=False)
+    for key, argv in (("shell", ["/usr/bin/zsh", "-l"]), ("mine", ["bash"])):
+        spec = {"title": key, "argv": argv, "cwd": "~"}
+        with pytest.raises(terminal_table.TerminalError, match="experimental dial"):
+            terminal_records.launch_session(key, spec, "t", str(tmp_path), 80, 24)
+    assert terminal_records._records() == {}, "a refused launch left a record"
 
 
 def test_a_custom_shell_is_gated_like_the_shipped_one(tmp_path, monkeypatch):

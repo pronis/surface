@@ -50,6 +50,11 @@ _IDS = re.findall(r'id: "([\w-]+)"', _THEMES.group(1))
 THEME_IDS = _IDS[1:] + _IDS[:1]
 assert len(THEME_IDS) > 1, THEME_IDS
 LOOKS = [f"{t}-light" for t in THEME_IDS] + [f"{t}-dark" for t in THEME_IDS]
+# Every face the window saves (window/shared.py FACE_NAMES): the menu draws a button for each.
+_FACES = re.search(r"FACE_NAMES = \((.*?)\)", (HERE.parent / "window" / "shared.py").read_text())
+assert _FACES, "window/shared.py lost its FACE_NAMES"
+FACE_NAMES = re.findall(r'"(\w+)"', _FACES.group(1))
+assert len(FACE_NAMES) > 1, FACE_NAMES
 
 
 def look_js(look):
@@ -12714,15 +12719,15 @@ def main() -> int:
           const w = (id) => document.getElementById(id).getBoundingClientRect().width > 0;
           return {full: w('head-full'), mini: w('head-mini'), minimise: w('head-minimise'),
                   stop: w('head-stop'), faces: [...document.querySelectorAll('#head-faces button')]
-                    .filter((b) => b.getBoundingClientRect().width > 0).length === 3,
+                    .filter((b) => b.getBoundingClientRect().width > 0).length === FACES,
                   refresh: w('head-refresh')};
-        })()""")
+        })()""".replace("FACES", str(len(FACE_NAMES))))
         if not win_ui or not all(win_ui.values()):
             return fail(f"a header control for the window or the stack is not drawn: {win_ui}")
         overlapping = cdp.evaluate(OVERLAPPING % json.dumps(
             "#head-refresh, #head-edit, #head-market, #head-full, #head-mini, #head-minimise,"
             " #head-stop, #head-themes button, #head-win-menu .theme-mode button, #head-faces button"))
-        if not overlapping or overlapping["seen"] < 7 + 3 + 2 + len(THEME_IDS) or overlapping["out"]:
+        if not overlapping or overlapping["seen"] < 7 + len(FACE_NAMES) + 2 + len(THEME_IDS) or overlapping["out"]:
             return fail(f"a control in the window menu overlaps another: {overlapping!r}")
         cdp.evaluate("document.getElementById('head-win').click()")
         overlapping = cdp.evaluate(OVERLAPPING % json.dumps(

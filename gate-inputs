@@ -36,6 +36,7 @@ cockpit :(exclude)cockpit/loadtime.py
 cockpit :(exclude)cockpit/promote_layout.py
 cockpit :(exclude)cockpit/talkshot.py
 cockpit avatar/body.js
+cockpit window/shared.py
 cockpit avatar/mic.js
 cockpit avatar/state.js
 # The modules cockpit/selftest.py imports, and theirs.

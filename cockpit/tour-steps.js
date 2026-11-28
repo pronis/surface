@@ -115,7 +115,8 @@ export const TOURS = {
         text: "Close puts the library away and brings you back to the cockpit. "
           + "Whatever you were reading is still in the library next time." },
       { title: "Four pages", target: mode("morning"), press: true,
-        text: "The cockpit has four pages. Switch between them with these tabs or the keys 1 to 4. "
+        text: "The cockpit has four pages. Switch between them with these tabs or the keys 1 to 4, "
+          + "or Control with the same digit, which works even while you are typing in a box. "
           + "Home is your day: the clock, the mail that came in overnight and today's agenda. "
           + "From five in the evening it shows your journal and the day's review instead." },
       { title: "Setup", page: "morning", target: mode("setup"), press: true, dim: false,
@@ -136,7 +137,8 @@ export const TOURS = {
           + "It works the other way too: add a friend's box here and their model appears in your menu." },
       { title: "Coding", page: "setup", target: mode("coding"), press: true, dim: false,
         text: "Coding is where agents work. Its terminal starts Claude Code, omp and the coding lane, "
-          + "each in a tab that survives a reload. Beside it are the Activity panel, your past sessions and the trust dial. "
+          + "each in a tab that survives a reload. While a terminal has the keyboard, Control 1 to 9 switches between its tabs "
+          + "instead of between pages. Beside it are the Activity panel, your past sessions and the trust dial. "
           + "That page has the longest tour of its own." },
       { title: "Cockpit", page: "coding", target: mode("cockpit"), press: true, dim: false,
         text: "The Cockpit page is where you talk to me. Past talks are on the left and the live one on the right, "
@@ -216,7 +218,8 @@ export const TOURS = {
           + "where Claude Code already runs that way, or when HAI_TERMINAL_SHELL=1 is in surface.env." },
       { title: "Tabs", target: ".term-tabrow",
         text: "Every session is a tab that outlives a reload of this page. stop is the only way to end one, "
-          + "and save keeps it under Past sessions." },
+          + "and save keeps it under Past sessions. While a terminal has the keyboard, "
+          + "Control 1 to 9 jumps to the first nine tabs; anywhere else on the page that chord switches pages." },
       { title: "Folders and your own", target: "#terminal-dirs",
         text: "This row picks the folder the next launcher starts in. "
           + "The plus at the end of the launchers adds one of your own: a fixed command that cannot be edited once saved." },

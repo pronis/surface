@@ -11750,9 +11750,9 @@ def main() -> int:
                            " g.nextElementSibling?.matches('.talk-earlier') ? g.nextElementSibling.textContent : '',"
                            " Boolean(g.querySelector('.session-unread'))])")
                 # His research row ("my own question", newest) stays in the list on "all".
-                folded = until(lambda: cdp.evaluate(rows_js), lambda v: len(v) == 3, 5)
+                folded = until(lambda js=rows_js: cdp.evaluate(js), lambda v: len(v) == 3, 5)
                 cdp.evaluate("document.querySelector('#talk-list .talk-earlier').click()")
-                unfolded = until(lambda: cdp.evaluate(rows_js), lambda v: len(v) == 5, 5)
+                unfolded = until(lambda js=rows_js: cdp.evaluate(js), lambda v: len(v) == 5, 5)
                 shot.with_name("cockpit-talk-grouped.png").write_bytes(
                     base64.b64decode(cdp.call("Page.captureScreenshot", format="png")["data"]))
                 cdp.evaluate("document.querySelector('#talk-list .talk-earlier').click()")

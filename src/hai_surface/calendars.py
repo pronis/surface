@@ -29,7 +29,7 @@ waits for, so the list it gets back already says whether the address answered.
 The parser reads the VEVENTs of the files calendar services serve: DTSTART/DTEND
 (date, date-time, `Z`, TZID), SUMMARY, STATUS:CANCELLED (dropped), RECURRENCE-ID (an
 edited occurrence replaces the series' own) and RRULE/EXDATE, which `agenda._occurs`
-expands, plus COUNT here. LOCATION and the conference properties go to `agenda.where`,
+expands. LOCATION and the conference properties go to `agenda.where`,
 which tells a reminder whether the event is somewhere to travel to (`reminders.py`).
 """
 
@@ -61,7 +61,6 @@ FETCH_TIMEOUT_S = 10.0
 MAX_URL = 2000
 MAX_NAME = 60
 MAX_CALENDARS = 20
-MAX_COUNT_DAYS = 3660
 CALDAV_PAST_DAYS = 30
 CALDAV_AHEAD_DAYS = 400
 ID = re.compile(r"^[0-9a-f]{8}$")
@@ -549,7 +548,7 @@ def parse(text: str, wanted: Iterable[date]) -> dict[date, list[dict]]:
                     last = max(end.date() - timedelta(days=1), last)
                 if not first.date() <= day <= last:
                     continue
-            elif (uid, day) in replaced or not _occurs_counted(agenda, rules, first, day):
+            elif (uid, day) in replaced or not agenda._occurs(rules, first, day):
                 continue
             at = datetime.combine(day, first.time())
             out[day].append({"title": _text(title) or "(no title)", "all_day": all_day,
@@ -570,22 +569,6 @@ def _people(props: list, owner: str, calendar: str) -> dict[str, str]:
         elif name == "ATTENDEE" and owner and who == owner and params.get("PARTSTAT"):
             out["response"] = params["PARTSTAT"].lower()
     return out
-
-
-def _occurs_counted(agenda, rules: str, first: datetime, day: date) -> bool:
-    """`agenda._occurs`, which ignores COUNT, plus COUNT: an occurrence past the
-    COUNTth does not exist, and an EXDATE'd one still uses up a place."""
-    if not agenda._occurs(rules, first, day):
-        return False
-    rule = next((line for line in rules.splitlines() if line.startswith("RRULE:")), "")
-    count = re.search(r"COUNT=(\d+)", rule)
-    if not count:
-        return True
-    series = rule  # no EXDATE: the excluded days still count
-    span = min((day - first.date()).days, MAX_COUNT_DAYS)
-    seen = sum(agenda._occurs(series, first, first.date() + timedelta(days=n))
-               for n in range(span + 1))
-    return seen <= int(count.group(1))
 
 
 def _text(value: str) -> str:

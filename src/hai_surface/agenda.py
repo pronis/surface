@@ -16,7 +16,7 @@ writable could disturb Thunderbird.
 Thunderbird stores a recurring series once, with its rule in
 `cal_recurrence`, and an edited occurrence as its own row carrying
 `recurrence_id`. `_occurs()` expands the plain rules a personal calendar uses
-(DAILY, WEEKLY with BYDAY, MONTHLY, YEARLY, INTERVAL, UNTIL, EXDATE).
+(DAILY, WEEKLY with BYDAY, MONTHLY, YEARLY, INTERVAL, UNTIL, COUNT, EXDATE).
 
 The calendars HAI OS keeps itself (`calendars.py`, added from the Agenda panel) are merged
 into `days()`, so a box with no Thunderbird profile still has a calendar.
@@ -52,6 +52,7 @@ DATABASES = ("cache.sqlite", "local.sqlite")
 NETWORK = ("caldav", "ics")
 WEEKDAYS = ["MO", "TU", "WE", "TH", "FR", "SA", "SU"]
 MAX_TASKS = 8
+MAX_COUNT_DAYS = 3660  # a COUNT series is counted out over at most ten years
 MAX_DESCRIPTION = 5000
 # What says where an event happens. A conference property is a video link the
 # calendar attached (Google Meet, Teams, Proton); a LOCATION may be either.
@@ -286,16 +287,27 @@ def _occurs(rules: str, first: datetime, day: date) -> bool:
     A rule this cannot read or does not support skips its event (logged), never the
     calendar: a wrong date on the page is worse than a missing one.
 
-    ponytail: covers FREQ/INTERVAL/BYDAY/BYMONTH/BYMONTHDAY (lists, negatives)/UNTIL/EXDATE;
-    COUNT and BYSETPOS are ignored (a COUNT series shows past its end), a BYDAY on a
-    MONTHLY or YEARLY rule ("2TU") is unsupported; swap in dateutil.rrule if a
-    calendar ever needs them.
+    ponytail: covers FREQ/INTERVAL/BYDAY/BYMONTH/BYMONTHDAY (lists, negatives)/UNTIL/
+    COUNT/EXDATE, and an ordinal BYDAY ("2TU") on a MONTHLY or YEARLY rule; BYSETPOS is
+    ignored; swap in dateutil.rrule if a calendar ever needs it.
     """
     try:
-        return _expands(rules, first, day)
+        return _expands(rules, first, day) and _within_count(rules, first, day)
     except ValueError as exc:
         log.warning("skipped RRULE (%s): %s", exc, rules.replace("\n", " ")[:200])
         return False
+
+
+def _within_count(rules: str, first: datetime, day: date) -> bool:
+    """Whether `day` is no later than a COUNT series' last occurrence. An EXDATE'd
+    occurrence still uses up a place, so the count runs on the rule alone."""
+    rule = next((line for line in rules.splitlines() if line.startswith("RRULE:")), "")
+    count = re.search(r"COUNT=(\d+)", rule)
+    if not count:
+        return True
+    span = min((day - first.date()).days, MAX_COUNT_DAYS)
+    seen = sum(_expands(rule, first, first.date() + timedelta(days=n)) for n in range(span + 1))
+    return seen <= int(count.group(1))
 
 
 def _expands(rules: str, first: datetime, day: date) -> bool:
@@ -317,11 +329,18 @@ def _expands(rules: str, first: datetime, day: date) -> bool:
         days = parts.get("BYDAY", WEEKDAYS[start.weekday()]).split(",")
         weeks = ((day - timedelta(day.weekday())) - (start - timedelta(start.weekday()))).days // 7
         return WEEKDAYS[day.weekday()] in days and weeks % every == 0
-    if freq in ("MONTHLY", "YEARLY") and "BYDAY" in parts:
-        raise ValueError("BYDAY on a monthly or yearly rule is unsupported")
-    monthdays = [int(n) for n in str(parts.get("BYMONTHDAY", start.day)).split(",")]
     last = calendar.monthrange(day.year, day.month)[1]
-    on_day = day.day in monthdays or day.day - last - 1 in monthdays
+    if "BYDAY" in parts:  # "FR" every Friday of the month, "1FR" the first, "-1FR" the last
+        nth = ((day.day - 1) // 7 + 1, -((last - day.day) // 7 + 1))
+        codes = [(int(code[:-2] or 0), code[-2:]) for code in parts["BYDAY"].split(",")]
+        if freq == "YEARLY" and "BYMONTH" not in parts and any(n for n, _ in codes):
+            raise ValueError("an nth weekday of the year is unsupported")
+        if any(weekday not in WEEKDAYS for _, weekday in codes):
+            raise ValueError("unknown BYDAY weekday")
+        on_day = any(weekday == WEEKDAYS[day.weekday()] and n in (0, *nth) for n, weekday in codes)
+    else:
+        monthdays = [int(n) for n in str(parts.get("BYMONTHDAY", start.day)).split(",")]
+        on_day = day.day in monthdays or day.day - last - 1 in monthdays
     if freq == "MONTHLY":
         months = (day.year - start.year) * 12 + day.month - start.month
         return on_day and months % every == 0

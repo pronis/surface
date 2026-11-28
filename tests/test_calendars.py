@@ -237,7 +237,8 @@ def _parsed(rule: str, days: list[date]) -> dict[str, list[str]]:
 
 def test_a_bad_or_unsupported_rule_skips_its_event_and_keeps_the_others(caplog):
     days = [date(2026, 11, 1), date(2026, 11, 8)]
-    for rule in ("FREQ=MONTHLY;INTERVAL=x", "FREQ=MONTHLY;BYDAY=2TU", "FREQ=MONTHLY;BYMONTHDAY=a"):
+    for rule in ("FREQ=MONTHLY;INTERVAL=x", "FREQ=MONTHLY;BYDAY=xTU", "FREQ=YEARLY;BYDAY=20MO",
+                 "FREQ=MONTHLY;BYMONTHDAY=a"):
         caplog.clear()
         assert _parsed(rule, days) == {"2026-11-01": ["Daily"], "2026-11-08": ["Daily"]}, rule
         assert "skipped RRULE" in caplog.text, rule  # logged, not silent

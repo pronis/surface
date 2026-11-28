@@ -160,3 +160,36 @@ def test_a_plain_description_keeps_an_outlook_style_link():
     assert agenda.details({"DESCRIPTION": text}, {})["details"]["description"] == text
     html = "<p>Hi &amp; <b>bye</b></p>"
     assert agenda.details({"DESCRIPTION": html}, {})["details"]["description"] == "Hi & bye"
+
+
+def test_a_series_with_a_count_ends_after_its_last_occurrence(tmp_path):
+    # The real case: a 2015 Outlook invite, five Saturdays, still showing every Saturday in 2026.
+    tz = "Europe/Brussels"
+    _calendar(tmp_path, [
+        ("five", "Five Wednesdays", None, _us("2026-09-02T11:30"), _us("2026-09-02T13:30"), tz, None),
+        ("ten", "Ten Wednesdays", None, _us("2026-09-02T09:00"), _us("2026-09-02T10:00"), tz, None),
+        ("skipped", "Excluded still counts", None, _us("2026-09-09T08:00"), _us("2026-09-09T08:30"),
+         tz, None),
+    ], [
+        ("five", "RRULE:FREQ=WEEKLY;COUNT=5;BYDAY=WE"),
+        ("ten", "RRULE:FREQ=WEEKLY;COUNT=10;BYDAY=WE"),
+        ("skipped", "RRULE:FREQ=WEEKLY;COUNT=4\nEXDATE;TZID=Europe/Brussels:20260916T080000"),
+    ])
+    assert [e["title"] for e in agenda.events(tmp_path, TODAY)] == ["Ten Wednesdays"]
+    assert [e["title"] for e in agenda.events(tmp_path, date(2026, 9, 30))] == [
+        "Excluded still counts", "Ten Wednesdays", "Five Wednesdays"]
+
+
+def test_a_monthly_or_yearly_rule_picks_the_nth_weekday(tmp_path):
+    # TODAY is the first Wednesday of October 2026, and not its last.
+    tz = "Europe/Brussels"
+    rows, rules = [], []
+    for item, rule in (("first", "FREQ=MONTHLY;BYDAY=1WE"), ("last", "FREQ=MONTHLY;BYDAY=-1WE"),
+                       ("second", "FREQ=MONTHLY;BYDAY=2WE"), ("every", "FREQ=MONTHLY;BYDAY=WE"),
+                       ("yearly", "FREQ=YEARLY;BYMONTH=10;BYDAY=1WE"),
+                       ("other-month", "FREQ=YEARLY;BYMONTH=11;BYDAY=1WE")):
+        rows.append((item, item, None, _us("2026-01-07T09:00"), _us("2026-01-07T10:00"), tz, None))
+        rules.append((item, f"RRULE:{rule}"))
+    _calendar(tmp_path, rows, rules)
+    assert sorted(e["title"] for e in agenda.events(tmp_path, TODAY)) == ["every", "first", "yearly"]
+    assert sorted(e["title"] for e in agenda.events(tmp_path, date(2026, 10, 28))) == ["every", "last"]

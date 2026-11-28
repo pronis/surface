@@ -142,7 +142,7 @@ run d dumpToast "$ASK_Q" 700
 run d dumpAsk "$ASK2_Q" 900
 # Every face draws every state: a branch only one face takes is only proved by
 # a dump that asks for that face.
-for f in axela lantern; do
+for f in axela lantern owl; do
   for s in idle listening thinking research speaking working; do run d dump "face=$f&state=$s" 1200; done
   run d dump "face=$f&state=speaking" 300
   run d dump "face=$f&state=speaking" 900
@@ -220,7 +220,7 @@ a3 = json.loads(sys.argv[18])
 assert a3["waiting"] == 1 and a3["id"] == "r2", ("a queued approval was lost or not promoted", a3)
 print("ok ask       second queues behind the first, resolving the first promotes it")
 
-for i, face in enumerate(["axela", "lantern"]):
+for i, face in enumerate(["axela", "lantern", "owl"]):
     base = 19 + i * 8
     for j, name in enumerate(names):
         d = json.loads(sys.argv[base + j])
@@ -231,7 +231,7 @@ for i, face in enumerate(["axela", "lantern"]):
     assert v1["viseme"] != v2["viseme"], (face, "viseme did not change while speaking", v1, v2)
     print(f"ok face      {face}: 6 states drawn, viseme {v1['viseme']} -> {v2['viseme']}")
 
-u = json.loads(sys.argv[35])
+u = json.loads(sys.argv[43])
 assert u["face"] == "classic" and u["ready"] and not u["error"], ("an unknown face is not the classic one", u)
 print("ok face      an unknown name draws the classic face")
 
@@ -243,5 +243,5 @@ for name in names:
     assert size > floor, (name, "screenshot too small, looks blank", size, path)
     print(f"ok shot      {path} {size}B")
 
-print("OK: code-built body offline, 3 faces x 6 states + viseme change + cue lifecycle + notification toast + shots")
+print("OK: code-built body offline, 4 faces x 6 states + viseme change + cue lifecycle + notification toast + shots")
 PY

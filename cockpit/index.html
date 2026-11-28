@@ -78,7 +78,7 @@ try {
   // its dark one: both read as Default, in the mode they stood for.
   const theme = localStorage.getItem("hai-theme");
   const mode = localStorage.getItem("hai-mode") || (theme === "light-blue" ? "light" : "dark");
-  document.documentElement.dataset.theme = /^(synthwave|cyberpunk)$/.test(theme) ? theme : "default";
+  document.documentElement.dataset.theme = /^(synthwave|cyberpunk|pronis)$/.test(theme) ? theme : "default";
   if (mode === "light") document.documentElement.dataset.mode = "light";
 } catch (_) { /* private mode or blocked storage: falls back to Default, dark */ }
 </script>
@@ -376,6 +376,16 @@ try {
               <circle cx="10.1" cy="7.4" r="1" fill="currentColor"/>
               <path d="M4.8 5.4q1.1-.9 2.2 0M9 5.1q1.1-.9 2.2 0"/>
               <path d="M5.6 10.4q.6-.8 1.2 0t1.2 0t1.2 0t1.2 0"/>
+            </svg>
+          </button>
+          <button type="button" class="head-btn" data-face="owl" aria-pressed="false"
+                  title="Face: Owl, Athena's owl in a Greek key" aria-label="Face: Owl">
+            <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" fill="none"
+                 stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="8" cy="8" r="6.5"/>
+              <circle cx="5.7" cy="7.2" r="1.8"/>
+              <circle cx="10.3" cy="7.2" r="1.8"/>
+              <path d="M7.3 9.5h1.4L8 10.9z" fill="currentColor"/>
             </svg>
           </button>
         </div>

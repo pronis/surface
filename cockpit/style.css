@@ -62,6 +62,16 @@ html[data-theme="cyberpunk"] {
   --st-up: #8cff3c;
   --frame: rgba(0, 240, 160, .45); --head: rgba(0, 240, 160, .10); --shade: rgba(0, 0, 0, .65);
 }
+/* Pronis (from pronoia, forethought; Athena Pronoia at Delphi): lapis ground, gold leaf for
+   structure, a sea-glass accent for Athena's gleaming eyes (glaukopis). Amber moves to an orange
+   (hue 29) so a warning reads apart from the gold frames (hue 41, half as saturated). */
+html[data-theme="pronis"] {
+  --bg: #0a1020; --panel: #121a30; --line: #2a3550; --ink: #efe8d8; --dim: #b3a88f;
+  --layer-1: rgba(18, 26, 48, .92); --layer-2: rgba(212, 175, 95, .06);
+  --layer-3: rgba(212, 175, 95, .12); --hair: rgba(212, 175, 95, .30);
+  --teal: 127, 216, 200; --amber: 255, 140, 30;
+  --frame: rgba(212, 175, 95, .50); --head: rgba(212, 175, 95, .10); --shade: rgba(0, 0, 0, .6);
+}
 /* Light mode (the window menu's Light/Dark switch, header.js): each theme's hues on a bright
    ground. After the theme blocks so it wins at the same specificity. The state hues stay put —
    they're the avatar ring's own vocabulary too (avatar/body.js's RING/CUE_RING) — except where a
@@ -73,7 +83,8 @@ html[data-mode="light"] {
   --st-up: #15803d; --st-impaired: #9a5b00; --st-absent: #b91c1c;
 }
 /* Accent is text here too (links, the active page): each theme's neon on white read under 2:1,
-   so it is the same hue deepened: Default's teal to 6:1, Synthwave's cyan 5.8:1, Cyberpunk's green 6.1:1. */
+   so it is the same hue deepened: Default's teal to 6:1, Synthwave's cyan 5.8:1, Cyberpunk's green 6.1:1, Pronis's
+   lapis 8.5:1. */
 /* Default: teal and grey on black in dark (:root), blue and navy on a pale ground in light (the
    former Light blue theme). */
 html[data-mode="light"][data-theme="default"] {
@@ -93,6 +104,12 @@ html[data-mode="light"][data-theme="cyberpunk"] {
   --layer-2: rgba(0, 150, 105, .05); --layer-3: rgba(0, 150, 105, .10); --hair: rgba(0, 150, 105, .24);
   --accent: #007052; --green: 22, 163, 74;
   --frame: rgba(0, 150, 105, .32); --head: rgba(0, 170, 115, .08); --shade: rgba(10, 60, 45, .14);
+}
+html[data-mode="light"][data-theme="pronis"] {
+  --bg: #f4f0e6; --line: #ddd3bc; --ink: #1b2440; --dim: #5a5648;
+  --layer-2: rgba(140, 105, 30, .05); --layer-3: rgba(140, 105, 30, .10); --hair: rgba(140, 105, 30, .26);
+  --accent: #1f3f8f;
+  --frame: rgba(150, 115, 40, .38); --head: rgba(150, 115, 40, .08); --shade: rgba(60, 45, 15, .14);
 }
 * { box-sizing: border-box; }
 /* Every text box wraps its lines, so it never scrolls sideways: at a fractional zoom (1.2, 1.5)

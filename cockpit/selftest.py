@@ -11708,7 +11708,7 @@ def main() -> int:
                                    ("mine", ["New talk", "fix the printer"])):
                     cdp.evaluate(f"(() => {{ const s = document.getElementById('talk-filter');"
                                  f" s.value = '{pick}'; s.dispatchEvent(new Event('change')); }})()")
-                    seen[pick] = until(lambda: cdp.evaluate(titles_js), lambda v, w=want: v == w, 5)
+                    seen[pick] = until(lambda j=titles_js: cdp.evaluate(j), lambda v, w=want: v == w, 5)
                 kept = cdp.evaluate("localStorage.getItem('hai-talk-filter')")
                 first = cdp.evaluate("document.querySelector('.talk-side').firstElementChild.id")
                 shot.with_name("cockpit-talk-filter.png").write_bytes(

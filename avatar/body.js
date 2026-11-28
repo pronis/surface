@@ -22,7 +22,7 @@
   // as `window.haiFace`; `?face=` for a check). Unknown or unset is the classic one,
   // so a box that never chose keeps the look it had. The window menu's picker changes
   // it live through `window.haiSetFace`; every frame reads these three afresh.
-  const FACES = ["classic", "axela", "lantern"];
+  const FACES = ["classic", "axela", "lantern", "owl"];
   const QUERY_FACE = new URLSearchParams(location.search).get("face");
   let FACE, RING_W, GLOW;
   function setFace(name) {
@@ -168,7 +168,11 @@
 
     const light = isLight();
     const body = ctx.createRadialGradient(CX - 20, CY - 30, 6, CX, CY, ORB_R);
-    if (light) {
+    if (FACE === "owl") {
+      // Lapis by night, marble by day: the Pronis theme's own grounds.
+      body.addColorStop(0, light ? "#fbf8f0" : "#1b2a58");
+      body.addColorStop(1, light ? "#d8ccb2" : "#070b1a");
+    } else if (light) {
       body.addColorStop(0, "#eef6fd");
       body.addColorStop(1, "#a9c9e6");
     } else {
@@ -209,10 +213,11 @@
   }
 
   // -- layer: face -------------------------------------------------------
-  // Three faces share the orb, the ring and the contract: `classic`, the v0.3
+  // Four faces share the orb, the ring and the contract: `classic`, the v0.3
   // prototype's lamp eyes; `axela`, almond eyes with a cat-eye wing that close
   // into smiling crescents at rest (2026-11-25); `lantern`, the look the local
-  // model asked for when shown the classic one. Stand-ins until the Rive body is
+  // model asked for when shown the classic one; `owl`, Athena's owl for the
+  // Pronis theme (2026-11-28). Stand-ins until the Rive body is
   // authored, and the fallback once it is. Drawn in units of S = ORB_R / 31 (the
   // prototype SVG's orb radius), so every face tracks ORB_R.
   const S = ORB_R / 31;
@@ -627,8 +632,133 @@
     ctx.restore();
   }
 
+  // -- the owl face -------------------------------------------------------
+  // Athena's owl, for Pronis (pronoia; Athena Pronoia at Delphi): round eyes
+  // in a gold rim, the facial ridge above them, a gold beak that opens with
+  // speech, and a Greek key (meander) in place of the ring. The irises, the
+  // mouth dots and the key wear the state's colour; gold is the face's own.
+  const OWL_GOLD = () => isLight() ? "168,132,47" : "212,175,95";
+
+  // One meander period on a 4 x 3 grid, one unbroken line: up, across, down
+  // into a hook, then along the base to the next period.
+  const KEY = [[0, 0], [0, 3], [3, 3], [3, 1], [2, 1], [2, 2], [1, 2], [1, 0], [4, 0]];
+  const KEY_CELLS = 36, KEY_IN = RING_R - 6, KEY_OUT = RING_R + 6;
+
+  function meanderPath() {
+    const cell = (Math.PI * 2) / KEY_CELLS;
+    const at = (c, [x, y]) => [c * cell + (x / 4) * cell, KEY_IN + (y / 3) * (KEY_OUT - KEY_IN)];
+    ctx.beginPath();
+    for (let c = 0; c < KEY_CELLS; c++) {
+      for (let i = 0; i < KEY.length; i++) {
+        const [a, r] = at(c, KEY[i]);
+        if (c === 0 && i === 0) { ctx.moveTo(CX + r * Math.cos(a), CY + r * Math.sin(a)); continue; }
+        const [pa, pr] = at(c, KEY[i - 1] || KEY[KEY.length - 1]);
+        // A step along the band follows the circle; a step across it is a straight spoke.
+        if (i > 0 && pr === r) ctx.arc(CX, CY, r, pa, a, a < pa);
+        else ctx.lineTo(CX + r * Math.cos(a), CY + r * Math.sin(a));
+      }
+    }
+  }
+
+  function strokeMeander(rgb, a) {
+    ctx.save();
+    ctx.lineJoin = "miter";
+    ctx.lineWidth = 2;
+    ctx.shadowColor = `rgba(${rgb},${a})`;
+    ctx.shadowBlur = GLOW * 0.6;
+    ctx.strokeStyle = `rgba(${rgb},${a})`;
+    meanderPath();
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  // A pulse state breathes the whole key; a spin state lights a wedge of it
+  // that sweeps round, over a dim key, the same vocabulary as the ring.
+  function drawMeander(t, spec, alpha) {
+    if (!spec.spin) { strokeMeander(spec.color, alpha); return; }
+    strokeMeander(spec.color, spec.base ?? 0.25);
+    const start = (t / spec.period) * Math.PI * 2;
+    ctx.save();
+    ctx.beginPath();
+    ctx.moveTo(CX, CY);
+    ctx.arc(CX, CY, KEY_OUT + 20, start, start + Math.PI * (spec.arc ?? 0.6));
+    ctx.closePath();
+    ctx.clip();
+    strokeMeander(spec.color, spec.alpha[1]);
+    ctx.restore();
+  }
+
+  function owlFace(t, vT) {
+    const rgb = ringSpec().color;
+    const gold = OWL_GOLD();
+    const b = breathe(vT);
+    ctx.save();
+    ctx.translate(CX, CY);
+    ctx.scale(b, b);
+    ctx.translate(-CX, -CY);
+
+    const ey = CY - 2 * S + gaze.y * GAZE_PX;
+    const blink = blinkScale(t);
+    // Owls widen their pupils to take in more: wide while listening, a slit
+    // of focus while thinking.
+    const pupil = state === "listening" ? 3.4 * S : state === "idle" || state === "speaking" ? 2.6 * S : 1.9 * S;
+    ctx.lineCap = "round";
+    for (const side of [-1, 1]) {
+      const ex = CX + side * 11 * S + gaze.x * GAZE_PX;
+      ellipse(ex, ey, 9.5 * S, 9.5 * S * blink, `rgba(${rgb},0.10)`);   // the facial disc
+      ctx.shadowColor = `rgba(${rgb},0.6)`;
+      ctx.shadowBlur = 10;
+      ellipse(ex, ey, 6 * S, 6 * S * blink, `rgba(${rgb},0.92)`);
+      ctx.shadowBlur = 0;
+      ctx.strokeStyle = `rgba(${gold},0.95)`;
+      ctx.lineWidth = 1.3 * S;
+      ctx.beginPath();
+      ctx.ellipse(ex, ey, 6.8 * S, Math.max(6.8 * S * blink, 0.4), 0, 0, Math.PI * 2);
+      ctx.stroke();
+      const px = ex + gaze.x * 1.2 * S;
+      ellipse(px, ey, pupil, pupil * blink, "rgba(8,10,20,0.92)");
+      ellipse(px - side * 1.6 * S, ey - 1.8 * S * blink, 1.1 * S, 1.1 * S * blink, "rgba(255,255,255,0.85)");
+      // The facial ridge: from beside each eye, over it, down to the beak,
+      // so the two meet in the owl's heart-shaped face rather than a brow.
+      ctx.strokeStyle = `rgba(${gold},0.7)`;
+      ctx.lineWidth = 1.2 * S;
+      ctx.beginPath();
+      ctx.moveTo(CX + side * 19.5 * S, ey + 2 * S);
+      ctx.bezierCurveTo(CX + side * 19 * S, ey - 11 * S, CX + side * 4 * S, ey - 11 * S, CX + side * 1.2 * S, ey + 6.5 * S);
+      ctx.stroke();
+    }
+
+    // The beak is the mouth: the lower half drops with the live viseme.
+    const by = ey + 7 * S;
+    const drop = state === "speaking" ? 0.6 * S + 3.6 * S * (VISEME_OPEN[viseme] || 0.1) : 0;
+    ctx.fillStyle = `rgba(${gold},0.95)`;
+    ctx.beginPath();
+    ctx.moveTo(CX - 2.4 * S, by);
+    ctx.lineTo(CX + 2.4 * S, by);
+    ctx.lineTo(CX, by + 4.6 * S);
+    ctx.closePath();
+    ctx.fill();
+    if (drop > 0) {
+      ctx.beginPath();
+      ctx.moveTo(CX - 1.6 * S, by + 2.2 * S + drop);
+      ctx.lineTo(CX + 1.6 * S, by + 2.2 * S + drop);
+      ctx.lineTo(CX, by + 5 * S + drop);
+      ctx.closePath();
+      ctx.fill();
+    }
+    if (state === "thinking" || state === "working" || state === "research") {
+      const period = state === "working" ? 2.4 : state === "research" ? 1.8 : 1.2;
+      for (let i = 0; i < 3; i++) {
+        const ph = ((t + i * period / 6) % period) / period;
+        const hop = ph < 0.5 ? -2.5 * S * Math.sin(ph * 2 * Math.PI) : 0;
+        ellipse(CX + (i - 1) * 5 * S, CY + MOUTH_Y + 2 * S + hop, 1.3 * S, 1.3 * S, `rgba(${rgb},0.8)`);
+      }
+    }
+    ctx.restore();
+  }
+
   function drawFace(t, vT) {
-    (FACE === "axela" ? axelaFace : FACE === "lantern" ? lanternFace : classicFace)(t, vT);
+    (FACE === "axela" ? axelaFace : FACE === "lantern" ? lanternFace : FACE === "owl" ? owlFace : classicFace)(t, vT);
   }
 
   function ringSpec() {
@@ -641,6 +771,7 @@
     const wave = 0.5 - 0.5 * Math.cos(phase * 2 * Math.PI);
     const alpha = spec.alpha[0] + (spec.alpha[1] - spec.alpha[0]) * wave;
     if (FACE === "lantern") { drawStars(t, spec, alpha); return; }
+    if (FACE === "owl") { drawMeander(t, spec, alpha); return; }
 
     if (!spec.spin) {
       ctx.save();

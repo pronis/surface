@@ -194,3 +194,22 @@ def test_saved_state_from_other_code_is_not_trusted(tmp_path, monkeypatch):
     kept = tmp_path / "cache" / "hai" / "agent-spend.marshal"
     kept.write_bytes(b"not marshal")
     assert agent_spend.AgentSpend(tmp_path, keep=True).totals()["spent_today_usd"] == 25.0
+
+
+def test_old_turns_leave_memory_but_are_still_never_counted_twice(tmp_path, monkeypatch):
+    """Every turn ever written was held in memory (149k on 2026-11-29, ~85 MB of
+    the surface's heap): a turn older than two days keeps only a small id."""
+    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache"))
+    (tmp_path / "proj").mkdir()
+    now = datetime.now().astimezone()
+    old = _turn("claude-opus-5", now - timedelta(days=5), "req_old")
+    (tmp_path / "proj" / "a.jsonl").write_text(old + "\n" + _turn("claude-opus-5", now, "req_new") + "\n")
+    spend = agent_spend.AgentSpend(tmp_path, keep=True)
+    month = spend.totals()["spent_this_month_usd"]
+    assert len(spend._turns) == 1
+    assert all(isinstance(key, int) for key in spend._seen)
+    # The old turn copied into another transcript (a resumed session) is not counted again,
+    # in this process or in a restarted one.
+    (tmp_path / "proj" / "b.jsonl").write_text(old + "\n")
+    assert spend.totals()["spent_this_month_usd"] == month
+    assert agent_spend.AgentSpend(tmp_path, keep=True).totals()["spent_this_month_usd"] == month

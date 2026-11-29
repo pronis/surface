@@ -57,7 +57,7 @@ import re
 import sys
 import threading
 import time
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 
 logger = logging.getLogger(__name__)
@@ -204,7 +204,10 @@ class AgentSpend:
         # is charged there, so a session that moved to another repository stays
         # moved until a tool call says otherwise.
         self._last: dict[Path, tuple[str, ...]] = {}
-        self._seen: set[tuple] = set()
+        # Every turn ever counted, as a 64-bit digest of its ids (`_seen_id`): the
+        # tuples took ~40 MB at 149k turns, and a turn copied into another transcript
+        # must never count twice, however old.
+        self._seen: set[int] = set()
         self._unpriced: set[str] = set()
         # The budget poll and the Day panel read one instance from two threads.
         self._lock = threading.Lock()
@@ -264,9 +267,10 @@ class AgentSpend:
                 self._turns[key] = (day, cwd, own, own, cost)
                 self._last[path] = own
             return
-        if key in self._seen:
+        seen = _seen_id(key)
+        if seen in self._seen:
             return
-        self._seen.add(key)
+        self._seen.add(seen)
         day = _local_day(record.get("timestamp", ""))
         if day is None:
             return
@@ -309,8 +313,17 @@ class AgentSpend:
                 logger.info("agent spend skipped %s (%s)", path.name, exc)
         # At most every few minutes: the budget poll refreshes far more often, and
         # what a restart loses since the last save is read again from the offsets.
-        if self._keep and grew and time.monotonic() - self._saved_at > SAVE_EVERY_S:
-            self._save()
+        if grew and time.monotonic() - self._saved_at > SAVE_EVERY_S:
+            self._prune()
+            if self._keep:
+                self._save()
+            self._saved_at = time.monotonic()
+
+    def _prune(self) -> None:
+        # A turn's late records arrive within seconds and the Day panel places today's
+        # turns, so two days back is plenty; `_seen` still stops an older one counting twice.
+        floor = (datetime.now().astimezone().date() - timedelta(days=2)).isoformat()
+        self._turns = {key: turn for key, turn in self._turns.items() if turn[0] >= floor}
 
     def _kept_file(self) -> Path:
         base = Path(os.environ.get("XDG_CACHE_HOME") or "~/.cache").expanduser()
@@ -336,7 +349,6 @@ class AgentSpend:
             tmp.replace(path)
         except OSError as exc:
             logger.warning("agent spend not saved (%s)", exc)
-        self._saved_at = time.monotonic()
 
     def _load(self) -> None:
         try:
@@ -417,6 +429,10 @@ def _places(record: dict) -> list[str]:
                 continue
             found.append(os.path.normpath(os.path.join(cwd, path)))
     return found
+
+
+def _seen_id(key: tuple) -> int:
+    return int.from_bytes(hashlib.blake2b(repr(key).encode(), digest_size=8).digest(), "big")
 
 
 #: Seconds between two saves of the shared instance's state.

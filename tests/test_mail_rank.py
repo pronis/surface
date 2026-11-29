@@ -394,7 +394,7 @@ def test_the_done_button_takes_a_pick_off_for_good_and_logs_it(inbox, model):
     shown = mail_rank.important()
     assert len(shown["keys"]) == 1
     done = mail_rank.dismiss(shown["keys"][0], "button", now=NOW)
-    assert done == {"dismissed": shown["keys"][0], "mark": None}
+    assert done == {"dismissed": shown["keys"][0], "marks": []}
     assert mail_rank.important()["keys"] == []
     mail_rank.grade("tok", now=NOW)  # still unread in Thunderbird: the next run keeps it off
     assert mail_rank.important()["keys"] == []
@@ -453,7 +453,28 @@ def test_a_thread_the_owner_wrote_in_gains_points_and_its_chain_with_it(inbox, m
     mail_rank.grade("tok", now=NOW)
     assert asked, "the model was not asked"
     assert asked[0].count("| you wrote in this thread") == 2
-    shown = {p["from"]: p["score"] for p in mail_rank.important()["picks"]}
-    assert shown == {"Al": 8, "Di": 8}, shown
+    shown = {p["from"]: (p["score"], p["chain"]) for p in mail_rank.important()["picks"]}
+    assert shown == {"Al": (8, 2)}, shown
     near = {p["from"]: p["score"] for p in mail_rank.important()["near"]}
     assert near == {"Bo": 6}, near
+
+
+def test_a_chain_shows_once_and_its_done_button_takes_the_whole_chain(inbox, monkeypatch, engine):
+    """Four mails of one conversation filled Important (2026-11-29): one row per chain, the
+    best and newest, so other mail gets the places; done on it sets the whole chain aside."""
+    monkeypatch.setattr(mail_rank.brief, "chat",
+                        lambda token, system, user: "\n".join(f"{n}: 8" for n in range(1, 6)))
+    chain = [_imap(60 + i, f"P{i} <p{i}@y.org>", ("Re: " * i) + "Meeting in person",
+                   f"Wed, 11 Nov 2026 0{i + 1}:00:00 +0100") for i in range(4)]
+    other = _imap(70, "Bo <bo@y.org>", "Invoice 12", "Tue, 10 Nov 2026 07:30:00 +0100")
+    engine["accounts"] = [{"connector": "imap", "account": ME, "reached": True,
+                           "messages": [*chain, other]}]
+    mail_rank.grade("tok", now=NOW)
+    shown = mail_rank.important()
+    assert [(p["from"], p["chain"]) for p in shown["picks"]] == [("P3", 4), ("Bo", 1)]
+    assert len(shown["keys"]) == 2
+    done = mail_rank.dismiss(shown["keys"][0], "button", now=NOW)
+    assert sorted(m["uid"] for m in done["marks"]) == ["60", "61", "62", "63"]
+    assert [p["from"] for p in mail_rank.important()["picks"]] == ["Bo"]
+    logged = [json.loads(r)["from"] for r in mail_rank.dismissed_file().read_text().splitlines()]
+    assert sorted(logged) == ["P0", "P1", "P2", "P3"]

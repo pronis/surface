@@ -1334,7 +1334,7 @@ async def test_the_done_button_logs_the_mail_and_marks_it_read_on_its_server(mon
     """Taking a mail off Important is the owner's alone; an engine mail is also marked read."""
     pressed, seen = [], []
     monkeypatch.setattr(mail_picks, "_dismissers",
-                        [lambda key, how: pressed.append((key, how)) or {"dismissed": key, "mark": mark}])
+                        [lambda key, how: pressed.append((key, how)) or {"dismissed": key, "marks": [mark] if mark else []}])
     monkeypatch.setattr(sources, "mark_seen", lambda config, m: seen.append(m) or {"seen": True})
     gateway = Gateway(Config(tokens={"cockpit": TOKEN, "surface": "surface-secret"},
                              host="127.0.0.1", port=0))

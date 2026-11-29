@@ -432,7 +432,7 @@ def important(shown: int | None = SHOWN) -> dict:
         done = dismissed()
     except RankError as exc:
         return {"keys": [], "picks": [], "near": [], "error": str(exc)}
-    out, near, flags = [], [], {}
+    unread, flags = [], {}
     for p in kept.get("picks") or []:
         if p.get("key") in done:
             continue
@@ -443,14 +443,33 @@ def important(shown: int | None = SHOWN) -> dict:
             continue
         if mark and sources.engine_read(mark["account"], mark["uidvalidity"], mark["uid"]):
             continue
+        unread.append(p)
+    # One row per conversation, its best and newest mail (the picks are in `_rank` order):
+    # a busy chain would fill Important by itself. `chain` counts its unread mails.
+    chains: dict[str, int] = {}
+    for p in unread:
+        chains[_chain(p)] = chains.get(_chain(p), 0) + 1
+    out, near, listed = [], [], set()
+    for p in unread:
+        if _chain(p) in listed:
+            continue
+        listed.add(_chain(p))
         # `mark` lets the page mark the pick read on its server when it is opened.
         row = {f: p.get(f) for f in ("date", "from", "subject", "account", "personal",
                                      "urgent", "body", "score", "mark") if f in p}
+        row["chain"] = chains[_chain(p)]
         if p.get("score", 0) < BAR:
             near.append(row)
         elif len(out) != shown:
             out.append(row)
     return {"keys": [key(p) for p in out], "picks": out, "near": near, "at": kept.get("at")}
+
+
+def _chain(p: dict) -> str:
+    """The conversation a pick belongs to (`thread`); a pick with no subject is its own.
+    shortcut: chains are told apart by subject alone, so two senders' "Invoice" share one row;
+    read References/In-Reply-To if that ever hides a mail."""
+    return thread(p) or f"key:{p.get('key')}"
 
 
 def dismissed_file() -> Path:
@@ -475,22 +494,27 @@ def dismiss(pick_key: str, how: str = "button", now: datetime | None = None) -> 
     """The owner's done button on an Important or near row: the pick never shows again, and
     the press is logged with what the rating knew of it (score, sender, subject, how personal
     and urgent), so the rating can later be tuned against the mail the owner set aside.
-    Returns the pick's `mark` so the caller can mark it read on its server; a Thunderbird
+    Returns the chain's `marks` so the caller can mark them read on their server; a Thunderbird
     pick has none and is only hidden (Thunderbird's files are never written)."""
     if not isinstance(pick_key, str) or not 0 < len(pick_key) <= 4000:
         raise ValueError("mail.dismiss needs the mail's key")
     if how not in ("button", "opened"):
         raise ValueError("mail.dismiss is a button press or an opening")
-    pick = next((p for p in _load().get("picks") or []
-                 if isinstance(p, dict) and p.get("key") == pick_key), None)
+    picks = [p for p in _load().get("picks") or [] if isinstance(p, dict)]
+    pick = next((p for p in picks if p.get("key") == pick_key), None)
     if pick is None:
         raise ValueError("that mail is not on the Important list")
-    entry = {"at": (now or datetime.now(UTC)).isoformat(), "key": pick_key, "how": how,
-             **{f: pick.get(f) for f in ("score", "date", "from", "subject", "account",
-                                          "personal", "urgent", "own_thread")}}
+    # The page shows a conversation once (`important`), so done sets the whole chain aside.
+    done = dismissed()
+    chain = [p for p in picks if _chain(p) == _chain(pick) and p.get("key") not in done]
+    at = (now or datetime.now(UTC)).isoformat()
     path = dismissed_file()
     path.parent.mkdir(parents=True, exist_ok=True)
-    # One short line in append mode: a reader sees it whole or not at all.
+    # Short lines in append mode: a reader sees each whole or not at all.
     with path.open("a", encoding="utf-8") as log:
-        log.write(json.dumps(entry, ensure_ascii=False) + "\n")
-    return {"dismissed": pick_key, "mark": pick.get("mark")}
+        for p in chain:
+            entry = {"at": at, "key": p.get("key"), "how": how,
+                     **{f: p.get(f) for f in ("score", "date", "from", "subject", "account",
+                                              "personal", "urgent", "own_thread")}}
+            log.write(json.dumps(entry, ensure_ascii=False) + "\n")
+    return {"dismissed": pick_key, "marks": [p["mark"] for p in chain if p.get("mark")]}

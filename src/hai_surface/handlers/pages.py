@@ -247,11 +247,12 @@ def mark_seen(gw, client: _Client, message: dict) -> dict:
 
 def dismiss_mail(gw, client: _Client, message: dict) -> dict:
     done = mail_picks.dismiss(message.get("key"), message.get("how", "button"))
-    mark = done.pop("mark", None)
-    if mark:
+    marks = done.pop("marks", None) or []
+    if marks:
         # Hidden and logged already: a server that refuses the mark leaves it unread there only.
         try:
-            sources.mark_seen(gw.config, mark)
+            for mark in marks:
+                sources.mark_seen(gw.config, mark)
         except (httpx.HTTPError, RuntimeError, ValueError) as exc:
             return {**done, "seen": False, "seen_error": str(exc)[:200]}
         return {**done, "seen": True}

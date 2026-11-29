@@ -18,12 +18,12 @@
    "Waiting on you"; a row opens its thread in the Inbox panel (inbox.js).
    Mail is strangers' text: textContent only, never innerHTML. A row opens its
    body (plain text, cut by the gateway) in the reader overlay; an unread one
-   with `mark` (an engine account) is marked read on its server as it opens:
+   with `mark` (an engine account) outside Important is marked read on its server as it opens:
      -> {"type":"mail.seen", connector, account, uid, uidvalidity}
      <- CUSTOM mail.marked {seen, uid} | {error}
-   An Important row's ✓, or opening it, takes it off the list for good, logs the press,
+   An Important row stays while opened; its ✓ takes it off the list for good, logs the press,
    and marks it read on its server when it has a `mark`:
-     -> {"type":"mail.dismiss", key, how: "button"|"opened"}
+     -> {"type":"mail.dismiss", key, how: "button"}
      <- CUSTOM mail.dismissed {dismissed, seen?, seen_error?} | {error}
    Thunderbird's cache has no `mark`: it is read-only here. An account with
    `source: "engine"` was connected to the engine and is read live over IMAP;
@@ -1016,7 +1016,7 @@ function shownImportant(read = new Set()) {
   });
 }
 
-// A pick taken off the list here (opened, or its done button): gone at once, the next one in.
+// A pick taken off the list by its done button: gone at once, the next one in.
 function dropPick(k) {
   important = important.filter((x) => x !== k);
   importantRows = importantRows.filter((p) => pickKey(p) !== k);
@@ -1128,13 +1128,9 @@ function toggleMailTab(name) {
 // shortcut: a refused mark shows nothing; the row turns unread again on the next
 // refresh. Answer mail.marked in app.js if that ever needs saying.
 function openMail(m, li) {
-  const k = pickKey(m);
-  const picked = [...important, ...nearRows.map(pickKey)].includes(k);
-  // An opened pick is read: off the list (and read on its server) through mail.dismiss, logged as opened.
-  if (picked && send && send({ type: "mail.dismiss", key: k, how: "opened" })) {
-    m.read = true;
-    dropPick(k);
-  } else if (!m.read && m.mark && send && send({ type: "mail.seen", ...m.mark })) {
+  const picked = [...important, ...nearRows.map(pickKey)].includes(pickKey(m));
+  // An Important mail opened here is only looked at: it stays until its done button (owner, 2026-11-29).
+  if (!picked && !m.read && m.mark && send && send({ type: "mail.seen", ...m.mark })) {
     m.read = true;
     li.classList.add("read");
   }

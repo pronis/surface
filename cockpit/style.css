@@ -1598,12 +1598,14 @@ html[data-mode="light"] .market { --sel: #0b8576; --sel-rgb: 11, 133, 118; --sel
 }
 .market-card.app { cursor: default; }
 /* :focus-visible, not :focus-within: a mouse press on Install keeps the hover look, a ring is for the keyboard. */
-.market-card:has(:focus-visible) {
+/* .found: the card an addon's companion link pressed to (marketplace.js showApp), focused by a press, not a key. */
+.market-card:is(:has(:focus-visible), .found) {
   border-color: var(--sel);
   box-shadow: 0 0 0 1px var(--sel), 0 0 0 4px rgba(var(--sel-rgb), .16);
   background: linear-gradient(180deg, rgba(var(--sel-rgb), .1), transparent 60%), var(--panel);
 }
-.market-card:has(:focus-visible) .market-name { color: var(--sel-ink); }
+.market-card:is(:has(:focus-visible), .found) .market-name { color: var(--sel-ink); }
+.market-card.found:focus { outline: 0; }
 .market-open {
   background: none; border: 0; padding: 0; color: inherit; font: inherit; text-align: left; cursor: pointer;
   border-radius: 0;
@@ -1625,7 +1627,11 @@ html[data-mode="light"] .market { --sel: #0b8576; --sel-rgb: 11, 133, 118; --sel
   flex: 1; min-width: 0; margin: 0; font-size: var(--fs-4); font-weight: 600; line-height: 1.3; color: var(--ink);
   transition: color var(--t) var(--ease);
 }
-.market-card .market-name {
+/* An addon card's name keeps one line (marketplace.js fitNames draws a long one smaller); its chips drop under it
+   when both do not fit on that line. A companion's longer label (the entity models) keeps two lines. */
+.market-card:not(.app) .market-head { flex-wrap: wrap; }
+.market-card:not(.app) .market-name { flex: 1 1 auto; max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.market-card.app .market-name {
   display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden;
 }
 .market-desc { margin: 6px 0 0; color: var(--ink); font-size: var(--fs-2); line-height: 1.55; }
@@ -1637,6 +1643,19 @@ html[data-mode="light"] .market { --sel: #0b8576; --sel-rgb: 11, 133, 118; --sel
 /* What an addon brings along (and, on the Companions tab, which addon brings an app): quieter than the text above it. */
 .market-with { margin: 6px 0 0; color: var(--dim); font-size: var(--fs-1); }
 .market-card.app .market-with { margin-top: 2px; }
+/* A companion an addon names: its icon and name, a press away from its card; reads as part of the sentence. */
+.market-app {
+  display: inline-flex; align-items: center; gap: 5px; vertical-align: middle; margin: -1px 0; padding: 1px 5px 1px 1px;
+  border: 0; border-radius: 5px; background: none; color: var(--ink); font: inherit; cursor: pointer;
+}
+.market-app:hover, .market-app:focus-visible { background: rgba(var(--sel-rgb), .1); color: var(--sel-ink); outline: 0; }
+.market-app:focus-visible { box-shadow: 0 0 0 2px rgba(var(--sel-rgb), .45); }
+.market-app > .market-shot.market-shot {
+  flex: none; width: 18px; height: 18px; aspect-ratio: 1; padding: 1px; border: 0; border-radius: 4px; background: var(--plate);
+}
+.market-app > .market-shot img { object-fit: contain; object-position: center; }
+.market-app > .market-shot.none { padding: 0; background: rgba(var(--teal), .14); }
+.market-app .market-letter { font-size: 11px; line-height: 1; }
 /* The offer right after a switch-on: one row per companion, its words, Get and Not now; the install's bar replaces them. */
 .market-suggest {
   display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin-top: 10px; padding: 8px 10px;

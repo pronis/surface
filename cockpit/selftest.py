@@ -375,15 +375,16 @@ ADDON_ROWS = [
               "units": ["hai-radar.service"], "tools": ["radar_search"]},
      "requires": {"addons": ["alpha"], "apps": []},
      # hai-os addons.py rows(): present before a clone; alpha above has neither (an older hai-os sends none).
-     "brings": [{"id": "actual", "label": "Actual Budget", "installed": False}],
-     "suggests": [{"id": "obsidian", "label": "Obsidian", "installed": False},
-                  {"id": "activitywatch", "label": "ActivityWatch", "installed": False},
-                  {"id": "zotero", "label": "Zotero", "installed": False},
-                  {"id": "thunderbird", "label": "Thunderbird", "installed": True}]},
+     "brings": [{"id": "actual", "label": "Actual Budget", "installed": False, "image": None}],
+     "suggests": [{"id": "obsidian", "label": "Obsidian", "installed": False, "image": "/companion-images/obsidian.png"},
+                  {"id": "activitywatch", "label": "ActivityWatch", "installed": False, "image": None},
+                  {"id": "zotero", "label": "Zotero", "installed": False, "image": None},
+                  {"id": "thunderbird", "label": "Thunderbird", "installed": True, "image": None}]},
     {"id": "gamma", "name": "Gamma desk", "description": None,
      "default": False, "enabled": False, "new": False, "installed": True, "slots": ["surface"],
      "tier": "supported", "error": None, "image": None, "art": None, "download": "1.7 GB",
-     "brings": [{"id": "voice", "label": "Voice", "installed": False}, {"id": "mic", "label": "Mic Kit", "installed": True}],
+     "brings": [{"id": "voice", "label": "Voice", "installed": False, "image": None},
+                {"id": "mic", "label": "Mic Kit", "installed": True, "image": None}],
      "suggests": []},
 ]
 
@@ -724,6 +725,8 @@ LIBRARY_INDEX = {"tabs": [
 # The blueprint as the gateway sends it: kind "blueprint", its JSON as the text. The real data, so the
 # drawing, the inspector's library links and Ask an AI's Markdown are the ones the owner gets.
 BLUEPRINT_JSON = HERE.parents[1] / "docs" / "hai-os-blueprint.json"
+#: The addons' catalogue (hai-os), whose names the Marketplace cards must each fit on one line.
+CATALOGUE_TOML = HERE.parents[1] / "machine" / "addons" / "catalogue.toml"
 PAGE_VIEW = {
     "id": "blueprint", "editable": False, "path": str(BLUEPRINT_JSON),
     "title": "HAI OS — Blueprint", "max_chars": 0, "drift": False, "kind": "blueprint",
@@ -8730,19 +8733,63 @@ def main() -> int:
         BETA["on"] = False
         send_frame(PAGE_SOCKET[0], json.dumps({"type": "CUSTOM", "name": "addons.read",
                    "value": {"addons": current_rows()}}).encode(), mask=False)
-        card_text = "Object.fromEntries(['alpha', 'beta', 'gamma'].map((id) => { const c = document.querySelector(" \
+        # A named companion's text without its icon's placeholder letter.
+        words = "const words = (e) => { const k = e.cloneNode(true); k.querySelectorAll('.market-shot').forEach((s) => s.remove());" \
+                " return k.textContent; };"
+        card_text = "(() => { " + words + " return Object.fromEntries(['alpha', 'beta', 'gamma'].map((id) => { const c = document.querySelector(" \
                     "`#market-addons [data-card=${id}]`); return [id, c ? [...c.querySelectorAll('.market-with')]" \
-                    ".map((e) => e.textContent).concat(c.querySelectorAll('.market-suggest').length ? ['strip'] : []) : null]; }))"
+                    ".map(words).concat(c.querySelectorAll('.market-suggest').length ? ['strip'] : []) : null]; })); })()"
         said = until(lambda: cdp.evaluate(card_text), lambda v: bool(v.get("beta")), 5)
         if said != {"alpha": [], "beta": ["Comes with Actual Budget"], "gamma": ["Comes with Voice and Mic Kit"]}:
             return fail(f"the addon cards do not say what comes with them (or offer before any switch-on): {said}")
+        # Every addon's name keeps one line on its card, beside its chips or above them, drawn smaller when it must:
+        # each real catalogue name in turn on beta's card (it has two chips), in every theme (their fonts differ in
+        # width: a monospace one wrapped "Morning brief, mail"), at widths down to the grid's narrowest card.
+        names = sorted(set(re.findall(r'^name\s*=\s*"([^"]+)"', CATALOGUE_TOML.read_text(), re.M))
+                       if CATALOGUE_TOML.exists() else set()) or ["Morning brief, mail", "Bank statements"]
+        if "Morning brief, mail" not in names and CATALOGUE_TOML.exists():
+            return fail(f"the catalogue's names were not read: {names}")
+        one_line = "(() => { const n = document.querySelector('#market-addons [data-card=beta] .market-name');" \
+                   " if (!n || n.textContent !== %s) return null; const r = document.createRange(); r.selectNodeContents(n);" \
+                   " const lines = new Set([...r.getClientRects()].map((b) => Math.round(b.top))).size;" \
+                   " return {lines, cut: n.scrollWidth > n.clientWidth, card: Math.round(n.closest('.market-card').offsetWidth)}; })()"
+        longest = max(names, key=len)
+        wide_lines, cards = [], set()
+        # 0: the pane held to two columns at style.css's 248px minimum, the narrowest a card gets.
+        for width in (None, 390, 830, 0):
+            if width:
+                cdp.call("Emulation.setDeviceMetricsOverride", width=width, height=900, deviceScaleFactor=1, mobile=False)
+            if width == 0:
+                cdp.call("Emulation.clearDeviceMetricsOverride")
+                cdp.evaluate("document.getElementById('market-addons').style.width = 'calc(2 * 248px + 16px + 8px)'")
+            for theme in THEME_IDS:
+                cdp.evaluate(look_js(f"{theme}-dark"))
+                for name in names:
+                    rows = [{**r, "name": name} if r["id"] == "beta" else r for r in current_rows()]
+                    send_frame(PAGE_SOCKET[0], json.dumps({"type": "CUSTOM", "name": "addons.read",
+                               "value": {"addons": rows}}).encode(), mask=False)
+                    got = until(lambda: cdp.evaluate(one_line % json.dumps(name)), bool, 5)
+                    cards.add(got and got["card"])
+                    if not got or got["lines"] != 1 or got["cut"]:
+                        wide_lines.append((width, theme, name, got))
+                    if name == longest and theme == THEME_IDS[0]:
+                        shot.with_name(f"cockpit-market-name-{'wide' if width is None else width or 'narrowest'}.png").write_bytes(
+                            base64.b64decode(cdp.call("Page.captureScreenshot", format="png")["data"]))
+        cdp.evaluate("document.getElementById('market-addons').style.width = ''")
+        cdp.evaluate(look_js(LOOKS[-1]))
+        send_frame(PAGE_SOCKET[0], json.dumps({"type": "CUSTOM", "name": "addons.read",
+                   "value": {"addons": current_rows()}}).encode(), mask=False)
+        until(lambda: cdp.evaluate("document.querySelector('#market-addons [data-card=beta] .market-name')?.textContent"),
+              lambda v: v == "Beta radar", 5)
+        if wide_lines or min(c or 999 for c in cards) > 250:
+            return fail(f"an addon's name does not fit on one line of its card (or no card was narrow): {wide_lines} {sorted(cards, key=str)}")
         # The details: both facts; an installed suggestion reads installed, the others carry a Get button.
         cdp.evaluate("document.querySelector('#market-addons [data-card=beta] .market-desc').click()")
         facts = until(lambda: cdp.evaluate(
-            "(() => { const d = document.querySelector('#market-addons .market-detail'); if (!d) return null;"
+            "(() => { " + words + " const d = document.querySelector('#market-addons .market-detail'); if (!d) return null;"
             " const f = (t) => [...d.querySelectorAll('.market-fact')].find((r) => r.querySelector('dt').textContent === t);"
-            " return {brings: f('Comes with')?.querySelector('dd').textContent,"
-            " goes: [...(f('Goes well with')?.querySelectorAll('.market-goes') || [])].map((e) => e.textContent),"
+            " return {brings: words(f('Comes with')?.querySelector('dd')),"
+            " goes: [...(f('Goes well with')?.querySelectorAll('.market-goes') || [])].map(words),"
             " gets: [...d.querySelectorAll('.market-fact .market-get')].map((b) => b.getAttribute('aria-label') || b.textContent),"
             " strip: d.querySelectorAll('.market-suggest').length}; })()"),
             lambda v: bool(v) and bool(v["brings"]), 5)
@@ -8750,6 +8797,13 @@ def main() -> int:
                                                           "ZoteroGet Zotero", "Thunderbirdinstalled"],
                      "gets": ["Get Obsidian", "Get ActivityWatch", "Get Zotero"], "strip": 0}:
             return fail(f"the details do not list what comes with the addon and what goes well with it: {facts}")
+        # Each named companion carries its own icon (the Companions card's image), or that card's initial letter.
+        icons = until(lambda: cdp.evaluate(
+            "[...document.querySelectorAll('#market-addons .market-detail .market-fact .market-app')].map((a) =>"
+            " [a.dataset.app, a.querySelector('img')?.naturalWidth > 0 ? 'img' : a.querySelector('.market-letter')?.textContent])"),
+            lambda v: bool(v) and all(i[1] for i in v), 5)
+        if icons != [["actual", "A"], ["obsidian", "img"], ["activitywatch", "A"], ["zotero", "Z"], ["thunderbird", "T"]]:
+            return fail(f"the details' companions do not show their icons: {icons}")
         for mode in ("light", "dark"):
             cdp.evaluate(look_js(f"{THEME_IDS[-1]}-{mode}"))
             time.sleep(0.3)
@@ -8783,9 +8837,9 @@ def main() -> int:
         del addons_change_frames[:], APP_INSTALLS[:]
         cdp.evaluate("document.querySelector('#market-addons [data-card=beta] .market-switch').click()")
         early = cdp.evaluate("document.querySelectorAll('#market-addons .market-suggest').length")
-        offer = "(() => { const c = document.querySelector('#market-addons [data-card=beta]');" \
+        offer = "(() => { " + words + " const c = document.querySelector('#market-addons [data-card=beta]');" \
                 " return [...c.querySelectorAll('.market-suggest')].map((r) => ({id: r.dataset.suggest," \
-                " text: r.querySelector('.market-suggest-text').textContent," \
+                " text: words(r.querySelector('.market-suggest-text'))," \
                 " get: r.querySelector('.market-get')?.getAttribute('aria-label') || r.querySelector('.market-get')?.textContent," \
                 " later: r.querySelector('.market-later')?.getAttribute('aria-label'), bar: !!r.querySelector('[role=progressbar]')})); })()"
         offered = until(lambda: cdp.evaluate(offer), bool, 15)
@@ -8827,6 +8881,30 @@ def main() -> int:
         APP_RUN.update(queue=[], step=0, state="idle", error=None, hold=False, failed={})
         send_frame(PAGE_SOCKET[0], json.dumps({"type": "CUSTOM", "name": "setup.read",
                    "value": companions}).encode(), mask=False)
+        # A named companion is a way to its card: the card line's Actual Budget opens the Companions tab with that
+        # card in view and focused, drawn as focused until the focus moves elsewhere.
+        APP_ROWS[:] = [
+            {"id": "obsidian", "label": "Obsidian", "version": "1.9.10", "why": "The vault editor", "chosen": False,
+             "installed": False, "outdated": False, "needs_sudo": False, "image": "/companion-images/obsidian.png"},
+            {"id": "actual", "label": "Actual Budget", "version": "26.11.0", "why": "Budget app", "chosen": False,
+             "installed": False, "outdated": False, "needs_sudo": False, "image": None, "addon": "beta"}]
+        send_frame(PAGE_SOCKET[0], json.dumps({"type": "CUSTOM", "name": "setup.read",
+                   "value": {**SETUP_VIEW, "steps": [*SETUP_VIEW["steps"], apps_step()]}}).encode(), mask=False)
+        cdp.evaluate("document.querySelector('#market-addons [data-card=beta] .market-with .market-app[data-app=actual]').click()")
+        landed = until(lambda: cdp.evaluate(
+            "(() => { const a = document.activeElement, c = a?.closest('#market-companions [data-card]');"
+            " if (!c) return null; const r = c.getBoundingClientRect(), hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);"
+            " return {tab: document.getElementById('market-companions').hidden ? 'hidden' : 'shown', card: c.dataset.card,"
+            " control: a.className, found: c.classList.contains('found'), seen: c.contains(hit)}; })()"),
+            lambda v: bool(v) and v["card"] == "actual", 5)
+        if landed != {"tab": "shown", "card": "actual", "control": "market-install", "found": True, "seen": True}:
+            return fail(f"a companion named on an addon did not lead to its card on the Companions tab: {landed}")
+        cdp.evaluate("document.querySelector('#market-companions [data-card=obsidian] .market-install').focus()")
+        if cdp.evaluate("document.querySelectorAll('#market-companions .found').length") != 0:
+            return fail("the card a companion link led to stayed drawn as focused after the focus moved on")
+        APP_ROWS[:] = []
+        send_frame(PAGE_SOCKET[0], json.dumps({"type": "CUSTOM", "name": "setup.read",
+                   "value": {**SETUP_VIEW, "steps": [*SETUP_VIEW["steps"], apps_step()]}}).encode(), mask=False)
         print("ok market    card details with the addon's page in place, a switch that stays in the Marketplace with its result, Log, restart", flush=True)
         # Blueprint: drawn natively in the tab (no frame), its Ask an AI reaching the Terminal panel.
         cdp.evaluate("document.querySelector('#market-tabs [data-tab=blueprint]').click()")

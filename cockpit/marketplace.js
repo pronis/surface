@@ -210,9 +210,38 @@ function addonCard(addon, failure) {
 
 /** "Comes with Actual Budget": the companions installed with the addon, before and after a clone. An older hai-os
  *  sends no `brings`, and then nothing is said. */
-function withLine(apps, lead = "Comes with") {
-  const names = (apps || []).map((a) => a.label);
-  return names.length ? [node("p", "market-with", `${lead} ${names.join(" and ")}`)] : [];
+function withLine(apps) {
+  if (!apps?.length) return [];
+  const line = node("p", "market-with", "Comes with ");
+  line.append(...appLinks(apps));
+  return [line];
+}
+
+/** Companions named on an addon, each an appLink, joined the way the sentence reads them ("A and B"). */
+function appLinks(apps) {
+  return apps.flatMap((a, i) => (i ? [" and ", appLink(a)] : [appLink(a)]));
+}
+
+/** A companion an addon names (Comes with, Goes well with): its icon and name, one press from its card on the
+ *  Companions tab. The icon is the one its card shows, or the card's initial letter. */
+function appLink(app) {
+  const go = node("button", "market-app");
+  go.type = "button";
+  go.dataset.app = app.id;
+  go.title = `Show ${app.label} on the Companions tab`;
+  go.append(shot(app.label, app.image), node("span", "market-app-name", app.label));
+  go.onclick = () => showApp(app.id);
+  return go;
+}
+
+let found = null;   // the companion card an appLink pressed to: drawn as focused until the focus goes elsewhere
+let seek = false;   // that card still to bring into view and focus (renderApps does, once it is drawn)
+
+/** The Companions tab with one app's card in view and focused, now or when the setup check's rows arrive. */
+function showApp(id) {
+  found = id;
+  seek = true;
+  showTab("companions");
 }
 
 /** Start one companion's install: the request the Companions tab's Install sends, and the same run to follow. */
@@ -242,7 +271,7 @@ function suggestions(addon) {
     const row = node("div", "market-suggest");
     row.dataset.suggest = app.id;
     const at = appRun(app.id);
-    if (at && at.kind !== "failed") { row.append(node("span", "market-suggest-text", `Goes well with ${app.label}`), progress(app, at)); return row; }
+    if (at && at.kind !== "failed") { row.append(goesWell(app), progress(app, at)); return row; }
     const defer = node("button", "chip market-later", "Not now");
     defer.type = "button";
     defer.dataset.later = app.id;
@@ -252,11 +281,17 @@ function suggestions(addon) {
       renderAddons();
       document.querySelector(`#market-addons [data-card="${CSS.escape(addon.id)}"] .market-open`)?.focus();
     };
-    row.append(node("span", "market-suggest-text", `Goes well with ${app.label}`), getButton(app), defer);
+    row.append(goesWell(app), getButton(app), defer);
     const problem = appProblem(app);
     if (problem) row.append(problem);
     return row;
   });
+}
+
+function goesWell(app) {
+  const text = node("span", "market-suggest-text", "Goes well with ");
+  text.append(appLink(app));
+  return text;
 }
 
 /** A labelled row of the details view: text, or nodes. */
@@ -350,12 +385,12 @@ function addonDetails(addon, failure) {
       : "Known once it is downloaded."),
     fact("In a fresh install", addon.default ? "On" : "Off"),
   ];
-  if (addon.brings?.length) facts.push(fact("Comes with", addon.brings.map((a) => a.label).join(" and ")));
+  if (addon.brings?.length) facts.push(fact("Comes with", appLinks(addon.brings)));
   if (addon.suggests?.length) {
     const list = addon.suggests.map((a) => {
       const part = node("span", "market-goes");
       const at = appRun(a.id);
-      part.append(node("span", null, a.label), a.installed ? node("span", "market-installed", "installed")
+      part.append(appLink(a), a.installed ? node("span", "market-installed", "installed")
         : at && at.kind !== "failed" ? node("span", "market-state", "installing…") : getButton(a));
       return part;
     });
@@ -479,6 +514,20 @@ function closeDetail() {
   document.querySelector(`[data-card="${CSS.escape(id || "")}"] .market-open`)?.focus();
 }
 
+const NAME_FLOOR = 0.7;  // the smallest a card's name is drawn, as a share of its size; under it the name ends in "…"
+
+/** Each addon card's name on one line: one wider than its card is drawn smaller (to NAME_FLOOR), never wrapped. Run after
+ *  each draw and when the panel's width or its fonts change; a hidden tab (no width) waits for its own draw. */
+function fitNames(box) {
+  for (const name of box?.querySelectorAll(".market-card:not(.app) .market-name") || []) {
+    name.style.fontSize = "";
+    if (!name.clientWidth || name.scrollWidth <= name.clientWidth) continue;
+    const size = parseFloat(getComputedStyle(name).fontSize);
+    name.style.fontSize = `${Math.floor(size * Math.max(NAME_FLOOR, name.clientWidth / name.scrollWidth) * 2) / 2}px`;
+    if (name.scrollWidth > name.clientWidth) name.title = name.textContent;
+  }
+}
+
 function renderAll() {
   renderAddons();
   if (!$("market-companions").hidden) renderApps();
@@ -500,6 +549,7 @@ function renderAddons() {
     const grid = node("div", "market-grid");
     grid.append(...rows.addons.map((a) => addonCard(a, rows.error && a.id === clicked ? rows.error : null)));
     box.replaceChildren(grid);
+    fitNames(box);
   }
   if (where?.cls) {
     const scope = where.id ? box.querySelector(`[data-card="${CSS.escape(where.id)}"]`) : box;
@@ -534,6 +584,7 @@ function companionCard(option) {
   const problem = appProblem(option);
   if (problem) li.querySelector(".market-foot").before(problem);
   li.classList.add("app");
+  if (option.id === found) { li.classList.add("found"); li.tabIndex = -1; }
   if (appRun(option.id)?.kind === "current") li.classList.add("busy");
   return li;
 }
@@ -565,9 +616,14 @@ export function renderApps() {
     parts.push(node("h3", "market-group", "AI apps and models"), aiGrid);
   }
   box.replaceChildren(...parts);
-  if (where) {
+  const sought = seek && box.querySelector(`[data-card="${CSS.escape(found)}"]`);
+  if (sought) {
+    seek = false;
+    sought.scrollIntoView({ block: "nearest" });
+    (sought.querySelector(".market-install, .market-log, .market-docs") ?? sought).focus({ preventScroll: true });
+  } else if (where) {
     const again = box.querySelector(`[data-card="${CSS.escape(where.id)}"]`);
-    again?.querySelector(where.docs ? ".market-docs" : ".market-install, .market-log")?.focus();
+    (again?.querySelector(where.docs ? ".market-docs" : ".market-install, .market-log") ?? again)?.focus();
   }
 }
 
@@ -791,6 +847,7 @@ function showTab(name) {
   }
   for (const t of TABS) $(`market-${t}`).hidden = t !== tab;
   $("market-status").hidden = tab === "blueprint";
+  if (tab !== "companions") { found = null; seek = false; }
   if (tab === "companions") renderApps();
   if (tab === "blueprint" && !blueprintLoaded && !blueprintAsked
       && sendQuiet({ type: "library.read", id: "blueprint" })) {
@@ -811,6 +868,22 @@ document.addEventListener("click", (e) => {
   const opener = e.target instanceof Element ? e.target.closest(`[data-open-panel="${SURFACE}"]`) : null;
   if (opener) pending = opener.dataset.marketTab || "addons";
 }, true);
+// The card an appLink pressed to stays drawn as focused until the focus moves to anything outside it.
+$("market-companions")?.addEventListener("focusin", (e) => {
+  const at = e.target instanceof Element ? e.target.closest("[data-card]") : null;
+  if (found && at?.dataset.card !== found) {
+    found = null;
+    for (const c of document.querySelectorAll("#market-companions .market-card.found")) c.classList.remove("found");
+  }
+});
+// A narrower panel or a theme's font arriving late changes what fits on a name's line.
+let fitting = 0;
+const refit = () => {
+  cancelAnimationFrame(fitting);
+  fitting = requestAnimationFrame(() => fitNames($("market-addons")));
+};
+if ($("market-addons")) new ResizeObserver(refit).observe($("market-addons"));
+document.fonts?.addEventListener?.("loadingdone", refit);
 for (const b of document.querySelectorAll("#market-tabs .reader-tab")) b.onclick = () => showTab(b.dataset.tab);
 $("head-market")?.addEventListener("click", () => openMarketplace("addons"));
 // Read when the panel comes up, so the rows are never older than the opening.

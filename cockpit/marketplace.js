@@ -203,6 +203,10 @@ function addonCard(addon, failure) {
   // The switch at the top right, beside the name it switches; its words, when it has any, under the text.
   const li = card(addon.id, addon.name, addon.art || addon.image, addon.description,
     [...addonChips(addon), addonSwitch(addon)], [], addonProblem(addon, failure), () => openDetail(addon.id));
+  // Its chips sit on the picture's top left corner, the switch on its right, so the name keeps its line whole.
+  const badges = node("div", "market-badges");
+  badges.append(...li.querySelectorAll(".market-head > .chip"));
+  if (badges.childElementCount) li.prepend(badges);
   li.querySelector(".market-desc").after(...withLine(addon.brings), ...addonState(addon));
   li.querySelector(".market-body").append(...suggestions(addon));
   return li;

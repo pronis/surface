@@ -1627,10 +1627,13 @@ html[data-mode="light"] .market { --sel: #0b8576; --sel-rgb: 11, 133, 118; --sel
   flex: 1; min-width: 0; margin: 0; font-size: var(--fs-4); font-weight: 600; line-height: 1.3; color: var(--ink);
   transition: color var(--t) var(--ease);
 }
-/* An addon card's name keeps one line (marketplace.js fitNames draws a long one smaller); its chips drop under it
-   when both do not fit on that line. A companion's longer label (the entity models) keeps two lines. */
-.market-card:not(.app) .market-head { flex-wrap: wrap; }
-.market-card:not(.app) .market-name { flex: 1 1 auto; max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* An addon card's name keeps one line to itself (its chips are on the picture; marketplace.js fitNames draws a long
+   name smaller). A companion's longer label (the entity models) keeps two lines. */
+.market-card:not(.app) .market-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* An addon's chips on the picture's top left corner, across from the switch: an opaque ground and the switch's shadow
+   keep them readable on a light picture. */
+.market-badges { position: absolute; top: 14px; left: 12px; right: 68px; z-index: 1; display: flex; flex-wrap: wrap; gap: 6px; }
+.market-badges > .chip { font-size: var(--fs-0); padding: 1px 7px; background-color: var(--bg); box-shadow: 0 1px 8px rgba(0, 0, 0, .45); }
 .market-card.app .market-name {
   display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden;
 }

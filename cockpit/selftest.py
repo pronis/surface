@@ -8742,9 +8742,9 @@ def main() -> int:
         said = until(lambda: cdp.evaluate(card_text), lambda v: bool(v.get("beta")), 5)
         if said != {"alpha": [], "beta": ["Comes with Actual Budget"], "gamma": ["Comes with Voice and Mic Kit"]}:
             return fail(f"the addon cards do not say what comes with them (or offer before any switch-on): {said}")
-        # Every addon's name keeps one line on its card, beside its chips or above them, drawn smaller when it must:
-        # each real catalogue name in turn on beta's card (it has two chips), in every theme (their fonts differ in
-        # width: a monospace one wrapped "Morning brief, mail"), at widths down to the grid's narrowest card.
+        # Every addon's name keeps one line on its card, drawn smaller when it must, its chips on the picture clear of
+        # the switch: each real catalogue name in turn on beta's card, in every theme (their fonts differ in width: a
+        # monospace one wrapped "Morning brief, mail", then put "Stable" under it), at widths down to the narrowest card.
         names = sorted(set(re.findall(r'^name\s*=\s*"([^"]+)"', CATALOGUE_TOML.read_text(), re.M))
                        if CATALOGUE_TOML.exists() else set()) or ["Morning brief, mail", "Bank statements"]
         if "Morning brief, mail" not in names and CATALOGUE_TOML.exists():
@@ -8752,7 +8752,12 @@ def main() -> int:
         one_line = "(() => { const n = document.querySelector('#market-addons [data-card=beta] .market-name');" \
                    " if (!n || n.textContent !== %s) return null; const r = document.createRange(); r.selectNodeContents(n);" \
                    " const lines = new Set([...r.getClientRects()].map((b) => Math.round(b.top))).size;" \
-                   " return {lines, cut: n.scrollWidth > n.clientWidth, card: Math.round(n.closest('.market-card').offsetWidth)}; })()"
+                   " const card = n.closest('.market-card'), pic = card.querySelector('.market-shot').getBoundingClientRect();" \
+                   " const knob = card.querySelector('.market-switch').getBoundingClientRect(), chips = [...card.querySelectorAll('.chip')];" \
+                   " const apart = chips.filter((c) => { const b = c.getBoundingClientRect(); return b.left < pic.left || b.right > pic.right" \
+                   " || b.top < pic.top || b.bottom > pic.bottom || (b.right > knob.left && b.left < knob.right && b.bottom > knob.top" \
+                   " && b.top < knob.bottom); }).length;" \
+                   " return {lines, apart, chips: chips.length, cut: n.scrollWidth > n.clientWidth, card: Math.round(n.closest('.market-card').offsetWidth)}; })()"
         longest = max(names, key=len)
         wide_lines, cards = [], set()
         # 0: the pane held to two columns at style.css's 248px minimum, the narrowest a card gets.
@@ -8764,15 +8769,19 @@ def main() -> int:
                 cdp.evaluate("document.getElementById('market-addons').style.width = 'calc(2 * 248px + 16px + 8px)'")
             for theme in THEME_IDS:
                 cdp.evaluate(look_js(f"{theme}-dark"))
-                for name in names:
-                    rows = [{**r, "name": name} if r["id"] == "beta" else r for r in current_rows()]
+                # The chips a real addon carries (every one HAI OS ships is supported): its stability, the longest
+                # word, alone and after the "new" mark.
+                for name, new in [(n, f) for n in names for f in (False, True)]:
+                    rows = [{**r, "name": name, "new": new, "tier": "supported", "stability": "experimental"}
+                            if r["id"] == "beta" else r for r in current_rows()]
                     send_frame(PAGE_SOCKET[0], json.dumps({"type": "CUSTOM", "name": "addons.read",
                                "value": {"addons": rows}}).encode(), mask=False)
-                    got = until(lambda name=name: cdp.evaluate(one_line % json.dumps(name)), bool, 5)
+                    got = until(lambda name=name: cdp.evaluate(one_line % json.dumps(name)),
+                                lambda v, new=new: bool(v) and v["chips"] == 1 + new, 5)
                     cards.add(got and got["card"])
-                    if not got or got["lines"] != 1 or got["cut"]:
-                        wide_lines.append((width, theme, name, got))
-                    if name == longest and theme == THEME_IDS[0]:
+                    if not got or got["chips"] != 1 + new or got["lines"] != 1 or got["apart"] or got["cut"]:
+                        wide_lines.append((width, theme, name, new, got))
+                    if name == longest and new and theme == THEME_IDS[0]:
                         shot.with_name(f"cockpit-market-name-{'wide' if width is None else width or 'narrowest'}.png").write_bytes(
                             base64.b64decode(cdp.call("Page.captureScreenshot", format="png")["data"]))
         cdp.evaluate("document.getElementById('market-addons').style.width = ''")
@@ -9513,8 +9522,12 @@ def main() -> int:
             " const reader = document.querySelectorAll('.reader, dialog[open]').length;"
             " b.click(); const after = from();"
             " const opened = document.querySelectorAll('.reader, dialog[open]').length !== reader;"
+            " const s3 = [...document.querySelectorAll('#mail-list .mail-row')].find((r) =>"
+            "  r.querySelector('.mail-done') && r.querySelector('.mail-from').textContent === 'S3');"
+            " s3?.click(); const viewed = !!document.querySelector('#reader[open]'), kept = from();"
+            " document.getElementById('reader')?.close();"
             " const linus = " + json.dumps(MORNING_VIEW["mail"]["accounts"][0]["messages"][1]) + ";"
-            " m.mailRanked({keys: [k(linus)]}); return {before, after, hit, inside, opened}; })"),
+            " m.mailRanked({keys: [k(linus)]}); return {before, after, hit, inside, opened, viewed, kept}; })"),
             lambda v: isinstance(v, dict) and "after" in v, 5)
         if not isinstance(done, dict) or not done.get("hit") or not done.get("inside"):
             return fail(f"the done button is missing, covered or not at the row's right: {done}")
@@ -9525,6 +9538,9 @@ def main() -> int:
         if not until(lambda: MAIL_DISMISSES, bool, 5) or MAIL_DISMISSES[0] != {
                 "type": "mail.dismiss", "key": "2026-09-02T08:00:00+00:00|S2|about 2", "how": "button"}:
             return fail(f"the done button did not tell the gateway: {MAIL_DISMISSES}")
+        # Opening an Important mail is only looking at it: it stays, unread, until its ✓.
+        if not done["viewed"] or done["kept"] != done["after"] or len(MAIL_DISMISSES) != 1:
+            return fail(f"opening an Important mail took it off the list: {done} {MAIL_DISMISSES}")
         if not all(dawn["fit"][k] for k in ("line", "centred", "clear")):
             return fail(f"the day line does not span its stage at its own size, the block is"
                         f" off centre, or the time, the handles or the quote overlap: {dawn['fit']}")

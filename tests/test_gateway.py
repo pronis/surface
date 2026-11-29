@@ -1326,6 +1326,34 @@ async def test_only_the_cockpit_edits_the_brief(monkeypatch, token, allowed):
         assert asked == []
 
 
+@pytest.mark.parametrize(("token", "allowed", "mark"), [
+    (TOKEN, True, {"connector": "imap", "account": "a@x", "uid": "5", "uidvalidity": "9"}),
+    (TOKEN, True, None),
+    ("surface-secret", False, None)])
+async def test_the_done_button_logs_the_mail_and_marks_it_read_on_its_server(monkeypatch, token, allowed, mark):
+    """Taking a mail off Important is the owner's alone; an engine mail is also marked read."""
+    pressed, seen = [], []
+    monkeypatch.setattr(mail_picks, "_dismissers",
+                        [lambda key, how: pressed.append((key, how)) or {"dismissed": key, "mark": mark}])
+    monkeypatch.setattr(sources, "mark_seen", lambda config, m: seen.append(m) or {"seen": True})
+    gateway = Gateway(Config(tokens={"cockpit": TOKEN, "surface": "surface-secret"},
+                             host="127.0.0.1", port=0))
+    async with gateway.serve() as server:
+        port = next(iter(server.sockets)).getsockname()[1]
+        async with connect(f"ws://127.0.0.1:{port}",
+                           additional_headers={"x-hai-token": token}) as ws:
+            await read_until(ws, AG.MESSAGES_SNAPSHOT)
+            await ws.send(json.dumps({"type": "mail.dismiss", "key": "d|f|s", "how": "opened"}))
+            answer = json.loads(await asyncio.wait_for(ws.recv(), 5))
+    assert answer["name"] == ("mail.dismissed" if allowed else "refused")
+    if allowed:
+        assert pressed == [("d|f|s", "opened")]
+        assert seen == ([mark] if mark else [])
+        assert answer["value"] == {"dismissed": "d|f|s", **({"seen": True} if mark else {})}
+    else:
+        assert pressed == [] and seen == []
+
+
 @pytest.mark.parametrize(("token", "allowed"), [(TOKEN, True), ("surface-secret", False)])
 async def test_only_the_cockpit_ranks_the_mail(monkeypatch, token, allowed):
     """The ranking holds the owner's inbox: no coding agent may read it."""
@@ -1494,7 +1522,7 @@ GUARDED = (
     "companions.install", "held.answer", "inbox", "inbox.about", "inbox.done", "inbox.draft", "inbox.open",
     "inbox.prefs", "inbox.redraft", "inbox.reopen", "jobs.add", "jobs.remove", "jobs.start", "jobs.stop",
     "journal.read", "journal.save", "library.ask", "library.reveal", "library.save", "library.share",
-    "mail.connect", "mail.rank", "mail.seen",
+    "mail.connect", "mail.dismiss", "mail.rank", "mail.seen",
     "memory.archive", "memory.open", "memory.review", "model.select", "morning",
     "notification.open", "notification.seen", "packup.set", "policy.bar", "policy.rule", "proposals.act",
     "proposals.list", "setup.apply", "setup.box_key", "setup.companions",

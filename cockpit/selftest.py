@@ -1094,6 +1094,7 @@ TODAY_NOTE = {"journal": "", "objective": ""}
 READ_ORDER: list[str] = []
 #: The accounts the page asked the fake gateway to connect ({type:"mail.connect"}).
 MAIL_CONNECTS: list[dict] = []
+MAIL_DISMISSES: list[dict] = []
 CALENDAR_ASKS: list[dict] = []
 #: The messages the page asked the fake gateway to mark read ({type:"mail.seen"}).
 MAIL_SEEN: list[dict] = []
@@ -2251,6 +2252,11 @@ class Handler(BaseHTTPRequestHandler):
                 MAIL_CONNECTS.append(message)
                 reply = {"type": "CUSTOM", "name": "mail.connected",
                          "value": {"account": message.get("email"), "connected": True}}
+                send_frame(self.connection, json.dumps(reply).encode(), mask=False)
+                continue
+            if message.get("type") == "mail.dismiss":
+                MAIL_DISMISSES.append(message)
+                reply = {"type": "CUSTOM", "name": "mail.dismissed", "value": {"dismissed": message.get("key")}}
                 send_frame(self.connection, json.dumps(reply).encode(), mask=False)
                 continue
             if message.get("type") == "mail.rank":
@@ -9411,6 +9417,36 @@ def main() -> int:
             return fail(f"grouped, mail just under the bar did not fill the free senders: {filled}")
         if {"about 6", "about 7"} & set(flat_near["subjects"]) or flat_near["near"]:
             return fail(f"one row per mail, mail under the bar was listed as Important: {flat_near}")
+        # The done button at an Important row's right: reachable, it takes that mail off at once
+        # and the eleventh pick moves up; a read pick never holds one of the ten places.
+        done = until(lambda: cdp.evaluate(
+            "import('./morning.js').then((m) => { const k = (p) => `${p.date}|${p.from}|${p.subject}`;"
+            " const pick = (n) => ({date: `2026-09-${String(n).padStart(2, '0')}T08:00:00+00:00`,"
+            "  from: `S${n}`, subject: `about ${n}`, account: 'me@example.com', body: 'x'});"
+            " const picks = [{...pick(1), read: true}, ...[...Array(11)].map((_, i) => pick(i + 2))];"
+            " m.mailRanked({keys: picks.map(k), picks});"
+            " const from = () => [...document.querySelectorAll('#mail-list .mail-row')]"
+            "  .filter((r) => r.querySelector('.mail-done')).map((r) => r.querySelector('.mail-from').textContent);"
+            " const before = from();"
+            " const b = document.querySelector('#mail-list .mail-done'); if (!b) return {before};"
+            " const r = b.getBoundingClientRect(), row = b.closest('.mail-row').getBoundingClientRect();"
+            " const hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2) === b;"
+            " const inside = r.right <= row.right && r.left > row.left + row.width / 2;"
+            " const reader = document.querySelectorAll('.reader, dialog[open]').length;"
+            " b.click(); const after = from();"
+            " const opened = document.querySelectorAll('.reader, dialog[open]').length !== reader;"
+            " const linus = " + json.dumps(MORNING_VIEW["mail"]["accounts"][0]["messages"][1]) + ";"
+            " m.mailRanked({keys: [k(linus)]}); return {before, after, hit, inside, opened}; })"),
+            lambda v: isinstance(v, dict) and "after" in v, 5)
+        if not isinstance(done, dict) or not done.get("hit") or not done.get("inside"):
+            return fail(f"the done button is missing, covered or not at the row's right: {done}")
+        if done["before"] != [f"S{n}" for n in range(2, 12)]:
+            return fail(f"a read pick held a place under Important, or the ten were wrong: {done}")
+        if done["after"] != [f"S{n}" for n in range(3, 13)] or done["opened"]:
+            return fail(f"the done button did not take the mail off and move the next one up: {done}")
+        if not until(lambda: MAIL_DISMISSES, bool, 5) or MAIL_DISMISSES[0] != {
+                "type": "mail.dismiss", "key": "2026-09-02T08:00:00+00:00|S2|about 2", "how": "button"}:
+            return fail(f"the done button did not tell the gateway: {MAIL_DISMISSES}")
         if not all(dawn["fit"][k] for k in ("line", "centred", "clear")):
             return fail(f"the day line does not span its stage at its own size, the block is"
                         f" off centre, or the time, the handles or the quote overlap: {dawn['fit']}")

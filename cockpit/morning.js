@@ -21,6 +21,10 @@
    with `mark` (an engine account) is marked read on its server as it opens:
      -> {"type":"mail.seen", connector, account, uid, uidvalidity}
      <- CUSTOM mail.marked {seen, uid} | {error}
+   An Important row's ✓, or opening it, takes it off the list for good, logs the press,
+   and marks it read on its server when it has a `mark`:
+     -> {"type":"mail.dismiss", key, how: "button"|"opened"}
+     <- CUSTOM mail.dismissed {dismissed, seen?, seen_error?} | {error}
    Thunderbird's cache has no `mark`: it is read-only here. An account with
    `source: "engine"` was connected to the engine and is read live over IMAP;
    the others are Thunderbird's offline cache (the fallback). The panel's
@@ -882,7 +886,8 @@ function renderMail(mail) {
     .slice(0, MAIL_ROWS);
   const cut = overnightCutoff();
   const key = (m) => `${m.date}|${m.from}|${m.subject}`;
-  const top = shownImportant();
+  // A read mail is never Important: its place goes to the next pick, not to a dimmed row.
+  const top = shownImportant(new Set([...rows, ...importantRows, ...nearRows].filter((m) => m.read).map(key)));
   // A pick older than the newest rows (a deep run found it) is shown all the same.
   const listed = new Set(rows.map(key));
   const picked = new Set(top);
@@ -955,6 +960,7 @@ function renderMail(mail) {
       bottom.append(node("span", "mail-subject", m.subject || "(no subject)"), acct);
       li.append(top, bottom);
     }
+    if (label === "Important") li.append(doneButton(key(m)));
     li.tabIndex = 0;
     li.setAttribute("role", "button");
     li.onclick = () => openMail(m, li);
@@ -1000,14 +1006,38 @@ const sender = (k) => k.slice(k.indexOf("|") + 1).split("|")[0];
 // The Important keys on screen, best first: IMPORTANT_ROWS mails, or grouped, every pick
 // of the first IMPORTANT_ROWS senders, then near mail filling the senders left free (a
 // near mail from a sender already listed joins them).
-function shownImportant() {
-  if (!grouped) return important.slice(0, IMPORTANT_ROWS);
+function shownImportant(read = new Set()) {
+  if (!grouped) return important.filter((k) => !read.has(k)).slice(0, IMPORTANT_ROWS);
   const people = new Set();
-  return [...important, ...nearRows.map(pickKey)].filter((k) => {
+  return [...important, ...nearRows.map(pickKey)].filter((k) => !read.has(k)).filter((k) => {
     if (!people.has(sender(k)) && people.size >= IMPORTANT_ROWS) return false;
     people.add(sender(k));
     return true;
   });
+}
+
+// A pick taken off the list here (opened, or its done button): gone at once, the next one in.
+function dropPick(k) {
+  important = important.filter((x) => x !== k);
+  importantRows = importantRows.filter((p) => pickKey(p) !== k);
+  nearRows = nearRows.filter((p) => pickKey(p) !== k);
+  if (last) renderMail(last.mail);
+}
+
+// The done button at the right of an Important row: the mail leaves the list for good, is
+// marked read on its server when it has one, and the press is logged for tuning the rating.
+// shortcut: a refused mail.dismiss shows nothing; the pick comes back on the next mail.rank.
+function doneButton(k) {
+  const b = node("button", "mail-done", "✓");
+  b.type = "button";
+  b.title = "Mark read: off the Important list";
+  b.setAttribute("aria-label", "Mark read and take it off the Important list");
+  b.onclick = (e) => {
+    e.stopPropagation();
+    if (send && send({ type: "mail.dismiss", key: k, how: "button" })) dropPick(k);
+  };
+  b.onkeydown = (e) => e.stopPropagation();
+  return b;
 }
 
 // The Important heading's switch between one row per mail and mails grouped by sender.
@@ -1098,7 +1128,13 @@ function toggleMailTab(name) {
 // shortcut: a refused mark shows nothing; the row turns unread again on the next
 // refresh. Answer mail.marked in app.js if that ever needs saying.
 function openMail(m, li) {
-  if (!m.read && m.mark && send && send({ type: "mail.seen", ...m.mark })) {
+  const k = pickKey(m);
+  const picked = [...important, ...nearRows.map(pickKey)].includes(k);
+  // An opened pick is read: off the list (and read on its server) through mail.dismiss, logged as opened.
+  if (picked && send && send({ type: "mail.dismiss", key: k, how: "opened" })) {
+    m.read = true;
+    dropPick(k);
+  } else if (!m.read && m.mark && send && send({ type: "mail.seen", ...m.mark })) {
     m.read = true;
     li.classList.add("read");
   }

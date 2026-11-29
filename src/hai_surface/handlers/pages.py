@@ -80,6 +80,15 @@ async def on_mail_seen(
         connection, "mail.marked", lambda: mark_seen(gw, client, message)))
 
 
+@handles("mail.dismiss", principal=COCKPIT_ONLY)
+async def on_mail_dismiss(
+    gw, connection: ServerConnection, client: _Client, message: dict
+) -> None:
+    # The done button on an Important row: off the list for good, logged, and read on its server.
+    gw._background(gw.private(
+        connection, "mail.dismissed", lambda: dismiss_mail(gw, client, message)))
+
+
 @handles("mail.rank", principal=COCKPIT_ONLY)
 async def on_mail_rank(
     gw, connection: ServerConnection, client: _Client, message: dict
@@ -234,6 +243,19 @@ def connect_mail(gw, client: _Client, message: dict) -> dict:
 
 def mark_seen(gw, client: _Client, message: dict) -> dict:
     return sources.mark_seen(gw.config, message)
+
+
+def dismiss_mail(gw, client: _Client, message: dict) -> dict:
+    done = mail_picks.dismiss(message.get("key"), message.get("how", "button"))
+    mark = done.pop("mark", None)
+    if mark:
+        # Hidden and logged already: a server that refuses the mark leaves it unread there only.
+        try:
+            sources.mark_seen(gw.config, mark)
+        except (httpx.HTTPError, RuntimeError, ValueError) as exc:
+            return {**done, "seen": False, "seen_error": str(exc)[:200]}
+        return {**done, "seen": True}
+    return done
 
 
 def read_day(gw, client, when=None):

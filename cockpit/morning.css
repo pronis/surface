@@ -289,6 +289,14 @@ body[data-phase="dusk"] .dawn {
 .mail-person:hover .mail-from, .mail-person:focus-visible .mail-from { color: var(--accent); }
 .mail-count { flex: none; font-size: var(--fs-1); color: var(--dim); }
 .mail-row.in-group { padding: 3px 8px 3px 18px; }
+/* The done button at an Important row's right: mark read, off the list. */
+.mail-row:has(> .mail-done) { position: relative; padding-right: 36px; }
+.mail-done {
+  position: absolute; right: 6px; top: 50%; transform: translateY(-50%);
+  width: 24px; height: 24px; padding: 0; border: 1px solid var(--hair); border-radius: var(--r-s);
+  background: none; color: var(--dim); font-size: var(--fs-1); line-height: 1; cursor: pointer;
+}
+.mail-done:hover, .mail-done:focus-visible { color: var(--ink); border-color: rgba(var(--amber), .55); }
 .mail-row.in-group .mail-subject { color: var(--ink); }
 /* Rated just under the bar: it fills the room grouping leaves, a step quieter. */
 .mail-row.in-group.near .mail-subject { color: var(--dim); }

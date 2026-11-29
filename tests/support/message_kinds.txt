@@ -43,6 +43,7 @@ library.reveal
 library.save
 library.share
 mail.connect
+mail.dismiss
 mail.rank
 mail.seen
 memory.archive

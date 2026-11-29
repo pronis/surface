@@ -70,6 +70,7 @@ The mail rating reads this note. Write what makes a message important to you, in
 
 - A person writing to me directly, about something I have to answer or decide.
 - Money owed or due, contracts, appointments and deadlines.
+- Official mail from a public body (employment office, taxes, the town hall, a court) is important even from a no-reply address: a convocation, a mandatory appointment, a document to send back.
 - Security alerts from a service I use: a new login, a key added, a password changed.
 - Newsletters, promotions, social networks and automatic notifications are not important.
 - A message asking me to verify, pay or log in through a link, from a sender I do not know, is not important.
@@ -190,6 +191,13 @@ CONFIRMATION = re.compile(
     r"|commande)|\br[ée]servation\s+confirm|\bcommande\s+confirm|\bbevestiging\b|\bbevestigd\b",
     re.IGNORECASE)
 
+#: Something the owner must do or attend, which a public body sends from a no-reply address:
+#: Actiris's "Convocation au webinaire obligatoire" lost the automatic mail's 3 points and was
+#: never Important (2026-11-29, the owner's report).
+# shortcut: English, French and Dutch words only; add one when an obligation is missed.
+OBLIGATION = re.compile(
+    r"\b(?:convocation|obligatoire|mandatory|compulsory|summons|oproeping|verplicht\w*)\b", re.IGNORECASE)
+
 #: A reply or a forward is a conversation going on, never a recurring mail.
 _REPLY = re.compile(r"^\s*(?:re|fwd?|tr|aw|wg)\s*:", re.IGNORECASE)
 
@@ -197,9 +205,9 @@ _REPLY = re.compile(r"^\s*(?:re|fwd?|tr|aw|wg)\s*:", re.IGNORECASE)
 def routine(m: dict, shapes: dict) -> bool:
     """Whether a message loses `RECUR_PENALTY`: automatic by its headers (`morning.personal`
     0: a list, a robot, a sending service), recurring in its shape, or a confirmation; never a
-    reply or a forward, which a person sent."""
+    reply or a forward, which a person sent, nor an `OBLIGATION`."""
     subject = str(m.get("subject", ""))
-    if _REPLY.match(subject):
+    if _REPLY.match(subject) or OBLIGATION.search(subject):
         return False
     keys = (shapes.get(shape(m)) or {}).get("keys") or []
     return (m.get("personal") == 0 or len([k for k in keys if k != key(m)]) >= RECURRING
@@ -257,9 +265,10 @@ def _recent(m: dict, now: datetime) -> bool:
     return when.tzinfo is not None and now - when < timedelta(days=KEEP_DAYS)
 
 
-#: Score points a pick loses per day of age: a 9 from a week ago ranks under today's 7,
-#: where best-first alone kept weeks-old alerts above the night's mail (2026-11-13).
-DECAY_PER_DAY = 0.5
+#: Score points a pick loses per day of age. Best-first alone kept weeks-old alerts above the
+#: night's mail (2026-11-13), but 0.5 a day buried a mandatory convocation under the week's
+#: chatter (2026-11-29, the owner's report): now a 9 a week old still ranks over today's 7.
+DECAY_PER_DAY = 0.2
 
 
 def _rank(p: dict, now: datetime) -> float:
@@ -274,7 +283,7 @@ def grade(token: str, now: datetime | None = None) -> dict:
     `{graded, important, unread}`; raises `RankError` when every batch failed."""
     now = now or datetime.now(UTC)
     notes = criteria()
-    version = hashlib.sha256(f"{SYSTEM}\0{notes}\0{llm.pick(settings=True)}\0{RECURRING}/{RECUR_PENALTY}/{CONFIRMATION.pattern}/{morning.SENDING_SERVICE.pattern}/bulk"
+    version = hashlib.sha256(f"{SYSTEM}\0{notes}\0{llm.pick(settings=True)}\0{RECURRING}/{RECUR_PENALTY}/{CONFIRMATION.pattern}/{OBLIGATION.pattern}/{morning.SENDING_SERVICE.pattern}/bulk"
                              .encode()).hexdigest()[:16]
     kept = _load()
     shapes = kept.get("shapes") or {}  # outlives a new version: it is what arrived, not a grade
@@ -328,8 +337,9 @@ def grade(token: str, now: datetime | None = None) -> dict:
     read_keys = {key(m) for m in listed} - unread_keys
     gone = {p["key"] for p in picks.values() if _read_on_server(p, linked, rows, unread_keys)}
     # A pick read since is gone; one deeper than this run reads stays until it is read or old.
+    done = dismissed()
     kept_picks = [p for k, p in picks.items()
-                  if k not in read_keys and k not in gone and _recent(p, now)]
+                  if k not in read_keys and k not in gone and k not in done and _recent(p, now)]
     # Important first, so near mail never pushes a deep pick past `KEEP`.
     kept_picks.sort(key=lambda p: (p["score"] >= BAR, _rank(p, now)), reverse=True)
     kept_picks = kept_picks[:KEEP]
@@ -368,8 +378,14 @@ def important(shown: int | None = SHOWN) -> dict:
         kept = _load()
     except RankError as exc:
         return {"keys": [], "picks": [], "near": [], "error": str(exc)}
+    try:
+        done = dismissed()
+    except RankError as exc:
+        return {"keys": [], "picks": [], "near": [], "error": str(exc)}
     out, near, flags = [], [], {}
     for p in kept.get("picks") or []:
+        if p.get("key") in done:
+            continue
         summary, mark = p.get("summary"), p.get("mark")
         if summary and summary not in flags:
             flags[summary] = morning.read_flags(Path(summary))
@@ -385,3 +401,46 @@ def important(shown: int | None = SHOWN) -> dict:
         elif len(out) != shown:
             out.append(row)
     return {"keys": [key(p) for p in out], "picks": out, "near": near, "at": kept.get("at")}
+
+
+def dismissed_file() -> Path:
+    return brief.state_dir() / "mail-dismissed.jsonl"
+
+
+def dismissed() -> set[str]:
+    """The keys the owner marked done on the page (`dismiss`); a line that does not parse is
+    named, never skipped, so a damaged log cannot bring a dismissed mail back silently."""
+    path = dismissed_file()
+    try:
+        text = path.read_text(encoding="utf-8")
+    except FileNotFoundError:
+        return set()
+    try:
+        return {json.loads(row)["key"] for row in text.splitlines() if row.strip()}
+    except (ValueError, KeyError, TypeError) as exc:
+        raise RankError(f"{path} has a line that does not parse: fix or delete that line") from exc
+
+
+def dismiss(pick_key: str, how: str = "button", now: datetime | None = None) -> dict:
+    """The owner's done button on an Important or near row: the pick never shows again, and
+    the press is logged with what the rating knew of it (score, sender, subject, how personal
+    and urgent), so the rating can later be tuned against the mail the owner set aside.
+    Returns the pick's `mark` so the caller can mark it read on its server; a Thunderbird
+    pick has none and is only hidden (Thunderbird's files are never written)."""
+    if not isinstance(pick_key, str) or not 0 < len(pick_key) <= 4000:
+        raise ValueError("mail.dismiss needs the mail's key")
+    if how not in ("button", "opened"):
+        raise ValueError("mail.dismiss is a button press or an opening")
+    pick = next((p for p in _load().get("picks") or []
+                 if isinstance(p, dict) and p.get("key") == pick_key), None)
+    if pick is None:
+        raise ValueError("that mail is not on the Important list")
+    entry = {"at": (now or datetime.now(UTC)).isoformat(), "key": pick_key, "how": how,
+             **{f: pick.get(f) for f in ("score", "date", "from", "subject", "account",
+                                          "personal", "urgent")}}
+    path = dismissed_file()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    # One short line in append mode: a reader sees it whole or not at all.
+    with path.open("a", encoding="utf-8") as log:
+        log.write(json.dumps(entry, ensure_ascii=False) + "\n")
+    return {"dismissed": pick_key, "mark": pick.get("mark")}

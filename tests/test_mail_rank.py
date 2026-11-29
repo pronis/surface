@@ -257,13 +257,15 @@ def test_an_unreached_engine_account_keeps_its_picks(inbox, model, engine):
     assert mail_rank.important()["keys"]
 
 
-def test_a_week_old_alert_ranks_under_last_nights_mail():
-    # Best-first alone kept week-old 9s and 10s above the night's 7s and 8s (2026-11-13).
-    picks = [{"score": 10, "date": "2026-11-04T08:00:00+00:00"},
+def test_age_weighs_less_than_the_score():
+    # 0.5 a point a day buried a week-old mandatory convocation (2026-11-29); age still
+    # breaks near ties: last night's 8 above a week-old 9, a week-old 9 above today's 7.
+    picks = [{"score": 9, "date": "2026-11-04T08:00:00+00:00"},
              {"score": 7, "date": "2026-11-11T06:00:00+00:00"},
-             {"score": 8, "date": "2026-11-10T20:00:00+00:00"}]
+             {"score": 8, "date": "2026-11-10T20:00:00+00:00"},
+             {"score": 10, "date": "2026-10-01T08:00:00+00:00"}]
     order = sorted(picks, key=lambda p: mail_rank._rank(p, NOW), reverse=True)
-    assert [p["score"] for p in order] == [8, 7, 10]
+    assert [p["score"] for p in order] == [8, 9, 7, 10]
 
 
 def test_hai_os_own_notices_are_never_important_nor_asked(inbox, model, engine):
@@ -369,3 +371,49 @@ def test_mail_just_under_the_bar_is_kept_apart_to_fill_the_grouped_list(inbox, m
         assert mail_rank.important(shown=None)["near"] == []
     # The morning note's night picks read `keys` and `picks`: never the near mail.
     assert all(p["score"] >= mail_rank.BAR for p in shown["picks"])
+
+
+def test_a_mandatory_convocation_from_a_no_reply_address_keeps_its_score(inbox, monkeypatch, engine):
+    # Actiris's convocation, from NOREPLY@, lost 3 points as automatic mail (2026-11-29).
+    monkeypatch.setattr(mail_rank.brief, "chat", lambda token, system, user: "1: 8\n2: 8")
+    engine["accounts"] = [{"connector": "imap", "account": "me@example.com", "reached": True,
+                           "messages": [_imap(52, "NOREPLY@actiris.be",
+                                              "ACTIRIS - Convocation au webinaire obligatoire « En route pour l'emploi »",
+                                              "Wed, 11 Nov 2026 07:30:00 +0100"),
+                                        _imap(50, "noreply@shop.example", "Your weekly deals",
+                                              "Tue, 10 Nov 2026 07:30:00 +0100")]}]
+    mail_rank.grade("tok", now=NOW)
+    picks = mail_rank.important()["picks"]
+    assert picks, "nothing was picked"
+    assert [p["subject"][:21] for p in picks] == ["ACTIRIS - Convocation"]
+    assert picks[0]["score"] == 8
+
+
+def test_the_done_button_takes_a_pick_off_for_good_and_logs_it(inbox, model):
+    mail_rank.grade("tok", now=NOW)
+    shown = mail_rank.important()
+    assert len(shown["keys"]) == 1
+    done = mail_rank.dismiss(shown["keys"][0], "button", now=NOW)
+    assert done == {"dismissed": shown["keys"][0], "mark": None}
+    assert mail_rank.important()["keys"] == []
+    mail_rank.grade("tok", now=NOW)  # still unread in Thunderbird: the next run keeps it off
+    assert mail_rank.important()["keys"] == []
+    rows = mail_rank.dismissed_file().read_text().splitlines()
+    assert len(rows) == 1
+    entry = json.loads(rows[0])
+    assert entry["how"] == "button" and entry["score"] == 9 and entry["subject"] == "Contract to sign today"
+    assert entry["from"] == "Bo" and entry["at"] == NOW.isoformat()
+
+
+@pytest.mark.parametrize(("key", "how"), [("nope|x|y", "button"), ("", "button"), (None, "button")])
+def test_dismissing_a_mail_not_on_the_list_is_refused(inbox, model, key, how):
+    mail_rank.grade("tok", now=NOW)
+    with pytest.raises(ValueError):
+        mail_rank.dismiss(key, how)
+    assert not mail_rank.dismissed_file().exists()
+
+
+def test_a_damaged_dismissal_log_is_named_not_read_as_empty(inbox, model):
+    mail_rank.grade("tok", now=NOW)
+    mail_rank.dismissed_file().write_text('{"key": "x"}\n{not json\n')
+    assert "does not parse" in mail_rank.important()["error"]

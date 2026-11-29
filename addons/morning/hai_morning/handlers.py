@@ -8,4 +8,4 @@ leaves them empty and silent.
 from hai_morning import mail_rank
 from hai_surface import mail_picks
 
-mail_picks.register(important=mail_rank.important)
+mail_picks.register(important=mail_rank.important, dismiss=mail_rank.dismiss)

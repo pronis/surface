@@ -477,22 +477,30 @@ function place(m) {
  *  the friends' and the owner's boxes' models too; "box": the box plugged in here only),
  *  `onopen()` and `onpick(id, select)`. */
 export function mount(select, consumer, opts = {}) {
+  // The jobs list builds every row again each minute and keeps the old ones, so its new
+  // selects are never attached: forgotten here, not only on a models push, or each poll's
+  // stayed alive (~1,300 DOM nodes a minute in the hidden cockpit, 2026-11-29). Only one
+  // past its first microtask, so a select mounted just before its caller appends it stays.
+  for (const old of mounted) if (old.settled && !old.select.isConnected) forget(old);
   const m = { select, consumer, opts, id: ++serial, rows: [], query: "", open: false };
   mounted.add(m);
   select.onchange = () => opts.onpick && opts.onpick(select.value, select);
   paint(m);
   // A caller appends the select after mounting it (the jobs list): the button joins it then.
-  queueMicrotask(() => adopt(m));
+  queueMicrotask(() => { m.settled = true; adopt(m); });
+}
+
+function forget(m) {
+  if (m.open) close(m, false);
+  mounted.delete(m);
 }
 
 export function feedModels(choices) {
   store = choices || {};
   for (const m of mounted) {
     // A repainted panel (the jobs list) leaves its old selects behind: forget them.
-    if (!m.select.isConnected) {
-      if (m.open) close(m, false);
-      mounted.delete(m);
-    } else paint(m);
+    if (!m.select.isConnected) forget(m);
+    else paint(m);
   }
 }
 

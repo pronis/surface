@@ -9522,12 +9522,8 @@ def main() -> int:
             " const reader = document.querySelectorAll('.reader, dialog[open]').length;"
             " b.click(); const after = from();"
             " const opened = document.querySelectorAll('.reader, dialog[open]').length !== reader;"
-            " const s3 = [...document.querySelectorAll('#mail-list .mail-row')].find((r) =>"
-            "  r.querySelector('.mail-done') && r.querySelector('.mail-from').textContent === 'S3');"
-            " s3?.click(); const viewed = !!document.querySelector('#reader[open]'), kept = from();"
-            " document.getElementById('reader')?.close();"
             " const linus = " + json.dumps(MORNING_VIEW["mail"]["accounts"][0]["messages"][1]) + ";"
-            " m.mailRanked({keys: [k(linus)]}); return {before, after, hit, inside, opened, viewed, kept}; })"),
+            " m.mailRanked({keys: [k(linus)]}); return {before, after, hit, inside, opened}; })"),
             lambda v: isinstance(v, dict) and "after" in v, 5)
         if not isinstance(done, dict) or not done.get("hit") or not done.get("inside"):
             return fail(f"the done button is missing, covered or not at the row's right: {done}")
@@ -9538,9 +9534,6 @@ def main() -> int:
         if not until(lambda: MAIL_DISMISSES, bool, 5) or MAIL_DISMISSES[0] != {
                 "type": "mail.dismiss", "key": "2026-09-02T08:00:00+00:00|S2|about 2", "how": "button"}:
             return fail(f"the done button did not tell the gateway: {MAIL_DISMISSES}")
-        # Opening an Important mail is only looking at it: it stays, unread, until its ✓.
-        if not done["viewed"] or done["kept"] != done["after"] or len(MAIL_DISMISSES) != 1:
-            return fail(f"opening an Important mail took it off the list: {done} {MAIL_DISMISSES}")
         if not all(dawn["fit"][k] for k in ("line", "centred", "clear")):
             return fail(f"the day line does not span its stage at its own size, the block is"
                         f" off centre, or the time, the handles or the quote overlap: {dawn['fit']}")

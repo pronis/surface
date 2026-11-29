@@ -403,6 +403,12 @@ def main(argv=None):
     # localStorage are shared exactly as they were when one view held both pages.
     # A new context, not the default, because memory pressure is set only at construction;
     # it keeps the default's storage folders (~/.local/share/hai-window), so logins stay.
+    # glibc raises its mmap threshold each time a big block is freed, so the orb's per-frame
+    # canvas buffers end up carved from the brk heap, which never shrinks: its web process held
+    # 7.2 GB of heap, 6.6 GB of it in swap, after 9 hours (2026-11-29). A fixed threshold keeps
+    # blocks of 128 KB and up in mmap, returned on free. Set before the web processes spawn,
+    # which inherit it; this process read its own malloc settings at start.
+    os.environ.setdefault("MALLOC_MMAP_THRESHOLD_", "131072")
     pressure = WebKit2.MemoryPressureSettings.new()
     pressure.set_memory_limit(WEB_MEMORY_LIMIT_MB)
     context = WebKit2.WebContext(memory_pressure_settings=pressure)

@@ -106,6 +106,20 @@ class Pages:
             return True
         return self.on_policy(view, decision, kind)
 
+    def on_view_gone(self, view, reason):
+        """A dead web process leaves the view drawing nothing, and the window is
+        transparent: the orb vanished with the process still running (2026-11-28 and
+        -29). Say why in the journal, then load the page again a second later, so a
+        process that dies on every load costs one reload a second, not a spin."""
+        uri = view.get_uri()
+        print(f"hai-window: a page's web process ended ({reason.value_nick}); "
+              f"{'reloading it' if uri else 'it had no page loaded'}", flush=True)
+        if uri:
+            def again():
+                view.reload()
+                return False
+            GLib.timeout_add(1000, again)
+
     def on_create(self, _view, action):
         """`window.open()` never reaches `on_policy`: WebKitGTK asks for the new view
         straight away. The link goes to the default browser and no view is made."""
@@ -133,6 +147,7 @@ class Pages:
         view.connect("permission-request", self.on_permission)
         view.connect("decide-policy", self.on_view_policy)
         view.connect("create", self.on_create)
+        view.connect("web-process-terminated", self.on_view_gone)
         view.set_background_color(Gdk.RGBA(0, 0, 0, 0))
         return view
 

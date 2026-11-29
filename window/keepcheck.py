@@ -310,6 +310,24 @@ def main():
         st.check(until(lambda: size_is((1000, 700))), "the open after the pull showed the cockpit")
         st.check(until(lambda: len(loads()) == 2),
                  f"the stale cockpit was loaded again after HEAD moved: {loads()}")
+        # A web process ended under the window (a crash, or WebKit over its memory limit):
+        # the window is transparent, so a dead view is no orb on screen at all (2026-11-29).
+        escape()
+        st.check(until(lambda: size_is(st.SIZE)), "Escape closed it before the kill")
+
+        def orbs():
+            return [p for p in st.QuietHandler.paths if p.startswith("/avatar/index.html")]
+
+        before = len(orbs())
+        webs = [int(k.split()[0]) for k in webkit_pss_mb(proc.pid) if "WebKitWebProcess" in k]
+        st.check(len(webs) >= 2, f"the orb's and the cockpit's web processes found: {webs}")
+        for pid in webs:
+            os.kill(pid, 9)
+        st.check(until(lambda: len(orbs()) > before, 15),
+                 f"the orb page was loaded again after its web process died: {orbs()}")
+        st.check(until(lambda: len(loads()) == 3, 15),
+                 f"the cockpit page was loaded again after its web process died: {loads()}")
+        st.check("web process ended" in tail(), "the window said why in its log")
         print("probes:", *probes(), sep="\n  ")
         print("OK: the cockpit stays loaded while the window is closed, and sees itself hidden")
         return 0

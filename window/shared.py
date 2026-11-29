@@ -67,6 +67,11 @@ PLACEMENT_TRIES = 25
 # `persistSoon()` debounce, for the same reason — the disk write is not free
 # and the pointer is still moving.
 STATE_SAVE_DEBOUNCE_MS = 400
+# Each page's web process frees caches and collects garbage from a third of this and
+# hard from half (WebKit's thresholds). WebKit's own default is 3 GB, so on a 16 GB box
+# it never trimmed and four pages held ~1 GB within 15 minutes (2026-11-29). No kill
+# threshold: a page is never ended for its size.
+WEB_MEMORY_LIMIT_MB = 600
 # How long the view may stay hidden across a page swap before it is shown
 # again whatever happened to the load — see `blank_for_swap`.
 SWAP_BLANK_MS = 1500

@@ -85,6 +85,7 @@ from shared import (  # noqa: E402,F401  (re-exported: the tests and checks read
     TOAST_STACK_MAX,
     TOAST_TITLE,
     TOAST_WIDTH,
+    WEB_MEMORY_LIMIT_MB,
     WINDOW_STATE_FILE,
     WindowState,
     anchored,
@@ -400,7 +401,11 @@ def main(argv=None):
 
     # One context for both views, so storage, cookies and the cockpit token in
     # localStorage are shared exactly as they were when one view held both pages.
-    context = WebKit2.WebContext.get_default()
+    # A new context, not the default, because memory pressure is set only at construction;
+    # it keeps the default's storage folders (~/.local/share/hai-window), so logins stay.
+    pressure = WebKit2.MemoryPressureSettings.new()
+    pressure.set_memory_limit(WEB_MEMORY_LIMIT_MB)
+    context = WebKit2.WebContext(memory_pressure_settings=pressure)
     # No HTTP cache. `python3 -m http.server` (what hai-cockpit.service runs)
     # sends Last-Modified and no Cache-Control, so WebKit caches heuristically
     # and keeps serving the avatar page it read the first time — an edit to

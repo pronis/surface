@@ -8768,7 +8768,7 @@ def main() -> int:
                     rows = [{**r, "name": name} if r["id"] == "beta" else r for r in current_rows()]
                     send_frame(PAGE_SOCKET[0], json.dumps({"type": "CUSTOM", "name": "addons.read",
                                "value": {"addons": rows}}).encode(), mask=False)
-                    got = until(lambda: cdp.evaluate(one_line % json.dumps(name)), bool, 5)
+                    got = until(lambda name=name: cdp.evaluate(one_line % json.dumps(name)), bool, 5)
                     cards.add(got and got["card"])
                     if not got or got["lines"] != 1 or got["cut"]:
                         wide_lines.append((width, theme, name, got))

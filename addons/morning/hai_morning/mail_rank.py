@@ -81,7 +81,9 @@ SYSTEM = (
     "owner's own description of what matters to them, follow it; 'inbox' lists numbered "
     "emails, one per line, as sender, subject and how personal its headers say it is (direct: "
     "a person writing to a few people; group: a thread to many; bulk: a list, a campaign or a "
-    "robot), and 'urgent' when the sender or the subject asks for haste. Give every email a "
+    "robot), 'urgent' when the sender or the subject asks for haste, and 'you wrote in this "
+    "thread' when the owner has already replied in it: such a thread usually needs their "
+    "answer again, though not always. Give every email a "
     "score from 0 to 10 for how much the owner needs to see it today: 9-10 they would be "
     "annoyed to miss it, 7-8 they should read it today, 4-6 it can wait, 0-3 not important. "
     "Be strict. Phishing scores 0: a message pressing the owner to verify an account, reset "
@@ -214,10 +216,52 @@ def routine(m: dict, shapes: dict) -> bool:
             or bool(CONFIRMATION.search(subject)))
 
 
+#: A thread the owner wrote in is more likely the "oh no, I missed that" kind (2026-11-29, the
+#: owner): it gains these points over the model's score, enforced here rather than trusted to
+#: the prompt line alone. Not more: a thread he answered can still be over.
+OWN_THREAD_BONUS = 2
+#: A reply quoting the owner names his address in the quote's attribution: "On ..., <me> wrote:",
+#: "Le ..., <me> a écrit :", or Outlook's "From: ... <me>" header block. Searched after (up to
+#: two lines) and before each occurrence of one of his addresses.
+# shortcut: English, French, Dutch, German, Spanish and Italian attributions; add one when missed.
+_QUOTED_AFTER = re.compile(r"[^\n]{0,80}?(?:\n[^\n]{0,80}?)?(?:wrote|a [ée]crit|schreef|schrieb"
+                           r"|escribi[óo]|ha scritto)\s*:", re.IGNORECASE)
+_QUOTED_BEFORE = re.compile(r"(?:^|\n)[>\s*]*(?:from|de|van|von)\s*:[^\n]{0,80}$", re.IGNORECASE)
+_THREAD_PREFIX = re.compile(r"^(?:\s*(?:re|fwd?|tr|aw|wg|antw)\s*(?:\[\d+\])?\s*:\s*)+", re.IGNORECASE)
+
+
+def thread(m: dict) -> str:
+    """A conversation's name: its subject without Re:/Fwd: prefixes, lowercased."""
+    return " ".join(_THREAD_PREFIX.sub("", str(m.get("subject", ""))).lower().split())
+
+
+def quotes_owner(m: dict, mine: frozenset[str]) -> bool:
+    """Whether the message quotes something the owner wrote: one of his addresses in a quote's
+    attribution, which only a reply to him carries."""
+    body = str(m.get("body", "")).lower()
+    for address in mine:
+        for found in re.finditer(re.escape(address), body):
+            if (_QUOTED_AFTER.match(body, found.end())
+                    or _QUOTED_BEFORE.search(body, max(0, found.start() - 120), found.start())):
+                return True
+    return False
+
+
+def _own_threads(threads: dict, messages: list[dict], mine: frozenset[str], now: datetime) -> dict:
+    """`threads` ({thread: last seen}) with those `messages` show the owner wrote in, stale ones
+    dropped: a later message of the chain counts even when its quote no longer holds him."""
+    for m in messages:
+        if thread(m) and quotes_owner(m, mine):
+            threads[thread(m)] = now.isoformat()
+    return {t: seen for t, seen in threads.items()
+            if now - datetime.fromisoformat(seen) < timedelta(days=SHAPE_DAYS)}
+
+
 def line(n: int, m: dict) -> str:
     return (f"{n}. {' '.join(str(m.get('from', '')).split())} | "
             f"{' '.join(str(m.get('subject', '')).split())} | {PERSONAL[m.get('personal', 1)]}"
-            + (" | urgent" if m.get("urgent") else ""))
+            + (" | urgent" if m.get("urgent") else "")
+            + (" | you wrote in this thread" if m.get("own_thread") else ""))
 
 
 def score(token: str, batch: list[dict], notes: str) -> dict[int, int]:
@@ -283,12 +327,12 @@ def grade(token: str, now: datetime | None = None) -> dict:
     `{graded, important, unread}`; raises `RankError` when every batch failed."""
     now = now or datetime.now(UTC)
     notes = criteria()
-    version = hashlib.sha256(f"{SYSTEM}\0{notes}\0{llm.pick(settings=True)}\0{RECURRING}/{RECUR_PENALTY}/{CONFIRMATION.pattern}/{OBLIGATION.pattern}/{morning.SENDING_SERVICE.pattern}/bulk"
+    version = hashlib.sha256(f"{SYSTEM}\0{notes}\0{llm.pick(settings=True)}\0{RECURRING}/{RECUR_PENALTY}/{CONFIRMATION.pattern}/{OBLIGATION.pattern}/{morning.SENDING_SERVICE.pattern}/bulk/{OWN_THREAD_BONUS}"
                              .encode()).hexdigest()[:16]
     kept = _load()
     shapes = kept.get("shapes") or {}  # outlives a new version: it is what arrived, not a grade
     if kept.get("version") != version:
-        kept = {}
+        kept = {"threads": kept.get("threads") or {}}  # likewise
     scores: dict[str, int] = kept.get("scores") or {}
     picks: dict[str, dict] = {p["key"]: p for p in kept.get("picks") or [] if isinstance(p, dict)}
     rows = rows_setting()
@@ -307,6 +351,10 @@ def grade(token: str, now: datetime | None = None) -> dict:
     seen = [m for a in recent.get("accounts") or [] if isinstance(a, dict)
             for m in morning.engine_account(a, recent.get("fetched"))["messages"]]
     shapes = _remember(shapes, [*listed, *seen], now)
+    mine = frozenset(m["account"].lower() for m in listed if m.get("account"))
+    threads = _own_threads(kept.get("threads") or {}, [*listed, *seen], mine, now)
+    for m in unread:
+        m["own_thread"] = thread(m) in threads
     for m in unread:
         if key(m) not in scores and OWN_NOTICE.match(str(m.get("subject", ""))):
             scores[key(m)] = 0
@@ -324,6 +372,8 @@ def grade(token: str, now: datetime | None = None) -> dict:
             m = batch[i]
             if routine(m, shapes):
                 points = max(0, points - RECUR_PENALTY)
+            if m["own_thread"]:
+                points = min(10, points + OWN_THREAD_BONUS)
             scores[key(m)] = points
     if todo and len(failures) == -(-len(todo) // BATCH):
         raise RankError(f"no batch could be graded ({failures[0]})")
@@ -331,8 +381,8 @@ def grade(token: str, now: datetime | None = None) -> dict:
     for m in unread:
         if scores.get(key(m), -1) >= NEAR and key(m) not in picks:
             picks[key(m)] = {"key": key(m), "score": scores[key(m)], "body": str(m.get("body", ""))[:BODY_CHARS],
-                             **{f: m.get(f) for f in ("date", "from", "subject", "account",
-                                                      "personal", "urgent", "id", "summary", "mark")}}
+                             **{f: m.get(f) for f in ("date", "from", "subject", "account", "personal",
+                                                      "urgent", "own_thread", "id", "summary", "mark")}}
     unread_keys = {key(m) for m in unread}
     read_keys = {key(m) for m in listed} - unread_keys
     gone = {p["key"] for p in picks.values() if _read_on_server(p, linked, rows, unread_keys)}
@@ -345,7 +395,7 @@ def grade(token: str, now: datetime | None = None) -> dict:
     kept_picks = kept_picks[:KEEP]
     _write({"version": version, "at": now.isoformat(),
             "scores": {k: v for k, v in scores.items() if k in unread_keys},
-            "picks": kept_picks, "shapes": shapes})
+            "picks": kept_picks, "shapes": shapes, "threads": threads})
     return {"graded": graded, "important": sum(p["score"] >= BAR for p in kept_picks), "unread": len(unread),
             "failed": len(failures),
             **({"engine_error": str(engine["error"])} if engine.get("error") else {})}
@@ -437,7 +487,7 @@ def dismiss(pick_key: str, how: str = "button", now: datetime | None = None) -> 
         raise ValueError("that mail is not on the Important list")
     entry = {"at": (now or datetime.now(UTC)).isoformat(), "key": pick_key, "how": how,
              **{f: pick.get(f) for f in ("score", "date", "from", "subject", "account",
-                                          "personal", "urgent")}}
+                                          "personal", "urgent", "own_thread")}}
     path = dismissed_file()
     path.parent.mkdir(parents=True, exist_ok=True)
     # One short line in append mode: a reader sees it whole or not at all.

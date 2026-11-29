@@ -417,3 +417,43 @@ def test_a_damaged_dismissal_log_is_named_not_read_as_empty(inbox, model):
     mail_rank.grade("tok", now=NOW)
     mail_rank.dismissed_file().write_text('{"key": "x"}\n{not json\n')
     assert "does not parse" in mail_rank.important()["error"]
+
+
+ME = "me@example.com"
+
+
+@pytest.mark.parametrize(("body", "quoted"), [
+    ("Sounds good.\n\nOn Tue, 10 Nov 2026 at 09:00, Me <me@example.com> wrote:\n> Can we meet?", True),
+    ("Parfait.\n\nLe mar. 10 nov. 2026 à 09:00, Me <me@example.com> a écrit :\n\n> On se voit ?", True),
+    ("On Tue, 10 Nov 2026 at 09:00 Me <\nme@example.com> wrote:\n> hi", True),
+    ("Fine.\n\nFrom: Me <me@example.com>\nSent: Tuesday\nSubject: Contract", True),
+    ("> De : Me <me@example.com>\n> Envoyé : mardi", True),
+    ("Write to me@example.com if you have questions.", False),
+    ("On Tue, Al <al@y.org> wrote:\n> cc me@example.com later", False),
+    ("", False),
+])
+def test_a_reply_quoting_the_owner_is_told_from_a_mention(body, quoted):
+    assert mail_rank.quotes_owner({"body": body}, frozenset({ME})) is quoted
+
+
+def test_a_thread_the_owner_wrote_in_gains_points_and_its_chain_with_it(inbox, monkeypatch, engine):
+    asked = []
+
+    def chat(token, system, user):
+        asked.append(user)
+        return "\n".join(f"{n}: 6" for n in range(1, 4))
+    monkeypatch.setattr(mail_rank.brief, "chat", chat)
+    quoting = _imap(52, "Al <al@y.org>", "Re: Re: Budget 2027", "Wed, 11 Nov 2026 07:30:00 +0100")
+    quoting["body"] = "Agreed.\n\nOn Tue, 10 Nov 2026, Me <me@example.com> wrote:\n> Let us cut travel."
+    later = _imap(51, "Di <di@y.org>", "RE: Budget 2027", "Wed, 11 Nov 2026 06:30:00 +0100")
+    later["body"] = "Adding the finance team.\n\nOn Tue, Al <al@y.org> wrote:\n> Agreed."
+    other = _imap(50, "Bo <bo@y.org>", "Re: Offsite", "Tue, 10 Nov 2026 07:30:00 +0100")
+    engine["accounts"] = [{"connector": "imap", "account": ME, "reached": True,
+                           "messages": [quoting, later, other]}]
+    mail_rank.grade("tok", now=NOW)
+    assert asked, "the model was not asked"
+    assert asked[0].count("| you wrote in this thread") == 2
+    shown = {p["from"]: p["score"] for p in mail_rank.important()["picks"]}
+    assert shown == {"Al": 8, "Di": 8}, shown
+    near = {p["from"]: p["score"] for p in mail_rank.important()["near"]}
+    assert near == {"Bo": 6}, near

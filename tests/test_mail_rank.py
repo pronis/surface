@@ -478,3 +478,15 @@ def test_a_chain_shows_once_and_its_done_button_takes_the_whole_chain(inbox, mon
     assert [p["from"] for p in mail_rank.important()["picks"]] == ["Bo"]
     logged = [json.loads(r)["from"] for r in mail_rank.dismissed_file().read_text().splitlines()]
     assert sorted(logged) == ["P0", "P1", "P2", "P3"]
+
+
+@pytest.mark.parametrize(("sender", "notes", "penalised"), [
+    ("Adopt AI Grand Palais", "- Adopt AI Grand Palais notifications are important.", False),
+    ("Adopt AI Grand Palais", "- Newsletters are not important.", True),
+    ("Bo", "- Bob writes about boats.", True),  # a short name never matches inside a word
+])
+def test_a_sender_the_owners_note_names_is_judged_by_the_note_alone(sender, notes, penalised):
+    """A daily robot mail the owner wants (2026-11-29, Grand Palais notifications) lost 3 points
+    the model could not win back: naming the sender in the note lifts the routine penalty."""
+    m = {"from": sender, "subject": "you have pending notifications", "personal": 0}
+    assert mail_rank.routine(m, {}, notes) is penalised

@@ -204,16 +204,24 @@ OBLIGATION = re.compile(
 _REPLY = re.compile(r"^\s*(?:re|fwd?|tr|aw|wg)\s*:", re.IGNORECASE)
 
 
-def routine(m: dict, shapes: dict) -> bool:
+def routine(m: dict, shapes: dict, notes: str = "") -> bool:
     """Whether a message loses `RECUR_PENALTY`: automatic by its headers (`morning.personal`
     0: a list, a robot, a sending service), recurring in its shape, or a confirmation; never a
-    reply or a forward, which a person sent, nor an `OBLIGATION`."""
+    reply or a forward, which a person sent, nor an `OBLIGATION`, nor mail from a sender the
+    owner's note names: the note's word on it, kept or set aside, is the model's alone."""
     subject = str(m.get("subject", ""))
-    if _REPLY.match(subject) or OBLIGATION.search(subject):
+    if _REPLY.match(subject) or OBLIGATION.search(subject) or _named(m, notes):
         return False
     keys = (shapes.get(shape(m)) or {}).get("keys") or []
     return (m.get("personal") == 0 or len([k for k in keys if k != key(m)]) >= RECURRING
             or bool(CONFIRMATION.search(subject)))
+
+
+def _named(m: dict, notes: str) -> bool:
+    """Whether the owner's note names the sender (its display name, as a whole phrase)."""
+    name = " ".join(str(m.get("from", "")).split())
+    # shortcut: names under 4 letters never count, so "Bo" is not found in a note about "Bob's".
+    return len(name) >= 4 and re.search(rf"(?<!\w){re.escape(name)}(?!\w)", notes, re.IGNORECASE) is not None
 
 
 #: A thread the owner wrote in is more likely the "oh no, I missed that" kind (2026-11-29, the
@@ -370,7 +378,7 @@ def grade(token: str, now: datetime | None = None) -> dict:
         graded += len(got)
         for i, points in got.items():
             m = batch[i]
-            if routine(m, shapes):
+            if routine(m, shapes, notes):
                 points = max(0, points - RECUR_PENALTY)
             if m["own_thread"]:
                 points = min(10, points + OWN_THREAD_BONUS)

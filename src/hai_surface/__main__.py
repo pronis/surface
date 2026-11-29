@@ -10,6 +10,7 @@ focus, and the whole point of this one is the times it does not.
 from __future__ import annotations
 
 import asyncio
+import ctypes
 import functools
 import json
 import logging
@@ -218,6 +219,11 @@ def main() -> int:
                   file=sys.stderr)
             return 1
         return 0
+    # glibc gives each worker thread its own heap arena and keeps it full after a large
+    # transient: ~35 MB per arena, the surface grew 390 MB to 1.2 GB a day (2026-11-29).
+    # mallopt, not MALLOC_ARENA_MAX in the unit, so the terminals spawned from here keep
+    # the default. M_ARENA_MAX is -8.
+    ctypes.CDLL(None).mallopt(-8, 2)
     try:
         asyncio.run(run(config))
     except KeyboardInterrupt:

@@ -49,6 +49,18 @@ The desktop surface of HAI OS: the GTK window that holds the orb, the avatar and
 - A refusal, warning or qualifier is drawn on the row or control the owner pressed, never atop the panel or only in hover help: he reads a panel at its plainest.
 - Hover help is a plain `title`: `cockpit/tip.js` moves it to `data-tip`, so code reading `title` reads `title || dataset.tip`.
 
+## UX bar
+
+The owner reads the cockpit at its plainest and judges it in his own window. Each line below is a correction he had to make more than once.
+
+- A visual change is done when it was looked at in the owner's WebKitGTK window (`spectacle -b -n -f -o`, then crop), never from headless Chrome or a green `cockpit/selftest.py` alone: the two size fields and text differently (time fields collapsed 2026-11-30, headings 14px narrower 2026-11-20).
+- Every control and every row says on hover what it is and what a click changes, and `cockpit/selftest.py` hovers it and reads `#tip`. A `title` on a box-less host (`display: contents`) is placed by its contents in `tip.js`.
+- A switch whose effect is not obvious says on its row, the first time it is turned on, when and how it acts (Auto shut down waits until everything is quiet). Hover alone is not enough.
+- Every control shows hover, pressed and on/off as a static change (border, fill, knob position), checked in the same screenshot as the layout.
+- A label names the feature as the owner says it ("Auto shut down", never a bare "Shut down" beside the power button); a long id shows short, with the full one on hover.
+- Rows of controls line up in columns, laid out from real content: a long name ends in … with the full name on hover, and no note or status widens its container.
+- What the owner asked to see is shown where he will look for it (the panel, the drawer, the tab) before the reply says it exists.
+
 ## Terminals
 
 - The tmux server starts inside its own systemd scope (`SCOPE_RUN`): forked from the gateway it sits in `hai-surface.service`'s cgroup, and `systemctl restart hai-surface` then kills every live terminal. Any program the window or gateway opens on the desktop does the same (`shared.own_scope`, `desktop.own_scope`; both units are `KillMode=control-group`).

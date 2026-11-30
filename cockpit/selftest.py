@@ -3796,12 +3796,14 @@ SCRUB_TO_START = """(() => {
 
 def until(fn, want, seconds=20.0):
     deadline = time.time() + seconds
-    value = None
+    value, pause = None, 0.02
     while time.time() < deadline:
         value = fn()
         if value is not None and want(value):
             return value
-        time.sleep(0.25)
+        # Most answers land within a frame or two: poll fast first, then back off to a quarter second.
+        time.sleep(pause)
+        pause = min(pause * 2, 0.25)
     return value
 
 

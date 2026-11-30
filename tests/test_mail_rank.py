@@ -490,3 +490,20 @@ def test_a_sender_the_owners_note_names_is_judged_by_the_note_alone(sender, note
     the model could not win back: naming the sender in the note lifts the routine penalty."""
     m = {"from": sender, "subject": "you have pending notifications", "personal": 0}
     assert mail_rank.routine(m, {}, notes) is penalised
+
+
+def test_a_starred_unread_mail_stays_first_whatever_its_age_or_score(inbox, monkeypatch, engine):
+    """The owner stars a mail and leaves it unread to keep it (2026-11-30): it heads Important
+    at 10, never ages out, and goes back to its own score once the star is taken off."""
+    monkeypatch.setattr(mail_rank.brief, "chat",
+                        lambda token, system, user: "\n".join(f"{n}: {s}" for n, s in enumerate((2, 9), 1)))
+    kept = _imap(80, "Ka <ka@y.org>", "Lease renewal", "Sat, 01 Aug 2026 09:00:00 +0200")  # 102 days old
+    kept["flagged"] = True
+    fresh = _imap(81, "Fr <fr@y.org>", "Contract today", "Wed, 11 Nov 2026 07:00:00 +0100")
+    engine["accounts"] = [{"connector": "imap", "account": ME, "reached": True, "messages": [kept, fresh]}]
+    mail_rank.grade("tok", now=NOW)
+    shown = mail_rank.important()["picks"]
+    assert [(p["from"], p["score"], p.get("flagged")) for p in shown] == [("Ka", 10, True), ("Fr", 9, False)]
+    kept["flagged"] = False
+    mail_rank.grade("tok", now=NOW)
+    assert [p["from"] for p in mail_rank.important()["picks"]] == ["Fr"]

@@ -65,6 +65,8 @@ BODY_CHARS = 20000
 PREF = re.compile(r'^user_pref\("([^"]+)",\s*"((?:[^"\\]|\\.)*)"\);', re.M)
 STATUS = re.compile(rb"^X-Mozilla-Status:\s*([0-9a-fA-F]{4})", re.M)
 READ_FLAG = 0x0001
+#: Thunderbird's star ("marked"): the owner keeping a mail on purpose.
+MARKED_FLAG = 0x0004
 EXPUNGED_FLAG = 0x0008
 #: Headers only a list, a campaign or a robot sets.
 BULK_HEADERS = ("list-id", "list-unsubscribe", "list-post")
@@ -161,6 +163,7 @@ def engine_account(entry: dict, fetched: str | None) -> dict:
     reached = bool(entry.get("reached"))
     account = str(entry.get("account", ""))
     messages = [{**_engine_message(m["headers"]), "read": m.get("read") is True,
+                 "flagged": m.get("flagged") is True,
                  "body": _readable(str(m.get("body") or "")),
                  **({"mark": {"connector": str(entry.get("connector", "")), "account": account,
                               "uid": m["uid"], "uidvalidity": m["uidvalidity"]}}
@@ -329,14 +332,15 @@ def is_read(flags: dict[str, int], message_id: str | None) -> bool:
 
 
 def _with_read(messages: list[dict], summary: Path, ids: bool = False) -> list[dict]:
-    """`read` from the folder's `.msf` summary, which Thunderbird keeps current;
+    """`read` and `flagged` from the folder's `.msf` summary, which Thunderbird keeps current;
     a message the summary does not hold keeps the mbox's own hint."""
     flags = read_flags(summary)
     out = []
     for m in messages:
         f = flags.get(m["id"])
         out.append({**{k: v for k, v in m.items() if ids or k != "id"},
-                    **({"read": bool(f & READ_FLAG)} if f is not None else {})})
+                    **({"read": bool(f & READ_FLAG), "flagged": bool(f & MARKED_FLAG)}
+                       if f is not None else {})})
     return out
 
 
@@ -417,6 +421,7 @@ def _message(chunk: bytes, bodies: bool = True) -> dict | None:
         "subject": _text(headers, "subject"),
         "date": _date(headers),
         "read": bool(flags & READ_FLAG),
+        "flagged": bool(flags & MARKED_FLAG),
         # The .msf summary keys its flags by this, without the angle brackets.
         "id": str(headers.get("message-id") or "").strip().strip("<>"),
         "personal": personal(headers),

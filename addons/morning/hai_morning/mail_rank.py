@@ -60,6 +60,8 @@ SHOWN = 10
 #: Picks kept between runs, so a deep one-off run outlives the shallow daily ones.
 KEEP = 40
 KEEP_DAYS = 60
+#: The score of a starred unread mail: the owner's own "keep this", above anything the model says.
+STARRED = 10
 #: The reader shows a pick's text; the rest of a long body is not kept.
 BODY_CHARS = 4000
 
@@ -326,6 +328,8 @@ DECAY_PER_DAY = 0.2
 def _rank(p: dict, now: datetime) -> float:
     """A pick's place on the page: its score, less its age; `_recent` already dropped any
     pick without a dated, zoned `date`."""
+    if p.get("flagged"):
+        return p["score"]  # starred: kept on purpose, so it never ages
     age = (now - datetime.fromisoformat(p["date"])) / timedelta(days=1)
     return p["score"] - DECAY_PER_DAY * max(age, 0.0)
 
@@ -386,20 +390,30 @@ def grade(token: str, now: datetime | None = None) -> dict:
     if todo and len(failures) == -(-len(todo) // BATCH):
         raise RankError(f"no batch could be graded ({failures[0]})")
     # From the scores, so mail graded before `NEAR` existed is kept without asking the model again.
+    # A starred unread mail is one the owner kept on purpose: 10, whatever the model said, and
+    # back to its own score when the star comes off (each run reads the star again).
     for m in unread:
-        if scores.get(key(m), -1) >= NEAR and key(m) not in picks:
-            picks[key(m)] = {"key": key(m), "score": scores[key(m)], "body": str(m.get("body", ""))[:BODY_CHARS],
+        flagged = m.get("flagged") is True
+        points = STARRED if flagged else scores.get(key(m), -1)
+        if points < NEAR:
+            picks.pop(key(m), None)
+        elif key(m) not in picks:
+            picks[key(m)] = {"key": key(m), "score": points, "flagged": flagged,
+                             "body": str(m.get("body", ""))[:BODY_CHARS],
                              **{f: m.get(f) for f in ("date", "from", "subject", "account", "personal",
                                                       "urgent", "own_thread", "id", "summary", "mark")}}
+        elif picks[key(m)].get("flagged", False) != flagged:
+            picks[key(m)] |= {"score": points, "flagged": flagged}
     unread_keys = {key(m) for m in unread}
     read_keys = {key(m) for m in listed} - unread_keys
     gone = {p["key"] for p in picks.values() if _read_on_server(p, linked, rows, unread_keys)}
     # A pick read since is gone; one deeper than this run reads stays until it is read or old.
     done = dismissed()
     kept_picks = [p for k, p in picks.items()
-                  if k not in read_keys and k not in gone and k not in done and _recent(p, now)]
-    # Important first, so near mail never pushes a deep pick past `KEEP`.
-    kept_picks.sort(key=lambda p: (p["score"] >= BAR, _rank(p, now)), reverse=True)
+                  if k not in read_keys and k not in gone and k not in done
+                  and (p.get("flagged") or _recent(p, now))]
+    # Starred, then Important, so near mail never pushes a deep pick past `KEEP`.
+    kept_picks.sort(key=lambda p: (bool(p.get("flagged")), p["score"] >= BAR, _rank(p, now)), reverse=True)
     kept_picks = kept_picks[:KEEP]
     _write({"version": version, "at": now.isoformat(),
             "scores": {k: v for k, v in scores.items() if k in unread_keys},
@@ -464,7 +478,7 @@ def important(shown: int | None = SHOWN) -> dict:
         listed.add(_chain(p))
         # `mark` lets the page mark the pick read on its server when it is opened.
         row = {f: p.get(f) for f in ("date", "from", "subject", "account", "personal",
-                                     "urgent", "body", "score", "mark") if f in p}
+                                     "urgent", "body", "score", "mark", "flagged") if f in p}
         row["chain"] = chains[_chain(p)]
         if p.get("score", 0) < BAR:
             near.append(row)

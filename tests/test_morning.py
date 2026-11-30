@@ -57,9 +57,9 @@ def test_accounts_in_manager_order_with_newest_message_first(tmp_path):
     assert me["offline"] is True and me["synced"]
     assert me["messages"] == [
         {"from": "José", "address": "j@x.org", "subject": "café", "date": "2026-10-06T07:30:00+02:00", "read": False,
-         "personal": 2, "urgent": False, "body": BODY},
+         "flagged": False, "personal": 2, "urgent": False, "body": BODY},
         {"from": "Ada", "address": "ada@x.org", "subject": "older", "date": "2026-10-05T21:00:00+02:00", "read": True,
-         "personal": 2, "urgent": False, "body": BODY},
+         "flagged": False, "personal": 2, "urgent": False, "body": BODY},
     ]
     # A `directory-rel` that climbs past the root falls back to `directory`.
     prefs = profile / "prefs.js"
@@ -90,8 +90,8 @@ def test_a_broken_message_never_sinks_the_inbox(tmp_path):
              ("B <b@x>", "fine", "Tue, 06 Oct 2026 07:00:00 +0000", "0001")))
     got = morning.read_mail(profile)["accounts"][0]["messages"]
     assert [m["subject"] for m in got] == ["fine", ""]
-    assert got[1] == {"from": "", "address": "", "subject": "", "date": None, "read": False, "personal": 2,
-                      "urgent": False, "body": BODY}
+    assert got[1] == {"from": "", "address": "", "subject": "", "date": None, "read": False, "flagged": False,
+                      "personal": 2, "urgent": False, "body": BODY}
 
 
 def test_profile_is_the_one_thunderbird_wrote_last(tmp_path, monkeypatch):
@@ -220,6 +220,32 @@ def test_read_comes_from_the_summary_not_the_stale_mbox_status(tmp_path):
         "a1@x.org": True, "b2@x.org": False, "c3@x.org": True}
     assert all("id" not in m for m in messages)
 
+
+
+def test_a_star_comes_from_the_summary_or_the_mbox_status(tmp_path):
+    """A starred mail (Thunderbird's "marked" flag, 0x4) is one the owner kept on purpose."""
+    profile = make_profile(tmp_path)
+    inbox = profile / "ImapMail" / "imap.me.com" / "INBOX"
+    inbox.write_bytes(b"".join(
+        f"From - Tue Oct  6 08:00:00 2026\nX-Mozilla-Status: {status}\nMessage-ID: <{mid}>\n"
+        f"From: Ada <ada@x.org>\nSubject: {mid}\nDate: Tue, 06 Oct 2026 0{n}:00:00 +0200\n\n"
+        "body\n\n".encode() for n, (mid, status) in enumerate(
+            [("a1@x.org", "0001"), ("b2@x.org", "0005"), ("c3@x.org", "0004")], 1)))
+    # The summary's last write stars a1 and unstars b2; c3 is not in it.
+    inbox.with_name("INBOX.msf").write_text(MSF.replace("(^88=10081)", "(^88=10085)"), encoding="latin-1")
+    messages = morning.read_mail(profile)["accounts"][0]["messages"]
+    assert messages, "the inbox read as empty"
+    assert {m["subject"]: m["flagged"] for m in messages} == {
+        "a1@x.org": True, "b2@x.org": False, "c3@x.org": True}
+
+
+def test_an_engine_star_reaches_the_page():
+    account = morning.engine_account({"account": "me@x.org", "reached": True, "messages": [
+        {"headers": {"from": "Ada <ada@x.org>", "subject": "keep", "date": "Fri, 09 Oct 2026 07:00:00 +0200"},
+         "flagged": True},
+        {"headers": {"from": "Bo <bo@x.org>", "subject": "plain", "date": "Fri, 09 Oct 2026 07:00:00 +0200"}},
+    ]}, None)
+    assert [m["flagged"] for m in account["messages"]] == [True, False]
 
 ENGINE = {
     "fetched": "2026-10-09T06:00:00+00:00",

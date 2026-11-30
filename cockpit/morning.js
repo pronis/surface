@@ -24,6 +24,8 @@
    An Important row stays while opened; its ✓ takes it off the list for good, logs the press,
    and marks it read on its server when it has a `mark`:
      -> {"type":"mail.dismiss", key, how: "button"}
+   The heading's ↻ starts the rating job now (-> {"type":"jobs.start","job":"morning-brief"},
+   answered by jobs.js) and asks mail.rank again until the rating's `at` moves.
      <- CUSTOM mail.dismissed {dismissed, seen?, seen_error?} | {error}
    Thunderbird's cache has no `mark`: it is read-only here. An account with
    `source: "engine"` was connected to the engine and is read live over IMAP;
@@ -961,6 +963,8 @@ function renderMail(mail) {
       li.append(top, bottom);
     }
     if (label === "Important") li.append(doneButton(key(m)));
+    // Hovering a row shows the start of its text (tip.js), so a glance needs no opening.
+    if (m.body) li.title = mailPeek(m.body);
     li.tabIndex = 0;
     li.setAttribute("role", "button");
     li.onclick = () => openMail(m, li);
@@ -979,7 +983,7 @@ function renderMail(mail) {
   list.replaceChildren(...items);
 
   const newest = Math.max(0, ...offline.map((a) => Date.parse(a.synced) || 0));
-  $("mail-synced").textContent = newest ? `fetched ${ago(Date.now() - newest)}` : "";
+  $("mail-synced").textContent = rating ? "rating now…" : newest ? `fetched ${ago(Date.now() - newest)}` : "";
   $("mail-note").textContent = [
     mailSummary(mail),
     mail?.error ? `Could not read the mail: ${mail.error}` : "",
@@ -996,6 +1000,14 @@ function renderMail(mail) {
       : "",
   ].filter(Boolean).join(" ");
 }
+
+// The hover text of a mail row: its first MAIL_PEEK characters, blank lines and runs of
+// spaces folded, so the tip stays a dozen lines however long the mail is.
+const MAIL_PEEK = 480;
+const mailPeek = (body) => {
+  const text = body.replace(/[ \t]+/g, " ").replace(/\s*\n\s*/g, "\n").trim();
+  return text.length > MAIL_PEEK ? `${text.slice(0, MAIL_PEEK).trimEnd()}…` : text;
+};
 
 // A pick's key, as mail.ranked's keys are built (mail_rank.key).
 const pickKey = (m) => `${m.date}|${m.from}|${m.subject}`;
@@ -1014,6 +1026,38 @@ function shownImportant(read = new Set()) {
     people.add(sender(k));
     return true;
   });
+}
+
+// The heading's ↻: the rating job now, as the Background panel's Run now does (jobs.start),
+// then mail.rank every 15 s until its `at` moves, for 15 minutes at most.
+// shortcut: a refused start (the job removed) is told in the Background panel only; here
+// the heading says "rating now…" until the 15 minutes pass.
+const RATING_POLL_MS = 15000;
+const RATING_MAX_MS = 15 * 60 * 1000;
+let rating = null;
+let rankedAt = null;
+
+function refreshMail() {
+  if (rating || !send || !send({ type: "jobs.start", job: "morning-brief" })) return;
+  const until = Date.now() + RATING_MAX_MS;
+  rating = { at: rankedAt, timer: setInterval(() => {
+    if (Date.now() > until) rated();
+    else send({ type: "mail.rank" });
+  }, RATING_POLL_MS) };
+  showRating();
+}
+
+function rated() {
+  clearInterval(rating.timer);
+  rating = null;
+  showRating();
+}
+
+function showRating() {
+  const b = $("mail-refresh");
+  b.disabled = Boolean(rating);
+  b.title = rating ? "Rating the unread mail…" : "Rate the unread mail now";
+  if (last) renderMail(last.mail);
 }
 
 // A pick taken off the list by its done button: gone at once, the next one in.
@@ -1857,6 +1901,7 @@ export function initMorning(sendFn) {
   });
   addEventListener("focus", askJournal);
 
+  $("mail-refresh").onclick = refreshMail;
   $("mail-plus").onclick = () => {
     const open = $("mail-add").hidden;
     $("mail-add").hidden = !open;
@@ -1949,6 +1994,10 @@ export function workRead(value) {
 
 export function mailRanked(value) {
   if (value.error) console.warn("morning: mail not ranked:", value.error);
+  // The rating exists (the morning addon is on): its ↻ can run it now.
+  $("mail-refresh").hidden = Boolean(value.error);
+  if (rating && value.at && value.at !== rating.at) rated();
+  rankedAt = value.at ?? rankedAt;
   important = value.keys || [];
   importantRows = value.picks || [];
   nearRows = value.near || [];

@@ -349,6 +349,7 @@ h2 .cal-plus { order: 1; width: 20px; height: 20px; font-size: var(--fs-1); lett
   width: 24px; height: 24px; padding: 0; border-radius: var(--r-s); cursor: pointer;
   border: 1px solid var(--hair); background: var(--layer-2); color: var(--ink); font: 500 var(--fs-2) var(--sans);
 }
+.cal-plus:disabled { opacity: .5; cursor: default; }
 .cal-del.armed { width: auto; padding: 0 8px; color: var(--bad); border-color: rgba(var(--red), .6); background: rgba(var(--red), .18); }
 .cal-del.armed::after { content: " remove?"; font-size: var(--fs-1); }
 .cal-form { display: flex; flex-direction: column; gap: 6px; }

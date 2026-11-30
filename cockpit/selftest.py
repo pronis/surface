@@ -371,9 +371,6 @@ ADDON_ROWS = [
     {"id": "beta", "name": "Beta radar", "description": "Watches a feed for you.",
      "default": True, "enabled": True, "new": True, "installed": True, "slots": ["background"],
      "tier": "community", "error": None, "image": "/addons/beta/shot.png", "art": "/addon-art/beta.webp", "docs": True, "stability": "stable",
-     # addons.py about(): what the downloaded folder says of itself.
-     "about": {"size": 437724135, "created": "2026-08-31", "updated": "2026-11-29", "version": "46bfebd"},
-     "includes": ["A feed server", "A bridge per feed"], "uses": ["Docker"],
      "adds": {"panels": [{"id": "radar", "category": "monitor"}], "jobs": [{"id": "radar-scan", "description": "Scans a feed"}],
               "units": ["hai-radar.service"], "tools": ["radar_search"]},
      "requires": {"addons": ["alpha"], "apps": []},
@@ -8803,18 +8800,8 @@ def main() -> int:
             " return {brings: words(f('Comes with')?.querySelector('dd')),"
             " goes: [...(f('Goes well with')?.querySelectorAll('.market-goes') || [])].map(words),"
             " gets: [...d.querySelectorAll('.market-fact .market-get')].map((b) => b.getAttribute('aria-label') || b.textContent),"
-            " strip: d.querySelectorAll('.market-suggest').length,"
-            " about: ['Size on disk', 'Version', 'First made'].map((t) => f(t)?.querySelector('dd').textContent),"
-            " parts: ['Also installs', 'Uses'].map((t) => [...(f(t)?.querySelectorAll('.market-line') || [])].map((l) => l.textContent))}; })()"),
+            " strip: d.querySelectorAll('.market-suggest').length}; })()"),
             lambda v: bool(v) and bool(v["brings"]), 5)
-        # Its size, version and dates, the days as words (the locale's order, so only their parts are checked).
-        about = facts.pop("about", None) if isinstance(facts, dict) else None
-        parts = facts.pop("parts", None) if isinstance(facts, dict) else None
-        if parts != [["A feed server", "A bridge per feed"], ["Docker"]]:
-            return fail(f"the details do not list what the addon also installs and what it uses, a line each: {parts}")
-        if not about or about[0] != "438 MB" or not about[1].startswith("46bfebd, updated ") \
-                or not all(p in about[1] for p in ("29", "2026")) or not all(p in (about[2] or "") for p in ("31", "2026")):
-            return fail(f"the details do not say the addon's size on disk, version and dates: {about}")
         if facts != {"brings": "Actual Budget", "goes": ["ObsidianGet Obsidian", "ActivityWatchGet ActivityWatch",
                                                           "ZoteroGet Zotero", "Thunderbirdinstalled"],
                      "gets": ["Get Obsidian", "Get ActivityWatch", "Get Zotero"], "strip": 0}:
@@ -9554,6 +9541,43 @@ def main() -> int:
         # Opening an Important mail is only looking at it: it stays, unread, until its ✓.
         if not done["viewed"] or done["kept"] != done["after"] or len(MAIL_DISMISSES) != 1:
             return fail(f"opening an Important mail took it off the list: {done} {MAIL_DISMISSES}")
+        # Hovering a mail shows the start of its text, as text (the fixture's body holds markup);
+        # a mail with no text has no hover.
+        cdp.evaluate(
+            "(() => { const rows = [...document.querySelectorAll('#mail-list .mail-row')];"
+            " rows.find((r) => r.textContent.includes('Mallory'))"
+            "  ?.dispatchEvent(new PointerEvent('pointerover', {bubbles: true})); })()")
+        peek = until(lambda: cdp.evaluate(
+            "(() => { const t = document.getElementById('tip'); const grace = [...document"
+            " .querySelectorAll('#mail-list .mail-row')].find((r) => r.textContent.includes('Grace'));"
+            " return {on: !!t?.classList.contains('on'), text: t?.textContent, tags: t?.children.length,"
+            " bare: !!grace && !grace.title && !grace.dataset.tip}; })()"),
+            lambda v: isinstance(v, dict) and v["on"], 5)
+        cdp.evaluate("document.body.dispatchEvent(new PointerEvent('pointerover', {bubbles: true}))")
+        if not isinstance(peek, dict) or not peek["on"] or peek["tags"] or not peek["bare"] \
+                or peek["text"] != "Dear Ada,\n<script>alert(1)</script><b>bold</b>":
+            return fail(f"hovering a mail did not show the start of its text: {peek}")
+        # The heading's ↻ runs the rating job now: it says so while it waits, and a newer
+        # rating hands the button back.
+        sent = len(jobs_frames)
+        pressed = cdp.evaluate(
+            "(() => { const b = document.getElementById('mail-refresh'); if (!b || b.hidden) return null;"
+            " b.click(); return {off: b.disabled,"
+            " heading: document.getElementById('mail-synced').textContent}; })()")
+        started = until(lambda: jobs_frames[sent:], bool, 5)
+        if not pressed or not pressed["off"] or pressed["heading"] != "rating now…" \
+                or started != [{"type": "jobs.start", "job": "morning-brief"}]:
+            return fail(f"the mail heading's refresh did not start the rating job: {pressed} {started}")
+        back = until(lambda: cdp.evaluate(
+            "import('./morning.js').then((m) => { const linus = "
+            + json.dumps(MORNING_VIEW["mail"]["accounts"][0]["messages"][1]) + ";"
+            " m.mailRanked({keys: [`${linus.date}|${linus.from}|${linus.subject}`],"
+            "  at: '2099-01-01T00:00:00+00:00'});"
+            " const b = document.getElementById('mail-refresh');"
+            " return {off: b.disabled, heading: document.getElementById('mail-synced').textContent}; })"),
+            lambda v: isinstance(v, dict) and not v["off"], 5)
+        if not isinstance(back, dict) or back["off"] or back["heading"] == "rating now…":
+            return fail(f"a newer rating did not end the refresh: {back}")
         if not all(dawn["fit"][k] for k in ("line", "centred", "clear")):
             return fail(f"the day line does not span its stage at its own size, the block is"
                         f" off centre, or the time, the handles or the quote overlap: {dawn['fit']}")

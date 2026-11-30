@@ -105,8 +105,8 @@ def test_a_box_with_nothing_to_go_on_asks_no_model_and_keeps_nothing(box, desk, 
 def test_a_second_ask_is_answered_from_the_cache_without_the_model(box, journal):
     first = brief.read("tok", "dawn", now=NOW)
     again = brief.read("tok", "dawn", now=NOW)
-    # Yesterday's stage and the final call; no tasks, mail or calendar to read.
-    assert [c["system"] for c in box] == [brief.YESTERDAY_SYSTEM + brief.stages.DATA_RULE,
+    # The journal stage and the final call; no tasks, mail or calendar to read.
+    assert [c["system"] for c in box] == [brief.JOURNAL_SYSTEM + brief.stages.DATA_RULE,
                                           brief.DAWN_SYSTEM + brief.today_line(NOW)
                                           + brief.stages.DATA_RULE]
     assert (first["cached"], again["cached"]) == (False, True)
@@ -140,7 +140,7 @@ def test_the_model_cannot_restructure_the_journal_note(box, desk, monkeypatch):
 
 
 @pytest.mark.parametrize("part", ("dawn", "dusk"))  # chats has its own prompt and no day line
-def test_each_element_of_the_text_keeps_its_own_line(box, desk, monkeypatch, part):
+def test_each_element_of_the_text_keeps_its_own_line(box, desk, journal, monkeypatch, part):
     monkeypatch.setattr(brief, "_due", lambda now: "today: write the report")
     # The 4B model often writes every sentence on one line: the split is the code's.
     monkeypatch.setattr(brief, "chat", lambda *a: "Last night you wrote X. a friend is at 12:00!\n\n"
@@ -436,12 +436,12 @@ def test_dawn_carries_yesterdays_journal_and_leaves_the_calendar_out(box, monkey
         {"title": "Standup", "all_day": False, "start": "09:00", "end": "09:15"},
         {"title": "Birthday", "all_day": True, "start": None, "end": None}])
     brief.read("tok", "dawn", now=NOW)
-    [yesterday] = box.of(brief.YESTERDAY_SYSTEM)
+    [yesterday] = box.of(brief.JOURNAL_SYSTEM)
     assert "ExampleOrg emails" in yesterday["user"] and "- stuff" not in yesterday["user"]
     # The owner sees the agenda beside it; the 4B model given the calendar repeats it.
     [final] = box.of(brief.DAWN_SYSTEM)
     assert '<data name="calendar">' not in final["user"] and "Standup" not in final["user"]
-    assert '<data name="yesterday">\nStart with the gate.' in final["user"]
+    assert '<data name="journal">\nStart with the gate.' in final["user"]
 
 
 def test_the_priority_section_reaches_the_final_call_as_written(box, monkeypatch, tmp_path):
@@ -705,3 +705,36 @@ def test_the_morning_ranks_by_the_owners_why_as_written(box, monkeypatch, tmp_pa
     [final] = box.of(brief.DAWN_SYSTEM)
     assert '<data name="why">\n**The work, in order:** income first' in final["user"]
     assert "ordered by 'why'" in final["system"] and "never quote" in final["system"]
+
+
+def test_dawn_never_says_the_owner_wrote_what_only_the_commits_say(box, monkeypatch):
+    # 2026-11-30: no journal, only agent-written commits, and the note opened with
+    # "Last night you wrote that you need to address…" a commit subject.
+    monkeypatch.setattr(day, "commits", lambda root, since, until=None: [
+        _repo("hai-os/hai-context", ["fix(boxes): a cut background call waits behind the owner"])])
+
+    def chat(token, system, user):
+        box.append({"token": token, "system": system, "user": user})
+        if system.startswith(brief.DAWN_SYSTEM):
+            return "Last night you wrote that you need to fix the gate.\nYou could fix the gate."
+        return "The gate fix was left open."
+
+    monkeypatch.setattr(brief, "chat", chat)
+    out = brief.read("tok", "dawn", now=NOW)
+    [final] = box.of(brief.DAWN_SYSTEM)
+    assert '<data name="left open">\nThe gate fix was left open.' in final["user"]
+    assert '<data name="journal">' not in final["user"]
+    assert out["text"] == "You could fix the gate."
+
+
+def test_dawn_keeps_what_the_owner_wrote_apart_from_the_commits(box, journal, monkeypatch):
+    monkeypatch.setattr(day, "commits", lambda root, since, until=None: [
+        _repo("loci", ["deploy 2026-10-06"])])
+    brief.read("tok", "dawn", now=NOW)
+    [written] = box.of(brief.JOURNAL_SYSTEM)
+    assert "finish the gate" in written["user"] and "deploy" not in written["user"]
+    [seen] = box.of(brief.YESTERDAY_SYSTEM)
+    assert "deploy 2026-10-06" in seen["user"] and "finish the gate" not in seen["user"]
+    [final] = box.of(brief.DAWN_SYSTEM)
+    assert '<data name="journal">' in final["user"] and '<data name="left open">' in final["user"]
+    assert "Last night you wrote" in final["system"]

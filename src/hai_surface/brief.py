@@ -103,10 +103,17 @@ MAX_EDIT_CHARS = 4000
 # Each part is small calls then one that brings them together (stages.py). A
 # stage prompt asks one narrow question of one source; keep each to two or three
 # sentences: the 4B model follows a short instruction and loses a long one.
+JOURNAL_SYSTEM = (
+    "From the owner's journal of last night, write in 1 to 3 short sentences what the "
+    "owner meant to do today, in the owner's own words. If nothing is named, answer with "
+    "an empty line."
+)
+# Commit messages are mostly written by the owner's coding agents: read as his words,
+# the final call opened with "Last night you wrote that…" a commit subject (2026-11-30).
 YESTERDAY_SYSTEM = (
-    "From the owner's journal of last night and what the computer saw yesterday, write "
-    "in 1 to 3 short sentences what the owner meant to do today or left unfinished, in "
-    "the owner's own words. If nothing is named, answer with an empty line."
+    "From what the computer saw yesterday (commits, mostly written by coding agents, and "
+    "desk time), name in 1 or 2 short sentences work that looks left unfinished. Never say "
+    "the owner wrote, planned or meant it. If nothing looks unfinished, answer with an empty line."
 )
 TASKS_SYSTEM = (
     "From one section of the owner's task list, name in 1 or 2 short sentences the open "
@@ -127,9 +134,10 @@ TIME_SYSTEM = (
 DAWN_SYSTEM = (
     "You write the owner a start-of-day note from the notes given: 3 to 6 short sentences "
     "addressed to 'you', each on its own line, an overview of what the day could hold. "
-    "First what the owner wrote last night for today ('Last night you wrote that…'), then "
+    "First, only when there is a 'journal' note, what the owner wrote last night for today "
+    "('Last night you wrote that…'); without one, never say the owner wrote anything. Then "
     "the threads the day could carry: the tasks in 'due', each mail in 'mail' or 'recent' "
-    "(none when neither names one: never make one up), work left open, and at most three tasks, ordered by 'why', the owner's own statement of what his "
+    "(none when neither names one: never make one up), work in 'left open', and at most three tasks, ordered by 'why', the owner's own statement of what his "
     "work is for. 'why' only orders: never quote or sum it up. Say each task as a plain "
     "sentence in your own words; the task lists are the owner's shorthand, so never repeat "
     "a line of 'priorities' or 'tasks' word for word. Say a task is due only "
@@ -346,24 +354,32 @@ def load_files() -> tuple[list[dict], list[str]]:
 _data = stages.data
 
 
-def _yesterday(now: datetime) -> str:
-    """Last night's journal, where the owner sets today's aims, and yesterday's work."""
+def _night(now: datetime) -> tuple[datetime, datetime]:
     end = day.midnight(now)
-    start = day.midnight(end - timedelta(hours=1))
+    return day.midnight(end - timedelta(hours=1)), end
+
+
+def _journal(now: datetime) -> str:
+    """Last night's journal as the owner typed it, where he sets today's aims."""
+    start, _ = _night(now)
     folder = day.journal_dir()
     note = folder / f"{start:%Y-%m-%d}.md" if folder else None
     try:
-        written = day.journal_text(note.read_text(encoding="utf-8")) if note else ""
+        return day.journal_text(note.read_text(encoding="utf-8"))[:MAX_FILE_CHARS] if note else ""
     except OSError:
-        written = ""
+        return ""
+
+
+def _yesterday(now: datetime) -> str:
+    """Yesterday's work as the computer saw it: never the owner's own words."""
+    start, end = _night(now)
     seen = {"commits": day.commits(day.code_root(), start, end),
             "activity": day.activity(start, end), "runs": {"count": 0, "cost_usd": 0}}
-    if not written and not seen["commits"]:
-        # Desk time alone names nothing meant or left open; asked anyway, the model
+    if not seen["commits"]:
+        # Desk time alone names nothing left open; asked anyway, the model
         # answered with a sentence and the final call built a made-up day on it.
         return ""
-    journal = f"Journal:\n{written[:MAX_FILE_CHARS]}\n\n" if written else ""
-    return f"{journal}What the computer saw:\n{day.summary(seen, work_cached(start))}"
+    return f"What the computer saw:\n{day.summary(seen, work_cached(start))}"
 
 
 def _due(now: datetime) -> str:
@@ -686,7 +702,8 @@ def _missed_jarvis(now: datetime) -> str:
 #: Stage names are the labels the final call reads them by.
 PIPELINES = {
     "dawn": stages.Pipeline(final=DAWN_SYSTEM, stages=(
-        stages.Stage("yesterday", _yesterday, YESTERDAY_SYSTEM),
+        stages.Stage("journal", _journal, JOURNAL_SYSTEM),
+        stages.Stage("left open", _yesterday, YESTERDAY_SYSTEM),
         stages.Stage("why", _why),  # short and the owner's own ranking: as written
         # As written: the 4B model asked to find this section in the whole file mixed it up.
         stages.Stage("priorities", _priorities),
@@ -750,6 +767,10 @@ def chat(token: str, system: str, user: str, local_only: bool = False) -> str:
 
 #: A sentence's end: its stop, then a space and a capital ("e.g. read" stays whole).
 SENTENCE_END = re.compile(r"(?<=[.!?])[ \t]+(?=[A-Z])")
+
+
+#: A sentence that says the owner wrote something.
+WROTE = re.compile(r"\byou (?:wrote|noted|said)\b", re.I)
 
 
 def _clean(text: str, sep: str = " ") -> str:
@@ -838,6 +859,10 @@ def read(token: str, part: str, force: bool = False, now: datetime | None = None
             text = _clean(text, "\n")
             if part not in CHAT_PARTS:
                 text = SENTENCE_END.sub("\n", text)
+            if part == "dawn" and not (kept.get("journal") or {}).get("text"):
+                # The prompt alone did not hold: the 4B model said "you wrote" of a commit.
+                text = "\n".join(line for line in text.splitlines()
+                                  if not WROTE.search(line))
         except Exception as exc:  # noqa: BLE001 - one plain line for the page, never the prompt
             return {**out, "error": f"the local model did not answer ({type(exc).__name__})"}
         finally:

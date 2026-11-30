@@ -22,7 +22,10 @@
   let host = null, parked = [], timer = 0;
 
   const place = () => {
-    const r = host.getBoundingClientRect(), t = tip.getBoundingClientRect();
+    let r = host.getBoundingClientRect();
+    // A `display: contents` host (a grid row's label) has no box of its own: place by what it draws.
+    if (!r.width && !r.height) { const range = document.createRange(); range.selectNodeContents(host); r = range.getBoundingClientRect(); }
+    const t = tip.getBoundingClientRect();
     const left = Math.min(Math.max(EDGE, r.left + r.width / 2 - t.width / 2),
                           innerWidth - t.width - EDGE);
     // Below the element, or above it when the bottom edge would cut it off.

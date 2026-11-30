@@ -641,6 +641,7 @@ voice_frames: list[dict] = []
 # Every shutdown.* frame the fake gateway receives, and whether it is armed:
 # the power button's leg asserts the first click asks and sends nothing.
 shutdown_frames: list[dict] = []
+shutdown_schedule: dict = {}  # the daily times the page last sent (shutdown.schedule)
 # Every {type:"dnd.set"} the page sent; the fake gateway keeps the switch as dnd.py does.
 dnd_frames: list[dict] = []
 # Every {type:"stack.down"} the page sent: the header's "Shut down HAI OS" button.
@@ -2075,6 +2076,9 @@ class Handler(BaseHTTPRequestHandler):
                 for ev in translator.named(*next(f for f in FRAMES if f[0] == "budget")):
                     send_frame(self.connection, json.dumps(ev).encode(), mask=False)
                 continue
+            if message.get("type") == "shutdown.schedule":
+                shutdown_schedule.update(at=message.get("at"), wake=message.get("wake"))
+                message = {"type": "shutdown"}
             if message.get("type") in ("shutdown", "shutdown.arm", "shutdown.cancel"):
                 # Mirrors shutdown.Watch.status: armed, one tab still working.
                 if message["type"] != "shutdown":
@@ -2082,6 +2086,7 @@ class Handler(BaseHTTPRequestHandler):
                 armed = bool(shutdown_frames) and shutdown_frames[-1]["type"] == "shutdown.arm"
                 value = ({"armed": True, "minutes": 5, "busy": [SHUTDOWN_BUSY],
                           "seconds_left": None} if armed else {"armed": False, "minutes": 5})
+                value.update({k: v for k, v in shutdown_schedule.items() if v})
                 reply = {"type": "CUSTOM", "name": "shutdown.read", "value": value}
                 send_frame(self.connection, json.dumps(reply).encode(), mask=False)
                 continue
@@ -5122,6 +5127,31 @@ def main() -> int:
         cdp.evaluate("(() => { const i = document.getElementById('time-soft');"
                      " i.value = '19:00'; i.dispatchEvent(new Event('change')); })()")
         until(lambda: cdp.evaluate(soft_state), lambda s: s["value"] == "19:00", 5)
+        # Every row says what it does on a hover of its name: the rows are display: contents grid
+        # cells, which once gave the help no box to sit under, so it never showed.
+        for row in ("time-at", "time-wake", "time-soft"):
+            name = cdp.evaluate("(() => { const l = document.getElementById(%s).closest('label');"
+                                " const g = document.createRange(); g.selectNodeContents(l.firstChild);"
+                                " const r = g.getBoundingClientRect(); return {x: r.x + 6, y: r.y + r.height / 2}; })()"
+                                % json.dumps(row))
+            cdp.call("Input.dispatchMouseEvent", type="mouseMoved", x=name["x"], y=name["y"])
+            shown = until(lambda: cdp.evaluate(
+                "(() => { const t = document.getElementById('tip'); if (!t || !t.classList.contains('on')) return null;"
+                " const r = t.getBoundingClientRect(); return {text: t.textContent, top: r.top, left: r.left}; })()"),
+                lambda t: bool(t), 3)
+            if not shown or not shown["text"].startswith("Every day at this time" if row != "time-soft" else "From this hour") \
+                    or shown["top"] < name["y"]:
+                problems.append(f"hovering the {row} row's name shows no help under it: {shown}")
+            # Rest on the drawer's own edge (no help there): out in the page it lands on a later leg's row.
+            cdp.call("Input.dispatchMouseEvent", type="mouseMoved", x=opened["box"]["left"] + 2, y=opened["box"]["top"] + 2)
+        # Switching Auto shut down on says once what it does, and closing the drawer marks it read.
+        explain = """(() => { const e = document.getElementById('time-explain'); return {hidden: e.hidden, text: e.textContent,
+                     checked: document.querySelector('.time-switch[data-for=time-at]').getAttribute('aria-checked')}; })()"""
+        cdp.evaluate("document.querySelector('.time-switch[data-for=time-at]').click()")
+        said = until(lambda: cdp.evaluate(explain), lambda e: not e["hidden"], 5)
+        if said["hidden"] or said["checked"] != "true" or "quiet for 5 min" not in said["text"] \
+                or shutdown_schedule.get("at") != "20:00":
+            problems.append(f"switching Auto shut down on did not say it waits for quiet: {said} {shutdown_schedule}")
         if problems:
             return fail("; ".join(problems), opened)
         (Path(tempfile.gettempdir()) / "cockpit-header-times.png").write_bytes(base64.b64decode(
@@ -5132,6 +5162,11 @@ def main() -> int:
         closed = until(lambda: cdp.evaluate(times_state), lambda t: t["shown"] == "hidden", 5)
         if closed["expanded"] != "false" or closed["shown"] != "hidden" or closed["kept"] != "":
             return fail(f"the caret did not close the drawer: {closed}")
+        said = until(lambda: cdp.evaluate(explain), lambda e: e["hidden"], 5)
+        if not said["hidden"] or cdp.evaluate("localStorage.getItem('hai.autoShutdownExplained')") != "1":
+            return fail(f"the Auto shut down note is still shown after the drawer closed: {said}")
+        cdp.evaluate("document.querySelector('.time-switch[data-for=time-at]').click()")
+        until(lambda: cdp.evaluate(explain), lambda e: e["checked"] == "false", 5)
 
         # Do not disturb: the button sits clear of the music and power buttons, a
         # click asks the gateway for the flip and lights from the gateway's answer,

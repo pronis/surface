@@ -94,7 +94,9 @@ const lastTimes = { at: "20:00", wake: "08:00" };
 try { Object.assign(lastTimes, JSON.parse(localStorage.getItem(LAST_TIMES_KEY))); } catch { /* defaults */ }
 const setTimeRow = (input, on) => {
   input.closest("label").classList.toggle("off", !on);
-  input.closest("label").querySelector(".time-switch").setAttribute("aria-checked", String(on));
+  const sw = input.closest("label").querySelector(".time-switch");
+  sw.setAttribute("aria-checked", String(on));
+  sw.title = on ? `On at ${input.value}: click to turn off` : `Off: click to turn on at ${input.value}`;
 };
 let powerAsking = null;
 export function renderShutdown(v) {
@@ -125,6 +127,12 @@ export function renderShutdown(v) {
     if (document.activeElement !== input) input.value = v[key] || lastTimes[key];
     setTimeRow(input, !!v[key]);
   }
+  const explain = !!v.at && !window.haiStore.get(AT_EXPLAINED_KEY);
+  const explainEl = $("time-explain");
+  explainEl.hidden = !explain;
+  explainEl.textContent = explain
+    ? `At ${v.at}, it waits until every tab and the desktop have been quiet for ${v.minutes} min, then shuts down`
+    : "";
   const needSetup = !!v.wake && !v.wake_ready;
   el.timeNote.hidden = !needSetup;
   el.timeNote.textContent = needSetup ? "Turn-on needs the one-time root setup from install.sh" : "";
@@ -145,6 +153,7 @@ el.headPower.onclick = () => {
 // The daily times: one schedule message carries both, so a change to one resends the other as it is.
 const setTime = (key, value) => {
   shutdown = { ...shutdown, [key]: value };
+  renderShutdown(shutdown);
   sendQuiet({ type: "shutdown.schedule", at: shutdown.at || null, wake: shutdown.wake || null });
 };
 // The soft shutdown is a file of its own in the Claude Code profile, shared by both boxes.
@@ -169,11 +178,13 @@ export function renderPackUp(v) {
   el.timeSoftRow.hidden = !v.hooked;
   if (document.activeElement !== el.timeSoft) el.timeSoft.value = v.at || v.hour || "";
   setTimeRow(el.timeSoft, !!v.at);
-  $("time-soft-switch").title = v.at ? "Agents wind down from this hour" : "Agents work on past this hour";
 }
 // The times drawer stays as the owner left it, across reloads too (a restart reloads the page).
 const TIMES_OPEN_KEY = "hai.timesOpen";
+// The Auto shut down note is said once: closing the drawer while it shows marks it read.
+const AT_EXPLAINED_KEY = "hai.autoShutdownExplained";
 const setTimesOpen = (open) => {
+  if (!open && !$("time-explain").hidden) { window.haiStore.set(AT_EXPLAINED_KEY, "1"); renderShutdown(shutdown); }
   el.timesToggle.setAttribute("aria-expanded", String(open));
   el.headPower.closest(".power-wrap").classList.toggle("times-open", open);
   try { localStorage.setItem(TIMES_OPEN_KEY, open ? "1" : ""); } catch { /* memory only */ }

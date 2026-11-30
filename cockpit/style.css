@@ -2003,7 +2003,8 @@ html[data-mode="light"] .market { --sel: #0b8576; --sel-rgb: 11, 133, 118; --sel
 /* The soft line moves when the dial does; it slides with the fill rather than
    jumping to the new allowance's mark ahead of it. */
 .bar b { transition: left var(--t) var(--ease); }
-#grid > section:not([hidden]) { animation: surface-in var(--t) var(--ease) both; }
+/* backwards, not both: a forward-filling transform/opacity keeps each panel a composited layer with its own GPU tiles. */
+#grid > section:not([hidden]) { animation: surface-in var(--t) var(--ease) backwards; }
 @keyframes surface-in {
   from { opacity: 0; transform: translateY(3px); }
   to { opacity: 1; transform: none; }

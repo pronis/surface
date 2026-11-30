@@ -333,14 +333,24 @@ def _load_word(raw: object) -> dict:
 
 def box_rest(options: list[dict], queue: dict, now: float) -> list[dict]:
     """The rows of a USB box (`box/<name>/…`) with what hai-context's queue route says of its
-    pace: `rest_until` (epoch seconds) while the box rests, `waiting` while requests wait it out.
-    The menu shows both on the box's group. A field that is not a number is left out."""
-    paces = {name: (box or {}).get("pace") for name, box in ((queue or {}).get("boxes") or {}).items()}
+    pace: `rest_until` (epoch seconds) while the box rests, `waiting` while requests wait it out;
+    and `held_until` while a bench cell holds it, `gap_waiting` the friends waiting for the gap
+    between cells. The menu shows them on the box's group. A field that is not a number is left out."""
+    gates = (queue or {}).get("boxes") or {}
     out = []
     for row in options:
         ident = str(row.get("id", ""))
-        pace = paces.get(ident[len(BOX):].split("/", 1)[0]) if ident.startswith(BOX) else None
+        gate = gates.get(ident[len(BOX):].split("/", 1)[0]) if ident.startswith(BOX) else None
+        gate = gate if isinstance(gate, dict) else {}
+        pace = gate.get("pace")
         extra = {}
+        # A bench cell holds the box (`held_until`), and friends who picked another model
+        # wait for the gap after it (`gap_waiting`).
+        held, gap = gate.get("held_until"), gate.get("gap_waiting")
+        if isinstance(held, (int, float)) and not isinstance(held, bool) and held > now:
+            extra["held_until"] = held
+        if isinstance(gap, int) and not isinstance(gap, bool) and gap > 0:
+            extra["gap_waiting"] = gap
         if isinstance(pace, dict):
             rest, waiting = pace.get("rest_s"), pace.get("waiting")
             if isinstance(rest, (int, float)) and not isinstance(rest, bool) and rest > 0:

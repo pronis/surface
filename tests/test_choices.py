@@ -595,3 +595,9 @@ def test_a_resting_box_tells_its_rows_when_the_rest_ends_and_how_many_wait():
     assert out[1:] == rows[1:]
     assert choices.box_rest(rows, {}, now=1000.0) == rows
     assert choices.box_rest(rows, {"boxes": {"tiiny": {"pace": {"rest_s": "x"}}}}, now=1.0) == rows
+    held = {"boxes": {"tiiny": {"held_until": 1600.0, "gap_waiting": 1,
+                                "pace": {"busy": True, "waiting": 0, "rest_s": 0.0}}}}
+    assert choices.box_rest(rows, held, now=1000.0)[0] == {**rows[0], "held_until": 1600.0,
+                                                          "gap_waiting": 1}
+    over = {"boxes": {"tiiny": {"held_until": 900.0, "gap_waiting": 0}}}  # a hold that lapsed
+    assert choices.box_rest(rows, over, now=1000.0) == rows

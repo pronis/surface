@@ -52,14 +52,19 @@ const rowOf = (o, group) => ({
   id: o.id, label: String(o.label || o.id), group, state: o.state || "", meta: o.meta || "",
   hint: o.hint || "", on: o.on, disabled: !!o.disabled,
   rest_until: o.rest_until || 0, waiting: o.waiting || 0,
+  held_until: o.held_until || 0, gap_waiting: o.gap_waiting || 0,
 });
 
-/** A box group's state, for its header: the rest left counting down, and who waits it out. */
+/** A box group's state, for its header: a bench cell holding the box and the friends waiting
+ * for the gap after it, the rest left counting down, and who waits it out. */
 const restWords = (rows) => {
   const until = Math.max(0, ...rows.map((r) => r.rest_until || 0));
   const waiting = Math.max(0, ...rows.map((r) => r.waiting || 0));
   const left = Math.ceil(until - Date.now() / 1000);
   const words = [];
+  if (rows.some((r) => r.held_until > Date.now() / 1000)) words.push("bench running");
+  const gap = Math.max(0, ...rows.map((r) => r.gap_waiting || 0));
+  if (gap) words.push(`${gap} waiting for a gap`);
   if (left > 0) words.push(`resting ${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")}`);
   if (waiting) words.push(`${waiting} waiting`);
   return words.join(" · ");
@@ -333,10 +338,12 @@ function renderList(m) {
         const head = node("div", name);
         head.className = "model-group";
         const inGroup = shown.filter((x) => x.group === group);
-        if (inGroup.some((x) => x.rest_until || x.waiting)) {
+        if (inGroup.some((x) => x.rest_until || x.waiting || x.held_until || x.gap_waiting)) {
           const state = node("span", restWords(inGroup));
           state.className = "model-group-state";
           state.dataset.group = group;
+          state.title = "Bench running: a benchmark task holds this box; a friend who picked another "
+            + "model waits for the gap before its next task. Resting: the box cools down between requests.";
           head.append(state);
         }
         head.setAttribute("aria-hidden", "true");

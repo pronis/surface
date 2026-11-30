@@ -388,8 +388,13 @@ function addonDetails(addon, failure) {
     fact("Needs", needs ? kinds([["addons", needs.addons], ["apps", needs.apps]], "nothing else")
       : "Known once it is downloaded."),
     fact("In a fresh install", addon.default ? "On" : "Off"),
+    ...aboutFacts(addon.about),
   ];
   if (addon.brings?.length) facts.push(fact("Comes with", appLinks(addon.brings)));
+  // The parts that are not companions (a server, a bridge) and what it needs on the box, in the catalogue's words.
+  const lines = (list) => list.map((t) => node("span", "market-line", t));
+  if (addon.includes?.length) facts.push(fact("Also installs", lines(addon.includes)));
+  if (addon.uses?.length) facts.push(fact("Uses", lines(addon.uses)));
   if (addon.suggests?.length) {
     const list = addon.suggests.map((a) => {
       const part = node("span", "market-goes");
@@ -404,6 +409,25 @@ function addonDetails(addon, failure) {
     [...addonState(addon), addonSwitch(addon)], addonProblem(addon, failure), addonPage(addon));
   box.querySelector(".market-cols").before(...suggestions(addon));
   return box;
+}
+
+/** "6.1 GB", "401 MB", "120 KB": a size in the units a file manager uses. */
+function sizeWords(bytes) {
+  const [n, unit] = bytes >= 1e9 ? [bytes / 1e9, "GB"] : bytes >= 1e6 ? [bytes / 1e6, "MB"] : [bytes / 1e3, "KB"];
+  return `${n >= 10 ? Math.round(n) : n.toFixed(1)} ${unit}`;
+}
+
+/** "28 Nov 2026" from the "2026-11-28" addons.py sends (noon, so no time zone moves the day). */
+const dayWords = (day) => new Date(`${day}T12:00:00`).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
+
+/** What a downloaded addon's folder says of it (addons.py about()): its size on disk, its version and when it was
+ *  first made and last changed. Before a download there is nothing to read, and the facts say so. */
+function aboutFacts(about) {
+  if (!about) return [fact("Size on disk", "Known once it is downloaded.")];
+  const out = [fact("Size on disk", sizeWords(about.size))];
+  if (about.version) out.push(fact("Version", about.updated ? `${about.version}, updated ${dayWords(about.updated)}` : about.version));
+  if (about.created) out.push(fact("First made", dayWords(about.created)));
+  return out;
 }
 
 /** The version, kept at the card's top right whatever the name's length. */

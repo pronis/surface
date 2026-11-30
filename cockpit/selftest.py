@@ -371,6 +371,9 @@ ADDON_ROWS = [
     {"id": "beta", "name": "Beta radar", "description": "Watches a feed for you.",
      "default": True, "enabled": True, "new": True, "installed": True, "slots": ["background"],
      "tier": "community", "error": None, "image": "/addons/beta/shot.png", "art": "/addon-art/beta.webp", "docs": True, "stability": "stable",
+     # addons.py about(): what the downloaded folder says of itself.
+     "about": {"size": 437724135, "created": "2026-08-31", "updated": "2026-11-29", "version": "46bfebd"},
+     "includes": ["A feed server", "A bridge per feed"], "uses": ["Docker"],
      "adds": {"panels": [{"id": "radar", "category": "monitor"}], "jobs": [{"id": "radar-scan", "description": "Scans a feed"}],
               "units": ["hai-radar.service"], "tools": ["radar_search"]},
      "requires": {"addons": ["alpha"], "apps": []},
@@ -8800,8 +8803,18 @@ def main() -> int:
             " return {brings: words(f('Comes with')?.querySelector('dd')),"
             " goes: [...(f('Goes well with')?.querySelectorAll('.market-goes') || [])].map(words),"
             " gets: [...d.querySelectorAll('.market-fact .market-get')].map((b) => b.getAttribute('aria-label') || b.textContent),"
-            " strip: d.querySelectorAll('.market-suggest').length}; })()"),
+            " strip: d.querySelectorAll('.market-suggest').length,"
+            " about: ['Size on disk', 'Version', 'First made'].map((t) => f(t)?.querySelector('dd').textContent),"
+            " parts: ['Also installs', 'Uses'].map((t) => [...(f(t)?.querySelectorAll('.market-line') || [])].map((l) => l.textContent))}; })()"),
             lambda v: bool(v) and bool(v["brings"]), 5)
+        # Its size, version and dates, the days as words (the locale's order, so only their parts are checked).
+        about = facts.pop("about", None) if isinstance(facts, dict) else None
+        parts = facts.pop("parts", None) if isinstance(facts, dict) else None
+        if parts != [["A feed server", "A bridge per feed"], ["Docker"]]:
+            return fail(f"the details do not list what the addon also installs and what it uses, a line each: {parts}")
+        if not about or about[0] != "438 MB" or not about[1].startswith("46bfebd, updated ") \
+                or not all(p in about[1] for p in ("29", "2026")) or not all(p in (about[2] or "") for p in ("31", "2026")):
+            return fail(f"the details do not say the addon's size on disk, version and dates: {about}")
         if facts != {"brings": "Actual Budget", "goes": ["ObsidianGet Obsidian", "ActivityWatchGet ActivityWatch",
                                                           "ZoteroGet Zotero", "Thunderbirdinstalled"],
                      "gets": ["Get Obsidian", "Get ActivityWatch", "Get Zotero"], "strip": 0}:

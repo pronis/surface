@@ -376,9 +376,10 @@ ADDON_ROWS = [
      "includes": ["A feed server", "A bridge per feed"], "uses": ["Docker"],
      "adds": {"panels": [{"id": "radar", "category": "monitor"}], "jobs": [{"id": "radar-scan", "description": "Scans a feed"}],
               "units": ["hai-radar.service"], "tools": ["radar_search"]},
-     "requires": {"addons": ["alpha"], "apps": []},
+     "requires": {"addons": ["alpha"], "apps": ["tailscale"]},
      # hai-os addons.py rows(): present before a clone; alpha above has neither (an older hai-os sends none).
      "brings": [{"id": "actual", "label": "Actual Budget", "installed": False, "image": None}],
+     "needs": [{"id": "tailscale", "label": "Tailscale", "installed": False, "image": None}],
      "suggests": [{"id": "obsidian", "label": "Obsidian", "installed": False, "image": "/companion-images/obsidian.png"},
                   {"id": "activitywatch", "label": "ActivityWatch", "installed": False, "image": None},
                   {"id": "zotero", "label": "Zotero", "installed": False, "image": None},
@@ -8744,7 +8745,8 @@ def main() -> int:
                     "`#market-addons [data-card=${id}]`); return [id, c ? [...c.querySelectorAll('.market-with')]" \
                     ".map(words).concat(c.querySelectorAll('.market-suggest').length ? ['strip'] : []) : null]; })); })()"
         said = until(lambda: cdp.evaluate(card_text), lambda v: bool(v.get("beta")), 5)
-        if said != {"alpha": [], "beta": ["Comes with Actual Budget"], "gamma": ["Comes with Voice and Mic Kit"]}:
+        if said != {"alpha": [], "beta": ["Comes with Actual Budget", "Needs Tailscale"],
+                    "gamma": ["Comes with Voice and Mic Kit"]}:
             return fail(f"the addon cards do not say what comes with them (or offer before any switch-on): {said}")
         # Every addon's name keeps one line on its card, drawn smaller when it must, its chips on the picture clear of
         # the switch: each real catalogue name in turn on beta's card, in every theme (their fonts differ in width: a
@@ -8802,6 +8804,7 @@ def main() -> int:
             "(() => { " + words + " const d = document.querySelector('#market-addons .market-detail'); if (!d) return null;"
             " const f = (t) => [...d.querySelectorAll('.market-fact')].find((r) => r.querySelector('dt').textContent === t);"
             " return {brings: words(f('Comes with')?.querySelector('dd')),"
+            " needs: [...(f('Needs')?.querySelectorAll('.market-goes, .market-line') || [])].map(words),"
             " goes: [...(f('Goes well with')?.querySelectorAll('.market-goes') || [])].map(words),"
             " gets: [...d.querySelectorAll('.market-fact .market-get')].map((b) => b.getAttribute('aria-label') || b.textContent),"
             " strip: d.querySelectorAll('.market-suggest').length,"
@@ -8816,7 +8819,7 @@ def main() -> int:
         if not about or about[0] != "438 MB" or not about[1].startswith("46bfebd, updated ") \
                 or not all(p in about[1] for p in ("29", "2026")) or not all(p in (about[2] or "") for p in ("31", "2026")):
             return fail(f"the details do not say the addon's size on disk, version and dates: {about}")
-        if facts != {"brings": "Actual Budget", "goes": ["ObsidianGet Obsidian", "ActivityWatchGet ActivityWatch",
+        if facts != {"brings": "Actual Budget", "needs": ["addons: alpha", "Tailscalenot installed"], "goes": ["ObsidianGet Obsidian", "ActivityWatchGet ActivityWatch",
                                                           "ZoteroGet Zotero", "Thunderbirdinstalled"],
                      "gets": ["Get Obsidian", "Get ActivityWatch", "Get Zotero"], "strip": 0}:
             return fail(f"the details do not list what comes with the addon and what goes well with it: {facts}")
@@ -8825,7 +8828,7 @@ def main() -> int:
             "[...document.querySelectorAll('#market-addons .market-detail .market-fact .market-app')].map((a) =>"
             " [a.dataset.app, a.querySelector('img')?.naturalWidth > 0 ? 'img' : a.querySelector('.market-letter')?.textContent])"),
             lambda v: bool(v) and all(i[1] for i in v), 5)
-        if icons != [["actual", "A"], ["obsidian", "img"], ["activitywatch", "A"], ["zotero", "Z"], ["thunderbird", "T"]]:
+        if icons != [["tailscale", "T"], ["actual", "A"], ["obsidian", "img"], ["activitywatch", "A"], ["zotero", "Z"], ["thunderbird", "T"]]:
             return fail(f"the details' companions do not show their icons: {icons}")
         for mode in ("light", "dark"):
             cdp.evaluate(look_js(f"{THEME_IDS[-1]}-{mode}"))

@@ -207,16 +207,18 @@ function addonCard(addon, failure) {
   const badges = node("div", "market-badges");
   badges.append(...li.querySelectorAll(".market-head > .chip"));
   if (badges.childElementCount) li.prepend(badges);
-  li.querySelector(".market-desc").after(...withLine(addon.brings), ...addonState(addon));
+  // A required app it does not bring itself (Tailscale for Messages) is named too, so it is seen before the switch.
+  const needed = (addon.needs || []).filter((a) => !addon.brings?.some((b) => b.id === a.id));
+  li.querySelector(".market-desc").after(...withLine(addon.brings), ...withLine(needed, "Needs "), ...addonState(addon));
   li.querySelector(".market-body").append(...suggestions(addon));
   return li;
 }
 
 /** "Comes with Actual Budget": the companions installed with the addon, before and after a clone. An older hai-os
  *  sends no `brings`, and then nothing is said. */
-function withLine(apps) {
+function withLine(apps, words = "Comes with ") {
   if (!apps?.length) return [];
-  const line = node("p", "market-with", "Comes with ");
+  const line = node("p", "market-with", words);
   line.append(...appLinks(apps));
   return [line];
 }
@@ -356,6 +358,22 @@ const kinds = (pairs, none) => {
   return said.length ? said.join(" · ") : none;
 };
 
+/** The details' Needs: its addons in words, each required app as its companion link with whether it is on the box
+ *  (an older hai-os sends no `needs`, and an app without a card keeps its id). */
+function needsParts(addon) {
+  const { addons, apps } = addon.requires;
+  const cards = new Map((addon.needs || []).map((a) => [a.id, a]));
+  const parts = addons.length ? [node("span", "market-line", `addons: ${addons.join(", ")}`)] : [];
+  for (const id of apps) {
+    const a = cards.get(id);
+    const part = node("span", "market-goes");
+    part.append(...(a ? [appLink(a), node("span", a.installed ? "market-installed" : "market-absent",
+      a.installed ? "installed" : "not installed")] : [`app: ${id}`]));
+    parts.push(part);
+  }
+  return parts.length ? parts : "nothing else";
+}
+
 /** The addon's own page, read in place: asked for once per opening, kept for the next. */
 function addonPage(addon) {
   const box = node("section", "market-page");
@@ -385,8 +403,7 @@ function addonDetails(addon, failure) {
   const facts = [
     fact("Adds", adds ? kinds([["panels", adds.panels.map((p) => p.id)], ["jobs", adds.jobs.map((j) => j.id)],
       ["services", adds.units], ["engine tools", adds.tools]], "nothing to switch on") : "Known once it is downloaded."),
-    fact("Needs", needs ? kinds([["addons", needs.addons], ["apps", needs.apps]], "nothing else")
-      : "Known once it is downloaded."),
+    fact("Needs", needs ? needsParts(addon) : "Known once it is downloaded."),
     fact("In a fresh install", addon.default ? "On" : "Off"),
     ...aboutFacts(addon.about),
   ];

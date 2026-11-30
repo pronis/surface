@@ -190,6 +190,10 @@ const setTimesOpen = (open) => {
   try { localStorage.setItem(TIMES_OPEN_KEY, open ? "1" : ""); } catch { /* memory only */ }
 };
 el.timesToggle.onclick = () => setTimesOpen(el.timesToggle.getAttribute("aria-expanded") !== "true");
+// A press anywhere outside the drawer and its power button closes it.
+document.addEventListener("pointerdown", (e) => {
+  if (el.timesToggle.getAttribute("aria-expanded") === "true" && !el.headPower.closest(".power-wrap").contains(e.target)) setTimesOpen(false);
+});
 try { setTimesOpen(localStorage.getItem(TIMES_OPEN_KEY) === "1"); } catch { setTimesOpen(false); }
 // Read even while disarmed: the scheduled time arms the watch from the gateway side.
 setInterval(() => sendQuiet({ type: "shutdown" }), 5000);

@@ -5162,6 +5162,16 @@ def main() -> int:
         closed = until(lambda: cdp.evaluate(times_state), lambda t: t["shown"] == "hidden", 5)
         if closed["expanded"] != "false" or closed["shown"] != "hidden" or closed["kept"] != "":
             return fail(f"the caret did not close the drawer: {closed}")
+        # A press outside the drawer closes it too; one inside it (on a time) keeps it open.
+        cdp.click(opened["cx"], opened["cy"])
+        until(lambda: cdp.evaluate(times_state), lambda t: t["shown"] == "visible", 5)
+        cdp.evaluate("document.getElementById('time-at').dispatchEvent(new PointerEvent('pointerdown', {bubbles: true}))")
+        if cdp.evaluate(times_state)["expanded"] != "true":
+            return fail("a press on a time inside the drawer closed it")
+        cdp.evaluate("document.body.dispatchEvent(new PointerEvent('pointerdown', {bubbles: true}))")
+        outside = until(lambda: cdp.evaluate(times_state), lambda t: t["shown"] == "hidden", 5)
+        if outside["expanded"] != "false" or outside["shown"] != "hidden":
+            return fail(f"a press outside the drawer did not close it: {outside}")
         said = until(lambda: cdp.evaluate(explain), lambda e: e["hidden"], 5)
         if not said["hidden"] or cdp.evaluate("localStorage.getItem('hai.autoShutdownExplained')") != "1":
             return fail(f"the Auto shut down note is still shown after the drawer closed: {said}")

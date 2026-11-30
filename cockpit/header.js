@@ -88,6 +88,14 @@ paintTheme();
 // "Shut down after last activity" (index.html #head-power). The gateway keeps
 // the watch; the page only arms it, cancels it and draws what it answers.
 let shutdown = { armed: false, minutes: 5 };
+// The last time each daily row was on at, shown dimmed while it is off.
+const LAST_TIMES_KEY = "hai.timesLast";
+const lastTimes = { at: "20:00", wake: "08:00" };
+try { Object.assign(lastTimes, JSON.parse(localStorage.getItem(LAST_TIMES_KEY))); } catch { /* defaults */ }
+const setTimeRow = (input, on) => {
+  input.closest("label").classList.toggle("off", !on);
+  input.closest("label").querySelector(".time-switch").setAttribute("aria-checked", String(on));
+};
 let powerAsking = null;
 export function renderShutdown(v) {
   if (!v || v.error) return;
@@ -108,13 +116,14 @@ export function renderShutdown(v) {
   label.hidden = !label.textContent;
   el.timeStatus.textContent = label.textContent;
   el.timeStatus.hidden = label.hidden;
-  if (document.activeElement !== el.timeAt) el.timeAt.value = v.at || "";
-  if (document.activeElement !== el.timeWake) el.timeWake.value = v.wake || "";
-  // An empty time field reads "--:--", which does not say off: name the state beside it.
-  for (const [input, on, what] of [[el.timeAt, v.at, "shutdown"], [el.timeWake, v.wake, "turn-on"]]) {
-    const row = input.closest("label");
-    row.classList.toggle("off", !on);
-    row.querySelector(".time-state").textContent = on ? "on" : `off: no daily ${what}`;
+  // Off keeps the last time set, dimmed, so switching back on brings it back.
+  for (const [input, key] of [[el.timeAt, "at"], [el.timeWake, "wake"]]) {
+    if (v[key] && v[key] !== lastTimes[key]) {
+      lastTimes[key] = v[key];
+      try { localStorage.setItem(LAST_TIMES_KEY, JSON.stringify(lastTimes)); } catch { /* memory only */ }
+    }
+    if (document.activeElement !== input) input.value = v[key] || lastTimes[key];
+    setTimeRow(input, !!v[key]);
   }
   const needSetup = !!v.wake && !v.wake_ready;
   el.timeNote.hidden = !needSetup;
@@ -133,16 +142,25 @@ el.headPower.onclick = () => {
   }
   renderShutdown(shutdown);
 };
-const sendTimes = () => sendQuiet({ type: "shutdown.schedule", at: el.timeAt.value || null, wake: el.timeWake.value || null });
-el.timeAt.onchange = sendTimes;
-el.timeWake.onchange = sendTimes;
+// The daily times: one schedule message carries both, so a change to one resends the other as it is.
+const setTime = (key, value) => {
+  shutdown = { ...shutdown, [key]: value };
+  sendQuiet({ type: "shutdown.schedule", at: shutdown.at || null, wake: shutdown.wake || null });
+};
 // The soft shutdown is a file of its own in the Claude Code profile, shared by both boxes.
-// One click switches it: off keeps the hour, so on brings back the last one set.
 let packUp = { at: null, hour: "19:00" };
-el.timeSoft.onchange = () => sendQuiet({ type: "packup.set", at: el.timeSoft.value || packUp.hour });
-$("time-soft-toggle").onclick = () => sendQuiet({ type: "packup.set", at: packUp.at ? null : el.timeSoft.value || packUp.hour });
-for (const b of document.querySelectorAll(".time-clear")) {
-  b.onclick = () => { document.getElementById(b.dataset.for).value = ""; sendTimes(); };
+const setSoft = (at) => sendQuiet({ type: "packup.set", at });
+const TIMES = {
+  "time-at": { on: () => !!shutdown.at, set: (on) => setTime("at", on ? el.timeAt.value || lastTimes.at : null) },
+  "time-wake": { on: () => !!shutdown.wake, set: (on) => setTime("wake", on ? el.timeWake.value || lastTimes.wake : null) },
+  "time-soft": { on: () => !!packUp.at, set: (on) => setSoft(on ? el.timeSoft.value || packUp.hour : null) },
+};
+for (const [id, t] of Object.entries(TIMES)) {
+  const input = document.getElementById(id);
+  input.onchange = () => t.set(!!input.value);
+  // A click on a switched-off time turns it on at that time.
+  input.addEventListener("click", () => { if (!t.on()) t.set(true); });
+  document.querySelector(`.time-switch[data-for="${id}"]`).onclick = () => t.set(!t.on());
 }
 // The hook counts whole hours, so the gateway answers with the hour it stored.
 export function renderPackUp(v) {
@@ -150,11 +168,8 @@ export function renderPackUp(v) {
   packUp = v;
   el.timeSoftRow.hidden = !v.hooked;
   if (document.activeElement !== el.timeSoft) el.timeSoft.value = v.at || v.hour || "";
-  el.timeSoftRow.classList.toggle("off", !v.at);
-  el.timeSoftRow.querySelector(".time-state").textContent = v.at ? "on" : "off: agents work on";
-  const toggle = $("time-soft-toggle");
-  toggle.textContent = v.at ? "Turn off" : "Turn on";
-  toggle.title = v.at ? "Agents work on past this hour" : `Agents wind down from ${v.hour || "19:00"}`;
+  setTimeRow(el.timeSoft, !!v.at);
+  $("time-soft-switch").title = v.at ? "Agents wind down from this hour" : "Agents work on past this hour";
 }
 // The times drawer stays as the owner left it, across reloads too (a restart reloads the page).
 const TIMES_OPEN_KEY = "hai.timesOpen";

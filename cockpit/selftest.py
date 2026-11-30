@@ -5091,17 +5091,16 @@ def main() -> int:
             problems.append(f"the drawer runs off the page: {opened['box']}")
         # Away from the caret: the drawer stayed open on hover alone before.
         cdp.call("Input.dispatchMouseEvent", type="mouseMoved", x=5, y=opened["box"]["bottom"] + 200)
-        inside = cdp.evaluate(COVERED % json.dumps("#head-times input, #head-times-toggle"))
+        inside = cdp.evaluate(COVERED % json.dumps("#head-times input, #head-times .time-switch, #head-times-toggle"))
         if not inside or inside["seen"] < 3 or inside["out"]:
             problems.append(f"a times control is hidden or covered with the drawer open: {inside}")
         # The soft shutdown row: shown from the gateway's answer, a change sends packup.set,
-        # the field takes the whole hour back, and the one toggle turns it off and back on
-        # at the same hour.
+        # the field takes the whole hour back, the switch turns it off keeping the hour, and a
+        # click on the dimmed hour turns it back on at that hour.
         soft_state = """(() => {
           const r = document.getElementById('time-soft-row'), i = document.getElementById('time-soft');
           return {hidden: r.hidden, value: i.value, off: r.classList.contains('off'),
-                  state: r.querySelector('.time-state').textContent,
-                  button: document.getElementById('time-soft-toggle').textContent};
+                  checked: document.getElementById('time-soft-switch').getAttribute('aria-checked')};
         })()"""
         soft = until(lambda: cdp.evaluate(soft_state), lambda s: s["value"] == "19:00", 5)
         if soft["hidden"] or soft["value"] != "19:00" or soft["off"]:
@@ -5111,14 +5110,14 @@ def main() -> int:
         soft = until(lambda: cdp.evaluate(soft_state), lambda s: s["value"] == "21:00", 5)
         if soft["value"] != "21:00" or PACKUP["at"] != "21:00":
             problems.append(f"a soft shutdown change did not round-trip as a whole hour: {soft} {PACKUP}")
-        cdp.evaluate("document.getElementById('time-soft-toggle').click()")
+        cdp.evaluate("document.getElementById('time-soft-switch').click()")
         soft = until(lambda: cdp.evaluate(soft_state), lambda s: s["off"], 5)
-        if not soft["off"] or soft["value"] != "21:00" or soft["button"] != "Turn on" or PACKUP["at"] is not None:
-            problems.append(f"Turn off did not switch the soft shutdown off keeping its hour: {soft} {PACKUP}")
-        cdp.evaluate("document.getElementById('time-soft-toggle').click()")
+        if not soft["off"] or soft["value"] != "21:00" or soft["checked"] != "false" or PACKUP["at"] is not None:
+            problems.append(f"the switch did not turn the soft shutdown off keeping its hour: {soft} {PACKUP}")
+        cdp.evaluate("document.getElementById('time-soft').click()")
         soft = until(lambda: cdp.evaluate(soft_state), lambda s: not s["off"], 5)
-        if soft["off"] or soft["button"] != "Turn off" or PACKUP["at"] != "21:00":
-            problems.append(f"one click on Turn on did not bring the soft shutdown back at 21:00: {soft} {PACKUP}")
+        if soft["off"] or soft["checked"] != "true" or PACKUP["at"] != "21:00":
+            problems.append(f"a click on the dimmed hour did not bring the soft shutdown back at 21:00: {soft} {PACKUP}")
         cdp.evaluate("(() => { const i = document.getElementById('time-soft');"
                      " i.value = '19:00'; i.dispatchEvent(new Event('change')); })()")
         until(lambda: cdp.evaluate(soft_state), lambda s: s["value"] == "19:00", 5)

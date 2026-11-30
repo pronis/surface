@@ -524,16 +524,16 @@ body[data-edit] #head-win { color: var(--accent); border-color: rgba(var(--teal)
 .model-row.off .model-name, .model-row.off .model-meta { color: var(--dim); opacity: .6; }
 .model-meta { flex: none; max-width: 45%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--dim); font-size: var(--fs-1); }
 /* A switch row: the track is the hairline, lit teal when on. */
-.model-switch {
+.model-switch, .time-switch {
   flex: none; position: relative; width: 22px; height: 12px; border-radius: 6px;
   border: 1px solid var(--hair); background: var(--layer-2);
 }
-.model-switch::after {
+.model-switch::after, .time-switch::after {
   content: ""; position: absolute; top: 1px; left: 1px; width: 8px; height: 8px; border-radius: 50%;
   background: var(--dim);
 }
-.model-row[data-on="true"] .model-switch { background: rgba(var(--teal), .25); border-color: rgba(var(--teal), .5); }
-.model-row[data-on="true"] .model-switch::after { left: 11px; background: var(--accent); }
+.model-row[data-on="true"] .model-switch, .time-switch[aria-checked="true"] { background: rgba(var(--teal), .25); border-color: rgba(var(--teal), .5); }
+.model-row[data-on="true"] .model-switch::after, .time-switch[aria-checked="true"]::after { left: 11px; background: var(--accent); }
 .model-none { padding: 10px; color: var(--dim); }
 .model-tip {
   position: absolute; left: 30px; right: 4px; z-index: 1; padding: 5px 8px; pointer-events: none;
@@ -1715,6 +1715,7 @@ html[data-mode="light"] .market { --sel: #0b8576; --sel-rgb: 11, 133, 118; --sel
   border-color: var(--sel); background: rgba(var(--sel-rgb), .24); outline: 0;
 }
 .market-install:focus-visible { box-shadow: 0 0 0 2px rgba(var(--sel-rgb), .35); }
+.market-absent { color: var(--dim); font-size: var(--fs-2); }
 .market-installed { display: inline-flex; align-items: center; gap: 7px; color: var(--dim); font-size: var(--fs-2); }
 .market-installed::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--ok); }
 .market-sudo { font-size: var(--fs-0); padding: 1px 7px; cursor: help; }
@@ -2697,8 +2698,8 @@ button.job-gate:hover .job-gate-dot { opacity: .9; }
 
 /* The daily times drawer: open while the caret says so (header.js), over the music deck and
    the shutdown line, which moves into the drawer as .time-status while it is open. */
-.head-times { display: flex; visibility: hidden; opacity: 0; transform: translateY(-6px); position: absolute; top: calc(100% + 4px); right: 0; z-index: 31; flex-direction: column;
-  gap: 4px; padding: 8px 10px; font-size: 12px; white-space: nowrap; background: var(--bg, #111); border: 1px solid var(--line, #444); border-radius: 8px;
+.head-times { display: grid; grid-template-columns: auto auto auto; align-items: center; visibility: hidden; opacity: 0; transform: translateY(-6px); position: absolute; top: calc(100% + 4px); right: 0; z-index: 31;
+  gap: 6px 10px; padding: 8px 10px; font-size: 12px; white-space: nowrap; background: var(--bg, #111); border: 1px solid var(--line, #444); border-radius: 8px;
   transition: opacity .12s ease, transform .12s ease, visibility 0s linear .12s; }
 .power-wrap.times-open .head-times { visibility: visible; opacity: 1; transform: none; transition: opacity .12s ease, transform .12s ease; }
 .power-wrap.times-open .head-power-label { display: none; }
@@ -2706,19 +2707,19 @@ button.job-gate:hover .job-gate-dot { opacity: .9; }
 .head-btn.times-toggle svg { transition: transform .12s ease; }
 .head-btn.times-toggle[aria-expanded="true"] { color: var(--ink); border-color: rgba(var(--teal), .8); }
 .head-btn.times-toggle[aria-expanded="true"] svg { transform: rotate(180deg); }
+.time-status, .time-note { grid-column: 1 / -1; }
 .time-status { color: #d97757; }
 .time-status[hidden] { display: none; }
 .head-menu .head-times { position: static; display: none; }
-.head-menu .power-wrap.times-open .head-times { display: flex; }
+.head-menu .power-wrap.times-open .head-times { display: grid; }
 .head-times input { font: inherit; color: inherit; background: transparent; border: 1px solid var(--line, #444); border-radius: 4px; }
 .time-note { opacity: .7; }
-.head-times label { display: flex; align-items: center; gap: 6px; }
+/* Each row is three grid cells (name, time, switch), so the three rows line up. */
+.head-times label { display: contents; cursor: pointer; }
 .head-times label[hidden] { display: none; }
-.time-state { font-weight: 600; }
-.head-times label.off input { opacity: .45; }
-.head-times label.off .time-state { color: var(--warn, #e0a040); }
-.time-clear, .time-toggle { font: inherit; color: inherit; background: transparent; border: 1px solid var(--line, #444); border-radius: 4px; padding: 0 6px; cursor: pointer; }
-.head-times label.off .time-clear { display: none; }
+.head-times label.off input { opacity: .45; cursor: pointer; }
+.time-switch { padding: 0; cursor: pointer; justify-self: end; }
+.time-switch:focus-visible { outline: 2px solid rgba(var(--teal), .8); outline-offset: 2px; }
 /* Background panel: the runner's line, the timer and unlisted sections, jobs added here, the Add form. */
 .job-scheduler { display: flex; align-items: center; gap: 8px; color: var(--dim); font-size: var(--fs-1); padding: 2px 0 4px; }
 .job-scheduler.bad { color: var(--bad); }

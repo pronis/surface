@@ -155,15 +155,17 @@ try {
     <span class="power-wrap">
     <span id="head-power-label" class="head-power-label" hidden></span>
     <!-- The daily times (shutdown.py schedule): a drawer the caret beside the power button
-         opens and closes (header.js), open until closed. Empty turns one off; the turn-on
+         opens and closes (header.js), open until closed. Each row switches on and off; the turn-on
          needs the root setup install.sh names. -->
     <span id="head-times" class="head-times">
       <span id="time-status" class="time-status" hidden></span>
-      <label>Shut down at <input type="time" id="time-at" aria-label="Shut down every day at"><span class="time-state"></span><button type="button" class="time-clear" data-for="time-at" title="Turn off">Turn off</button></label>
-      <label>Turn on at <input type="time" id="time-wake" aria-label="Turn on every day at"><span class="time-state"></span><button type="button" class="time-clear" data-for="time-wake" title="Turn off">Turn off</button></label>
+      <!-- Each row: its name, its time, its switch. Off keeps the time, so a click on the
+           dimmed time (or the switch) turns it back on at that time. -->
+      <label class="time-row">Shut down <input type="time" id="time-at" aria-label="Shut down every day at"><button type="button" class="time-switch" role="switch" data-for="time-at" aria-label="Daily shutdown"></button></label>
+      <label class="time-row">Turn on <input type="time" id="time-wake" aria-label="Turn on every day at"><button type="button" class="time-switch" role="switch" data-for="time-wake" aria-label="Daily turn-on"></button></label>
       <!-- The soft shutdown (pack_up.py): the hour the owner's Claude Code sessions pack up;
            shown only on a box running the hook that reads it. -->
-      <label id="time-soft-row" title="From this hour, Claude Code sessions finish what they are on, store what they learned and start nothing new" hidden>Soft shutdown at <input type="time" id="time-soft" step="3600" aria-label="Soft shutdown every day at"><span class="time-state"></span><button type="button" id="time-soft-toggle" class="time-toggle">Turn off</button></label>
+      <label class="time-row" id="time-soft-row" title="From this hour, Claude Code sessions finish what they are on, store what they learned and start nothing new" hidden>Soft shutdown <input type="time" id="time-soft" step="3600" aria-label="Soft shutdown every day at"><button type="button" class="time-switch" role="switch" data-for="time-soft" id="time-soft-switch" aria-label="Soft shutdown"></button></label>
       <span id="time-note" class="time-note" hidden></span>
     </span>
     <!-- One split button, as a toolbar draws one: the action, then its caret. -->

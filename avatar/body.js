@@ -843,6 +843,14 @@
   // third (the canvas is software-drawn with a 22px shadow blur, and the window
   // is always on screen). Hidden draws nothing at all.
   const TICK_MS = 16, IDLE_TICK_MS = 50, HIDDEN_TICK_MS = 250;
+  // A screen switched off stops frames but does not hide the page, and WebKit keeps
+  // every canvas draw until a frame is shown: the orb grew 6 MB a minute, then on
+  // wake jumped to 1.8 GB with its face gone (2026-11-30). So drawing stops
+  // after this many frames with none shown (at most a second), and the next shown
+  // frame resumes it.
+  const UNSHOWN_MAX = 20;
+  let unshown = 0, framePending = false;
+  function shown() { framePending = false; unshown = 0; }
 
   function loop() {
     const ts = performance.now();
@@ -868,7 +876,8 @@
   }
 
   function tick() {
-    loop();
+    if (!framePending) { framePending = true; requestAnimationFrame(shown); }
+    if (unshown < UNSHOWN_MAX) { unshown++; loop(); }
     setTimeout(tick, document.hidden ? HIDDEN_TICK_MS : state === "idle" && !cueName ? IDLE_TICK_MS : TICK_MS);
   }
 

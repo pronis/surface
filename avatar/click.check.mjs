@@ -169,6 +169,22 @@ try {
   await value("haiSetFace('nonsense')");
   assert.equal(await value("__avatar.face"), "classic", "an unknown face did not fall back to the classic one");
   console.log("ok face      the picker's haiSetFace redraws the loaded orb");
+  // A screen switched off shows no frame but leaves the page visible: frames are held
+  // as WebKit holds them, and the orb must stop drawing (each draw was kept until a
+  // frame was shown: 6 MB a minute, 2026-11-30), then draw again once one is.
+  await value(`window.__raf = requestAnimationFrame; window.__held = [];
+    window.requestAnimationFrame = (cb) => { __held.push(cb); return __held.length; }; true`);
+  await until(1500);
+  const off = await value("__avatar.frames");
+  await until(1000);
+  const offLater = await value("__avatar.frames");
+  assert.equal(offLater, off, `the orb kept drawing with no frame shown: ${off} -> ${offLater}`);
+  await value(`window.requestAnimationFrame = __raf;
+    __held.splice(0).forEach((cb) => cb(performance.now())); true`);
+  await until(500);
+  const on = await value("__avatar.frames");
+  assert.ok(on > offLater, `the orb did not draw again once a frame was shown: ${offLater} -> ${on}`);
+  console.log(`ok unshown   drawing stops with no frame shown (${off}) and resumes after (${on})`);
   page.close();
 } finally {
   // The profile is still being written until the browser has gone.

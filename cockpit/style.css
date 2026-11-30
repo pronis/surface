@@ -2712,13 +2712,19 @@ button.job-gate:hover .job-gate-dot { opacity: .9; }
 .time-status[hidden] { display: none; }
 .head-menu .head-times { position: static; display: none; }
 .head-menu .power-wrap.times-open .head-times { display: grid; }
-.head-times input { font: inherit; color: inherit; background: transparent; border: 1px solid var(--line, #444); border-radius: 4px; }
+/* WebKitGTK shrinks a time field to a sliver in an auto grid column (Chrome does not): give it its text's width. */
+.head-times input { font: inherit; color: inherit; background: transparent; border: 1px solid var(--line, #444); border-radius: 4px; width: 10ch; padding: 1px 4px; box-sizing: content-box; }
+.head-times label:hover input { border-color: rgba(var(--teal), .6); }
 .time-note { opacity: .7; }
 /* Each row is three grid cells (name, time, switch), so the three rows line up. */
 .head-times label { display: contents; cursor: pointer; }
 .head-times label[hidden] { display: none; }
 .head-times label.off input { opacity: .45; cursor: pointer; }
-.time-switch { padding: 0; cursor: pointer; justify-self: end; }
+.time-switch { padding: 0; cursor: pointer; justify-self: end; transition: background-color .12s ease, border-color .12s ease; }
+.time-switch::after { transition: left .12s ease, background-color .12s ease; }
+.head-times label:hover .time-switch { border-color: rgba(var(--teal), .8); }
+.head-times label:hover .time-switch::after { background: var(--ink); }
+.head-times label:hover .time-switch[aria-checked="true"]::after { background: var(--accent); }
 .time-switch:focus-visible { outline: 2px solid rgba(var(--teal), .8); outline-offset: 2px; }
 /* Background panel: the runner's line, the timer and unlisted sections, jobs added here, the Add form. */
 .job-scheduler { display: flex; align-items: center; gap: 8px; color: var(--dim); font-size: var(--fs-1); padding: 2px 0 4px; }

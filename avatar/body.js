@@ -876,7 +876,8 @@
     canvas = document.getElementById(CANVAS_ID);
     if (!canvas) { diag.error = "no #" + CANVAS_ID + " element"; return; }
     outEl = OUT_ID ? document.getElementById(OUT_ID) : null;
-    ctx = canvas.getContext("2d");
+    // Software canvas: on the GPU path the orb lost its face and its web process grew to 7 GB (2026-11-29).
+    ctx = canvas.getContext("2d", { willReadFrequently: true });
     W = canvas.width; H = canvas.height; CX = W / 2; CY = H / 2;
 
     diag.ready = true;

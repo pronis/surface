@@ -142,7 +142,9 @@ def start_wm():
         name = "openbox"
     else:
         wm = subprocess.Popen(
-            ["dbus-run-session", "--", "kwin_x11"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL
+            ["dbus-run-session", f"--config-file={REPO / 'window' / 'private-bus.conf'}", "--", "kwin_x11"],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
         )
         name = "kwin_x11"
     until(lambda: "window id" in run("xprop", "-root", "_NET_SUPPORTING_WM_CHECK"), 20)

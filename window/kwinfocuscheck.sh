@@ -17,7 +17,7 @@ mkdir -p "$ISO/home" "$ISO/config" "$ISO/cache" "$ISO/data" "$ISO/run"
 chmod 700 "$ISO/run"
 env -i PATH="$PATH" HOME="$ISO/home" XDG_CONFIG_HOME="$ISO/config" XDG_CACHE_HOME="$ISO/cache" \
   XDG_DATA_HOME="$ISO/data" XDG_RUNTIME_DIR="$ISO/run" LANG=C.UTF-8 HS="$HS" \
-  dbus-run-session -- sh -c '
+  dbus-run-session --config-file="$HS/window/private-bus.conf" -- sh -c '
     kwin_wayland --virtual --width 1200 --height 800 --socket focus-0 >"$XDG_RUNTIME_DIR/kwin.log" 2>&1 &
     K=$!
     for i in $(seq 50); do [ -S "$XDG_RUNTIME_DIR/focus-0" ] && break; sleep 0.2; done

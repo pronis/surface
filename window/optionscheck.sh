@@ -25,4 +25,4 @@ if ! command -v openbox >/dev/null 2>&1 \
 fi
 # The tray leg speaks D-Bus: a private bus, never the owner's session.
 export HAI_CHECK_PRIVATE_BUS=1
-exec xvfb-run -a -n "${XVFB_FROM:-99}" -s "-screen 0 1280x900x24 -extension GLX" dbus-run-session -- python3 optionscheck.py
+exec xvfb-run -a -n "${XVFB_FROM:-99}" -s "-screen 0 1280x900x24 -extension GLX" dbus-run-session --config-file=private-bus.conf -- python3 optionscheck.py

@@ -22,7 +22,7 @@ env -i PATH="$PATH" HOME="$ISO/home" XDG_CONFIG_HOME="$ISO/config" XDG_CACHE_HOM
   VK_LOADER_DRIVERS_DISABLE="$VK_LOADER_DRIVERS_DISABLE" \
   __EGL_VENDOR_LIBRARY_FILENAMES="${__EGL_VENDOR_LIBRARY_FILENAMES:-}" \
   RUNS="$*" HS="$HS" SITE="$SITE" PROBE="${PROBE:-base,ring}" \
-  dbus-run-session -- sh -c '
+  dbus-run-session --config-file="$HS/window/private-bus.conf" -- sh -c '
     kwin_wayland --virtual --width 2880 --height 1800 --socket probe-0 >"$XDG_RUNTIME_DIR/kwin.log" 2>&1 &
     K=$!
     for i in $(seq 50); do [ -S "$XDG_RUNTIME_DIR/probe-0" ] && break; sleep 0.2; done

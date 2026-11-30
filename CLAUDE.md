@@ -59,6 +59,7 @@ The owner reads the cockpit at its plainest and judges it in his own window. Eac
 - Every control shows hover, pressed and on/off as a static change (border, fill, knob position), checked in the same screenshot as the layout.
 - A label names the feature as the owner says it ("Auto shut down", never a bare "Shut down" beside the power button); a long id shows short, with the full one on hover.
 - Rows of controls line up in columns, laid out from real content: a long name ends in … with the full name on hover, and no note or status widens its container.
+- A menu, drawer or popover a click opened closes on a press anywhere outside it and its button, and stays open through a press inside; `cockpit/selftest.py` presses both.
 - What the owner asked to see is shown where he will look for it (the panel, the drawer, the tab) before the reply says it exists.
 
 ## Terminals

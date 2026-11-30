@@ -435,6 +435,10 @@ for (const f of menus) {
     for (const g of menus) setMenu(g, g === f && open);
   };
 }
+// A menu a click pinned open closes on a press anywhere outside it and its button.
+document.addEventListener("pointerdown", (e) => {
+  for (const f of menus) if (!f.menu.hidden && !f.wrap.contains(e.target)) setMenu(f, false);
+});
 // A model's whole name is for the wide header: beside the fold its first word is what
 // fits. The picker repaints its options, so they are cut again when it does.
 function cutModelNames() {

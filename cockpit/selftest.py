@@ -5172,6 +5172,15 @@ def main() -> int:
         outside = until(lambda: cdp.evaluate(times_state), lambda t: t["shown"] == "hidden", 5)
         if outside["expanded"] != "false" or outside["shown"] != "hidden":
             return fail(f"a press outside the drawer did not close it: {outside}")
+        # The same for the window menu a click pinned open: a press inside keeps it, outside closes it.
+        menu_open = "!document.getElementById('head-win-menu').hidden"
+        cdp.evaluate("document.getElementById('head-win').click()")
+        cdp.evaluate("document.querySelector('#head-win-menu button').dispatchEvent(new PointerEvent('pointerdown', {bubbles: true}))")
+        if not cdp.evaluate(menu_open):
+            return fail("the window menu did not stay pinned open through a press inside it")
+        cdp.evaluate("document.body.dispatchEvent(new PointerEvent('pointerdown', {bubbles: true}))")
+        if not until(lambda: not cdp.evaluate(menu_open), bool, 5):
+            return fail("a press outside the pinned window menu did not close it")
         said = until(lambda: cdp.evaluate(explain), lambda e: e["hidden"], 5)
         if not said["hidden"] or cdp.evaluate("localStorage.getItem('hai.autoShutdownExplained')") != "1":
             return fail(f"the Auto shut down note is still shown after the drawer closed: {said}")

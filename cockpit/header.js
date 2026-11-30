@@ -435,8 +435,10 @@ for (const f of menus) {
     for (const g of menus) setMenu(g, g === f && open);
   };
 }
-// A menu a click pinned open closes on a press anywhere outside it and its button.
+// A menu a click pinned open closes on a press anywhere outside it and its button. The tour's
+// card is not outside: its steps hold the window menu open while Next is pressed.
 document.addEventListener("pointerdown", (e) => {
+  if (e.target.closest?.("#tour-card")) return;
   for (const f of menus) if (!f.menu.hidden && !f.wrap.contains(e.target)) setMenu(f, false);
 });
 // A model's whole name is for the wide header: beside the fold its first word is what

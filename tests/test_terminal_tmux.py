@@ -436,7 +436,7 @@ def test_no_tmux_on_the_box_answers_instead_of_raising(monkeypatch):
         assert terminal_tmux._list_sessions() == {}
 
 
-def test_argv_for_appends_the_flag_only_to_claude_at_experimental(tmp_path, monkeypatch):
+def test_argv_for_appends_the_flag_only_to_claude_at_experimental(tmp_path, monkeypatch, unsafe_unlocked):
     """Both Claude launchers follow the dial; every other launcher, and every
     other dial, gets its argv back unchanged."""
     dream_toml = tmp_path / "dream.toml"

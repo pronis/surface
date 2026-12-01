@@ -198,7 +198,7 @@ FRAMES = [
     }}),
     # The gateway's budget poll (sources.budget_frame), one frame: the day's
     # spend against the dial's allowance, and hai-context's cloud ledger.
-    ("budget", {"day": "2026-09-07", "tokens_spent": 18422, "dial": "assistant",
+    ("budget", {"day": "2026-09-07", "tokens_spent": 18422, "dial": "assistant", "unsafe_unlocked": False,
                 "daily_tokens": 150000, "unlimited": False,
                 "soft_ratio": 0.8, "mode": "normal",
                 # The level's three caps, with the day one edited by the owner
@@ -371,6 +371,7 @@ ADDON_ROWS = [
     {"id": "beta", "name": "Beta radar", "description": "Watches a feed for you.",
      "default": True, "enabled": True, "new": True, "installed": True, "slots": ["background"],
      "tier": "community", "error": None, "image": "/addons/beta/shot.png", "art": "/addon-art/beta.webp", "docs": True, "stability": "stable",
+     "warning": "Beta radar reads feeds as you.",
      # addons.py about(): what the downloaded folder says of itself.
      "about": {"size": 437724135, "created": "2026-08-31", "updated": "2026-11-29", "version": "46bfebd"},
      "includes": ["A feed server", "A bridge per feed"], "uses": ["Docker"],
@@ -8469,6 +8470,12 @@ def main() -> int:
             "`#market-addons [data-card=${id}] .market-stability`); return [id, t ? `${t.textContent} ${t.className}` : null]; }))")
         if stability != {"alpha": "Experimental chip bad market-stability", "beta": "Stable chip ok market-stability", "gamma": None}:
             return fail(f"the addon cards' stability chips are wrong: {stability}")
+        # An addon with a catalogue warning shows it on its card while it is on, and only then.
+        warns = cdp.evaluate(
+            "Object.fromEntries(['alpha', 'beta'].map(id => [id, document.querySelector("
+            "`#market-addons [data-card=${id}] .market-warn`)?.textContent || null]))")
+        if warns != {"alpha": None, "beta": "Beta radar reads feeds as you."}:
+            return fail(f"the addon cards' warnings are wrong: {warns}")
         # An addon whose apps are not on the box says their size before the press (the Voice engines, 1.7 GB).
         size = cdp.evaluate("document.querySelector('#market-addons [data-card=gamma] .market-body > .market-state')?.textContent")
         if size != "Downloads 1.7 GB when switched on":
@@ -9347,6 +9354,17 @@ def main() -> int:
         if cleared != "normal" or [f.get("dial") for f in dial_frames] != ["partner", "assistant"]:
             return fail(f"a clean dial click did not clear the note: {cleared!r} {dial_frames}")
         print("ok trust     a bar the engine kept stays named until a clean click", flush=True)
+
+        # Unsafe is locked until a terminal command unlocks it: the position shows locked, a click
+        # sends nothing and names the command.
+        cdp.evaluate("document.querySelector('#trust-dial [data-dial=experimental]').click()")
+        locked = until(lambda: cdp.evaluate(mode), lambda t: "haictl trust unlock-unsafe" in (t or ""), 5)
+        marked = cdp.evaluate("document.querySelector('#trust-dial [data-dial=experimental]').classList.contains('locked')")
+        if not locked or not marked or [f.get("dial") for f in dial_frames] != ["partner", "assistant"]:
+            return fail(f"the locked unsafe position is wrong: {locked!r} {marked} {dial_frames}")
+        cdp.evaluate("document.querySelector('#trust-dial [data-dial=assistant]').click()")
+        until(lambda: cdp.evaluate(mode), lambda t: t == "normal", 5)
+        print("ok trust     unsafe shows locked and a click names the unlock command", flush=True)
 
         # The setup card floats over the top-right of the page (#notify-stack,
         # absolute under the header) — which is where the approvals panel sits

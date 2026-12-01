@@ -118,6 +118,8 @@ async def test_poll_budget_joins_the_two_context_bodies_with_the_owners_dial(tmp
             "day": TOKENS_SPENT_BODY["day"],
             "tokens_spent": TOKENS_SPENT_BODY["tokens_spent"],
             "dial": dial,
+            # Locked: the suite never has the unlock file (conftest), and the panel greys unsafe on it.
+            "unsafe_unlocked": False,
             "daily_tokens": sources.DAILY_TOKENS[dial],
             "unlimited": False,
             # The three caps are the level's own presets: this dream.toml

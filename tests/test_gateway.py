@@ -497,7 +497,7 @@ async def test_a_layout_the_page_got_wrong_is_refused_not_stored(running, tmp_pa
     assert not target.exists()
 
 
-async def test_a_dial_click_lands_in_the_overlay_not_dream_toml(tmp_path, engine_bars):
+async def test_a_dial_click_lands_in_the_overlay_not_dream_toml(tmp_path, engine_bars, unsafe_unlocked):
     """The click writes the owner's overlay, which `sources.read_dial` merges,
     and leaves the tracked file exactly as it was (D.59)."""
     dream_toml = tmp_path / "dream.toml"
@@ -531,6 +531,29 @@ async def test_a_dial_click_lands_in_the_overlay_not_dream_toml(tmp_path, engine
         '[operator.gates]\n# a comment that must survive\ndial = "assistant"\n'
     )
     assert 'dial = "experimental"' in (tmp_path / "dream.local.toml").read_text()
+
+
+async def test_a_dial_click_on_unsafe_is_refused_on_a_box_that_never_unlocked_it(tmp_path, engine_bars):
+    """The server, not the page, holds the lock: the click is answered with the command to run,
+    nothing is written and the engine's bars stay."""
+    dream_toml = tmp_path / "dream.toml"
+    dream_toml.write_text('[operator.gates]\ndial = "partner"\n')
+    gateway = Gateway(
+        Config(tokens={"cockpit": TOKEN}, host="127.0.0.1", port=0, dream_toml=str(dream_toml),
+               caps_file=str(tmp_path / "cloud-caps.json"))
+    )
+    async with gateway.serve() as server:
+        port = next(iter(server.sockets)).getsockname()[1]
+        async with connect(
+            f"ws://127.0.0.1:{port}", additional_headers={"x-hai-token": TOKEN}
+        ) as ws:
+            await read_until(ws, AG.MESSAGES_SNAPSHOT)
+            await ws.send(json.dumps({"type": "dial", "dial": "experimental"}))
+            answer = json.loads(await asyncio.wait_for(ws.recv(), 5))
+    assert answer["name"] == "dial.saved"
+    assert "haictl trust unlock-unsafe" in answer["value"]["error"]
+    assert engine_bars == []
+    assert not (tmp_path / "dream.local.toml").exists()
 
 
 async def test_the_jobs_panel_reads_and_switches_a_job_off_privately(tmp_path):

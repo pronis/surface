@@ -122,7 +122,7 @@ def test_a_task_never_starts_a_flag_or_a_file(table, home, tmp_path, task):
     assert argv_of(tmp_path, "omp")[-1] == terminal_spawn.SPAWN_LEAD_IN + task
 
 
-def test_the_argv_is_the_clicks_plus_the_task_the_dial_included(table, home, tmp_path):
+def test_the_argv_is_the_clicks_plus_the_task_the_dial_included(table, home, tmp_path, unsafe_unlocked):
     dial = dream_toml(tmp_path / "dream.toml", "experimental")
     ask(table, "claude", cwd=str(home / "project"), task="go", dream_toml=dial)
     argv = argv_of(tmp_path, "claude")

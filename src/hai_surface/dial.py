@@ -14,6 +14,7 @@ writes `[operator.gates] dial` into the owner's gitignored overlay beside it
 from __future__ import annotations
 
 from . import dreamfile
+from .sources import unsafe_unlocked
 
 #: Must match `background/trust.py`'s `Dial` enum values. Restated rather than
 #: imported: this sidecar's venv does not carry hai-os's own package, the same
@@ -37,8 +38,12 @@ BARS: dict[str, dict[str, str]] = {
                      "headless": "read", "sandboxed": "destructive"},
 }
 
+#: What a refused click tells the person to run, in a terminal on this box.
+UNLOCK_COMMAND = "haictl trust unlock-unsafe"
+
+
 class DialError(ValueError):
-    """The requested dial is not one `trust.py`'s table knows."""
+    """The requested dial is not one `trust.py`'s table knows, or is the locked unsafe one."""
 
 
 def write(dream_toml: str, value: object) -> str:
@@ -50,6 +55,8 @@ def write(dream_toml: str, value: object) -> str:
     """
     if not isinstance(value, str) or value not in DIALS:
         raise DialError(f"dial must be one of {DIALS}, got {value!r}")
+    if value == "experimental" and not unsafe_unlocked():
+        raise DialError(f"unsafe is locked on this box: run `{UNLOCK_COMMAND}` in a terminal here first")
     dreamfile.write(dream_toml, "operator.gates", "dial", value)
     return value
 

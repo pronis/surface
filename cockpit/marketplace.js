@@ -165,7 +165,10 @@ function addonState(addon) {
     // `download`: the size of the apps it needs that are not on the box yet (the Voice engines, 1.7 GB).
     : addon.download && !addon.enabled ? `Downloads ${addon.download} when switched on`
     : addon.installed ? "" : "Downloads when switched on";
-  return text ? [node("span", "market-state", text)] : [];
+  // A power the person should know the addon has (the catalogue's `warning`), for as long as it is on.
+  const warns = addon.warning && (addon.enabled || (switching?.id === addon.id && switching.enabling))
+    ? [node("p", "market-warn", addon.warning)] : [];
+  return [...(text ? [node("span", "market-state", text)] : []), ...warns];
 }
 
 /** A failed switch: the run's reason in plain words and its Log, under the card's text like a companion's.

@@ -1371,6 +1371,7 @@ h2 > .dial span { flex: none; padding: 1px 6px; }
 /* Experimental drops Claude Code's own permission gate (local only, never the
    cloud lane) — lit red rather than green, so the one dial position that
    costs a real safety property never reads as just another notch up. */
+.dial span.experimental.locked { opacity: .45; text-decoration: line-through; cursor: not-allowed; }
 .dial span.experimental.lit { color: var(--bad); background: rgba(var(--red), .14); text-shadow: 0 0 8px rgba(var(--red), .6); }
 /* The lit level's three caps, side by side: the periods he thinks in, in the
    order they grow. A box he set himself is inked rather than dim, which is the
@@ -1699,6 +1700,7 @@ html[data-mode="light"] .market { --sel: #0b8576; --sel-rgb: 11, 133, 118; --sel
 .market-switch:disabled { opacity: .5; cursor: default; }
 .market-detail .market-switch { margin-left: 4px; }
 .market-tier, .market-stability { cursor: help; }
+.market-warn { margin: 8px 0 0; color: var(--warn, var(--bad)); font-size: var(--fs-1); line-height: 1.6; }
 .market-error { margin: 8px 0 0; color: var(--bad); font-size: var(--fs-1); line-height: 1.6; }
 .market-error .market-log { margin-left: 6px; vertical-align: 1px; }
 .market-empty { margin: 4px 2px; color: var(--dim); }

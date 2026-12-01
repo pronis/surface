@@ -16,8 +16,15 @@ function sendGate(message) {
 // One click, one write: the socket answers `dial.saved`, and the gateway
 // republishes the budget right behind it — the click does not paint a guess
 // ahead of what the box actually did.
+const UNSAFE_TITLE = document.querySelector("#trust-dial [data-dial=experimental]")?.title || "";
+const UNLOCK_NOTE = "unsafe is locked on this box. In a terminal on it, run: haictl trust unlock-unsafe";
+const unsafeLocked = () => model.state.budget?.unsafe_unlocked === false;
 for (const s of el.trustDial.children) {
-  s.onclick = () => sendGate({ type: "dial", dial: s.dataset.dial });
+  s.onclick = () => {
+    // The gateway refuses it too; saying it here spares the round trip and shows the command at once.
+    if (s.dataset.dial === "experimental" && unsafeLocked()) return dialSaved({ error: UNLOCK_NOTE });
+    sendGate({ type: "dial", dial: s.dataset.dial });
+  };
 }
 
 // The three boxes are the lit level's own money. An edit names the field and
@@ -58,6 +65,9 @@ function renderCaps(b) {
 export function renderTrust() {
   const b = model.state.budget;
   for (const s of el.trustDial.children) s.classList.toggle("lit", !!b && s.dataset.dial === b.dial);
+  const unsafe = el.trustDial.querySelector("[data-dial=experimental]");
+  unsafe.classList.toggle("locked", unsafeLocked());
+  unsafe.title = unsafeLocked() ? UNLOCK_NOTE : UNSAFE_TITLE;
   if (!b) return;
   renderCaps(b);
   // The bar is the money cap — the dial's daily_usd, which every dial has.

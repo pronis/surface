@@ -9,9 +9,11 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import os
 import time
 from collections.abc import AsyncIterator, Callable
 from datetime import UTC, datetime
+from pathlib import Path
 from urllib.parse import quote
 
 import httpx
@@ -160,6 +162,14 @@ async def poll_approvals(
             await asyncio.sleep(POLL_INTERVAL)
 
 
+def unsafe_unlocked() -> bool:
+    """Whether `haictl trust unlock-unsafe` has run on this box.
+
+    The path restates `background/trust.py`'s `unsafe_flag` (this venv has no hai-os package).
+    """
+    return Path(os.environ.get("HAI_UNSAFE_UNLOCK_FILE", "~/.config/hai/unsafe-unlocked")).expanduser().exists()
+
+
 def read_dial(path: str) -> str | None:
     """The owner's trust dial out of hai-os's `dream.toml` and his overlay, or None.
 
@@ -175,7 +185,9 @@ def read_dial(path: str) -> str | None:
         for key in keys:
             node = node.get(key) if isinstance(node, dict) else None
         if isinstance(node, str):
-            return node.strip().lower()
+            value = node.strip().lower()
+            # An unlocked-never box left on unsafe runs as partner: every reader of the dial lands here.
+            return "partner" if value == "experimental" and not unsafe_unlocked() else value
     return None
 
 
@@ -263,6 +275,7 @@ def budget_frame(
             "day": spent.get("day"),
             "tokens_spent": tokens_spent,
             "dial": dial,
+            "unsafe_unlocked": unsafe_unlocked(),
             "daily_tokens": daily_tokens,
             "unlimited": unlimited,
             "caps": money["caps"],

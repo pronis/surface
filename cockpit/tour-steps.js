@@ -242,7 +242,9 @@ export const TOURS = {
       { title: "unsafe", target: "#trust-dial",
         text: "unsafe is partner plus two things: Claude Code in the terminal runs without its permission prompts, "
           + "and the terminal offers a plain shell and Neovim. "
-          + "It allows no more cloud use than partner does." },
+          + "It allows no more cloud use than partner does. "
+          + "It starts locked: run haictl trust unlock-unsafe in a terminal on this computer before the dial will move there, "
+          + "and haictl trust lock-unsafe puts it back." },
     ],
   },
 

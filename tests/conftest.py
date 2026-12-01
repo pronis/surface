@@ -225,3 +225,16 @@ def table(tmp_path):
     path = tmp_path / "terminals.toml"
     path.write_text(TABLE)
     return terminal_table.load_table(path)
+
+
+@pytest.fixture(autouse=True)
+def unsafe_flag_in_tmp(monkeypatch, tmp_path):
+    """The unsafe dial's unlock flag is the box owner's: a test sees it locked unless it writes
+    this file itself, never the real ~/.config/hai/unsafe-unlocked."""
+    monkeypatch.setenv("HAI_UNSAFE_UNLOCK_FILE", str(tmp_path / "unsafe-unlocked"))
+
+
+@pytest.fixture
+def unsafe_unlocked(unsafe_flag_in_tmp, tmp_path):
+    """The box where `haictl trust unlock-unsafe` has been run."""
+    (tmp_path / "unsafe-unlocked").write_text("unlocked\n")

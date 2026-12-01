@@ -8773,6 +8773,13 @@ def main() -> int:
                 or addons_change_frames != [{"type": "addons.change", "action": "disable", "ids": ["beta"]}]:
             return fail(f"the switch did not keep the Marketplace open with its result: {done} {still_open} {terminals} {addons_change_frames}")
         del addons_change_frames[:]
+        # Turning on an addon with a warning arms first: the card says the risk and nothing is sent until a second press.
+        cdp.evaluate("document.querySelector('#market-addons .market-detail .market-switch').click()")
+        armed = until(lambda: cdp.evaluate("document.querySelector('#market-addons .market-detail .market-warn')?.textContent || ''"),
+                      lambda v: v.startswith("Risky:"), 5)
+        time.sleep(0.3)
+        if armed != "Risky: Beta radar reads feeds as you. Press the switch again to turn it on." or addons_change_frames:
+            return fail(f"turning on an addon with a warning did not ask first: {armed!r} {addons_change_frames}")
         # A press on Log shows the run's output; the restart control sends the header's stack.refresh (no cuts: one press).
         cdp.evaluate("document.querySelector('#market-run .market-log').click()")
         shown = until(lambda: cdp.evaluate("document.querySelector('#market-run .market-logtext')?.textContent"),
@@ -8922,7 +8929,10 @@ def main() -> int:
         cdp.evaluate("document.querySelector('#market-addons .market-back').click()")
         # The switch-on: the offer comes only once the run has finished, one row per suggestion not installed.
         del addons_change_frames[:], APP_INSTALLS[:]
+        # Beta carries a warning: the first press arms (unless the earlier check's arm still holds), the second turns it on.
         cdp.evaluate("document.querySelector('#market-addons [data-card=beta] .market-switch').click()")
+        if not addons_change_frames:
+            cdp.evaluate("document.querySelector('#market-addons [data-card=beta] .market-switch').click()")
         early = cdp.evaluate("document.querySelectorAll('#market-addons .market-suggest').length")
         offer = "(() => { " + words + " const c = document.querySelector('#market-addons [data-card=beta]');" \
                 " return [...c.querySelectorAll('.market-suggest')].map((r) => ({id: r.dataset.suggest," \

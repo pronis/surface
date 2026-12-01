@@ -48,6 +48,7 @@ let waitStart = 0;    // polls still allowed to read "idle" right after a start 
 let logText = null;   // the open log: { kind, text }
 let pendingStack = { restarting: [], cuts: [] };  // header.js's last `stack.check`
 let armedUntil = 0;
+let armedOn = null;   // { id, until }: an addon with a warning whose switch was pressed once; a second press turns it on
 const switched = new Set();  // addons whose switch, pressed here, finished: a stale gateway matters only for these
 const offered = new Set();   // addons whose switch-on, pressed here, finished: their suggestions show on the card
 const later = new Set();     // "addon/app" suggestions the owner put off with Not now; kept in this page only, never stored
@@ -115,10 +116,13 @@ function addonChips(addon) {
     mark.title = "You have not looked at this addon yet: switching it, or Keep as is on the setup card, clears this";
     chips.push(mark);
   }
-  // How far along it is, on every card that says so: green stable, amber beta, red experimental.
-  const level = STABILITY[addon.stability];
+  // How far along it is, on every card that says so: green stable, amber beta, red experimental; an addon
+  // this box's git server does not carry (a stranger on the public repos) is still in development, whatever its row says.
+  const level = addon.unpublished ? { tone: "bad", title: "In development: not published yet, so it cannot be downloaded from here" }
+    : STABILITY[addon.stability];
   if (level) {
-    const mark = node("span", `chip ${level.tone} market-stability`, addon.stability[0].toUpperCase() + addon.stability.slice(1));
+    const mark = node("span", `chip ${level.tone} market-stability`,
+      addon.unpublished ? "In development" : addon.stability[0].toUpperCase() + addon.stability.slice(1));
     mark.title = level.title;
     chips.push(mark);
   }
@@ -142,8 +146,18 @@ function addonSwitch(addon) {
   toggle.setAttribute("aria-checked", String(on));
   toggle.setAttribute("aria-label", `${addon.name} on this box`);
   toggle.title = on ? "Turn off (the checkout stays on disk)" : addon.installed ? "Turn on" : "Download and turn on";
-  toggle.disabled = runs.addons?.state === "running";
+  toggle.disabled = runs.addons?.state === "running" || (addon.unpublished && !on);
+  if (addon.unpublished && !on) toggle.title = "In development: not published yet";
+  if (armedOn?.id === addon.id) toggle.title = "Press again to turn on";
   toggle.onclick = () => {
+    // Turning on an addon with a warning arms first: the card says the risk, a second press within ARM_MS confirms.
+    if (!on && addon.warning && !(armedOn?.id === addon.id && Date.now() < armedOn.until)) {
+      armedOn = { id: addon.id, until: Date.now() + ARM_MS };
+      setTimeout(() => { if (armedOn && Date.now() >= armedOn.until) { armedOn = null; renderAddons(); } }, ARM_MS + 50);
+      renderAddons();
+      return;
+    }
+    armedOn = null;
     clicked = addon.id;
     if (!sendQuiet({ type: "addons.change", action: on ? "disable" : "enable", ids: [addon.id] })) return;
     switching = { id: addon.id, enabling: !on,
@@ -163,11 +177,13 @@ function addonState(addon) {
   const text = run === "running" && switching?.id === addon.id ? switching.words
     : run === "failed" && addon.id === clicked ? ""
     // `download`: the size of the apps it needs that are not on the box yet (the Voice engines, 1.7 GB).
+    : addon.unpublished && !addon.enabled ? "In development: not published yet"
     : addon.download && !addon.enabled ? `Downloads ${addon.download} when switched on`
     : addon.installed ? "" : "Downloads when switched on";
   // A power the person should know the addon has (the catalogue's `warning`), for as long as it is on.
-  const warns = addon.warning && (addon.enabled || (switching?.id === addon.id && switching.enabling))
-    ? [node("p", "market-warn", addon.warning)] : [];
+  const armed = armedOn?.id === addon.id && !addon.enabled;
+  const warns = addon.warning && (armed || addon.enabled || (switching?.id === addon.id && switching.enabling))
+    ? [node("p", "market-warn", armed ? `Risky: ${addon.warning} Press the switch again to turn it on.` : addon.warning)] : [];
   return [...(text ? [node("span", "market-state", text)] : []), ...warns];
 }
 

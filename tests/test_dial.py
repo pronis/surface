@@ -54,7 +54,7 @@ def test_unsafe_is_refused_until_the_unlock_command_has_run_and_the_refusal_name
     target = tmp_path / "dream.toml"
     target.write_text(GATES)
 
-    with pytest.raises(DialError, match="haictl trust unlock-unsafe"):
+    with pytest.raises(DialError, match="pronis trust unlock-unsafe"):
         write(str(target), "experimental")
     assert not (tmp_path / "dream.local.toml").exists()
     assert write(str(target), "partner") == "partner"

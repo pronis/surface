@@ -551,7 +551,7 @@ async def test_a_dial_click_on_unsafe_is_refused_on_a_box_that_never_unlocked_it
             await ws.send(json.dumps({"type": "dial", "dial": "experimental"}))
             answer = json.loads(await asyncio.wait_for(ws.recv(), 5))
     assert answer["name"] == "dial.saved"
-    assert "haictl trust unlock-unsafe" in answer["value"]["error"]
+    assert "pronis trust unlock-unsafe" in answer["value"]["error"]
     assert engine_bars == []
     assert not (tmp_path / "dream.local.toml").exists()
 
@@ -944,7 +944,7 @@ async def test_only_the_cockpit_adds_or_removes_a_job(tmp_path):
 
 
 async def test_only_the_cockpit_shuts_the_stack_down(tmp_path, monkeypatch):
-    """`stack.down` launches `haictl down` (a stand-in here, never the real one); the
+    """`stack.down` launches `pronis down` (a stand-in here, never the real one); the
     agent's token is refused and nothing is launched."""
     import sys
     out = tmp_path / "argv.json"

@@ -1,6 +1,7 @@
 [project]
 name = "hai-surface"
 version = "0.1.0"
+license = "Apache-2.0"
 description = "HAI OS surface gateway: OpenJarvis bus + chat events translated to AG-UI on :18700"
 requires-python = ">=3.11"
 dependencies = [

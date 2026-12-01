@@ -1,6 +1,6 @@
 """Take the whole HAI OS interface down, from the cockpit's "Shut down HAI OS" button.
 
-`haictl down` stops the window, the cockpit, the gateway (this process's own
+`pronis down` stops the window, the cockpit, the gateway (this process's own
 parent unit among them) and the background jobs, and closes the terminals. It
 runs as its own transient user unit, never as a child of the gateway, which
 would die with `hai-surface.service` before it reached the units after it, and
@@ -20,8 +20,9 @@ from pathlib import Path
 
 #: Seconds between the answer going out and the first unit stopping.
 PAUSE_S = 2
-#: Where install.sh writes the wrapper when it is not on the service's PATH.
-HAICTL_FALLBACK = Path("~/.local/bin/haictl")
+#: Where install.sh writes the wrapper when it is not on the service's PATH;
+#: `haictl` is its old name, still the only one on a box that has not rerun install.sh.
+HAICTL_FALLBACKS = (Path("~/.local/bin/pronis"), Path("~/.local/bin/haictl"))
 
 
 class StackError(Exception):
@@ -31,9 +32,10 @@ class StackError(Exception):
 def down() -> None:
     argv = shlex.split(os.environ.get("HAI_STACK_DOWN_CLI", ""))
     if not argv:
-        haictl = shutil.which("haictl") or str(HAICTL_FALLBACK.expanduser())
-        if not Path(haictl).exists() or not shutil.which("systemd-run"):
-            raise StackError("haictl or systemd-run is missing: run `haictl down` yourself")
+        found = [shutil.which(p.name) or str(p.expanduser()) for p in HAICTL_FALLBACKS]
+        haictl = next((f for f in found if Path(f).exists()), "")
+        if not haictl or not shutil.which("systemd-run"):
+            raise StackError("pronis or systemd-run is missing: run `pronis down` yourself")
         argv = ["systemd-run", "--user", "--collect", "--quiet", "--unit=hai-stack-down",
                 "sh", "-c", f"sleep {PAUSE_S}; exec \"$0\" down", haictl]
     try:
@@ -41,7 +43,7 @@ def down() -> None:
             argv, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL, start_new_session=True)
     except OSError as exc:
-        raise StackError(f"could not start haictl down: {exc}") from exc
+        raise StackError(f"could not start pronis down: {exc}") from exc
     threading.Thread(target=child.wait, daemon=True).start()
 
 

@@ -373,12 +373,12 @@ if (windowHost) {
   $("head-minimise").onclick = () => askConfirm(
     "Hide the window?", minimiseText(), "Hide", () => windowPost({ minimise: true }));
 }
-// Shut down HAI OS (the gateway runs `haictl down`; cockpit principal only), also in a browser.
+// Shut down HAI OS (the gateway runs `pronis down`; cockpit principal only), also in a browser.
 $("head-stop").onclick = () => askConfirm(
   `Shut down ${NAME}?`,
   "This stops the whole interface: the window, the cockpit, the gateway and the background "
   + "jobs, and closes the terminals (each is remembered and reopens resumed when a cockpit "
-  + "next connects). There is no launcher icon: start it again with `haictl up` in a "
+  + "next connects). There is no launcher icon: start it again with `pronis up` in a "
   + "terminal, or log in again.",
   "Shut down", () => sendQuiet({ type: "stack.down" }));
 

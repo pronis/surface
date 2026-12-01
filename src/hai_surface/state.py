@@ -9,7 +9,7 @@ feed — rows the cockpit draws from the events themselves — so a bounded ring
 those is kept here too and handed over with the snapshots.
 
 That ring is the one thing carried across a restart (`save_feed` on SIGTERM,
-`load_feed` at start), so the Activity panel survives `haictl restart` and
+`load_feed` at start), so the Activity panel survives `pronis restart` and
 git_sync's restarts. It goes to `$XDG_RUNTIME_DIR`: a tmpfs the reboot empties,
 so notification text never lands on the disk.
 """

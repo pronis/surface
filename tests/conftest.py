@@ -236,5 +236,5 @@ def unsafe_flag_in_tmp(monkeypatch, tmp_path):
 
 @pytest.fixture
 def unsafe_unlocked(unsafe_flag_in_tmp, tmp_path):
-    """The box where `haictl trust unlock-unsafe` has been run."""
+    """The box where `pronis trust unlock-unsafe` has been run."""
     (tmp_path / "unsafe-unlocked").write_text("unlocked\n")

@@ -39,7 +39,7 @@ BARS: dict[str, dict[str, str]] = {
 }
 
 #: What a refused click tells the person to run, in a terminal on this box.
-UNLOCK_COMMAND = "haictl trust unlock-unsafe"
+UNLOCK_COMMAND = "pronis trust unlock-unsafe"
 
 
 class DialError(ValueError):

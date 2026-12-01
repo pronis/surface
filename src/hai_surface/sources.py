@@ -163,7 +163,7 @@ async def poll_approvals(
 
 
 def unsafe_unlocked() -> bool:
-    """Whether `haictl trust unlock-unsafe` has run on this box.
+    """Whether `pronis trust unlock-unsafe` has run on this box.
 
     The path restates `background/trust.py`'s `unsafe_flag` (this venv has no hai-os package).
     """

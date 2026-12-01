@@ -17,7 +17,7 @@ function sendGate(message) {
 // republishes the budget right behind it — the click does not paint a guess
 // ahead of what the box actually did.
 const UNSAFE_TITLE = document.querySelector("#trust-dial [data-dial=experimental]")?.title || "";
-const UNLOCK_NOTE = "unsafe is locked on this box. In a terminal on it, run: haictl trust unlock-unsafe";
+const UNLOCK_NOTE = "unsafe is locked on this box. In a terminal on it, run: pronis trust unlock-unsafe";
 const unsafeLocked = () => model.state.budget?.unsafe_unlocked === false;
 for (const s of el.trustDial.children) {
   s.onclick = () => {

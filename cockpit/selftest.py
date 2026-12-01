@@ -9368,7 +9368,7 @@ def main() -> int:
         # Unsafe is locked until a terminal command unlocks it: the position shows locked, a click
         # sends nothing and names the command.
         cdp.evaluate("document.querySelector('#trust-dial [data-dial=experimental]').click()")
-        locked = until(lambda: cdp.evaluate(mode), lambda t: "haictl trust unlock-unsafe" in (t or ""), 5)
+        locked = until(lambda: cdp.evaluate(mode), lambda t: "pronis trust unlock-unsafe" in (t or ""), 5)
         marked = cdp.evaluate("document.querySelector('#trust-dial [data-dial=experimental]').classList.contains('locked')")
         if not locked or not marked or [f.get("dial") for f in dial_frames] != ["partner", "assistant"]:
             return fail(f"the locked unsafe position is wrong: {locked!r} {marked} {dial_frames}")
@@ -13222,7 +13222,7 @@ def main() -> int:
         asked = cdp.evaluate(DIALOG)
         (tmp / "cockpit-confirm-shutdown.png").write_bytes(base64.b64decode(
             cdp.call("Page.captureScreenshot", format="png")["data"]))
-        if (not asked["open"] or "haictl up" not in asked["body"] or stack_frames
+        if (not asked["open"] or "pronis up" not in asked["body"] or stack_frames
                 or "Shut down" not in asked["title"]):
             return fail(f"shut down did not ask first, or sent early: {asked} {stack_frames}")
         cdp.evaluate("document.getElementById('confirm-cancel').click()")

@@ -192,6 +192,7 @@ def test_callers_name_who_asked_the_model(tmp_path):
         ("http://127.0.0.1:18703", "research", "{}", "-20 seconds"),
         ("http://127.0.0.1:18703", "gateway", "{}", "-300 seconds"),  # too old
         ("https://openrouter.ai/api", "scheduler", '{"x-hai-task": "scout"}', "-5 seconds"),
+        ("http://127.0.0.1:18703", "surface", '{"x-pronis-task": "digest"}', "-6 seconds"),
     ])
     _socket(tmp_path, 30, 111, 18703, environ="HAI_RUNNER_JOB=dream")
     _socket(tmp_path, 31, 112, 18706, unit="app.slice/hai-context.service")
@@ -200,7 +201,7 @@ def test_callers_name_who_asked_the_model(tmp_path):
     _socket(tmp_path, 34, 115, 18703, state="06")  # TIME_WAIT: the call is over
     (tmp_path / "proc/self").mkdir()
     assert gpu.callers(tmp_path / "proc", ledger) == [
-        "context", "dream", "morning", "research"]
+        "context", "digest", "dream", "morning", "research"]
     assert gpu.callers(tmp_path / "proc", tmp_path / "missing.sqlite3") == [
         "context", "dream", "research"]
 

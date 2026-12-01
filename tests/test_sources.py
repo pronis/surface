@@ -454,3 +454,17 @@ def test_a_message_marked_seen_or_read_in_the_last_answer_reads_as_read(monkeypa
                       transport=transport)
     # 99 is deeper than the last answer: only the mark itself remembers it.
     assert sources.engine_read("me@x", "9", "99")
+
+
+async def test_a_model_row_in_the_new_field_spelling_reads_as_the_old():
+    rows = [{"id": "box/tiiny/q", "pronis_box": {"box": "tiiny", "available": True, "loaded": True},
+             "pronis_load": {"running": 1, "queued": 0}},
+            {"id": "shared/friend/m", "hai_shared": {"remote": "friend", "available": True}},
+            {"id": "local"}]
+    transport = httpx.MockTransport(lambda request: httpx.Response(200, json={"data": rows}))
+
+    got = await sources.shared_models(Config(tokens={"surface": TOKEN}), transport=transport)
+
+    assert [m["id"] for m in got] == ["box/tiiny/q", "shared/friend/m"]
+    assert got[0]["hai_box"]["loaded"] is True
+    assert got[0]["hai_load"] == {"running": 1, "queued": 0}

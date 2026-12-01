@@ -2,6 +2,8 @@
    elements (`el`), the state they all draw from (`model`) and the small helpers
    several of them use. Nothing here talks to the socket or draws a panel. */
 
+import { NAME } from "./name.js";
+
 export const qs = new URLSearchParams(location.search);
 export const GATEWAY = qs.get("gw") || "ws://127.0.0.1:18700";
 export const DOCTOR = qs.get("doctor") || "data/doctor.json";
@@ -112,7 +114,7 @@ export const THEMES = [
   { id: "default", name: "Default", swatch: ["#161c24", "#00e5cc", "#94a1ad"], light: ["#eaf3fb", "#60a5fa", "#16324a"] },
   { id: "synthwave", name: "Synthwave", swatch: ["#1a0f2b", "#ff2ec4", "#00f0ff"], light: ["#f6eefb", "#d6109a", "#0a6f85"] },
   { id: "cyberpunk", name: "Cyberpunk", swatch: ["#0b1618", "#00f0a0", "#8cff3c"], light: ["#e9f5ef", "#00a070", "#16a34a"] },
-  { id: "pronis", name: "Pronis", swatch: ["#121a30", "#d4af5f", "#7fd8c8"], light: ["#f4f0e6", "#a8842f", "#1f3f8f"] },
+  { id: "pronis", name: NAME, swatch: ["#121a30", "#d4af5f", "#7fd8c8"], light: ["#f4f0e6", "#a8842f", "#1f3f8f"] },
 ];
 
 export const clock = (ts) => new Date((ts || Date.now() / 1000) * 1000)

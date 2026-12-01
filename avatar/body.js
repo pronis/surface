@@ -169,7 +169,7 @@
     const light = isLight();
     const body = ctx.createRadialGradient(CX - 20, CY - 30, 6, CX, CY, ORB_R);
     if (FACE === "owl") {
-      // Lapis by night, marble by day: the Pronis theme's own grounds.
+      // Lapis by night, marble by day: the product theme's own grounds.
       body.addColorStop(0, light ? "#fbf8f0" : "#1b2a58");
       body.addColorStop(1, light ? "#d8ccb2" : "#070b1a");
     } else if (light) {
@@ -217,7 +217,7 @@
   // prototype's lamp eyes; `axela`, almond eyes with a cat-eye wing that close
   // into smiling crescents at rest (2026-11-25); `lantern`, the look the local
   // model asked for when shown the classic one; `owl`, Athena's owl for the
-  // Pronis theme (2026-11-28). Stand-ins until the Rive body is
+  // The product theme (2026-11-28). Stand-ins until the Rive body is
   // authored, and the fallback once it is. Drawn in units of S = ORB_R / 31 (the
   // prototype SVG's orb radius), so every face tracks ORB_R.
   const S = ORB_R / 31;
@@ -633,7 +633,7 @@
   }
 
   // -- the owl face -------------------------------------------------------
-  // Athena's owl, for Pronis (pronoia; Athena Pronoia at Delphi): round eyes
+  // Athena's owl, for the product's name (pronoia; Athena Pronoia at Delphi): round eyes
   // in a gold rim, the facial ridge above them, a gold beak that opens with
   // speech, and a Greek key (meander) in place of the ring. The irises, the
   // mouth dots and the key wear the state's colour; gold is the face's own.

@@ -100,6 +100,13 @@ async def test_a_connect_with_the_wrong_token_is_refused(running):
     assert ws.close_code == 1008
 
 
+async def test_the_token_may_arrive_as_the_new_header_spelling(running):
+    _, url = running
+    async with connect(url, additional_headers={"x-pronis-token": TOKEN}) as ws:
+        first = json.loads(await asyncio.wait_for(ws.recv(), 5))
+        assert first["type"] == AG.STATE_SNAPSHOT
+
+
 async def test_the_token_may_arrive_as_the_first_message(running):
     _, url = running
     async with connect(url) as ws:

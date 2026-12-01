@@ -127,7 +127,7 @@ def model_busy(unit_active: bool, port: int | None = None, timeout: float = 0.5,
 #: and the embedder (hai-os SYSTEM.md). Watching them never sends anything to either.
 _MODEL_PORTS = (18703, 18706)
 _LEDGER_RECENT = """
-SELECT DISTINCT coalesce(json_extract(request_headers, '$."x-hai-task"'), principal, '?')
+SELECT DISTINCT coalesce(json_extract(request_headers, '$."x-pronis-task"'), json_extract(request_headers, '$."x-hai-task"'), principal, '?')
 FROM exchanges WHERE id > (SELECT max(id) - 20 FROM exchanges)
 AND upstream LIKE 'http://127.0.0.1:%'
 AND coalesce(finished_at, started_at) > strftime('%Y-%m-%dT%H:%M:%S', 'now', '-100 seconds')

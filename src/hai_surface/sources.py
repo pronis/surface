@@ -20,7 +20,7 @@ import httpx
 import websockets
 
 from hai_surface import agent_spend as spend
-from hai_surface import caps, choices, dreamfile, llm, subscription
+from hai_surface import caps, choices, dreamfile, llm, subscription, wire
 from hai_surface.agent_spend import run_totals
 from hai_surface.config import COCKPIT, GATEWAY, SURFACE, Config, token_for
 from hai_surface.models import CLOUD_PREFIX
@@ -668,8 +668,8 @@ async def shared_models(
                                     headers=headers)
         response.raise_for_status()
         listed = response.json().get("data") or []
-    return [m for m in listed if isinstance(m, dict) and (
-        isinstance(m.get("hai_shared"), dict) or isinstance(m.get("hai_box"), dict))]
+    rows = wire.with_old_names([m for m in listed if isinstance(m, dict)])
+    return [m for m in rows if isinstance(m.get("hai_shared"), dict) or isinstance(m.get("hai_box"), dict)]
 
 
 #: Short because the owner is waiting on his own sentence: the box answers a clip in

@@ -80,7 +80,7 @@ async def _leaves_box(model: str) -> bool:
     return choices.tier_kind(listed) != "local"
 
 # An OpenAI-shaped client sends its token as a bearer; a body sends the header.
-CREDENTIAL_HEADERS = ("authorization", "x-hai-token", "x-api-key")
+CREDENTIAL_HEADERS = ("authorization", "x-pronis-token", "x-hai-token", "x-api-key")
 AUTH_TIMEOUT = 5.0
 #: Seconds a socket message, or the engine taking a stop, may take before the log names it.
 SLOW_MESSAGE_S = 0.5

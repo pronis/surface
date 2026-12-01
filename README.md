@@ -34,7 +34,7 @@ Configuration is the environment plus a secret store — `~/.config/hai/tokens/`
 | `HAI_VOICE_PREWARM` | off | keep one streaming process loaded between utterances, so its model load is not inside the next press |
 | `HAI_CLAUDE_PROJECTS` | `~/.claude/projects` | where Claude Code's session logs are read from |
 | `HAI_OMP_SESSIONS` | `~/.omp/agent/sessions` | where oh-my-pi's session logs are read from |
-| `HAI_VAULT` | `~/Documents/vault` | the vault a note may be read from, and nowhere outside it |
+| `HAI_VAULT` | `private = "..."` in `~/.config/hai/vaults.toml`, else `~/Documents/vault` | the vault a note may be read from, and nowhere outside it |
 | `HAI_SURFACE_DREAM_TOML` | `~/.local/share/hai/root/background/dream.toml` | the tracked defaults; the owner's dial and caps are read from and written to `dream.local.toml` beside it |
 | `HAI_SURFACE_JOBS_TOML` | `~/.local/share/hai/root/background/jobs.toml` | the background runner's manifest the Background panel edits |
 

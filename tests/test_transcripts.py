@@ -740,3 +740,14 @@ def test_last_reply_is_none_when_nothing_is_said_or_found(stores):
     assert transcripts.last_reply("no-such-session") is None
     assert transcripts.last_reply("../escape") is None
     assert transcripts.last_reply("") is None
+
+
+def test_the_vault_is_the_env_then_vaults_toml_then_the_neutral_default(tmp_path, monkeypatch):
+    monkeypatch.delenv("HAI_VAULT")
+    monkeypatch.setattr(notes, "HOME", tmp_path)
+    monkeypatch.setenv("HAI_VAULTS_FILE", str(tmp_path / "vaults.toml"))
+    assert notes.root() == tmp_path / "Documents" / "vault"
+    (tmp_path / "vaults.toml").write_text(f'private = "{tmp_path}/mine"\n')
+    assert notes.root() == tmp_path / "mine"
+    monkeypatch.setenv("HAI_VAULT", str(tmp_path / "env"))
+    assert notes.root() == tmp_path / "env"

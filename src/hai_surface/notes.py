@@ -23,6 +23,7 @@ keeps honest are the same ones voice follows:
 from __future__ import annotations
 
 import os
+import tomllib
 from pathlib import Path
 from urllib.parse import quote
 
@@ -37,8 +38,15 @@ class NoteError(LookupError):
 
 
 def root() -> Path:
-    """The vault, from the same variable `observe.py` reads it from."""
-    return Path(os.environ.get("HAI_VAULT") or HOME / "Documents/vault")
+    """The vault: `HAI_VAULT`, else `private = "..."` in ~/.config/hai/vaults.toml, else
+    ~/Documents/vault. A copy of hai-os's `background/vault_paths.py` `private()`, which this
+    repo cannot import."""
+    try:
+        cfg = tomllib.loads(Path(os.environ.get("HAI_VAULTS_FILE") or "~/.config/hai/vaults.toml")
+                            .expanduser().read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        cfg = {}
+    return Path(os.environ.get("HAI_VAULT") or cfg.get("private") or HOME / "Documents/vault").expanduser()
 
 
 def read(relative: str) -> dict:

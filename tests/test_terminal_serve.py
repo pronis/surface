@@ -252,20 +252,20 @@ def test_the_composition_root_row_opens_with_favourite_places_then_the_most_used
     outside the home or one that is gone."""
     root = tmp_path / "Documents/GitHub/hai-os"
     (root / "child").mkdir(parents=True)
-    (tmp_path / "Documents/vault").mkdir()
+    (tmp_path / "Documents/notes").mkdir()
     monkeypatch.setattr(terminal_serve, "HAI_OS_ROOT", root)
     monkeypatch.setattr(terminal_serve, "PINNED_USED", 2)
     (tmp_path / "favorites.json").write_text(json.dumps(
-        {"places": [str(tmp_path / "Documents/vault"), str(tmp_path / "gone"), "/etc"]}))
+        {"places": [str(tmp_path / "Documents/notes"), str(tmp_path / "gone"), "/etc"]}))
     logs = tmp_path / ".claude-projects" / "p"
     logs.mkdir(parents=True)
     ran = [root, root, root / "child", *[tmp_path / "Music"] * 3,
-           tmp_path / "Documents/vault", tmp_path, tmp_path, tmp_path / "Documents"]
+           tmp_path / "Documents/notes", tmp_path, tmp_path, tmp_path / "Documents"]
     for n, cwd in enumerate(ran):
         (logs / f"s{n}.jsonl").write_text(json.dumps({"cwd": str(cwd)}) + "\n")
 
     pins = terminal_serve._listing(root)["pins"]
-    assert pins == [str(tmp_path / "Documents/vault"), str(tmp_path / "Music"), str(tmp_path)]
+    assert pins == [str(tmp_path / "Documents/notes"), str(tmp_path / "Music"), str(tmp_path)]
     # Anywhere else the row pins only the way back to the composition root, unless a hop has it.
     assert terminal_serve._listing(tmp_path)["pins"] == [str(root)]
     assert terminal_serve._listing(root / "child")["pins"] == [str(root)]

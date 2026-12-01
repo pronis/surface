@@ -20,8 +20,8 @@ Source for all seven: https://incompetech.com. Licence: Creative Commons Attribu
 
 These three came from the nexus prototype, which took them from Pixabay (https://pixabay.com/music/). The exact page and author account were not recorded, and the files have no tags, so the licence (the Pixabay Content License at the time of download, https://pixabay.com/service/license-summary/) is unconfirmed until someone finds each track's page.
 
-| File | Title | Artist as shown in the deck |
-| --- | --- | --- |
-| `research.mp3` | Space Ambient | Pixabay |
-| `coding.mp3` | Hypnotic Synth Arpeggios | Pixabay |
-| `morning.mp3` | Morning Coffee | Lofi Music Library |
+| File           | Title                    | Artist as shown in the deck |
+| -------------- | ------------------------ | --------------------------- |
+| `research.mp3` | Space Ambient            | Pixabay                     |
+| `coding.mp3`   | Hypnotic Synth Arpeggios | Pixabay                     |
+| `morning.mp3`  | Morning Coffee           | Lofi Music Library          |

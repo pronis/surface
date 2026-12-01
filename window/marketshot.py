@@ -11,8 +11,8 @@ HAI_OS_ROOT (default: the folder this repo sits in) is a hai-os checkout: its
 pictures, its `machine/install/companions.py read` the companion rows and
 `machine/install/companion-images/` their icons, and ART_DIR (default: its
 `machine/addons/art/`) each addon's card illustration, all inlined as data URIs. The
-rows' state on this box is replaced by a fixed mix (some installed, one outdated,
-one installing, one waiting, one failed), so the pictures show fixture state only.
+rows' state on this box is replaced by fixture state (addons at a fresh install's defaults; companions
+some installed, one outdated, one installing, one waiting, one failed), so the pictures show fixture state only.
 
 The page runs on cockpit/selftest.py's fake gateway, never a real one, and on a
 virtual display only (never the desktop): xdotool moves the virtual pointer for
@@ -58,10 +58,12 @@ def addon_rows() -> list[dict]:
     rows = cli("machine/addons/addons.py")["addons"]
     pics = cli("machine/addons/addons.py", "images")
     assert rows and pics, f"no addon rows or pictures under {ROOT}"
-    # Fixture state: two on, the rest off, one never looked at, one not downloaded.
-    for i, row in enumerate(rows):
+    # Fixture state: a fresh install's, so the README picture is what a stranger sees: each addon at its
+    # catalogue default (an unpublished one never on), downloaded only when on.
+    for row in rows:
         art = ART / f"{row['id']}.webp"
-        row.update(enabled=i < 2, installed=i != len(rows) - 1, new=i == 2, error=None,
+        on = bool(row.get("default")) and not row.get("unpublished")
+        row.update(enabled=on, installed=on, new=False, error=None,
                    image=data_uri(pathlib.Path(pics[row["id"]])) if row["id"] in pics else None,
                    art=data_uri(art) if art.exists() else None)
     return rows

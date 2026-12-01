@@ -127,8 +127,9 @@ function addonChips(addon) {
     chips.push(mark);
   }
   // Every addon HAI OS ships is supported, so a badge there says nothing: only the exception is marked.
+  // An unpublished addon has no manifest here to name its tier: no badge rather than "Unknown".
   const tier = addon.tier || "unknown";
-  if (tier !== "supported") {
+  if (tier !== "supported" && !addon.unpublished) {
     const mark = node("span", "chip market-tier", tier[0].toUpperCase() + tier.slice(1));
     mark.title = tier === "community" ? `Made by its community: ${NAME} does not maintain it` : `Tier "${tier}" in the catalogue`;
     chips.push(mark);

@@ -89,3 +89,4 @@ window src/hai_surface/terminals/serve.py
 window src/hai_surface/terminals/table.py
 window src/hai_surface/terminals/tmux.py
 window src/hai_surface/transcripts.py
+window src/hai_surface/wire.py

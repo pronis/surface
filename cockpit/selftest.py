@@ -5131,10 +5131,9 @@ def main() -> int:
         # Every row says what it does on a hover of its name: the rows are display: contents grid
         # cells, which once gave the help no box to sit under, so it never showed.
         for row in ("time-at", "time-wake", "time-soft"):
-            name = cdp.evaluate("(() => { const l = document.getElementById(%s).closest('label');"
+            name = cdp.evaluate("(() => { const l = document.getElementById(" + json.dumps(row) + ").closest('label');"
                                 " const g = document.createRange(); g.selectNodeContents(l.firstChild);"
-                                " const r = g.getBoundingClientRect(); return {x: r.x + 6, y: r.y + r.height / 2}; })()"
-                                % json.dumps(row))
+                                " const r = g.getBoundingClientRect(); return {x: r.x + 6, y: r.y + r.height / 2}; })()")
             cdp.call("Input.dispatchMouseEvent", type="mouseMoved", x=name["x"], y=name["y"])
             shown = until(lambda: cdp.evaluate(
                 "(() => { const t = document.getElementById('tip'); if (!t || !t.classList.contains('on')) return null;"

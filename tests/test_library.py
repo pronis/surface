@@ -48,7 +48,6 @@ def box(tmp_path, monkeypatch):
     (docs / "HAI-OS.html").write_text("<!DOCTYPE html><title>HAI OS</title>")
     (docs / "coding-lane.md").write_text("# The coding lane\n")
     (docs / "dreaming.md").write_text("# Dreaming\n")
-    (docs / "research.md").write_text("# Research\n")
     (docs / "run-ledger.md").write_text("# The run ledger\n")
     (docs / "terminal.md").write_text("# The terminal\n")
     (docs / "how-to").mkdir()
@@ -80,7 +79,7 @@ def test_the_index_is_three_tabs_how_to_first_and_names_only(box):
     assert set(entries(index, library.HOW_TO)) == {"handbook", "backup"}
     assert set(entries(index, library.INSTRUCTIONS)) == {"soul", "user", "facts", "claude"}
     assert set(entries(index, library.DOCUMENTATION)) == {
-        "readme", "coding-lane", "dreaming", "research", "run-ledger",
+        "readme", "coding-lane", "dreaming", "run-ledger",
         "terminal"}
     assert not any(
         "text" in entry for entry in entries(index, library.INSTRUCTIONS).values()
@@ -100,7 +99,6 @@ def test_a_page_says_it_is_one_so_the_reader_does_not_render_its_tags(box):
 def test_a_doc_names_the_panels_it_explains_and_each_is_on_the_page(box):
     shown = entries(library.index(), library.DOCUMENTATION)
 
-    assert shown["research"]["panels"] == ["research"]
     # The ledger has its own page; the coding lane's launcher sits in the terminal panel,
     # whose page explains it.
     assert shown["run-ledger"]["panels"] == ["ledger"]
@@ -152,9 +150,23 @@ def test_every_panel_with_a_heading_has_a_page_behind_its_question_mark():
     headed = headed_surfaces(html)
     assert len(headed) > 10, "the parser found almost no panels: the markup changed shape"
     assert {"terminal", "talk", "jobs"} <= headed
-    named = {p for e in library.MANIFEST for p in e.panels}
+    named = {p for e in library.MANIFEST for p in e.panels} | _addon_page_panels()
     orphans = sorted(headed - named)
     assert not orphans, f"panels with a heading and no ? page: {orphans}"
+
+
+def _addon_page_panels() -> set[str]:
+    """The panels the checked-out addons' own pages explain (`[[pages]]` in hai-addon.toml):
+    a core panel an addon fills (Research) gets its `?` from the addon's page while it is on."""
+    import tomllib
+    root = Path(__file__).parents[2]
+    cat = tomllib.loads((root / "machine/addons/catalogue.toml").read_text())["addons"]
+    found = set()
+    for e in cat.values():
+        toml = root / e["dir"] / e.get("path", "") / "hai-addon.toml"
+        if toml.is_file():
+            found |= {p for page in tomllib.loads(toml.read_text()).get("pages", []) for p in page.get("panels", [])}
+    return found
 
 
 def test_a_file_this_box_does_not_have_is_left_out(box):
@@ -644,3 +656,53 @@ def test_every_blueprint_slot_says_where_to_change_it():
         key, path = s["change"]
         assert key in bp["doc"], (s["id"], key)
         assert (root / path).exists(), (s["id"], path)
+
+
+def _addon_page(box, monkeypatch, pages):
+    """An enabled addon's page as `addons.py contributions` lists it (`pages`, hai-os machine/addons)."""
+    page = box / "hai-chat" / "docs" / "pages" / "chat.md"
+    page.parent.mkdir(parents=True)
+    page.write_text("# Chat\n\nThe addon's own page.\n")
+    rows = [{"addon": "chat", "id": "chat", "title": "Chat", "blurb": "Talk to friends",
+             "file": str(page), "tab": "documentation", "hub": "messaging", "panels": ["chat"]}, *pages]
+    monkeypatch.setattr(library.addon_seam, "contributions", lambda root: {"pages": rows})
+    return page
+
+
+def test_an_enabled_addons_page_is_listed_under_its_hub_and_read_only(box, monkeypatch):
+    (box / "docs" / "messaging.md").write_text("# Messaging and mail\n\n- [Mail](mail.md): mail.\n")
+    _addon_page(box, monkeypatch, [])
+    shown = entries(library.index(), library.DOCUMENTATION)
+    assert shown["chat"]["hub"] == "messaging" and shown["chat"]["panels"] == ["chat"]
+    assert shown["chat"]["editable"] is False
+    page = library.read("chat")
+    assert page["text"].startswith("# Chat") and page["editable"] is False
+    with pytest.raises(LibraryError):
+        library.write("chat", "# Chat\n\nchanged\n")
+    hub = library.read("messaging")
+    assert hub["text"] == "# Messaging and mail\n\n- [Mail](mail.md): mail.\n", "the file itself is untouched"
+    assert "[Chat](../hai-chat/docs/pages/chat.md): Talk to friends" in hub["addons"]
+    # The hub's link, resolved the way the reader does (relative to `rel`), opens the page's entry.
+    assert library.read("hai-chat/docs/pages/chat.md")["id"] == "chat"
+
+
+def test_an_addon_that_is_off_shows_no_page_and_its_id_is_unknown(box, monkeypatch):
+    monkeypatch.setattr(library.addon_seam, "contributions", lambda root: {"pages": []})
+    assert "chat" not in entries(library.index(), library.DOCUMENTATION)
+    with pytest.raises(LibraryError):
+        library.read("chat")
+
+
+def test_an_addon_page_cannot_take_a_core_pages_id(box, monkeypatch):
+    _addon_page(box, monkeypatch, [{"addon": "chat", "id": "run-ledger", "title": "Mine", "blurb": "x",
+                                    "file": str(box / "docs/run-ledger.md"), "tab": "documentation",
+                                    "hub": "", "panels": []}])
+    assert library.read("run-ledger")["title"] == "The run ledger"
+    assert entries(library.index(), library.DOCUMENTATION)["run-ledger"]["title"] == "The run ledger"
+
+
+def test_a_broken_addons_seam_leaves_the_core_library_whole(box, monkeypatch):
+    def broken(root):
+        raise library.addon_seam.AddonSeamError("addons.py contributions failed (1): boom")
+    monkeypatch.setattr(library.addon_seam, "contributions", broken)
+    assert "run-ledger" in entries(library.index(), library.DOCUMENTATION)

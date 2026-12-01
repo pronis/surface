@@ -34,6 +34,7 @@ guides first (How-to), then how the composition is put together
 
 from __future__ import annotations
 
+import logging
 import os
 import re
 import subprocess
@@ -41,8 +42,10 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import desktop, facts, mail_picks, prospects, soul, statefile
+from . import addon_seam, desktop, facts, mail_picks, prospects, soul, statefile
 from .name import NAME
+
+logger = logging.getLogger(__name__)
 
 #: `[system_prompt] user_max_chars` in `~/.openjarvis/config.toml`, restated
 #: for the same reason `soul.MAX_CHARS` is: past it the engine cuts the middle
@@ -95,6 +98,8 @@ class Entry:
     #: True for a page the Marketplace's Blueprint tab draws: it is readable and asked about
     #: by id (`read`, `ask`), but the library does not list it.
     hidden: bool = False
+    #: The enabled addon whose manifest (`[[pages]]`) brought this page; `relative` is then absolute.
+    addon: str = ""
 
 
 _AGENT = "Coding agents run on"
@@ -209,19 +214,11 @@ MANIFEST: tuple[Entry, ...] = (
           "docs/background.md", DOCUMENTATION, _DOCS, panels=("jobs",), hub="your-day"),
     Entry("talk", "Talk", "The conversation, and the past ones you can go back to",
           "docs/talk.md", DOCUMENTATION, _DOCS, panels=("talk",), hub="talk-and-models"),
-    Entry("jarvis-mentions", "@jarvis in your chats",
-          "Ask the box from WhatsApp or Signal; it answers in Talk, on your own model",
-          "docs/jarvis-mentions.md", DOCUMENTATION, _DOCS, hub="messaging"),
-    Entry("research", "Research",
-          "Questions into cited pages from the web, our code, our docs or your notes",
-          "docs/research.md", DOCUMENTATION, _DOCS, panels=("research",), hub="talk-and-models"),
     Entry("trust", "Trust, approvals and spending", "What the dial allows, what asks, what costs",
           "docs/trust.md", DOCUMENTATION, _DOCS,
           panels=("trust", "gate", "approvals"), hub="agents-and-coding"),
     Entry("sharing", "Sharing", "Lend your model to friends, and use the ones they lend you",
           "docs/sharing.md", DOCUMENTATION, _DOCS, panels=("sharing",), hub="talk-and-models"),
-    Entry("messages", "Messages", f"Encrypted chat between {NAME} boxes, and your own apps bridged in",
-          "docs/messages.md", DOCUMENTATION, _DOCS, panels=("messages",), hub="messaging"),
     Entry("mail", "Mail", "Where the morning's mail comes from and how the mail that matters is picked",
           "docs/mail.md", DOCUMENTATION, _DOCS, panels=("mail",), hub="messaging"),
     Entry("memory", "Memory", "What the box remembers, where, and how to correct it",
@@ -263,10 +260,6 @@ MANIFEST: tuple[Entry, ...] = (
     Entry("connect-google", "Connect your Google account",
           "The owner's Google app or your own, signing in, the 7-day limit",
           "docs/how-to/connect-google.md", HOW_TO, _CONNECT),
-    Entry("connect-apps", "Connect your messaging apps",
-          "What a bridge risks, connecting one, and enabling them by setup",
-          "docs/how-to/how-to-connect-your-messaging-apps.md", HOW_TO, _CONNECT,
-          panels=("messages",)),
     Entry("broken", "Find out what is broken", "Status, the doctor, and the failures worth knowing",
           "docs/how-to/find-out-what-is-broken.md", HOW_TO, _KEEP,
           panels=("system",)),
@@ -300,6 +293,32 @@ MANIFEST: tuple[Entry, ...] = (
 
 BY_ID = {entry.id: entry for entry in MANIFEST}
 
+#: Where an addon's how-to page sits on the How-to tab.
+_FROM_ADDONS = "From your addons"
+
+
+def addon_entries() -> tuple[Entry, ...]:
+    """The pages the enabled addons bring (`[[pages]]` in their hai-addon.toml, listed by
+    `addons.py contributions`): an addon's documentation reaches the library only while it is on."""
+    try:
+        rows = addon_seam.contributions(root()).get("pages", [])
+    except addon_seam.AddonSeamError as exc:
+        logger.warning("addon pages not listed: %s", exc)
+        return ()
+    out = []
+    for row in rows:
+        if row["id"] in BY_ID or any(e.id == row["id"] for e in out):
+            logger.warning("addon %s: page id %r is taken, left out", row["addon"], row["id"])
+            continue
+        out.append(Entry(row["id"], row["title"], row["blurb"], row["file"], row["tab"],
+                         _DOCS if row["tab"] == DOCUMENTATION else _FROM_ADDONS,
+                         panels=tuple(row["panels"]), hub=row["hub"], addon=row["addon"]))
+    return tuple(out)
+
+
+def entries() -> tuple[Entry, ...]:
+    return MANIFEST + addon_entries()
+
 
 def root() -> Path:
     """The composition root, found from the constitution rather than configured
@@ -312,6 +331,8 @@ def path_of(entry: Entry) -> Path:
         return prospects.folder() / entry.relative
     if entry.id == "why":
         return prospects.why_path()
+    if entry.addon:
+        return Path(entry.relative)
     return facts.path() if entry.id == "facts" else root() / entry.relative
 
 
@@ -322,10 +343,11 @@ def index() -> dict:
     sidecar is a normal state here, not something the reader should report.
     """
     tabs = []
+    listing = entries()
     for tab, title in ((HOW_TO, "How-to"), (DOCUMENTATION, "Documentation"),
                        (INSTRUCTIONS, "Instructions")):
         groups: list[dict] = []
-        for entry in MANIFEST:
+        for entry in listing:
             if entry.tab != tab or entry.hidden or not path_of(entry).is_file():
                 continue
             if entry.id == "mail-criteria" and not mail_picks.active():
@@ -336,7 +358,7 @@ def index() -> dict:
                 "id": entry.id,
                 "title": entry.title,
                 "blurb": entry.blurb,
-                "editable": True,
+                "editable": not entry.addon,
                 "kind": entry.kind,
                 "panels": list(entry.panels),
                 "hub": entry.hub,
@@ -346,9 +368,12 @@ def index() -> dict:
 
 
 def _entry(entry_id: object) -> Entry:
-    if not isinstance(entry_id, str) or entry_id not in BY_ID:
+    found = BY_ID.get(entry_id) if isinstance(entry_id, str) else None
+    if found is None and isinstance(entry_id, str):
+        found = next((e for e in addon_entries() if e.id == entry_id), None)
+    if found is None:
         raise LibraryError("no such file in the library")
-    return BY_ID[entry_id]
+    return found
 
 
 #: What a link inside a document may open by path: the same kinds `system_map.doc_paths` indexes.
@@ -374,7 +399,7 @@ def _linked(asked: str) -> dict:
         raise LibraryError("no such file in the library")
     rel = target.relative_to(top).as_posix()
     # SOUL.md and USER.md (the capped entries) stay reachable by their id alone.
-    listed = next((e for e in MANIFEST if not e.prospect and not e.max_chars and e.id not in ("why", "facts")
+    listed = next((e for e in entries() if not e.prospect and not e.max_chars and e.id not in ("why", "facts")
                    and (top / e.relative).resolve() == target), None)
     if listed:
         return read(listed.id)
@@ -417,10 +442,21 @@ def read(entry_id: object) -> dict:
         "text": text,
         "chars": len(text),
         "max_chars": entry.max_chars,
-        "editable": True,
+        "editable": not entry.addon,
         "kind": entry.kind,
         "drift": False,
+        "addons": _hub_addons(entry, target),
     }
+
+
+def _hub_addons(hub: Entry, target: Path) -> str:
+    """The links a hub gets for the enabled addons' pages that name it, as Markdown the
+    reader shows under the page; the hub's own file never holds them, so a save cannot keep them."""
+    if hub.group != _HUBS:
+        return ""
+    lines = [f"- [{e.title}]({os.path.relpath(e.relative, target.parent)}): {e.blurb}"
+             for e in addon_entries() if e.hub == hub.id and Path(e.relative).is_file()]
+    return "\n## From your addons\n\n" + "\n".join(lines) + "\n" if lines else ""
 
 
 GIT_TIMEOUT_S = 30.0
@@ -474,6 +510,8 @@ def write(entry_id: object, text: object, base: object = None) -> dict:
     constitution's guard. `base` is the text the editor opened with, which only
     the fact store uses: the engine writes it while the editor is open."""
     entry = _entry(entry_id)
+    if entry.addon:
+        raise LibraryError(f"{entry.title} comes with its addon and is changed in the addon's repository")
     if entry.id == "facts":
         if not isinstance(text, str) or not isinstance(base, str):
             raise LibraryError("a facts save carries the text it was edited from")

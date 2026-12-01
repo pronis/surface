@@ -173,7 +173,11 @@ export function libraryFile(value) {
       if (value.kind === "blueprint") readerBlueprint(host, value);
       else if (value.kind === "html") {
         if (renderDocPage(host, value.text, value.id)) share = shareButton(value.id, () => handbookDocument(value));
-      } else { renderMarkdown(host, value.text, value.rel ?? null); outline(host); }
+      } else {
+        // A hub's links to the enabled addons' pages are drawn under it, never saved into it.
+        renderMarkdown(host, value.text + (value.addons || ""), value.rel ?? null);
+        outline(host);
+      }
       // A document opened from a link is read-only: it has no save path.
       readerBack(host, () => back(value.id), value.editable === false ? undefined : edit, trail.length > 0,
                  share ? [share] : []);

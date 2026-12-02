@@ -94,6 +94,7 @@ async def coding_run(
     check = str(message.get("check") or "").strip()
     planner = str(message.get("planner") or "")
     coder = str(message.get("coder") or "")
+    web = message.get("web") is True
     try:
         repo = coding.validate(
             goal, str(message.get("repo") or ""), check, planner=planner, coder=coder
@@ -103,21 +104,23 @@ async def coding_run(
         return
     # Claimed before anything awaits, for the reason `research_run` gives.
     gw._coding_task = asyncio.create_task(
-        _run_coding(gw, goal, repo, check, planner, coder)
+        _run_coding(gw, goal, repo, check, planner, coder, web)
     )
-    started = {"goal": goal, "repo": str(repo), "planner": planner, "coder": coder}
+    started = {"goal": goal, "repo": str(repo), "planner": planner, "coder": coder,
+               "web": web}
     await gw.emit([event(AG.CUSTOM, gw.translator.session_id, name="coding.started",
                            value=started)])
 
 
 async def _run_coding(
-    gw, goal: str, repo: Path, check: str, planner: str, coder: str
+    gw, goal: str, repo: Path, check: str, planner: str, coder: str,
+    web: bool
 ) -> None:
     thread = gw.translator.session_id
     try:
         result = await coding.run(
             goal, repo, check, token=gw.config.tokens.get(OMP, ""), planner=planner,
-            coder=coder
+            coder=coder, web=web
         )
     except Exception as exc:  # noqa: BLE001 - a crashed lane must not kill the socket
         logger.warning("coding.run failed: %s", exc)

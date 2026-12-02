@@ -648,7 +648,7 @@ try {
          task runs on the tier the plan names, and what is kept lands on its own
          hai-coder/<run> branch. Only the cockpit's own token may start a run. The two menus
          override that for one run: who plans, and the one model every task runs on (no
-         ladder then), from background/tiers.toml. -->
+         ladder then), from background/tiers.toml. The Internet box passes --web. -->
     <form id="coder-form" class="launchers term-add coder-form" hidden>
       <input id="coder-goal" type="text" maxlength="4000" placeholder="a coding goal" autocomplete="off"
              aria-label="Coding goal">
@@ -669,6 +669,7 @@ try {
           <option value="">coding: auto</option>
         </select>
       </span>
+      <label class="coder-web" title="Let the coding agents reach the internet, to install packages and read documentation. Off: they work with no network."><input id="coder-web" type="checkbox"> Internet</label>
       <button id="coder-start" type="submit">start</button>
       <button id="coder-cancel" type="button">cancel</button>
       <span id="coder-status" class="coder-status" role="status"></span>

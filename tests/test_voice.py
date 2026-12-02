@@ -347,6 +347,67 @@ async def test_the_wake_words_partials_reach_the_owners_pages_and_no_one_elses(
     assert not [e for e in logged if e.get("name") == "voice.partial"]
 
 
+async def test_a_pages_mic_button_ends_the_wake_words_recording_instead_of_opening_another(
+    tmp_path, monkeypatch
+):
+    """Pressing the lit microphone while "hey jarvis" records ends that recording at once
+    (2026-12-02: it opened a second one and made it longer); the service's own frames and
+    end that follow open nothing more and answer nothing twice."""
+    from websockets.asyncio.client import connect
+
+    from hai_surface.config import Config
+    from hai_surface.gateway import Gateway
+    from hai_surface.sessionlog import SessionLog
+
+    monkeypatch.setenv("HAI_VOICE_STREAM", NO_STREAMING_ENGINE)
+    monkeypatch.setenv("HAI_VOICE_TRANSCRIBE", f"{sys.executable} -c pass")  # hears nothing
+    gateway = Gateway(
+        Config(tokens={"cockpit": "t"}, host="127.0.0.1", port=0),
+        log=SessionLog(str(tmp_path / "s.db")),
+    )
+    chunk = base64.b64encode(tone(0.2)).decode()
+
+    async def until(ws, name):
+        async with asyncio.timeout(20):
+            while True:
+                ev = json.loads(await ws.recv())
+                if ev.get("name") == name:
+                    return ev
+
+    async with gateway.serve() as server:
+        url = f"ws://127.0.0.1:{server.sockets[0].getsockname()[1]}"
+        async with (
+            connect(url, additional_headers={"x-hai-token": "t"}) as service,
+            connect(url, additional_headers={"x-hai-token": "t"}) as page,
+        ):
+            for ws in (service, page):
+                seen = set()
+                while seen < {"STATE_SNAPSHOT", "MESSAGES_SNAPSHOT"}:
+                    seen.add(json.loads(await ws.recv())["type"])
+            await service.send(json.dumps(
+                {"type": "voice", "rate": voice.RATE, "chunk": "", "wake": True}))
+            await service.send(json.dumps({"type": "voice", "rate": voice.RATE, "chunk": chunk}))
+            assert (await until(page, "sense.listening"))["value"] == {"active": True}
+
+            await page.send(json.dumps({"type": "voice.wake.stop"}))
+            assert (await until(page, "sense.listening"))["value"] == {"active": False}
+            assert "value" in await until(service, "voice.transcript")
+
+            # The service has not heard its quiet yet: it records on, then ends as usual.
+            await service.send(json.dumps({"type": "voice", "rate": voice.RATE, "chunk": chunk}))
+            await service.send(json.dumps({"type": "voice", "end": True, "ask": True}))
+            with pytest.raises(TimeoutError):
+                async with asyncio.timeout(1):
+                    while True:
+                        ev = json.loads(await page.recv())
+                        assert ev.get("name") != "sense.listening", f"a second recording: {ev}"
+            with pytest.raises(TimeoutError):
+                async with asyncio.timeout(0.5):
+                    while True:
+                        ev = json.loads(await service.recv())
+                        assert ev.get("name") != "voice.transcript", "answered twice"
+
+
 async def test_an_oversized_streamed_utterance_is_refused(tmp_path, monkeypatch):
     """The cap applies to accumulated PCM the same way it does a one-shot upload."""
     from websockets.asyncio.client import connect

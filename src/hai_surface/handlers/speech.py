@@ -23,7 +23,7 @@ from websockets.exceptions import ConnectionClosed
 from hai_surface import sources, voice
 from hai_surface.agui import EventType as AG
 from hai_surface.agui import event
-from hai_surface.handlers import COCKPIT_ONLY, handles
+from hai_surface.handlers import COCKPIT_ONLY, OWNER, handles
 from hai_surface.handlers.chat import ask_in_talk, say_in_talk
 
 if TYPE_CHECKING:
@@ -127,12 +127,30 @@ async def say_aloud(gw, text: str) -> None:
 async def on_voice(
     gw, connection: ServerConnection, client: _Client, message: dict
 ) -> None:
+    if client.voice_cut:
+        # A page already ended this wake recording; the service records on until its quiet.
+        client.voice_cut = not message.get("end")
+        return
     if message.get("end"):
         await voice_end(gw, connection, client, ask=message.get("ask") is True)
     elif "chunk" in message:
         await voice_chunk(gw, connection, client, message)
     else:
         await transcribe(gw, connection, message)
+
+
+@handles("voice.wake.stop", principal=OWNER)
+async def on_wake_stop(
+    gw, connection: ServerConnection, client: _Client, message: dict
+) -> None:
+    """A page's microphone pressed while the wake word's service records: that recording
+    ends now and asks its question, as its quiet would have. The service learns nothing
+    until its own end, which finds the transcript already waiting on its socket."""
+    for other in list(gw._clients):
+        utt = other.voice
+        if utt is not None and utt.wake is not None:
+            other.voice_cut = True
+            await voice_end(gw, utt.wake, other, ask=True)
 
 
 async def voice_toggle(gw, sender: _Client) -> None:
@@ -182,6 +200,8 @@ async def voice_chunk(
         utt = client.voice = _VoiceUtterance(int(message.get("rate") or voice.RATE))
         # The wake word's service has no box to write in: the owner's pages are its box.
         shown = client if message.get("wake") and gw.owner(client.principal) else None
+        if shown is not None:
+            utt.wake = connection
         _listening(gw, True)
         utt.live = await _take_live(gw)
         if utt.live is not None:
@@ -637,7 +657,7 @@ class _VoiceUtterance:
     disk here, never logged, same rule as the one-shot path.
     """
 
-    __slots__ = ("live", "pcm", "rate", "pump", "over_budget", "chunks", "feeder")
+    __slots__ = ("live", "pcm", "rate", "pump", "over_budget", "chunks", "feeder", "wake")
 
     def __init__(self, rate: int) -> None:
         self.live: voice.LiveTranscriber | None = None
@@ -647,6 +667,8 @@ class _VoiceUtterance:
         self.over_budget = False
         self.chunks: asyncio.Queue[bytes | None] = asyncio.Queue()
         self.feeder: asyncio.Task | None = None
+        # The wake word's service socket, which a page's microphone may end it for.
+        self.wake: ServerConnection | None = None
 
 
 # How long the streaming process gets to pad its tail and print its closing line

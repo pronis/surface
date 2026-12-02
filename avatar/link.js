@@ -533,8 +533,13 @@ export function attachLink() {
       },
     });
     mic.hidden = false;
-    mic.onclick = () => microphone.toggle();
-    toggleMicrophone = () => microphone.toggle();
+    // A press while the wake word's service records ends that recording; opening a
+    // second one only made it longer (2026-12-02).
+    toggleMicrophone = () => {
+      if (wakeDraft !== null && !microphone.recording) link.send({ type: "voice.wake.stop" });
+      else microphone.toggle();
+    };
+    mic.onclick = toggleMicrophone;
     recording = () => microphone.recording;
     /* F10 starts and stops it without the pointer, the compose box included —
        the same key the cockpit takes, so the gesture is one gesture whichever
@@ -544,7 +549,7 @@ export function attachLink() {
     document.addEventListener("keydown", (e) => {
       if (e.key !== "F10" || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return;
       e.preventDefault();
-      microphone.toggle();
+      toggleMicrophone();
     });
   }
   /* Where the orb ends, so the window knows which clicks are "grow me" and

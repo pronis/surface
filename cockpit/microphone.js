@@ -39,8 +39,16 @@ const microphone = createMicrophone({
   },
 });
 
-el.composeMic.onclick = () => microphone.toggle();
-el.headMic.onclick = () => microphone.toggle();
+/* A press while the wake word's service records ends that recording, which the
+   lit buttons show as this page's: opening a second one only made it longer
+   (2026-12-02). */
+function press() {
+  if (wakeDraft !== null && !microphone.recording) link.send({ type: "voice.wake.stop" });
+  else microphone.toggle();
+}
+
+el.composeMic.onclick = press;
+el.headMic.onclick = press;
 
 /* F10 starts and stops it from anywhere on the page, the compose box included:
    talking to the box must not need the pointer, and a function key is one of
@@ -52,7 +60,7 @@ el.headMic.onclick = () => microphone.toggle();
 document.addEventListener("keydown", (e) => {
   if (e.key !== "F10" || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return;
   e.preventDefault();
-  microphone.toggle();
+  press();
 });
 
 export function voiceToggle() {
@@ -60,7 +68,7 @@ export function voiceToggle() {
      rather than as a key this page could see. Only a visible page answers:
      every attached body is asked, and a cockpit left open in a background
      tab must not start recording the room alongside the window in front. */
-  if (document.visibilityState === "visible") microphone.toggle();
+  if (document.visibilityState === "visible") press();
 }
 
 export function voicePartial(value) {

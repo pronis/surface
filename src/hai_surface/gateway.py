@@ -141,7 +141,7 @@ def _approval_id(ev: dict) -> str:
 
 
 class _Client:
-    __slots__ = ("queue", "desynced", "voice", "principal", "turn")
+    __slots__ = ("queue", "desynced", "voice", "principal", "turn", "voice_cut")
 
     def __init__(self, principal: str | None = None) -> None:
         # Whose token opened this socket; a policy write is the cockpit's alone.
@@ -152,6 +152,8 @@ class _Client:
         self.voice: speech_area._VoiceUtterance | None = None
         # The chat turn this connection started and has not seen end.
         self.turn: asyncio.Task | None = None
+        # A page ended this connection's wake recording: its remaining frames and end are dropped.
+        self.voice_cut = False
 
     def offer(self, event: dict) -> None:
         try:

@@ -169,7 +169,7 @@ def _listing(here: Path) -> dict[str, Any]:
     so the page can pick out the directories the owner actually works in.
     """
     try:
-        # A link to a folder beside it is that folder's old name (the Pronis rename), not a second hop.
+        # A link to a folder beside it is that folder's old name (the folder rename), not a second hop.
         names = sorted(p.name for p in here.iterdir() if p.is_dir() and p.name[0] != "."
                        and not (p.is_symlink() and p.resolve().parent == here.resolve()))
     except OSError:

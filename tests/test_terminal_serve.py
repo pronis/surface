@@ -246,7 +246,7 @@ def test_the_directory_row_counts_recent_sessions_under_each_hop(browsable, tmp_
 
 
 def test_a_renamed_folder_is_one_hop_and_keeps_the_sessions_that_ran_under_its_old_name(browsable, tmp_path):
-    """The Pronis rename (hai-os D.180) leaves each old name as a link beside its folder: the
+    """The folder rename (hai-os D.180) leaves each old name as a link beside its folder: the
     row shows the folder once, and the sessions logged at the old path count for it. A link
     to a folder elsewhere stays a hop of its own."""
     github = tmp_path / "Documents/GitHub"

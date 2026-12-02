@@ -143,10 +143,10 @@ def test_the_model_cannot_restructure_the_journal_note(box, desk, monkeypatch):
 def test_each_element_of_the_text_keeps_its_own_line(box, desk, journal, monkeypatch, part):
     monkeypatch.setattr(brief, "_due", lambda now: "today: write the report")
     # The 4B model often writes every sentence on one line: the split is the code's.
-    monkeypatch.setattr(brief, "chat", lambda *a: "Last night you wrote X. a friend is at 12:00!\n\n"
+    monkeypatch.setattr(brief, "chat", lambda *a: "Last night you wrote X. Lunch is at 12:00!\n\n"
                         " You could rest, e.g. read. \n")
     assert brief.read("tok", part, now=NOW)["text"] == (
-        "Last night you wrote X.\nDan is at 12:00!\nYou could rest, e.g. read.")
+        "Last night you wrote X.\nLunch is at 12:00!\nYou could rest, e.g. read.")
     final = {"dawn": brief.DAWN_SYSTEM, "dusk": brief.DUSK_SYSTEM}[part]
     assert "own line" in final and "capital letter" in final
 

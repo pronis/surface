@@ -68,7 +68,8 @@ def test_reads_each_note_whole_and_names_the_missing_days(seams, monkeypatch):
 
     # Kept: a second ask, from the job or the page, asks the model nothing.
     assert week.read("token", now=SUNDAY) == {
-        "part": "week", "date": "2026-11-09", "text": out["text"], "cached": True}
+        "part": "week", "date": "2026-11-09", "text": out["text"], "cached": True,
+        "note": "2026-W46.md"}
     assert len(calls) == 4
 
 
@@ -118,3 +119,51 @@ def test_a_day_by_day_answer_is_asked_once_more_as_the_week(seams, monkeypatch):
 def test_one_weekday_named_is_not_a_recap():
     assert not week.is_recap("You kept Friday for review. You could do it again.")
     assert week.is_recap("Mondays went to mail, Thursday to the cockpit.")
+
+
+def test_the_week_is_written_into_the_journal_beside_its_days(seams):
+    journal, _ = seams
+    for d in (9, 13):
+        (journal / f"2026-11-{d:02d}.md").write_text(f"Worked on the {d}th.\n", encoding="utf-8")
+
+    out = week.read("token", now=SUNDAY)
+
+    assert out["note"] == "2026-W46.md"
+    assert (journal / "2026-W46.md").read_text(encoding="utf-8") == (
+        "---\ndescription: Week review for 9 to 13 November 2026.\n"
+        'categories: ["[[journal]]"]\n---\n\n'
+        "## The week #llmwritten\n\nYou spent the week on the launch.\nYou could rest now.\n\n"
+        "## Days\n\n- [[2026-11-09]]\n- [[2026-11-13]]\n")
+
+
+def test_a_kept_week_without_its_note_gets_one_and_an_edited_note_is_left(seams):
+    journal, calls = seams
+    (journal / "2026-11-10.md").write_text("A day.\n", encoding="utf-8")
+    week.read("token", now=SUNDAY)
+    note = journal / "2026-W46.md"
+    note.unlink()  # a week kept before notes were written, like 23 November
+
+    assert week.read("token", now=SUNDAY)["note"] == "2026-W46.md"
+    assert "You could rest now." in note.read_text(encoding="utf-8")
+    asked = len(calls)
+
+    note.write_text("Edited in Obsidian.\n", encoding="utf-8")
+    week.read("token", now=SUNDAY)
+    assert note.read_text(encoding="utf-8") == "Edited in Obsidian.\n"
+    assert len(calls) == asked, "a kept week asks the model nothing"
+
+    # The ↻ button writes the week again, note included.
+    week.read("token", force=True, now=SUNDAY)
+    assert "You could rest now." in note.read_text(encoding="utf-8")
+
+
+def test_a_vault_that_cannot_be_written_leaves_the_text_standing(seams, monkeypatch):
+    journal, _ = seams
+    (journal / "2026-11-10.md").write_text("A day.\n", encoding="utf-8")
+
+    def refuse(note, text):
+        raise PermissionError(note)
+
+    monkeypatch.setattr(day, "_write_atomic", refuse)
+    out = week.read("token", now=SUNDAY)
+    assert out["text"].startswith("You spent the week") and "note" not in out

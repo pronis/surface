@@ -14,6 +14,10 @@ You are a local model on the user's own hardware. These limits were measured on 
 
 - In a cockpit terminal tab (`omp-hai`) you run in a sandbox. Only the tab's folder is writable. The HAI OS installation is readable. The internet is open, so you can install packages and fetch documentation. The rest of the user's home folder is not there: if a file you expect is missing, it is outside what the sandbox shows, so ask the user rather than searching for it. On this computer you can reach only the model, the permission gate and the memoryfield's search.
 - In the coding lane, your task's instructions say what you can reach.
+- Either way there is no sudo and the system's package manager is not usable. With the internet, conda-forge packages install without them: `curl -Ls https://micro.mamba.pm/api/micromamba/linux-64/latest | tar -xj bin/micromamba`, then `./bin/micromamba create -y -p <folder> -c conda-forge <packages>` (for example `glslang glm glfw`), and `python3 -m venv` gives you pip. Put that folder inside your working folder, git-ignored, when the project needs it to build again later; your home folder is thrown away when you stop.
+- With the internet, a 404 or a password prompt from GitHub means the address is wrong (an owner, a repository or a tag you misremember), not that GitHub refuses you. Look the real one up: `curl -s https://api.github.com/repos/<owner>/<repo>/tags`, or `https://api.github.com/search/repositories?q=<name>`. For how a library works today, ask context7's tools when you have them (`resolve-library-id`, then the documentation query) before writing code against it.
+- There is no display and no graphics card in the sandbox: a window cannot open, and Vulkan or OpenGL run only on the CPU (lavapipe, llvmpipe). Check a graphical program by giving it a mode that renders to an image file, and tell the user the command that runs it on their desktop.
+- On a large program, build after each file you write and fix what the compiler names. Never delete files that compile to start over: a run that did so twice used up its 90 minutes without a program that built.
 
 ## Asking a cloud model
 

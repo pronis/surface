@@ -5755,6 +5755,26 @@ def main() -> int:
             lambda ids: ids == ["dream-tick", "observe", "prospect-event"], 5)
         if jobs_rows != ["dream-tick", "observe", "prospect-event"]:
             return fail(f"the background panel did not list the jobs: {jobs_rows}")
+        # A list longer than the panel scrolls inside its body only: the gate cells' hidden
+        # names (absolute) once escaped the body and made the panel scroll too, so a click
+        # scrolled the heading away over empty space (2026-12-02).
+        # Measured on its own page (Setup), wide: on a page not shown it has no size at all.
+        cdp.evaluate("document.querySelector('#modes button[data-mode=\"setup\"]').click(); null")
+        scrollers = until(lambda: cdp.evaluate("""(() => {
+          const panel = document.querySelector('[data-surface="jobs"]'), body = panel.querySelector('.panel-body');
+          const list = document.querySelector('#jobs-list'), row = list.querySelector('.job-gate-name').closest('.job');
+          const clones = Array.from({length: 30}, () => list.appendChild(row.cloneNode(true)));
+          // Wide: a list under 600px shows the gate names in the flow, not absolute.
+          list.style.width = '700px';
+          const got = {body: body.scrollHeight > body.clientHeight, panel: panel.scrollHeight - panel.clientHeight};
+          list.style.width = '';
+          clones.forEach((c) => c.remove());
+          return got;
+        })()"""), lambda s: s and s["body"], 5)
+        cdp.key("2", "Digit2", text="2")
+        until(lambda: cdp.evaluate(MODE_STATE), lambda st: st.get("mode") == "board", 5)
+        if scrollers != {"body": True, "panel": 0}:
+            return fail(f"a long jobs list scrolls the panel as well as its body: {scrollers}")
         # Each gate cell's hover says what that gate asks, not only its name.
         tips = cdp.evaluate("Object.fromEntries([...document.querySelector('#jobs-list .job')"
                             ".querySelectorAll('.job-gates button.job-gate')]"

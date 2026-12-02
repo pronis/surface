@@ -2529,7 +2529,9 @@ body[data-edit] .edit-desc:not([hidden]) { display: block; }
    header (order, switch and name, a dot per gate, every and from, last pass, Run
    now), then model, count and folder on a line of their own where the job has
    them, and a "looks for" line only where the job has a config note. */
-.jobs { display: flex; flex-direction: column; gap: 4px; overflow: auto; font-size: var(--fs-2);
+/* position: the gate cells' hidden names are absolute; without a containing block here they
+   escaped the panel body and made the panel scroll as well (a second scrollbar). */
+.jobs { position: relative; display: flex; flex-direction: column; gap: 4px; overflow: auto; font-size: var(--fs-2);
   container: jobs / inline-size; --job-lead: 16px; --job-name-w: 128px; --job-gate-w: 44px; --job-when-w: 48px; }
 .job { display: flex; flex-direction: column; gap: 2px; padding: 4px 0 5px; border-bottom: 1px solid var(--hair); }
 .job.off b { color: var(--dim); }

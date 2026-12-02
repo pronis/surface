@@ -47,7 +47,12 @@ PROBE = """<script>(() => {
   const say = (m) => console.log("PROBE " + m);
   say("load id=" + id + " vis=" + document.visibilityState);
   // A page zoom changes the page's own width in CSS pixels (Ctrl + / Ctrl -).
-  addEventListener("resize", () => say("width=" + innerWidth));
+  // Polled as well: two zooms in quick succession (Ctrl - then Ctrl 0 under load) fired
+  // no resize for the second, though the page was at its width (2026-12-02).
+  let lastWidth = innerWidth;
+  const width = () => innerWidth !== lastWidth && say("width=" + (lastWidth = innerWidth));
+  addEventListener("resize", width);
+  setInterval(width, 250);
   document.addEventListener("visibilitychange", () =>
     say("vis=" + document.visibilityState + " keep=" + window.__keep + " id=" + id
         + " active=" + (document.activeElement && (document.activeElement.id
@@ -219,16 +224,16 @@ def main():
             return [p for p in probes() if p.startswith("width=")]
 
         zoom_key("ctrl+equal")
-        st.check(until(lambda: saved_zoom() == 1.1, 5), f"Ctrl + saved {saved_zoom()}")
-        st.check(until(lambda: "width=909" in widths(), 5),
+        st.check(until(lambda: saved_zoom() == 1.1), f"Ctrl + saved {saved_zoom()}")
+        st.check(until(lambda: "width=909" in widths()),
                  f"Ctrl + zoomed the 1000-pixel page to 909 CSS pixels: {widths()}")
         zoom_key("ctrl+minus")
         zoom_key("ctrl+minus")
-        st.check(until(lambda: saved_zoom() == 0.9, 5), f"Ctrl - twice saved {saved_zoom()}")
+        st.check(until(lambda: saved_zoom() == 0.9), f"Ctrl - twice saved {saved_zoom()}")
         zoom_key("ctrl+0")
-        st.check(until(lambda: saved_zoom() == "unset", 5),
+        st.check(until(lambda: saved_zoom() == "unset"),
                  f"Ctrl 0 dropped the saved zoom: {saved_zoom()}")
-        st.check(until(lambda: widths()[-1:] == ["width=1000"], 5),
+        st.check(until(lambda: widths()[-1:] == ["width=1000"]),
                  f"Ctrl 0 put the page back at 1000 CSS pixels: {widths()}")
 
         escape()

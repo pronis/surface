@@ -66,8 +66,10 @@ FULL: list = []
 CLICKS: list = []
 # A click waits until header.js has wired its button: opening the cockpit can reload
 # the page, and a click before its modules run goes to a button with no handler.
+# One tick at a time: overlapping ticks (a fetch slower than 200 ms, as under the gate's
+# strace) wrote another tick's null over a click still waiting, and it was never pressed.
 REPORT = """<script>let pending = null;
-setInterval(async () => {
+(async function tick() {
   const b = document.getElementById("head-mini");
   if (b) fetch("/__mini?" + b.getAttribute("aria-pressed")).catch(() => {});
   const f = document.getElementById("head-full");
@@ -77,7 +79,8 @@ setInterval(async () => {
     const target = pending && document.getElementById(pending);
     if (target && target.onclick) { pending = null; target.click(); }
   } catch (_) { /* the server is gone */ }
-}, 200);</script>"""
+  setTimeout(tick, 200);
+})();</script>"""
 
 # The orb page says whether it wears its mini look: the window can be mini-sized
 # while the page still draws its dock and corner buttons.
@@ -303,8 +306,7 @@ def main():
         st.check(until(lambda: size(wid) == mini), f"closed back to the small orb: {size(wid)}")
         # Back from the cockpit, the orb page still draws small.
         ORB_MINI.clear()
-        time.sleep(3)
-        st.check(ORB_MINI and ORB_MINI[-1] == "true",
+        st.check(until(lambda: ORB_MINI and ORB_MINI[-1] == "true"),
                  f"the orb page is mini after the cockpit: {ORB_MINI[-1:] or 'no report'}")
         right_click(wid)
         st.check(until(lambda: size(wid) == st.SIZE), f"right click made it normal: {size(wid)}")
@@ -330,8 +332,7 @@ def main():
         screen_w = int(st.run("xdotool", "getdisplaygeometry").stdout.split()[0])
         st.check(g["X"] + g["WIDTH"] == screen_w - st.MARGIN, f"mini orb in the corner: {g}")
         ORB_MINI.clear()
-        time.sleep(3)
-        st.check(ORB_MINI and ORB_MINI[-1] == "true",
+        st.check(until(lambda: ORB_MINI and ORB_MINI[-1] == "true"),
                  f"the orb page starts in its mini look: {ORB_MINI[-1:] or 'no report'}")
         stop(proc)
 
@@ -363,7 +364,7 @@ def main():
         st.check(until(lambda: size(wid) == (1000, 700)), f"F11 leg: cockpit open {size(wid)}")
         key(wid, "F11")
         st.check(until(lambda: size(wid) == screen), f"F11 filled the screen: {size(wid)}")
-        st.check(until(lambda: saved_full() is True, 5), "F11 fullscreen saved")
+        st.check(until(lambda: saved_full() is True), "F11 fullscreen saved")
         key(wid, "Escape")
         st.check(until(lambda: size(wid) == st.SIZE), f"Escape closed to the orb: {size(wid)}")
         st.check(saved_full() is True, "closing keeps the saved fullscreen")
@@ -378,15 +379,15 @@ def main():
         st.check(until(lambda: size(wid) == screen), f"fullscreen after a restart: {size(wid)}")
         key(wid, "F11")
         st.check(until(lambda: size(wid) == (1000, 700)), f"F11 again left it: {size(wid)}")
-        st.check(until(lambda: saved_full() is False, 5), "leaving fullscreen saved")
+        st.check(until(lambda: saved_full() is False), "leaving fullscreen saved")
         # The cockpit's fullscreen button posts the same option F11 sets. The button flips
         # what the page last heard, which arrives after window.json is written: a click in
         # between asked for the state already held, and nothing moved.
-        st.check(until(lambda: FULL and FULL[-1] == "false", 5), f"the page heard F11 leave: {FULL[-1:]}")
+        st.check(until(lambda: FULL and FULL[-1] == "false"), f"the page heard F11 leave: {FULL[-1:]}")
         CLICKS.append("head-full")
         st.check(until(lambda: size(wid) == screen), f"the button filled the screen: {size(wid)}")
-        st.check(until(lambda: saved_full() is True, 5), "the button's fullscreen saved")
-        st.check(until(lambda: FULL and FULL[-1] == "true", 5), f"the page heard the button: {FULL[-1:]}")
+        st.check(until(lambda: saved_full() is True), "the button's fullscreen saved")
+        st.check(until(lambda: FULL and FULL[-1] == "true"), f"the page heard the button: {FULL[-1:]}")
         CLICKS.append("head-full")
         st.check(until(lambda: size(wid) == (1000, 700)), f"the button left it: {size(wid)}")
         stop(proc)

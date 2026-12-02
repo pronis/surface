@@ -76,6 +76,18 @@ def probe(folder):
     raise SystemExit("FAIL: KWin never answered the probe")
 
 
+def probe_until(folder, ok, seconds=20):
+    """Probe until `ok(seen)` holds or the deadline passes, and return the last answer: under
+    the gate's strace a window shown again was not yet in KWin's list a fixed second later
+    (2026-12-02)."""
+    end = time.monotonic() + seconds
+    seen = probe(folder)
+    while not ok(seen) and time.monotonic() < end:
+        settle(0.3)
+        seen = probe(folder)
+    return seen
+
+
 def main():
     failures = []
 
@@ -112,8 +124,12 @@ def main():
     area = placement.workarea()
     grade("the work area came from KWin", session.screens != [] and area is not None, session.screens)
     want = [*anchored(area, SIZE, INSET), *SIZE]
-    seen = probe(folder)
-    mine = next((v for k, v in seen.items() if k.endswith(TITLE)), None)
+
+    def avatar(seen):
+        return next((v for k, v in seen.items() if k.endswith(TITLE)), None)
+
+    seen = probe_until(folder, lambda s: (avatar(s) or {}).get("frame") == want)
+    mine = avatar(seen)
     grade("placed at the anchor though asked before the map",
           mine is not None and mine["frame"] == want, (want, mine))
     grade("above, borderless, out of the taskbar",
@@ -126,7 +142,7 @@ def main():
 
     placement.unpin()
     settle()
-    mine = probe(folder)[win.get_title()]
+    mine = probe_until(folder, lambda s: (s.get(win.get_title()) or {}).get("resizable") is True)[win.get_title()]
     grade("unpinned for the grip: resizable", mine["resizable"] is True, mine)
     placement.pin(SIZE)
     settle()
@@ -138,8 +154,8 @@ def main():
     state.ui["dragged"] = True
     placement.resize_to(GROWN)
     settle(1.0)
-    mine = probe(folder)[win.get_title()]
     want = [dragged[0] + dragged[2] - GROWN[0], dragged[1], *GROWN]
+    mine = probe_until(folder, lambda s: (s.get(win.get_title()) or {}).get("frame") == want)[win.get_title()]
     grade("a dragged window is the new anchor at the next resize", mine["frame"] == want,
           (want, mine["frame"]))
 
@@ -147,7 +163,7 @@ def main():
     settle()
     win.show_all()
     settle(1.0)
-    mine = probe(folder).get(win.get_title())
+    mine = probe_until(folder, lambda s: (s.get(win.get_title()) or {}).get("frame") == want).get(win.get_title())
     grade("a hide and show comes back at the anchor", mine is not None and mine["frame"] == want,
           (want, mine))
 
@@ -156,8 +172,8 @@ def main():
     state.ui["level"] = 0
     placement.resize_to(ORB)
     settle(1.0)
-    mine = probe(folder)[win.get_title()]
     want = [*anchored(placement.workarea(), ORB, state.ui["inset"]), *ORB]
+    mine = probe_until(folder, lambda s: (s.get(win.get_title()) or {}).get("frame") == want)[win.get_title()]
     grade("shrunk to the orb, it stays at the anchor", mine["frame"] == want, (want, mine["frame"]))
 
     stack = Gtk.Window(title=TOAST_TITLE)
@@ -169,12 +185,15 @@ def main():
     stack.show_all()
     placement.place_beside_compositor(stack)
     settle(1.0)
-    seen = probe(folder)
-    toast = seen.get(TOAST_TITLE)
-    orb = seen.get(win.get_title())
-    grade("the stack sits beside the orb, left of it",
-          toast is not None and orb is not None and toast["frame"][0] + toast["frame"][2] <= orb["frame"][0]
-          and toast["frame"][2] == 320 and not toast["active"], (toast, orb))
+
+    def beside(seen):
+        toast, orb = seen.get(TOAST_TITLE), seen.get(win.get_title())
+        return (toast is not None and orb is not None and toast["frame"][0] + toast["frame"][2] <= orb["frame"][0]
+                and toast["frame"][2] == 320 and not toast["active"])
+
+    seen = probe_until(folder, beside)
+    grade("the stack sits beside the orb, left of it", beside(seen),
+          (seen.get(TOAST_TITLE), seen.get(win.get_title())))
 
     sys.exit(1 if failures else 0)
 

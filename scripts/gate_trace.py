@@ -98,7 +98,9 @@ def parse(lines, root: Path, tracked: set[str]) -> tuple[set[str], set[str]]:
 def trace_command(leg: str, out: Path) -> list[str]:
     """The leg's check.sh under strace, the trace filtered to lines naming this tree as it
     is written: a browser leg's whole trace runs to gigabytes. --seccomp-bpf stops only on
-    the traced calls, so the leg runs at its usual speed."""
+    the traced calls, yet one strace serves every process of the leg: in the window leg it
+    sat at 80-100% of a core while the checks started, and a GTK window that maps in 0.6 s
+    alone took 5 to 6.6 s (2026-12-02). A check's waits poll, with deadlines that allow that."""
     keep = f"|grep -F -e {shlex.quote(str(ROOT))} -e 'resumed>' > {shlex.quote(str(out))}"
     return ["strace", "-f", "--seccomp-bpf", "-qq", "-y", "-s", "400",
             "-e", f"trace={SYSCALLS}", "-o", keep, f"./{leg}/check.sh"]

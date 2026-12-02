@@ -463,11 +463,21 @@ def main():
                             hai_window.TOAST_TITLE).stdout.split()
             time.sleep(0.2)
         check(bool(toast_ids), "the notification opened a popup of its own")
-        t, g = geometry(toast_ids[0]), geometry(wid)
+
+        def beside():
+            t, g = geometry(toast_ids[0]), geometry(wid)
+            ok = (t["WIDTH"] == round(hai_window.TOAST_WIDTH * 1.5)  # Xft.dpi 144 / 96
+                  and t["X"] + t["WIDTH"] + round(hai_window.TOAST_GAP * 1.5) == g["X"]
+                  and abs(t["Y"] + t["HEIGHT"] / 2 - (g["Y"] + g["WIDTH"] * hai_window.ORB_CENTRE)) <= 1)
+            return ok, t, g
+
+        # Visible is not yet placed: under load the popup was read mid-move (2026-12-02).
+        deadline = time.time() + 15
+        while not (placed := beside())[0] and time.time() < deadline:
+            time.sleep(0.3)
+        ok, t, g = placed
         check(
-            t["WIDTH"] == round(hai_window.TOAST_WIDTH * 1.5)  # Xft.dpi 144 / 96
-            and t["X"] + t["WIDTH"] + round(hai_window.TOAST_GAP * 1.5) == g["X"]
-            and abs(t["Y"] + t["HEIGHT"] / 2 - (g["Y"] + g["WIDTH"] * hai_window.ORB_CENTRE)) <= 1,
+            ok,
             f"the toast sits on the orb's left, level with its centre: "
             f"{t['WIDTH']}x{t['HEIGHT']}+{t['X']}+{t['Y']} beside +{g['X']}+{g['Y']}",
         )

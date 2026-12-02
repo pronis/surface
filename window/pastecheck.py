@@ -114,13 +114,15 @@ def main() -> int:
     set_clipboard(shot, "image")
     t0 = GLib.get_monotonic_time()
     paste()
-    got = until(lambda: [g for g in js("window.got") if g["files"]], 10) or js("window.got")
+    got = until(lambda: [g for g in js("window.got") if g["files"]], 20) or js("window.got")
     took = (GLib.get_monotonic_time() - t0) / 1e6
     files = [f for g in got for f in g["files"]]
     # The owner re-encodes the PNG, as Spectacle does: the type and a screenshot's size, not the bytes.
     check(len(files) == 1 and files[0][:2] == ["pasted-image.png", "image/png"] and files[0][2] > len(png) * 0.9,
           f"the screenshot reaches the page as one PNG file of its size ({files}, source {len(png)} bytes)")
-    check(took < 5, f"within seconds ({took:.1f} s)")
+    # The bound catches the 30 s GTK waits on a target nobody answers (864b4d96). 1.6 s alone,
+    # 2.5 to 3 s under the gate's strace, 5.3 and 6.1 s in loaded gates (2026-12-02).
+    check(took < 15, f"within seconds ({took:.1f} s)")
     check(sum(1 for g in js("window.got") if not g["trusted"]) == 1, "the paste is re-sent once, never looped")
 
     set_clipboard("hello", "text")

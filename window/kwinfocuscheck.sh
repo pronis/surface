@@ -32,12 +32,13 @@ w.connect(\"notify::is-active\", lambda w, _: w.is_active() and print(\"active\"
 w.connect(\"map-event\", lambda *_: print(\"mapped\", sys.argv[1]))
 w.show_all(); Gtk.main()" "$1" >"$XDG_RUNTIME_DIR/$1.out" 2>&1 &
     }
-    until_in() { for i in $(seq 50); do grep -q "$2" "$XDG_RUNTIME_DIR/$1.out" 2>/dev/null && return 0; sleep 0.2; done; return 1; }
+    # 30 s: the gate runs this under strace, one tracer for the whole window leg; a window
+    # that maps in 0.6 s alone took 5 to 6.6 s there, and over 10 s in full gates (2026-12-02).
+    until_in() { for i in $(seq 150); do grep -q "$2" "$XDG_RUNTIME_DIR/$1.out" 2>/dev/null && return 0; sleep 0.2; done; return 1; }
     focus() { WAYLAND_DISPLAY=focus-0 python3 -c "
 import sys; sys.path.insert(0, \"$HS/window\"); import kwin
 kwin.focus_nearest([int(p) for p in sys.argv[1:]])" "$@"; }
-    # A window that never maps names its own output and KWin'"'"'s: it passed alone and under full CPU
-    # load but failed three gate runs in a row (2026-12-02), with nothing to tell why.
+    # A window that never maps names its own output and KWin'"'"'s.
     unmapped() { echo "FAIL: window $1 never mapped"; tail -20 "$XDG_RUNTIME_DIR/$1.out"; tail -20 "$XDG_RUNTIME_DIR/kwin.log"; }
     win A; A=$!; until_in A mapped || { unmapped A; kill $A $K; exit 1; }
     win B; B=$!; until_in B mapped || { unmapped B; kill $A $B $K; exit 1; }

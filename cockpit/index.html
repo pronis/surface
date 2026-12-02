@@ -406,9 +406,9 @@ try {
       <canvas id="avatar-canvas" width="320" height="320"></canvas>
       <!-- Tailscale, asked by the gateway (tailnet.py): the server node, then
            anyone else on the tailnet. The green dot's tooltip names the server and
-           a click opens the owner's Forgejo activity; the blue dot opens
+           it is not a link; the blue dot opens
            #tailnet-people (tailnet.js): one row per person, each with a menu. -->
-      <span id="tailnet" class="tailnet" hidden><a id="tailnet-server" target="_blank" rel="noopener"></a><a id="tailnet-others" href="#" role="button" aria-label="Who is on the tailnet" aria-haspopup="true" aria-expanded="false" aria-controls="tailnet-people"></a></span>
+      <span id="tailnet" class="tailnet" hidden><a id="tailnet-server"></a><a id="tailnet-others" href="#" role="button" aria-label="Who is on the tailnet" aria-haspopup="true" aria-expanded="false" aria-controls="tailnet-people"></a></span>
       <div id="tailnet-people" class="tailnet-people" hidden></div>
     </div>
   </div>

@@ -637,11 +637,9 @@ header:has(.strip:not(:empty)) .dock-lines {
   color: var(--ink); font: inherit; text-decoration: none; cursor: pointer;
 }
 .tailnet-act:hover, .tailnet-act:focus-visible { border-color: var(--note); }
-a.tailnet-act:not([href]) { opacity: .5; cursor: default; }
 .tailnet-why { flex-basis: 100%; margin: 2px 0 0; color: var(--warn, var(--dim)); }
 .tailnet-none { padding: 4px; color: var(--dim); }
-.tailnet-commits a { display: block; padding: 3px 4px; color: var(--dim); text-decoration: none; }
-.tailnet-commits a[href]:hover { color: var(--ink); }
+.tailnet-commits li { display: block; padding: 3px 4px; color: var(--dim); }
 /* One line each, truncated rather than wrapped: a header that changes height on
    every event makes the page under it jump. */
 .dock-doing, .dock-say {

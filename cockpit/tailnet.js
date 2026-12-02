@@ -4,12 +4,6 @@ import { $ } from "./model.js";
 import { sinceEpoch } from "./history.js";
 import { sendQuiet } from "./wire.js";
 
-// A dot's link, or none: an <a> without href is not a link at all.
-function setHref(a, url) {
-  if (url) a.href = url;
-  else a.removeAttribute("href");
-}
-
 const node = (tag, cls, text) => {
   const el = document.createElement(tag);
   if (cls) el.className = cls;
@@ -43,10 +37,6 @@ function person(p) {
   const menu = node("div", "tailnet-menu");
   menu.hidden = openRow !== p.who;
   row.setAttribute("aria-expanded", String(!menu.hidden));
-  const forge = node("a", "tailnet-act", "Forgejo activity");
-  setHref(forge, p.forgejo);
-  forge.target = "_blank";
-  forge.rel = "noopener";
   const msg = node("button", "tailnet-act", "Message");
   msg.type = "button";
   const why = node("p", "tailnet-why");
@@ -66,7 +56,7 @@ function person(p) {
       msg.disabled = false;
     }
   });
-  menu.append(forge, msg, why);
+  menu.append(msg, why);
   row.addEventListener("click", () => {
     openRow = menu.hidden ? p.who : "";
     for (const m of list().querySelectorAll(".tailnet-menu")) if (m !== menu) m.hidden = true;
@@ -79,8 +69,8 @@ function person(p) {
 }
 
 // The two dots under the face (index.html #tailnet), re-asked every minute.
-// The green dot opens the owner's Forgejo activity (tailnet.py); the blue one
-// lists each other person once, by their most recent machine.
+// The green dot only reports the server (tooltip); the blue one lists each other
+// person once, by their most recent machine.
 export function renderTailnet(v) {
   const box = $("tailnet");
   box.hidden = !v || !!v.error || !v.server || !v.others; // an answer with neither: nothing to draw
@@ -91,7 +81,6 @@ export function renderTailnet(v) {
   const sc = v.server.commit;
   server.title = `${v.server.name}: ${v.server.known ? state(v.server) : "not on the tailnet"}`
     + (sc ? `\nlast commit ${sinceEpoch(Date.parse(sc.at) / 1000)} in ${sc.repo}: ${sc.subject}` : "");
-  setHref(server, v.server.forgejo);
 
   const ul = node("ul", "tailnet-list");
   if (v.others.length) ul.append(...v.others.map(person));
@@ -100,13 +89,7 @@ export function renderTailnet(v) {
   if ((v.commits || []).length) {
     const cl = node("ul", "tailnet-commits");
     for (const c of v.commits) {
-      const a = node("a", null, `${c.who} committed ${sinceEpoch(Date.parse(c.at) / 1000)} in ${c.repo}: ${c.subject}`);
-      setHref(a, c.forgejo);
-      a.target = "_blank";
-      a.rel = "noopener";
-      const li = node("li");
-      li.append(a);
-      cl.append(li);
+      cl.append(node("li", null, `${c.who} committed ${sinceEpoch(Date.parse(c.at) / 1000)} in ${c.repo}: ${c.subject}`));
     }
     parts.push(node("h3", null, "Latest commits"), cl);
   }

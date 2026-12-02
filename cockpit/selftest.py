@@ -13650,8 +13650,10 @@ def main() -> int:
             until(lambda find=find: cdp.evaluate(f"!!{find}"), bool, 5)
             del TERMINAL_LAUNCH_MSGS[:]
             cdp.evaluate(f"{find}.dispatchEvent(new MouseEvent('dblclick', {{ bubbles: true }}))")
+            # The default wait, not 5 s: under a loaded gate the launch landed just past 5 s,
+            # already in the list the failure printed.
             launch = until(lambda: next(
-                (m for m in TERMINAL_LAUNCH_MSGS if "launch" in m), None), bool, 5)
+                (m for m in TERMINAL_LAUNCH_MSGS if "launch" in m), None), bool)
             if not launch or launch["launch"] != want or mark not in launch.get("prefill", ""):
                 return fail(f"with the ask agent on {agent} the double-click launched "
                             f"{launch} ({TERMINAL_LAUNCH_MSGS})")

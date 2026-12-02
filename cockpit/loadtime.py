@@ -257,7 +257,8 @@ def webkit(url, runs, hand_token):
 
     `finished` is the load-changed FINISHED the window un-hides itself on,
     timed from load_uri; the page's own marks are from its navigation start.
-    Needs a display: run it under `xvfb-run -a`, never on the desktop.
+    Needs a display: run it under `env -u WAYLAND_DISPLAY GDK_BACKEND=x11 xvfb-run -a`, never on
+    the desktop (with WAYLAND_DISPLAY set, GTK opens its window on the Wayland screen anyway).
     """
     import gi
     gi.require_version("Gtk", "3.0")
@@ -327,7 +328,7 @@ def main():
     p.add_argument("--url", default="http://127.0.0.1:18704/index.html")
     p.add_argument("--runs", type=int, default=3, help="warm reloads after the cold one")
     p.add_argument("--webkit", action="store_true",
-                   help="time WebKitGTK instead of headless Chrome (run under xvfb-run -a)")
+                   help="time WebKitGTK instead of headless Chrome (run under xvfb-run -a, WAYLAND_DISPLAY unset)")
     p.add_argument("--settle", type=float, default=SETTLE,
                    help="seconds to wait after the layout for the panels' content to arrive")
     p.add_argument("--doc", help="time opening this library page (handbook, blueprint) instead")

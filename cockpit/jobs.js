@@ -463,10 +463,13 @@ function reconcile(host, fresh, rebuild) {
     shown.set(el, key);
     return el;
   });
+  // Stale nodes go first: left in place, each one shifted every row under it into a
+  // move, and WebKitGTK answers a run of moves by scrolling the panel to its top.
+  const keep = new Set(want);
+  for (const el of [...host.children]) if (!keep.has(el)) el.remove();
   want.forEach((el, i) => {
     if (host.children[i] !== el) host.insertBefore(el, host.children[i] || null);
   });
-  while (host.children.length > want.length) host.lastElementChild.remove();
   // Moving a node drops its focus: an arrow key pressed twice on a grip keeps it.
   if (focused?.isConnected && document.activeElement !== focused) focused.focus({ preventScroll: true });
 }

@@ -5775,6 +5775,28 @@ def main() -> int:
         until(lambda: cdp.evaluate(MODE_STATE), lambda st: st.get("mode") == "board", 5)
         if scrollers != {"body": True, "panel": 0}:
             return fail(f"a long jobs list scrolls the panel as well as its body: {scrollers}")
+        # An answer that changes one row repaints that row only: every row under it stays
+        # in place, never taken out and put back, since WebKitGTK scrolled the panel to its
+        # top on such a run of moves (Run now on git-sync, 2026-12-02). Then the list as it was.
+        changed = json.loads(json.dumps(JOBS_VIEW))
+        changed["jobs"][0]["status"] = "ran"
+        moved = cdp.evaluate("""(async (changed, same) => {
+          const jobs = await import('./jobs.js');
+          const list = document.querySelector('#jobs-list');
+          const seen = {removed: 0, moved: 0};
+          const watch = new MutationObserver(() => {});
+          watch.observe(list, {childList: true});
+          jobs.jobsRead(changed);
+          for (const m of watch.takeRecords()) for (const n of m.removedNodes) {
+            seen.removed += 1;
+            if (n.isConnected) seen.moved += 1;
+          }
+          watch.disconnect();
+          jobs.jobsRead(same);
+          return seen;
+        })(""" + json.dumps(changed) + ", " + json.dumps(JOBS_VIEW) + ")")
+        if not moved or not moved["removed"] or moved["moved"]:
+            return fail(f"an answer changing dream-tick moved the rows under it: {moved}")
         # Each gate cell's hover says what that gate asks, not only its name.
         tips = cdp.evaluate("Object.fromEntries([...document.querySelector('#jobs-list .job')"
                             ".querySelectorAll('.job-gates button.job-gate')]"

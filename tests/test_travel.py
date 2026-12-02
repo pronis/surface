@@ -117,7 +117,7 @@ def test_a_venue_without_its_address_on_the_map_is_found_by_the_address(asked, m
                [{"lat": "50.8449817", "lon": "4.3552039", "place_rank": 30}],
                "1000 Bruxelles, Belgium": [{"lat": "50.8467", "lon": "4.3525", "place_rank": 16}]}
     monkeypatch.setattr(travel, "_get", lambda url, q: asked.append(q["q"]) or answers.get(q["q"], []))
-    place = "Example Hub, 1 Example Street, 1000 City, Belgium"
+    place = "Example Hub, Rue de la Madeleine 51, 1000 Bruxelles, Belgium"
     assert travel.find(place, (50.8466, 4.3528), {"places": {}}) == (50.8449817, 4.3552039)
     assert asked == [place, "Rue de la Madeleine 51, 1000 Bruxelles, Belgium"]
     asked.clear()  # a shortened query answered only by a city centre is not used

@@ -676,7 +676,11 @@ def _argv_for(
     if key in CLAUDE_KEYS and dream_toml and read_dial(dream_toml) == "experimental":
         argv.append(SKIP_PERMISSIONS_FLAG)
     argv = [*argv, task] if task else argv
-    return ["python3", spec["sandbox"], "--", *argv] if spec.get("sandbox") else argv
+    # A pane's environment is the launcher's, never the cockpit's, so the per-box off
+    # switch is read here: `HAI_TAB_SANDBOX=0` on hai-surface.service.
+    if not spec.get("sandbox") or os.environ.get("HAI_TAB_SANDBOX") == "0":
+        return argv
+    return ["python3", spec["sandbox"], "--", *argv]
 
 
 def _create_session(

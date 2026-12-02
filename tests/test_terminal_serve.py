@@ -245,6 +245,26 @@ def test_the_directory_row_counts_recent_sessions_under_each_hop(browsable, tmp_
     assert terminal_serve._listing(tmp_path / "Music")["used"] == {}
 
 
+def test_a_renamed_folder_is_one_hop_and_keeps_the_sessions_that_ran_under_its_old_name(browsable, tmp_path):
+    """The Pronis rename (hai-os D.180) leaves each old name as a link beside its folder: the
+    row shows the folder once, and the sessions logged at the old path count for it. A link
+    to a folder elsewhere stays a hop of its own."""
+    github = tmp_path / "Documents/GitHub"
+    (github / "pronis/surface").mkdir(parents=True)
+    (github / "pronis/hai-surface").symlink_to("surface")
+    (github / "hai-os").symlink_to("pronis")
+    (tmp_path / "Code").symlink_to(github / "pronis")
+    logs = tmp_path / ".claude-projects" / "p"
+    logs.mkdir(parents=True)
+    for n, cwd in enumerate([github / "hai-os", github / "hai-os/hai-surface", github / "pronis"]):
+        (logs / f"s{n}.jsonl").write_text(json.dumps({"cwd": str(cwd)}) + "\n")
+
+    assert terminal_serve._listing(github) == {**terminal_serve._listing(github), "dirs": ["pronis"], "used": {"pronis": 3}}
+    assert terminal_serve._listing(github / "pronis")["dirs"] == ["surface"]
+    assert terminal_serve._listing(github / "pronis")["used"] == {"surface": 1}
+    assert "Code" in terminal_serve._listing(tmp_path)["dirs"]
+
+
 def test_the_composition_root_row_opens_with_favourite_places_then_the_most_used(
         browsable, tmp_path, monkeypatch):
     """Only the composition root pins folders from anywhere: the owner's places first,

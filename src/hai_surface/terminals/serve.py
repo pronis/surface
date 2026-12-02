@@ -157,7 +157,8 @@ def _recent_cwds() -> list[str]:
     global _usage
     at, cwds = _usage
     if time.monotonic() - at > USAGE_TTL_S:
-        _usage = (time.monotonic(), cwds := transcripts.recent_cwds())
+        # Resolved, so a session logged under a folder's old name (a link since the rename) counts for the folder.
+        _usage = (time.monotonic(), cwds := [str(Path(c).resolve()) for c in transcripts.recent_cwds()])
     return cwds
 
 
@@ -168,7 +169,9 @@ def _listing(here: Path) -> dict[str, Any]:
     so the page can pick out the directories the owner actually works in.
     """
     try:
-        names = sorted(p.name for p in here.iterdir() if p.is_dir() and p.name[0] != ".")
+        # A link to a folder beside it is that folder's old name (the Pronis rename), not a second hop.
+        names = sorted(p.name for p in here.iterdir() if p.is_dir() and p.name[0] != "."
+                       and not (p.is_symlink() and p.resolve().parent == here.resolve()))
     except OSError:
         names = []
     names = names[:BROWSE_LIMIT]

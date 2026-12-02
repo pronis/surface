@@ -111,6 +111,9 @@ def main() -> int:
     GLib.timeout_add(2600, playing)
     GLib.timeout_add(17000, loop.quit)
     loop.run()
+    # Stopped before exit: still playing, a GStreamer thread's signal entered Python while it
+    # shut down and segfaulted the check after every line had passed (2026-12-02, under strace).
+    music.bin.set_state(Gst.State.NULL)
     return 1 if failed else 0
 
 

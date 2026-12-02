@@ -9,7 +9,7 @@
 
      -> {"type":"coding.list"}                          <- CUSTOM coding.list    {runs:[...], tiers:[...]} (only its arrival is read)
      -> {"type":"coding.run","goal","repo","check",
-         "planner","coder"}                             <- CUSTOM coding.started {goal, repo, planner, coder} (broadcast)
+         "planner","coder","web"}                      <- CUSTOM coding.started {goal, repo, planner, coder, web} (broadcast)
                                                         <- CUSTOM coding.done    {goal, ok, branch, kept, tasks, cost_usd, ...}
                                                         <- CUSTOM coding.error   {error}
 
@@ -39,7 +39,7 @@ function elements() {
     els = {
       form: $("coder-form"), goal: $("coder-goal"), repo: $("coder-repo"), check: $("coder-check"),
       start: $("coder-start"), cancel: $("coder-cancel"), status: $("coder-status"),
-      planner: $("coder-planner"), coder: $("coder-coder"),
+      planner: $("coder-planner"), coder: $("coder-coder"), web: $("coder-web"),
       // One button kept across terminal.js's rebuilds of the row, so its state survives them.
       button: node("button", null, "coder"),
     };
@@ -54,7 +54,7 @@ function elements() {
 function setBusy(busy, goal = "") {
   running = busy;
   const e = elements();
-  for (const input of [e.goal, e.repo, e.check, e.planner, e.coder, e.start]) input.disabled = busy;
+  for (const input of [e.goal, e.repo, e.check, e.planner, e.coder, e.web, e.start]) input.disabled = busy;
   e.button.textContent = busy ? "coder · running" : "coder";
   e.button.title = busy ? `Running: ${goal || "a coding goal"}` : IDLE_TITLE;
 }
@@ -113,7 +113,7 @@ export function initCoder(sendMessage) {
     if (!goal || !repo || running) return;
     setBusy(true, goal);
     e.status.textContent = "planning…";
-    const run = { type: "coding.run", goal, repo, check: e.check.value.trim(), planner: tierName(e.planner.value), coder: tierName(e.coder.value) };
+    const run = { type: "coding.run", goal, repo, check: e.check.value.trim(), planner: tierName(e.planner.value), coder: tierName(e.coder.value), web: e.web.checked };
     if (!send(run)) {
       e.status.textContent = "The gateway is not connected.";
       setBusy(false);

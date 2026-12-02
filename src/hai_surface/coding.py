@@ -127,6 +127,7 @@ async def run(
     token: str = "",
     planner: str = "",
     coder: str = "",
+    web: bool = False,
     argv: list[str] | None = None,
     timeout: float = TIMEOUT_S,
 ) -> dict:
@@ -136,11 +137,12 @@ async def run(
     executor reaches its model through hai-context and asks the engine's gate
     before each tool call, and both authenticate it by that variable, exactly as
     the `omp-hai` terminal does. `planner` and `coder` are tier names the owner picked;
-    empty leaves the catalogue's planner and lets the plan pick each task's tier."""
+    empty leaves the catalogue's planner and lets the plan pick each task's tier.
+    `web` passes `--web`, opening the internet to the editing agents; off, they have no network."""
     tail = [
         f"--goal={goal}", "--cwd", str(repo), *([f"--check={check}"] if check else []),
         *([f"--planner={planner}"] if planner else []),
-        *([f"--coder={coder}"] if coder else []),
+        *([f"--coder={coder}"] if coder else []), *(["--web"] if web else []),
     ]
     env = {**os.environ, **({"HAI_TOKEN": token} if token else {})}
     # A service's PATH holds system directories only; omp is found under the owner's

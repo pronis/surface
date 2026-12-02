@@ -83,6 +83,15 @@ async def test_the_owners_picks_reach_the_lane_only_when_made(tmp_path):
     assert not [a for a in seen if a.startswith(("--planner", "--coder"))]
 
 
+async def test_the_internet_switch_reaches_the_lane_only_when_on(tmp_path):
+    argv = stub(tmp_path, {"ok": True})
+    await coding.run("fix it", tmp_path, web=True, argv=argv)
+    assert json.loads((tmp_path / "seen.json").read_text())["argv"][-1] == "--web"
+    for kw in ({}, {"web": False}):
+        await coding.run("fix it", tmp_path, argv=argv, **kw)
+        assert "--web" not in json.loads((tmp_path / "seen.json").read_text())["argv"]
+
+
 def test_the_panel_offers_the_lanes_own_tiers_and_nothing_when_it_cannot_answer(tmp_path):
     # The real lane: the shipped catalogue, through the same door a run takes.
     listed = coding.tiers()
@@ -125,8 +134,8 @@ async def gate(monkeypatch, tmp_path):
     started: list[tuple] = []
     release = asyncio.Event()
 
-    async def run(goal, repo, check="", *, token="", planner="", coder=""):
-        started.append((goal, repo, check, token, planner, coder))
+    async def run(goal, repo, check="", *, token="", planner="", coder="", web=False):
+        started.append((goal, repo, check, token, planner, coder, web))
         await release.wait()
         return {"ok": True, "goal": goal, "branch": "hai-coder/x", "cost_usd": 0.7, "tasks": []}
 
@@ -185,9 +194,10 @@ async def test_the_cockpit_starts_one_run_at_a_time_and_everyone_sees_it_land(ga
     async with connect(url, additional_headers={"x-hai-token": COCKPIT_TOKEN}) as ws:
         await read_until(ws, AG.MESSAGES_SNAPSHOT)
         run = {"type": "coding.run", "goal": "add a flag", "repo": str(repo), "check": "pytest -q",
-               "planner": "opus", "coder": "ctx-local"}
+               "planner": "opus", "coder": "ctx-local", "web": True}
         await ws.send(json.dumps(run))
-        assert (await until(ws, "coding.started"))["value"]["coder"] == "ctx-local"
+        started_value = (await until(ws, "coding.started"))["value"]
+        assert (started_value["coder"], started_value["web"]) == ("ctx-local", True)
         await ws.send(json.dumps(run))
         assert "already going" in (await until(ws, "coding.error"))["value"]["error"]
         release.set()
@@ -195,7 +205,7 @@ async def test_the_cockpit_starts_one_run_at_a_time_and_everyone_sees_it_land(ga
     assert done["branch"] == "hai-coder/x"
     # One run, handed the agents' own key for hai-context and the gate, never the surface's.
     assert started == [
-        ("add a flag", repo.resolve(), "pytest -q", OMP_TOKEN, "opus", "ctx-local")
+        ("add a flag", repo.resolve(), "pytest -q", OMP_TOKEN, "opus", "ctx-local", True)
     ]
 
 

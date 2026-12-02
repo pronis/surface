@@ -7044,7 +7044,7 @@ def main() -> int:
                      " document.getElementById('coder-repo').value = '/r';"
                      " document.getElementById('coder-form').requestSubmit(); })()")
         until(lambda: model_frames, bool, 5)
-        if [(f.get("planner"), f.get("coder")) for f in model_frames] != [("opus", "sonnet")]:
+        if [(f.get("planner"), f.get("coder"), f.get("web")) for f in model_frames] != [("opus", "sonnet", False)]:
             return fail(f"the Coder's picks did not leave as bare tier names: {model_frames}")
         model_frames.clear()
         cdp.evaluate("(() => { const i = document.getElementById('trust-sub-limit');"

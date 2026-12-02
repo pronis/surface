@@ -5,6 +5,8 @@ gate runs it."""
 import subprocess
 from pathlib import Path
 
+import pytest
+
 SCRIPT = Path(__file__).resolve().parents[1] / "gate-cpu.sh"
 
 
@@ -22,6 +24,19 @@ def test_free_cores_count_only_normal_priority_time():
     assert out == ["19.0"]
     # No ticks between the samples measures nothing, so nothing is taken.
     assert sh('n=20; free_between "5 5" "5 5"').stdout.split() == ["20.0"]
+
+
+def test_a_comma_decimal_locale_reads_free_cores_as_free():
+    # nl_BE prints "19,0", which the next awk read as fewer cores than are free (a friend's box,
+    # 2026-12-01). en_DK has the same comma and is the one more boxes ship.
+    locales = subprocess.run(["locale", "-a"], capture_output=True, text=True).stdout.split()
+    comma = next((loc for loc in ("nl_BE.utf8", "en_DK.utf8", "de_DE.utf8") if loc in locales), None)
+    if comma is None:
+        pytest.skip("no comma-decimal locale installed")
+    run = sh('n=20; f=$(free_between "100 1000" "150 2000"); echo "$f"; enough "$f" && echo enough;'
+             ' starved "$(stall_percent 0 30000000 100)" && echo starved',
+             LC_ALL=comma, GATE_MIN_FREE_CORES="6", GATE_MAX_STALL="0.25")
+    assert run.stdout.split() == ["19.0", "enough", "starved"]
 
 
 def test_cpu_now_counts_niced_time_as_busy(tmp_path):

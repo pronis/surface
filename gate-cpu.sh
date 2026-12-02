@@ -14,9 +14,10 @@ n=$(nproc)
 # since a nice-5 job (every `&` job under zsh's BG_NICE) still runs before a nice-19 one.
 cpu_now() { awk '/^cpu /{print $2+$3+$4+$7+$8+$9, $2+$3+$4+$5+$6+$7+$8+$9; exit}' "${1:-/proc/stat}"; }
 
-# Cores free between two cpu_now samples, one decimal.
+# Cores free between two cpu_now samples, one decimal. Every awk that prints or reads a decimal runs
+# under LC_ALL=C: a comma-decimal locale (nl_BE) printed "15,6", which the next awk read as 15 or 0.
 free_between() {
-  echo "$1 $2" | awk -v n="$n" '{d = $4 - $2; printf "%.1f\n", (d > 0 ? n * (1 - ($3 - $1) / d) : n)}'
+  echo "$1 $2" | LC_ALL=C awk -v n="$n" '{d = $4 - $2; printf "%.1f\n", (d > 0 ? n * (1 - ($3 - $1) / d) : n)}'
 }
 
 free_cores() {
@@ -25,7 +26,7 @@ free_cores() {
   free_between "$a" "$(cpu_now)"
 }
 
-enough() { awk -v f="$1" -v m="$GATE_MIN_FREE_CORES" 'BEGIN { exit !(f >= m) }'; }
+enough() { LC_ALL=C awk -v f="$1" -v m="$GATE_MIN_FREE_CORES" 'BEGIN { exit !(f >= m) }'; }
 
 # 0 once GATE_MIN_FREE_CORES are free; 1 after GATE_BUSY_WAIT seconds without. Leaves the last
 # reading in $free for the caller's message.
@@ -52,6 +53,6 @@ stall_us() {
 }
 
 # Percent of $3 seconds the gate waited for a core, between two stall_us readings.
-stall_percent() { echo "$1 $2 $3" | awk '{ printf "%.0f\n", ($3 > 0 ? ($2 - $1) / ($3 * 10000) : 0) }'; }
+stall_percent() { echo "$1 $2 $3" | LC_ALL=C awk '{ printf "%.0f\n", ($3 > 0 ? ($2 - $1) / ($3 * 10000) : 0) }'; }
 
-starved() { awk -v p="$1" -v m="$GATE_MAX_STALL" 'BEGIN { exit !(p >= m * 100) }'; }
+starved() { LC_ALL=C awk -v p="$1" -v m="$GATE_MAX_STALL" 'BEGIN { exit !(p >= m * 100) }'; }

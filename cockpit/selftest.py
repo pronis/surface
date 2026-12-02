@@ -1185,6 +1185,9 @@ PAST_NOTE = "Kept <i>that</i> night."
 
 #: The week the fake hands a past day's Week button.
 PAST_WEEK = "You spent that week on the past."
+#: What a past day's chat buttons are handed: that morning's Needs you, that day's How you chatted.
+PAST_CHATS = "Ana waited on you that morning."
+PAST_CONDUCT = "You answered everyone that day."
 
 
 def past_view(message: dict) -> dict:
@@ -1207,6 +1210,9 @@ def past_view(message: dict) -> dict:
             return {"part": "dusk", "date": when, "text": PAST_TEXT, "cached": True}
         if message["part"] == "week":
             return {"part": "week", "date": when, "text": PAST_WEEK, "cached": True}
+        if kept and message["part"] in ("chats", "conduct"):
+            return {"part": message["part"], "date": when, "chats": 12, "cached": True,
+                    "text": PAST_CHATS if message["part"] == "chats" else PAST_CONDUCT}
         return {"part": message["part"], "date": when, "absent": True}
     if kind == "work":
         return {"date": when, "repos": {}, "overall": ""}
@@ -10578,6 +10584,7 @@ def main() -> int:
             "(() => ({date: document.getElementById('day-label').dataset.date,"
             " label: document.getElementById('day-label').textContent,"
             " next_off: document.getElementById('day-next').disabled,"
+            " today_shown: document.getElementById('day-today').checkVisibility(),"
             " reflection: document.getElementById('reflection-text').textContent,"
             " reflection_shown: !document.getElementById('reflection').hidden,"
             " direction_shown: !document.getElementById('direction').hidden,"
@@ -10614,9 +10621,11 @@ def main() -> int:
                      lambda v: v["reflection"] == PAST_TEXT and v["agenda"] == ["Past standup"],
                      5)
         if (past["date"] != YESTERDAY or past["next_off"] or not past["reflection_shown"]
+                or not past["today_shown"]
                 or not past["direction_shown"] or not past["side"]
                 or past["direction"] != "No morning direction was kept for that day."
-                or past["buttons"] != ["reflection-week"] or past["mail_shown"]
+                or past["buttons"] != ["direction-chats", "reflection-week", "reflection-conduct"]
+                or past["mail_shown"]
                 or past["note"] != PAST_NOTE or past["read_only"]
                 or past["hint"] != "Add to that day's journal"
                 or past["day"] != ["Work", "hai-os: 1 commit, 1 file +2 −0"]
@@ -10636,6 +10645,21 @@ def main() -> int:
             return fail(f"a past day's Week button did not show that day's week: {week_seen}")
         cdp.evaluate("document.getElementById('reflection-week').click()")
         until(lambda: cdp.evaluate(PAST_VIEW), lambda v: v["reflection"] == PAST_TEXT, 5)
+        # Its chat buttons read that day's chats, each on its own side: what needed him that
+        # morning on the left, how he chatted that day on the right.
+        for button, side, text in (("direction-chats", "direction", PAST_CHATS),
+                                   ("reflection-conduct", "reflection", PAST_CONDUCT)):
+            cdp.evaluate(f"document.getElementById('{button}').click()")
+            seen = until(lambda: cdp.evaluate(PAST_VIEW), lambda v, s=side, t=text: v[s] == t, 5)
+            part = button.split("-")[1]
+            if (seen[side] != text or seen["reflection" if side == "direction" else "direction"]
+                    not in (PAST_TEXT, "No morning direction was kept for that day.")
+                    or not any(a.get("part") == part and a["date"] == YESTERDAY for a in PAST_ASKS)
+                    or cdp.evaluate(f"document.getElementById('{button}').textContent") != "That day"):
+                return fail(f"a past day's {part} button did not show that day's: {seen}")
+            cdp.evaluate(f"document.getElementById('{button}').click()")
+            until(lambda: cdp.evaluate(PAST_VIEW), lambda v: v["reflection"] == PAST_TEXT
+                  and v["direction"] == "No morning direction was kept for that day.", 5)
         # That day's journal takes a line on its own note, and none of it reaches today's draft.
         added = PAST_NOTE + "\nA walk after."
         cdp.evaluate(f"(() => {{ const t = document.getElementById('journal-entry');"
@@ -10667,11 +10691,13 @@ def main() -> int:
         time.sleep(0.3)
         (shot.with_name("cockpit-selftest-past-day.png")).write_bytes(
             base64.b64decode(cdp.call("Page.captureScreenshot", format="png")["data"]))
-        for _ in range(2):
-            cdp.evaluate("document.getElementById('day-next').click()")
+        # One step forward with next, then straight home with Today.
+        cdp.evaluate("document.getElementById('day-next').click()")
+        until(lambda: cdp.evaluate(PAST_VIEW), lambda v: v["date"] == YESTERDAY, 5)
+        cdp.evaluate("document.getElementById('day-today').click()")
         back = until(lambda: cdp.evaluate(PAST_VIEW),
                      lambda v: v["label"] == "Today" and v["reflection"] == mine, 5)
-        if (not back["next_off"] or back["read_only"] or back["note"] == PAST_NOTE
+        if (not back["next_off"] or back["today_shown"] or back["read_only"] or back["note"] == PAST_NOTE
                 or not back["day"] or not back["hint"]):
             return fail(f"next did not bring today back with its own journal box: {back}")
         print(f"ok past-day  previous shows {YESTERDAY}'s kept brief and note, "

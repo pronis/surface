@@ -37,6 +37,7 @@ class Seams:
         MISSED.clear()
         self.chat_calls: list[dict] = []
         self.history_rooms: list[str] = []
+        self.befores: list[float | None] = []
         self.told = {
             ROOM_A: [{"at": at(-3), "text": "THE OLD LINE", "who": "Bob"},
                      {"at": at(10), "text": "can you send the invoice?", "who": "Bob"},
@@ -66,9 +67,10 @@ def seams(monkeypatch, tmp_path):
         s.chat_calls.append({"system": system, "user": user, "local_only": local_only})
         return "Bob wants the invoice." if system.startswith(brief.CHATS_SYSTEM) else "- one line"
 
-    async def history(room, limit=30):
+    async def history(room, limit=30, before=None):
         s.history_rooms.append(room)
-        return s.told.get(room, [])
+        s.befores.append(before)
+        return [m for m in s.told.get(room, []) if before is None or m["at"] < before]
 
     async def active_rooms(since):
         return [(net, room) for net, room, last in sorted(ACTIVE, key=lambda r: -r[2])
@@ -329,6 +331,31 @@ def test_how_he_chatted_reads_todays_chats_stamped_and_counts_them_in_code(seams
     assert "has no answer" not in final["user"].split("signal chat 1 with Carol")[1].split("\n")[0]
     kept = json.loads((brief.state_dir() / f"{EVENING:%Y-%m-%d}.json").read_text())
     assert set(kept) == {"conduct"} and "lunch" not in json.dumps(kept)
+
+
+def test_a_past_day_on_the_page_reads_its_own_chats_up_to_its_end(seams):
+    from hai_surface.handlers import pages
+
+    gw = type("Gw", (), {"config": type("C", (), {"tokens": {"surface": "t"}})()})()
+    seams.told[ROOM_A] = [{"at": today(-2), "text": "THE DAY BEFORE", "who": "Bob"},
+                          {"at": today(9), "text": "can you call?", "who": "Bob"},
+                          {"at": today(25), "text": "THE NEXT DAY", "who": "Bob"}]
+    thread("whatsapp", ROOM_A, today(25))
+    out = pages.read_brief(gw, None, "conduct", None, f"{NOW:%Y-%m-%d}")
+    assert out["date"] == f"{NOW:%Y-%m-%d}" and out["text"] == "one line"
+    end = day.midnight(NOW + timedelta(days=1)).timestamp() - 1
+    assert seams.befores == [end, end]  # one read for the room, one for the counts
+    told = " ".join(c["user"] for c in seams.chat_calls)
+    assert "can you call?" in told and "THE DAY BEFORE" not in told and "THE NEXT DAY" not in told
+    # Kept like today's: asked again, no chat is read and no model is asked.
+    calls = len(seams.chat_calls)
+    assert pages.read_brief(gw, None, "conduct", None, f"{NOW:%Y-%m-%d}")["cached"] is True
+    assert len(seams.chat_calls) == calls
+    # What needed him is read as that morning stood: the day before and the night.
+    assert brief.as_of("chats", NOW.date()) == day.noon(NOW.date())
+    # Ticked on from a past day, it answers for that day.
+    brief.switch("conduct", False)
+    assert pages.switch_brief(gw, None, "conduct", True, None, f"{NOW:%Y-%m-%d}")["date"] == f"{NOW:%Y-%m-%d}"
 
 
 def test_how_he_chatted_after_midnight_is_the_evening_before(seams):

@@ -175,7 +175,7 @@ async def on_brief_switch(
     gw._background(gw.private(
         connection, "brief.read",
         lambda: switch_brief(gw, client, message.get("part"), message.get("on"),
-                             message.get("chats"))))
+                             message.get("chats"), message.get("date"))))
 
 
 @handles("brief.edit", principal=COCKPIT_ONLY)
@@ -305,18 +305,21 @@ def read_brief(gw, client, part, force, when=None):
         # The last finished work week, or a past day's own week, read from its journal notes (week.py).
         return week.read(token_for(gw.config.tokens, SURFACE), force is True,
                          seen=day.parse_date(when))
-    if past := day.parse_date(when):
+    past = day.parse_date(when)
+    if past and part not in brief.CHAT_PARTS:
         # A day that is over is read from the cache and never written: no model call.
         return brief.past(part, day.noon(past))
-    return brief.read(token_for(gw.config.tokens, SURFACE), part, force is True)
+    # A chat part reads that day's chats as they stood, kept like today's once read.
+    return brief.read(token_for(gw.config.tokens, SURFACE), part, force is True,
+                      now=brief.as_of(part, past) if past else None)
 
 
-def switch_brief(gw, client, part, on, count=None):
+def switch_brief(gw, client, part, on, count=None, when=None):
     # Reads the owner's chats once on: the cockpit alone.
     if not isinstance(on, bool):
         raise ValueError("brief.switch needs on: true or false")
     brief.switch(part, on, count)
-    return brief.read(token_for(gw.config.tokens, SURFACE), part)
+    return read_brief(gw, client, part, None, when)
 
 
 def edit_brief(gw, client, part, text):

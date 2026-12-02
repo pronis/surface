@@ -1313,7 +1313,7 @@ async def test_memory_archive_refuses_a_bad_list(monkeypatch, tmp_path, texts):
 async def test_only_the_cockpit_reads_the_brief(monkeypatch, token, allowed):
     """The brief is the local model reading the owner's private files and mail."""
     asked = []
-    monkeypatch.setattr(brief, "read", lambda *args: asked.append(args) or {"stub": "brief"})
+    monkeypatch.setattr(brief, "read", lambda *args, **kw: asked.append(args) or {"stub": "brief"})
     gateway = Gateway(Config(tokens={"cockpit": TOKEN, "surface": "surface-secret"},
                              host="127.0.0.1", port=0))
     async with gateway.serve() as server:

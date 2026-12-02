@@ -29,7 +29,8 @@ chats needs him, with the `@jarvis` messages that went unanswered live, and `con
 he wrote to people today (tone, people left waiting, who he neglects, promises). Each is
 off until the owner ticks it on the page (`switched_on`), is read only when the Morning
 picker names a local model, never reaches dawn, dusk, the journal note or a cloud call, and
-keeps only its final text, for `CHAT_KEEP_DAYS` days.
+keeps only its final text, for `CHAT_KEEP_DAYS` days. A day that is over is read as it stood
+(`as_of`): its rooms are read back to that moment, never past it.
 
 The quote is not the model's: a 4B model misattributes quotes. It is picked by
 date from `quotes.json`, public-domain wording only (Long's Marcus Aurelius and
@@ -52,7 +53,7 @@ import threading
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import replace
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from functools import lru_cache
 from pathlib import Path
 
@@ -590,20 +591,24 @@ CHATS_MESSAGES = 60
 HIT_CHARS = 200
 
 
-def _rooms(start: float) -> dict[str, list[dict]]:
+def _rooms(start: float, now: datetime) -> dict[str, list[dict]]:
     """Each bridged chat with an incoming message since `start`, newest first, as {label: its
     messages since then}. The label is the network and an index: a name reaches only the
     model. The rooms come from Matrix itself (`active_rooms`), not the Inbox, which holds
     only the chats a notification card was made for. `history` is async and this runs on a
     worker thread (`gw.private`) or a job's main thread, never inside a loop, so
-    `asyncio.run` is allowed. Nothing here is kept: the messages live for one stage."""
+    `asyncio.run` is allowed. Nothing here is kept: the messages live for one stage. A `now`
+    that is past (a day that is over, on the page) ends the window: each room is read back to
+    it."""
     out: dict[str, list[dict]] = {}
     most = chat_count()
+    end = now.timestamp()
+    past = now < datetime.now().astimezone() - timedelta(minutes=5)
     for network, room in asyncio.run(chats.active_rooms(start)):
         if len(out) >= most:
             break
-        told = [m for m in asyncio.run(chats.history(room, CHATS_MESSAGES))
-                if m["at"] >= start]
+        told = [m for m in asyncio.run(chats.history(room, CHATS_MESSAGES, end if past else None))
+                if start <= m["at"] < end]
         if all(m.get("from_me") for m in told):  # only the owner spoke: not read
             continue
         out[f"{network} chat {len(out) + 1}"] = told
@@ -626,7 +631,7 @@ def _chats(now: datetime) -> dict[str, str]:
     start = day.midnight(now - timedelta(days=1)).timestamp()
     return {label: "\n".join(f"{_speaker(m)}: {m['text']}" for m in told)[-MAX_STAGE_CHARS:]
             + "\n" + _last_word(told)
-            for label, told in _rooms(start).items()}
+            for label, told in _rooms(start, now).items()}
 
 
 def _nothing(note: str) -> bool:
@@ -643,7 +648,7 @@ def _conduct(now: datetime) -> dict[str, str]:
     is part of how he chatted."""
     return {label: "\n".join(f"{datetime.fromtimestamp(m['at']):%H:%M} {_speaker(m)}: {m['text']}"
                              for m in told)[-MAX_STAGE_CHARS:]
-            for label, told in _rooms(day.midnight(now).timestamp()).items()}
+            for label, told in _rooms(day.midnight(now).timestamp(), now).items()}
 
 
 def _reply_waits(told: list[dict]) -> list[float]:
@@ -668,7 +673,7 @@ def _balance(now: datetime) -> str:
     """Who wrote how much in each of today's chats, how quickly the owner answered, and whose
     last message has no answer from him, counted by code: a small model miscounts."""
     lines = []
-    for label, told in _rooms(day.midnight(now).timestamp()).items():
+    for label, told in _rooms(day.midnight(now).timestamp(), now).items():
         people = sorted({m["who"] for m in told if not m.get("from_me")})
         mine = sum(1 for m in told if m.get("from_me"))
         line = (f"{label} with {', '.join(people)[:120]}: {len(told) - mine} messages from them, "
@@ -877,6 +882,15 @@ def read(token: str, part: str, force: bool = False, now: datetime | None = None
     if part not in CHAT_PARTS:
         out["note"] = _to_note(part, text, now)
     return {**out, "text": text, "cached": False}
+
+
+def as_of(part: str, found: date) -> datetime:
+    """The moment a chat part of a day that is over is read at, as `read` would have then:
+    that morning for what needed the owner (the day before and the night), the day's last
+    second for how he chatted."""
+    if part == "conduct":
+        return day.midnight(day.noon(found) + timedelta(days=1)) - timedelta(seconds=1)
+    return day.noon(found)
 
 
 def past(part: str, now: datetime) -> dict:

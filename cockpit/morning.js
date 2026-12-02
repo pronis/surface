@@ -90,8 +90,9 @@
    The arrows under the clock go back a day at a time (`viewDate`). Each of morning, day,
    brief, work and memory.review then carries {date:"YYYY-MM-DD"}, and the gateway answers
    from what was stored for that day (the kept brief, the day's note, its commits, the
-   calendar), never from the model; the mail is left out. A past day is laid out as the
-   evening, read-only, and is never written into the page's same-day copy (`remember`). */
+   calendar), never from the model, except the week and the two chat parts, read for that
+   day once asked; the mail is left out. A past day is laid out as the evening, read-only,
+   and is never written into the page's same-day copy (`remember`). Today goes home. */
 
 import { mount as mountModelSelect } from "./model-select.js";
 import { askProposals } from "./proposals.js";
@@ -231,13 +232,16 @@ const briefs = { dawn: null, dusk: null };
 // localStorage: two of them are the owner's private chats. `swap` is the one on screen.
 const extras = { week: null, chats: null, conduct: null };
 let swap = null;
-// The day the week on hand was asked for (null: today's last week), so a late answer for
-// another day is dropped.
-let weekFor = null;
+// The day each text on hand was asked for (null: today), so a late answer for another day
+// is dropped.
+const extrasFor = { week: null, chats: null, conduct: null };
 const SWAPS = {
-  week: { label: "Week", title: "A look back at the last work week", waiting: "Looking back at the week…", what: "The week review" },
-  chats: { label: "Needs you", title: "What in yesterday's chats needs you, read by the model on your computers", waiting: "Reading yesterday's chats…", what: "Needs you", none: "Nothing in your chats needs you." },
-  conduct: { label: "How you chatted", title: "How you wrote to people, read by the model on your computers: yesterday's before 17:00, today's after", waiting: "Reading the day's chats…", what: "How you chatted", none: "No chat that day to read." },
+  week: { label: "Week", title: "A look back at the last work week", waiting: "Looking back at the week…", what: "The week review",
+    past: "A look back at that day's work week", side: "reflection" },
+  chats: { label: "Needs you", title: "What in yesterday's chats needs you, read by the model on your computers", waiting: "Reading yesterday's chats…", what: "Needs you", none: "Nothing in your chats needs you.",
+    past: "What in the chats needed you that morning: the day before and the night, read by the model on your computers", side: "direction" },
+  conduct: { label: "How you chatted", title: "How you wrote to people, read by the model on your computers: yesterday's before 17:00, today's after", waiting: "Reading the day's chats…", what: "How you chatted", none: "No chat that day to read.",
+    past: "How you wrote to people that day, read by the model on your computers", side: "reflection" },
 };
 const CHAT_PARTS = ["chats", "conduct"];
 // The day on screen when it is an earlier one ("YYYY-MM-DD"), null for today. `viewed`
@@ -1519,27 +1523,31 @@ function renderPast() {
     : kept(dawn) ? dawn.text : "No morning direction was kept for that day.";
   $("direction").classList.toggle("quiet", !kept(dawn));
   for (const id of ["reflection-again", "reflection-edit", "direction-again", "direction-edit", "reflection-model", "direction-model", "direction-switch", "reflection-switch"]) $(id).hidden = true;
+  // Each text sits on its own side: what needed him that morning on the left, the week and
+  // how he chatted that day on the right.
   for (const b of document.querySelectorAll(".brief-swap")) {
+    const kind = SWAPS[b.dataset.swap];
     const lit = b.dataset.swap === swap;
-    b.hidden = b.id !== "reflection-week";
-    b.textContent = lit ? "That day" : SWAPS.week.label;
-    b.title = lit ? "Back to that day's reflection" : "A look back at that day's work week";
+    b.hidden = !b.id.startsWith(kind.side);
+    b.textContent = lit ? "That day" : kind.label;
+    b.title = lit ? `Back to that day's ${kind.side === "direction" ? "direction" : "reflection"}` : kind.past;
     b.setAttribute("aria-pressed", String(lit));
   }
   $("direction-quote").hidden = true;
-  if (swap === "week") renderSwap("reflection");
+  if (swap) renderSwap(SWAPS[swap].side);
 }
 
 function askExtra(part, force = false) {
   const have = extras[part];
   if (!send || (!force && have && (have === "pending" || !have.error))) return;
-  if (!send({ type: "brief", part, force, ...(viewDate ? { date: viewDate } : {}) })) return;
-  if (part === "week") weekFor = viewDate;
+  if (!ask("brief", { part, force })) return;
+  extrasFor[part] = viewDate;
   extras[part] = "pending";
 }
 
 function switchChats(part, on, chats) {
-  if (!send || !send({ type: "brief.switch", part, on, ...(chats ? { chats } : {}) })) return;
+  if (!send || !ask("brief.switch", { part, on, ...(chats ? { chats } : {}) })) return;
+  extrasFor[part] = viewDate;
   extras[part] = on ? "pending" : { part, off: true };
   renderGenerated();
 }
@@ -1795,8 +1803,8 @@ function setView(date) {
   workAskedFor = -1;
   briefs.dawn = briefs.dusk = null;
   swap = null;
-  // Each day has its own week: the one on hand belonged to the day left.
-  extras.week = null;
+  // Each day has its own week and chats: the ones on hand belonged to the day left.
+  for (const part of Object.keys(extras)) extras[part] = null;
   openRepos.clear();
   memoryToday = [];
   $("day-list").replaceChildren();
@@ -1822,6 +1830,7 @@ function renderNav() {
     ? new Date(`${iso}T12:00:00`).toLocaleDateString([], { weekday: "long", day: "numeric", month: "long", year: "numeric" })
     : "Today";
   $("day-next").disabled = !viewDate;
+  $("day-today").hidden = !viewDate;
 }
 
 function shiftDay(by) {
@@ -1904,6 +1913,7 @@ export function initMorning(sendFn) {
   $("reflection-edit").onclick = () => editBrief("reflection");
   $("day-prev").onclick = () => shiftDay(-1);
   $("day-next").onclick = () => shiftDay(1);
+  $("day-today").onclick = () => setView(null);
   renderNav();
   $("dawn-clock").onclick = wake;
   $("phase-flip").onclick = flipPhase;
@@ -2036,9 +2046,9 @@ export function mailRanked(value) {
 
 export function briefRead(value) {
   // The week's date is its Monday, and how he chatted after midnight is the evening
-  // before: never the day on screen.
+  // before: never the day on screen, so the day it was asked for decides.
   if (value.part in extras) {
-    if (value.part === "week" && weekFor !== viewDate) return;
+    if (extrasFor[value.part] !== viewDate) return;
     extras[value.part] = value;
     renderGenerated();
     return;

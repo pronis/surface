@@ -28,7 +28,7 @@ from collections.abc import Callable
 _NONE = object()
 
 
-async def _no_history(room: str, limit: int = 30) -> list[dict]:
+async def _no_history(room: str, limit: int = 30, before: float | None = None) -> list[dict]:
     return []
 
 
@@ -99,8 +99,9 @@ def room_of(path: str) -> str:
     return _hooks["room_of"](path)
 
 
-async def history(room: str, limit: int = 30) -> list[dict]:
-    return await _hooks["history"](room, limit)
+async def history(room: str, limit: int = 30, before: float | None = None) -> list[dict]:
+    # `before` only for a past day: a messages addon older than it takes two arguments.
+    return await _hooks["history"](room, limit, **({} if before is None else {"before": before}))
 
 
 async def find_chat(network: str, who: str) -> str:

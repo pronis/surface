@@ -390,9 +390,13 @@ def main() -> int:
         # never reached the page under Xvfb.
         run("xdotool", "mousemove", str(cx - 5), str(cy), "click", "2")
         until(lambda: b"from-clipboard" in fs_log.read_bytes()[len(before):], 5)
+        # WebKitGTK then also inserts the primary selection into xterm's textarea
+        # (insertFromPaste, probed 2026-12-02), which the on-screen keyboard path
+        # sent on: it came late, under load, as DELs and "from-primary".
+        time.sleep(1.5)
         got = fs_log.read_bytes()[len(before):]
-        check(b"\x1b[200~from-clipboard\x1b[201~" in got,
-              f"a middle click pasted the clipboard into the program: {got!r}")
+        check(b"\x1b[200~from-clipboard\x1b[201~" in got and b"from-primary" not in got,
+              f"a middle click pasted the clipboard, and only it, into the program: {got!r}")
         before = fs_log.read_bytes()
         run("xdotool", "mousemove", str(cx + 5), str(cy), "click", "3")
         time.sleep(1.5)

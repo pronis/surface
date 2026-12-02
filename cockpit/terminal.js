@@ -326,6 +326,16 @@
       preview();
       setTimeout(settle);
     }, true);
+    // A paste reaches the pane only through xterm's paste event. WebKitGTK's middle click
+    // fires that with the clipboard, then also inserts the X primary selection into the box
+    // (insertFromPaste, probed 2026-12-02), which the input listener below sent on as DELs
+    // and the primary's text. Refused here, the box never changes.
+    host.addEventListener("beforeinput", (e) => {
+      if (e.target === box && e.inputType === "insertFromPaste") {
+        e.preventDefault();
+        e.stopPropagation();
+      }
+    }, true);
     host.addEventListener("input", (e) => {
       if (e.target !== box || keyed) return;
       mine(e);

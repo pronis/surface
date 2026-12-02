@@ -58,10 +58,12 @@ _WEEKDAY = re.compile(r"\b(?:" + "|".join(brief.DAYS) + r")s?\b")
 _lock = threading.Lock()
 
 
-def monday(now: datetime) -> date:
-    """The Monday of the last work week that is over."""
+def monday(now: datetime, seen: date | None = None) -> date:
+    """The Monday of the last work week that is over, or of the week holding `seen` (a past
+    day on the page) once that week is over too."""
     start = now.date() - timedelta(days=now.weekday())
-    return start if now.isoweekday() in brief.weekend_days() else start - timedelta(days=7)
+    last = start if now.isoweekday() in brief.weekend_days() else start - timedelta(days=7)
+    return last if seen is None else min(seen - timedelta(days=seen.weekday()), last)
 
 
 def workdays(start: date) -> list[date]:
@@ -125,11 +127,12 @@ def is_recap(text: str) -> bool:
     return len(set(_WEEKDAY.findall(text))) >= RECAP_DAYS
 
 
-def read(token: str, force: bool = False, now: datetime | None = None) -> dict:
+def read(token: str, force: bool = False, now: datetime | None = None,
+         seen: date | None = None) -> dict:
     """{part: "week", date: its Monday, text, cached} or {..., error}; `missing` names the
     workdays without a note."""
     now = (now or datetime.now()).astimezone()
-    start = monday(now)
+    start = monday(now, seen)
     key = f"week-{start:%Y-%m-%d}"
     out: dict = {"part": "week", "date": f"{start:%Y-%m-%d}"}
     with _lock:

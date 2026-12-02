@@ -185,6 +185,17 @@ body[data-phase="dusk"] .phase-moon, body:not([data-phase="dusk"]) .phase-sun { 
 .brief-quote blockquote { margin: 0; }
 .brief-quote figcaption { margin-top: 2px; font-style: normal; font-size: var(--fs-1); opacity: .8; }
 #reflection { align-self: stretch; margin: 0 12px 8px; text-align: left; max-width: none; }
+/* A past day: its morning on the left, its evening on the right, each named over its text. */
+.brief-pair {
+  display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); column-gap: 32px;
+  align-self: stretch; margin: 0 12px 8px; text-align: left;
+}
+.brief-pair[hidden] { display: none; }
+.brief-pair > .brief, .brief-pair > #reflection { margin: 0; max-width: none; }
+.brief-pair > .brief::before {
+  content: attr(data-label); display: block; margin-bottom: 2px;
+  color: var(--dim); font: 400 var(--fs-1)/1.4 var(--sans);
+}
 
 /* -- the evening (from 17:00, morning.js phase) ------------------------------
    The horizon turns violet; the journal box sits under the brief. */

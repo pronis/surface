@@ -39,7 +39,7 @@ import { briefAsk, briefRead, dayRead, initMorning, journalSaved, mailConnected,
   journalRead, morningRead, prospectsRead, readJournal, workRead } from "./morning.js";
 import { qs, GATEWAY, MAX_CHAT, STOPPED_REPLY, $, el, model, applyPatch, tokensOf } from "./model.js";
 import { sendQuiet, link, useLink } from "./wire.js";
-import { doing, startDoing, endDoing, noticesSeen, showSaid } from "./dock.js";
+import { doing, startDoing, endDoing, noticesSeen, oneLine, showSaid } from "./dock.js";
 import {
   msgNodes, transcriptReset, addBubble, appendBubble, replyStopped, stopControls,
   talkReplyOpened, talkReplyClosed, setSpeaking, toolCallStarted, toolCallArgs, toolCallDone, thoughtWritten, modelReading, noteAdded, saidSoFar,
@@ -288,7 +288,7 @@ function handle(ev) {
       break;
     case "TEXT_MESSAGE_CONTENT": {
       appendBubble(ev.messageId, ev.delta || "");
-      showSaid(msgNodes.get(ev.messageId)?.textContent);
+      showSaid(oneLine(msgNodes.get(ev.messageId)));
       break;
     }
     case "TEXT_MESSAGE_END": {

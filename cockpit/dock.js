@@ -61,6 +61,15 @@ export function showTopNotice(arrived = false) {
   showSaid(top?._line || "", !!top);
   el.dockSay._row = top; // what #deck-read marks read (stream.js)
 }
+/* A rendered reply as one line: its paragraphs and list items joined by a space, where
+   textContent alone glued "question.Design:" together. Leaf blocks only, so a list item
+   holding a paragraph is not counted twice. */
+const BLOCKS = "p, li, h1, h2, h3, h4, h5, h6, pre, blockquote, td, th";
+export function oneLine(node) {
+  if (!node) return "";
+  const leaves = [...node.querySelectorAll(BLOCKS)].filter((b) => !b.querySelector(BLOCKS));
+  return leaves.length ? leaves.map((b) => b.textContent.trim()).filter(Boolean).join(" ") : node.textContent;
+}
 export function showSaid(text, notice = false) {
   el.dockSay.textContent = text || "";
   el.dockSay.classList.toggle("notice", notice);

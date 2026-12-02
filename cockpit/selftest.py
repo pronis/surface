@@ -3843,10 +3843,10 @@ def dismiss_setup(cdp) -> bool:
         # cause not caught: say what was under the click, then click where the × is now.
         print("the setup card stayed after a click on its ×: clicked, × now, under the click:",
               pos, cdp.evaluate(DISMISS_SETUP), cdp.evaluate(
-            "(() => { const p = %s; const e = document.elementFromPoint(p.x, p.y);"
+            "(() => { const p = " + json.dumps(pos) + "; const e = document.elementFromPoint(p.x, p.y);"
             " return [e && (e.id || e.className || e.tagName), e && e.closest('#setup') !== null,"
             " [...document.querySelectorAll('#setup .chip b')].map(b => b.textContent),"
-            " document.getElementById('notify-stack')?.children.length]; })()" % json.dumps(pos)))
+            " document.getElementById('notify-stack')?.children.length]; })()"))
         pos = cdp.evaluate(DISMISS_SETUP)
         if not pos:
             return True

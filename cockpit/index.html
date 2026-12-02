@@ -1009,7 +1009,7 @@ try {
          his own HAI_MORNING_LINKS (prospects.py links()). -->
     <nav id="dawn-links" class="dawn-links" aria-label="Links" hidden></nav>
     <!-- The local model's direction for the day (morning.js, brief.py). -->
-    <div id="direction" class="brief" aria-live="polite">
+    <div id="direction" class="brief" data-label="Morning" aria-live="polite">
       <p class="brief-text"><span id="direction-text" tabindex="0"></span>
         <button id="direction-edit" type="button" class="brief-again" title="Edit it" aria-label="Edit it" hidden>✎</button>
         <button id="direction-again" type="button" class="brief-again" title="Write it again" aria-label="Write it again" hidden>↻</button>
@@ -1019,6 +1019,8 @@ try {
         <span id="direction-switch" class="brief-switch" hidden><label title="Unticked, no chat is read for this"><input type="checkbox"> Read my chats for this</label>, the newest <input type="number" min="1" max="50" step="1" aria-label="How many chats to read" title="How many chats, the most recent first; each takes the local model a couple of minutes"> chats</span>
         <select id="direction-model" class="brief-model" title="Which model writes this; takes effect on the next write" aria-label="Model that writes this" hidden></select></p>
     </div>
+    <!-- A past day: its direction (left) and reflection (right) are moved in here (morning.js placeBriefs). -->
+    <div id="brief-pair" class="brief-pair" hidden></div>
     <p id="dawn-brief" class="dawn-brief" aria-live="polite"></p>
     <!-- The drawer (drawer.js): the Calendar of the next fortnight, and the tabs an addon adds. -->
     <aside id="news-drawer" class="news-drawer" aria-label="Calendar" hidden>
@@ -1034,7 +1036,7 @@ try {
       </div>
     </aside>
     <!-- The evening's reflection, written by the local model; above the journal. -->
-    <div id="reflection" class="brief" aria-live="polite" hidden>
+    <div id="reflection" class="brief" data-label="Evening" aria-live="polite" hidden>
       <p class="brief-text"><span id="reflection-text" tabindex="0"></span>
         <button id="reflection-edit" type="button" class="brief-again" title="Edit it" aria-label="Edit it" hidden>✎</button>
         <button id="reflection-again" type="button" class="brief-again" title="Write it again" aria-label="Write it again" hidden>↻</button>

@@ -167,3 +167,24 @@ def test_a_vault_that_cannot_be_written_leaves_the_text_standing(seams, monkeypa
     monkeypatch.setattr(day, "_write_atomic", refuse)
     out = week.read("token", now=SUNDAY)
     assert out["text"].startswith("You spent the week") and "note" not in out
+
+
+def test_a_past_day_shows_its_own_week_once_that_week_is_over():
+    # Viewed on Wednesday 18 November: a day of the week of 9 November is its own week.
+    assert week.monday(WEDNESDAY, date(2026, 11, 4)) == date(2026, 11, 2)
+    assert week.monday(WEDNESDAY, date(2026, 11, 14)) == date(2026, 11, 9), "its Saturday too"
+    # A day of a week not over yet falls back to the last one that is.
+    assert week.monday(WEDNESDAY, date(2026, 11, 16)) == date(2026, 11, 9)
+    assert week.monday(SUNDAY, date(2026, 11, 12)) == date(2026, 11, 9)
+
+
+def test_the_page_asks_for_the_week_of_the_day_on_screen(seams):
+    from hai_surface.handlers import pages
+
+    journal, _ = seams
+    (journal / "2026-11-03.md").write_text("A day.\n", encoding="utf-8")
+    gw = type("Gw", (), {"config": type("C", (), {"tokens": {"surface": "t"}})()})()
+    out = pages.read_brief(gw, None, "week", None, "2026-11-04")
+    assert out["date"] == "2026-11-02" and out["note"] == "2026-W45.md"
+    with pytest.raises(ValueError):
+        pages.read_brief(gw, None, "week", None, "not a date")

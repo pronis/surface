@@ -231,6 +231,9 @@ const briefs = { dawn: null, dusk: null };
 // localStorage: two of them are the owner's private chats. `swap` is the one on screen.
 const extras = { week: null, chats: null, conduct: null };
 let swap = null;
+// The day the week on hand was asked for (null: today's last week), so a late answer for
+// another day is dropped.
+let weekFor = null;
 const SWAPS = {
   week: { label: "Week", title: "A look back at the last work week", waiting: "Looking back at the week…", what: "The week review" },
   chats: { label: "Needs you", title: "What in yesterday's chats needs you, read by the model on your computers", waiting: "Reading yesterday's chats…", what: "Needs you", none: "Nothing in your chats needs you." },
@@ -1487,7 +1490,21 @@ function askPart(part, force) {
 const isoDate = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 const localDate = () => isoDate(new Date());
 
-// A past day: the texts as they were kept, or the plain fact that none was.
+// A past day shows its morning and its evening side by side, left and right; today
+// shows one of them in its own place: the direction under the greeting, the
+// reflection above the journal (the drawer is its anchor).
+function placeBriefs() {
+  const pair = $("brief-pair");
+  if (viewDate) pair.append($("direction"), $("reflection"));
+  else if ($("direction").parentElement === pair) {
+    pair.before($("direction"));
+    $("news-drawer").after($("reflection"));
+  }
+  pair.hidden = !viewDate;
+}
+
+// A past day: the texts as they were kept, or the plain fact that none was. Its Week
+// button shows that day's week in the evening's place.
 function renderPast() {
   const [dusk, dawn] = [briefs.dusk, briefs.dawn];
   const pending = dusk === "pending" || dawn === "pending";
@@ -1497,17 +1514,27 @@ function renderPast() {
       : dusk?.error ? `The kept reflection could not be read: ${dusk.error}.`
         : kept(dawn) ? "No evening reflection was kept for that day." : "No brief was kept for that day.";
   $("reflection").classList.toggle("quiet", !kept(dusk));
-  $("direction").hidden = !kept(dawn);
-  $("direction-text").textContent = kept(dawn) ? dawn.text : "";
+  $("direction").hidden = false;
+  $("direction-text").textContent = pending ? "Looking for what was kept for that day…"
+    : kept(dawn) ? dawn.text : "No morning direction was kept for that day.";
+  $("direction").classList.toggle("quiet", !kept(dawn));
   for (const id of ["reflection-again", "reflection-edit", "direction-again", "direction-edit", "reflection-model", "direction-model", "direction-switch", "reflection-switch"]) $(id).hidden = true;
-  for (const b of document.querySelectorAll(".brief-swap")) b.hidden = true;
+  for (const b of document.querySelectorAll(".brief-swap")) {
+    const lit = b.dataset.swap === swap;
+    b.hidden = b.id !== "reflection-week";
+    b.textContent = lit ? "That day" : SWAPS.week.label;
+    b.title = lit ? "Back to that day's reflection" : "A look back at that day's work week";
+    b.setAttribute("aria-pressed", String(lit));
+  }
   $("direction-quote").hidden = true;
+  if (swap === "week") renderSwap("reflection");
 }
 
 function askExtra(part, force = false) {
   const have = extras[part];
   if (!send || (!force && have && (have === "pending" || !have.error))) return;
-  if (!send({ type: "brief", part, force })) return;
+  if (!send({ type: "brief", part, force, ...(viewDate ? { date: viewDate } : {}) })) return;
+  if (part === "week") weekFor = viewDate;
   extras[part] = "pending";
 }
 
@@ -1768,6 +1795,8 @@ function setView(date) {
   workAskedFor = -1;
   briefs.dawn = briefs.dusk = null;
   swap = null;
+  // Each day has its own week: the one on hand belonged to the day left.
+  extras.week = null;
   openRepos.clear();
   memoryToday = [];
   $("day-list").replaceChildren();
@@ -1780,6 +1809,7 @@ function setView(date) {
   boxSection = sectionNow();
   $("journal-entry").value = date ? "" : boxText();
   renderNav();
+  placeBriefs();
   applyPhase();
   if (!date) restoreToday();
   ask("morning");
@@ -2008,6 +2038,7 @@ export function briefRead(value) {
   // The week's date is its Monday, and how he chatted after midnight is the evening
   // before: never the day on screen.
   if (value.part in extras) {
+    if (value.part === "week" && weekFor !== viewDate) return;
     extras[value.part] = value;
     renderGenerated();
     return;

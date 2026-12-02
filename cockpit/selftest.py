@@ -1183,6 +1183,10 @@ PAST_TEXT = "Yesterday <b>held</b> the gate."
 PAST_NOTE = "Kept <i>that</i> night."
 
 
+#: The week the fake hands a past day's Week button.
+PAST_WEEK = "You spent that week on the past."
+
+
 def past_view(message: dict) -> dict:
     """The fake gateway's answer for a request carrying a `date` (gateway.py's past-day shapes)."""
     when, kept = message["date"], message["date"] == YESTERDAY
@@ -1201,6 +1205,8 @@ def past_view(message: dict) -> dict:
     if kind == "brief":
         if kept and message["part"] == "dusk":
             return {"part": "dusk", "date": when, "text": PAST_TEXT, "cached": True}
+        if message["part"] == "week":
+            return {"part": "week", "date": when, "text": PAST_WEEK, "cached": True}
         return {"part": message["part"], "date": when, "absent": True}
     if kind == "work":
         return {"date": when, "repos": {}, "overall": ""}
@@ -10575,8 +10581,14 @@ def main() -> int:
             " reflection: document.getElementById('reflection-text').textContent,"
             " reflection_shown: !document.getElementById('reflection').hidden,"
             " direction_shown: !document.getElementById('direction').hidden,"
+            " direction: document.getElementById('direction-text').textContent,"
+            # Morning left, evening right, on one row: measured from the two texts themselves.
+            " side: (() => { const m = document.getElementById('direction-text').getBoundingClientRect(),"
+            " e = document.getElementById('reflection-text').getBoundingClientRect();"
+            " return m.width > 0 && e.width > 0 && m.right <= e.left && Math.abs(m.top - e.top) < 2; })(),"
             " buttons: [...document.querySelectorAll('#reflection button, #direction button,"
-            " #memory-archive, #proposals-list, #proposals-foot')].filter((b) => b.checkVisibility()).length,"
+            " #memory-archive, #proposals-list, #proposals-foot')].filter((b) => b.checkVisibility())"
+            "  .map((b) => b.id),"
             " note: document.getElementById('journal-entry').value,"
             " read_only: document.getElementById('journal-entry').readOnly,"
             " hint: document.getElementById('journal-entry').placeholder,"
@@ -10602,7 +10614,9 @@ def main() -> int:
                      lambda v: v["reflection"] == PAST_TEXT and v["agenda"] == ["Past standup"],
                      5)
         if (past["date"] != YESTERDAY or past["next_off"] or not past["reflection_shown"]
-                or past["direction_shown"] or past["buttons"] or past["mail_shown"]
+                or not past["direction_shown"] or not past["side"]
+                or past["direction"] != "No morning direction was kept for that day."
+                or past["buttons"] != ["reflection-week"] or past["mail_shown"]
                 or past["note"] != PAST_NOTE or past["read_only"]
                 or past["hint"] != "Add to that day's journal"
                 or past["day"] != ["Work", "hai-os: 1 commit, 1 file +2 −0"]
@@ -10613,6 +10627,15 @@ def main() -> int:
             return fail(f"the page does not say which day it is on: {past['label']!r}")
         if PAST_TEXT in past["kept"] or PAST_NOTE in past["kept"] or "past: one" in past["kept"]:
             return fail("an earlier day was written into the page's same-day copy")
+        # Its Week button asks for that day's own week and shows it in the evening's place.
+        cdp.evaluate("document.getElementById('reflection-week').click()")
+        week_seen = until(lambda: cdp.evaluate(PAST_VIEW), lambda v: v["reflection"] == PAST_WEEK, 5)
+        if (week_seen["reflection"] != PAST_WEEK
+                or not any(a.get("part") == "week" and a["date"] == YESTERDAY for a in PAST_ASKS)
+                or cdp.evaluate("document.getElementById('reflection-week').textContent") != "That day"):
+            return fail(f"a past day's Week button did not show that day's week: {week_seen}")
+        cdp.evaluate("document.getElementById('reflection-week').click()")
+        until(lambda: cdp.evaluate(PAST_VIEW), lambda v: v["reflection"] == PAST_TEXT, 5)
         # That day's journal takes a line on its own note, and none of it reaches today's draft.
         added = PAST_NOTE + "\nA walk after."
         cdp.evaluate(f"(() => {{ const t = document.getElementById('journal-entry');"

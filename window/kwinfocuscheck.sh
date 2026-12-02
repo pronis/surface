@@ -36,8 +36,11 @@ w.show_all(); Gtk.main()" "$1" >"$XDG_RUNTIME_DIR/$1.out" 2>&1 &
     focus() { WAYLAND_DISPLAY=focus-0 python3 -c "
 import sys; sys.path.insert(0, \"$HS/window\"); import kwin
 kwin.focus_nearest([int(p) for p in sys.argv[1:]])" "$@"; }
-    win A; A=$!; until_in A mapped || { echo "FAIL: window A never mapped"; kill $A $K; exit 1; }
-    win B; B=$!; until_in B mapped || { echo "FAIL: window B never mapped"; kill $A $B $K; exit 1; }
+    # A window that never maps names its own output and KWin'"'"'s: it passed alone and under full CPU
+    # load but failed three gate runs in a row (2026-12-02), with nothing to tell why.
+    unmapped() { echo "FAIL: window $1 never mapped"; tail -20 "$XDG_RUNTIME_DIR/$1.out"; tail -20 "$XDG_RUNTIME_DIR/kwin.log"; }
+    win A; A=$!; until_in A mapped || { unmapped A; kill $A $K; exit 1; }
+    win B; B=$!; until_in B mapped || { unmapped B; kill $A $B $K; exit 1; }
     : >"$XDG_RUNTIME_DIR/A.out"; : >"$XDG_RUNTIME_DIR/B.out"
     rc=0
     # B mapped last, so it holds the focus: A first, then back to B, where the

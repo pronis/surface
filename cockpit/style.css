@@ -1342,7 +1342,7 @@ select.chat-mode {
 #terminal-coder[aria-pressed="true"] { color: var(--accent); border-color: var(--accent); }
 .coder-form .model-select, .coder-form .model-btn { font-size: var(--fs-1); padding-top: 3px; padding-bottom: 3px; }
 .coder-web { display: flex; align-items: center; gap: 6px; white-space: nowrap; font-size: var(--fs-1); color: var(--dim); }
-.coder-web input { min-width: 0; padding: 0; margin: 0; }
+.coder-form .coder-web input { min-width: 0; padding: 0; margin: 0; }
 .coder-status { font-size: var(--fs-1); color: var(--dim); font-family: var(--mono); }
 
 /* Six short lines, kept whole however squeezed the column is: Setup, Coding

@@ -111,6 +111,8 @@ def _parse_terms(raw_terms: dict[str, Any]) -> dict[str, dict[str, Any]]:
             "token_env": spec.get("token_env"),
             # A shared Claude Code setup handed over as flags (`claude_profile.py`).
             "claude_profile": _expand_home(spec["claude_profile"]) if spec.get("claude_profile") else None,
+            # The launcher script the agent runs inside (hai-os `machine/policy/tab_sandbox.py`).
+            "sandbox": _expand_home(spec["sandbox"]) if spec.get("sandbox") else None,
         }
     return table
 

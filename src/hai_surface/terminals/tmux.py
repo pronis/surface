@@ -675,7 +675,8 @@ def _argv_for(
             raise TerminalError(f"the shared Claude Code setup could not be loaded: {exc}") from exc
     if key in CLAUDE_KEYS and dream_toml and read_dial(dream_toml) == "experimental":
         argv.append(SKIP_PERMISSIONS_FLAG)
-    return [*argv, task] if task else argv
+    argv = [*argv, task] if task else argv
+    return ["python3", spec["sandbox"], "--", *argv] if spec.get("sandbox") else argv
 
 
 def _create_session(

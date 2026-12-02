@@ -195,6 +195,10 @@ def test_the_shipped_table_starts_nothing_that_takes_a_command(monkeypatch):
     # omp starts a session at `high`, which any-local's catalogue entry now sends to the box;
     # the tab starts with thinking off and the owner's selector turns it on (2026-11-17).
     assert "--thinking=off" in table["omp-hai"]["argv"]
+    # omp-hai is the tab a person opens for the local model: it runs sandboxed by default.
+    assert table["omp-hai"]["sandbox"].endswith("/machine/policy/tab_sandbox.py")
+    assert not table["omp-hai"]["sandbox"].startswith("~")
+    assert [k for k, s in table.items() if s["sandbox"]] == ["omp-hai"]
     # claude-hai is the person's own binary under the shared setup (D.168): its own
     # settings file laid over the profile, project setting sources only, and no MCP
     # server but the one this repo declares. Losing any of these silently loads the

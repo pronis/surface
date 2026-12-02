@@ -137,6 +137,10 @@ argv = [
   "--tools=read,edit,write,bash,grep",
 ]
 cwd = "~/.local/share/hai/root"
+# Runs inside the bench sandbox, at the same paths: its folder writable, the internet
+# open, on loopback only hai-context and the gate, and none of the owner's other files
+# (~/.ssh, ~/.config/hai). `HAI_TAB_SANDBOX=0` in this box's environment turns it off.
+sandbox = "~/.local/share/hai/root/machine/policy/tab_sandbox.py"
 # HAI_POLICY_URL is the engine the hook asks, and the only reason it is written
 # here rather than derived is that this table is where a launcher's environment
 # is declared. HAI_TOKEN below is what authenticates that call as `omp`, the

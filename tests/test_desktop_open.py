@@ -107,7 +107,8 @@ def test_the_launch_leaves_through_a_scope_of_its_own(tmp_path, monkeypatch):
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
     record = tmp_path / "argv"
-    (bin_dir / "systemd-run").write_text(f'#!/bin/sh\nprintf "%s\\n" "$@" > {record}\n')
+    # Written aside, then renamed: the poll below must never see the file before its lines.
+    (bin_dir / "systemd-run").write_text(f'#!/bin/sh\nprintf "%s\\n" "$@" > {record}.part && mv {record}.part {record}\n')
     (bin_dir / "systemd-run").chmod(0o755)
     monkeypatch.setenv("PATH", f"{bin_dir}:{os.environ['PATH']}")
     desktop.launch(["zed", "/x.py:3"])

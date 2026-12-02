@@ -400,9 +400,11 @@ def main() -> int:
         # is the seam a real one would sit behind.
         cdp.evaluate(cockpit.send_expr("hello hai"))
         chatted = cockpit.until(
-            # The reply's bubble opens empty before its text arrives: wait for the text too.
+            # The reply's bubble opens empty and streams its text in: wait for all of it
+            # ("hello from" was read mid-stream, 2026-12-02); a wrong reply fails below.
             lambda: cdp.evaluate(SUMMARY),
-            lambda s: len(s["transcript"]) >= 2 and s["transcript"][1].get("text"), 20
+            lambda s: len(s["transcript"]) >= 2
+            and s["transcript"][1].get("text") == "hello from the fake model.", 20
         )
         if not chatted or len(chatted["transcript"]) < 2:
             return fail("compose send never rendered a reply through the real gateway", chatted)

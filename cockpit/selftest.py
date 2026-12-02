@@ -3826,14 +3826,32 @@ def dismiss_setup(cdp) -> bool:
     """Close the setup card the way the owner does, with its own ×. A box that
     was never finished raises it on every load and it floats over the page's
     top-right corner, so anything clicked there is clicked on the card instead.
-    True once the card is gone, False if it offered no × to click."""
-    pos = cdp.evaluate(DISMISS_SETUP)
+    True once the card is gone, False if it offered no × to click.
+
+    The × is waited for, as the card draws only once the gateway relays the setup state;
+    two loaded gates failed here (2026-12-02) before the two cases were told apart."""
+    pos = until(lambda: cdp.evaluate(DISMISS_SETUP), lambda p: True)
     if not pos:
         return False
-    cdp.click(pos["x"], pos["y"])
-    gone = until(lambda: cdp.evaluate(
-        "(() => document.getElementById('setup').hidden)()"), lambda v: v is True, 5)
-    return gone is True
+    for _ in range(3):
+        cdp.click(pos["x"], pos["y"])
+        gone = until(lambda: cdp.evaluate(
+            "(() => document.getElementById('setup').hidden)()"), lambda v: v is True, 3)
+        if gone is True:
+            return True
+        # A click on the × left the card up once in some 27 integration runs (2026-12-02),
+        # cause not caught: say what was under the click, then click where the × is now.
+        print("the setup card stayed after a click on its ×: clicked, × now, under the click:",
+              pos, cdp.evaluate(DISMISS_SETUP), cdp.evaluate(
+            "(() => { const p = %s; const e = document.elementFromPoint(p.x, p.y);"
+            " return [e && (e.id || e.className || e.tagName), e && e.closest('#setup') !== null,"
+            " [...document.querySelectorAll('#setup .chip b')].map(b => b.textContent),"
+            " document.getElementById('notify-stack')?.children.length]; })()" % json.dumps(pos)))
+        pos = cdp.evaluate(DISMISS_SETUP)
+        if not pos:
+            return True
+    print("the setup card's × was clicked three times, and the card stayed")
+    return False
 
 
 def chrome_binary() -> str:

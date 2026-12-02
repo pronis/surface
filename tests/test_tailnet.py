@@ -57,18 +57,18 @@ def test_commits_keep_each_other_authors_newest_and_drop_the_owner_and_bots():
     from hai_surface.tailnet import fold_commits
     logs = {
         "hai-memoryfield": "2026-09-29T00:00:00+00:00\tHurleveur\tme@x\tSHA\tpage\n",
-        "hai-os": "2026-09-21T21:15:12+02:00\tDan\td@x\tSHA\tnewer by instant\n"
+        "hai-os": "2026-09-21T21:15:12+02:00\tAda\td@x\tSHA\tnewer by instant\n"
                   "2026-09-28T09:00:00+05:00\tHurleveur\tme@x\tSHA\tmine, earlier by instant\n"
-                  "2026-09-28T08:00:00+02:00\tAlexandre\t1+hurleveur@users\tSHA\talso mine\n",
-        "hai-surface": "2026-09-21T22:00:00+05:00\tDan\td@x\tSHA\tolder by instant\n"
+                  "2026-09-28T08:00:00+02:00\tOwen\t1+hurleveur@users\tSHA\talso mine\n",
+        "hai-surface": "2026-09-21T22:00:00+05:00\tAda\td@x\tSHA\tolder by instant\n"
                        "2026-09-27T00:00:00+00:00\tbot[bot]\tb@x\tSHA\tbump\n"
                        "2026-09-01T00:00:00+00:00\tEve\te@x\tSHA\told\n",
     }
     others, mine = fold_commits(logs, "Hurleveur")
-    assert mine == {"who": "the owner", "repo": "hai-os", "at": "2026-09-28T08:00:00+02:00",
+    assert mine == {"who": "Owen", "repo": "hai-os", "at": "2026-09-28T08:00:00+02:00",
                     "sha": "SHA", "subject": "also mine"}
     assert others == [
-        {"who": "a friend", "repo": "hai-os", "at": "2026-09-21T21:15:12+02:00",
+        {"who": "Ada", "repo": "hai-os", "at": "2026-09-21T21:15:12+02:00",
          "sha": "SHA", "subject": "newer by instant"},
         {"who": "Eve", "repo": "hai-surface", "at": "2026-09-01T00:00:00+00:00",
          "sha": "SHA", "subject": "old"},

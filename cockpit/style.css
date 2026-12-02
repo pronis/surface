@@ -2739,7 +2739,11 @@ button.job-gate:hover .job-gate-dot { opacity: .9; }
 .job-own-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-1); }
 .job-unlisted .job-status { flex: 1; }
 /* A timer row's status is all it says (last run, next fire): it wraps rather than lose "next". */
-.job-timer .job-status { white-space: normal; }
+.job-timer .job-status { white-space: normal; flex: 1 1 12em; }
+/* While it runs, "running since … Stop Run now" drops under the status rather than squeeze it to
+   nothing: squeezed, the hidden text wrapped a word a line (a tall blank row) and the buttons ran
+   past the panel's edge (a sideways scrollbar). */
+.job-timer .job-tail { flex-wrap: wrap; min-width: min-content; }
 .jobs-add:empty { display: none; }
 .job-form { display: flex; flex-direction: column; gap: 6px; padding: 6px 8px 8px; margin-bottom: 6px;
   border: 1px solid var(--hair); border-radius: var(--r-s); font-size: var(--fs-2); }

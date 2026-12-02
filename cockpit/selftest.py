@@ -5771,10 +5771,29 @@ def main() -> int:
           clones.forEach((c) => c.remove());
           return got;
         })()"""), lambda s: s and s["body"], 5)
+        # A running timer row keeps its status readable and its buttons inside the panel:
+        # "running since … Stop Run now" once squeezed the status to nothing, its hidden text
+        # wrapping a word a line (a tall blank row) and Run now past the edge (2026-12-02).
+        running = json.loads(json.dumps(JOBS_VIEW))
+        running["timers"][0]["systemd"].update(running=True, since=time.time())
+        timer_row = cdp.evaluate("""(async (running, same) => {
+          const jobs = await import('./jobs.js');
+          jobs.jobsRead(running);
+          const host = document.querySelector('#jobs-timers');
+          host.style.width = '520px';
+          const row = host.querySelector('.job-timer'), status = row.querySelector('.job-status');
+          const got = {stop: !!row.querySelector('.job-running'), over: row.scrollWidth - row.clientWidth,
+                       status: Math.round(status.getBoundingClientRect().width)};
+          host.style.width = '';
+          jobs.jobsRead(same);
+          return got;
+        })(""" + json.dumps(running) + ", " + json.dumps(JOBS_VIEW) + ")")
         cdp.key("2", "Digit2", text="2")
         until(lambda: cdp.evaluate(MODE_STATE), lambda st: st.get("mode") == "board", 5)
         if scrollers != {"body": True, "panel": 0}:
             return fail(f"a long jobs list scrolls the panel as well as its body: {scrollers}")
+        if not timer_row or not timer_row["stop"] or timer_row["over"] > 0 or timer_row["status"] < 150:
+            return fail(f"a running timer row squeezes its status or runs past the panel: {timer_row}")
         # An answer that changes one row repaints that row only: every row under it stays
         # in place, never taken out and put back, since WebKitGTK scrolled the panel to its
         # top on such a run of moves (Run now on git-sync, 2026-12-02). Then the list as it was.

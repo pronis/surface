@@ -711,7 +711,7 @@ def test_another_own_box_is_a_group_of_its_own_beside_the_friends():
         {"id": "shared/hai/box/tiiny/Ornith", "label": "Ornith", "kind": "box",
          "group": "hai", "state": "running", "meta": "loaded", "hint": "loaded on the tiiny plugged into your hai", "modes": both},
         {"id": "shared/friend/model-b", "label": "model-b", "kind": "shared",
-         "group": "shared", "meta": "friend", "hint": "answers on a friend's box", "modes": both}]
+         "group": "shared", "meta": "friend", "hint": "answers on friend's box", "modes": both}]
 
 
 def test_the_other_box_itself_is_a_row_naming_its_model_even_when_its_tiiny_serves_it():

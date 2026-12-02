@@ -11,7 +11,10 @@ a walk through the days: an answer naming two weekdays or more is asked for once
 The week is the current one on a weekend day and the one before on a workday, so it is
 always a week that is over. Its text is kept in the brief cache under
 `week-<its Monday>`, so the `week-review` job writes it once and the page only reads it;
-a failure is returned, never kept.
+a failure is returned, never kept. It is also written into the journal folder as the week's
+own note, `YYYY-Www.md` beside the day notes, so the week can be read in Obsidian: a kept
+week whose note is missing gets one, a note already there is the owner's and is left, and
+only the ↻ button (`force`) writes it again.
 """
 
 from __future__ import annotations
@@ -86,6 +89,31 @@ def notes(start: date) -> dict[str, str]:
     return found
 
 
+def _note(start: date, text: str, force: bool) -> str | None:
+    """The week's note in the journal folder; its name, or None when it was not written.
+    A vault that cannot be written leaves the page's text standing."""
+    folder = day.journal_dir()
+    if folder is None:
+        return None
+    note = folder / f"{start:%G-W%V}.md"
+    if note.is_file() and not force:
+        return note.name
+    days = workdays(start)
+    end = days[-1] if days else start
+    span = (f"{start.day} to {end.day} {brief.MONTHS[end.month - 1]} {end.year}"
+            if start.month == end.month else
+            f"{start.day} {brief.MONTHS[start.month - 1]} to {end.day} {brief.MONTHS[end.month - 1]} {end.year}")
+    links = "".join(f"- [[{d:%Y-%m-%d}]]\n" for d in days if (folder / f"{d:%Y-%m-%d}.md").is_file())
+    try:
+        day._write_atomic(note, f"---\ndescription: Week review for {span}.\n"
+                                f'categories: ["[[{folder.name}]]"]\n---\n\n'
+                                f"## The week #llmwritten\n\n{text}\n\n## Days\n\n{links}")
+    except OSError as exc:
+        brief.logger.warning("the week note was not written: %s", exc)
+        return None
+    return note.name
+
+
 def _why() -> str:
     try:
         return prospects.why_path().read_text(encoding="utf-8", errors="replace")[:MAX_NOTE_CHARS]
@@ -107,7 +135,8 @@ def read(token: str, force: bool = False, now: datetime | None = None) -> dict:
     with _lock:
         hit = None if force else (brief.cached(key).get("week") or {}).get("text")
         if hit:
-            return {**out, "text": hit, "cached": True}
+            written = _note(start, hit, force=False)
+            return {**out, "text": hit, "cached": True} | ({"note": written} if written else {})
         days = notes(start)
         out["missing"] = [_label(d) for d in workdays(start) if _label(d) not in days]
         if not days:
@@ -138,4 +167,5 @@ def read(token: str, force: bool = False, now: datetime | None = None) -> dict:
         if not text:
             return {**out, "error": "the model returned no text"}
         brief._store(key, "week", text)
-    return {**out, "text": text, "cached": False}
+        written = _note(start, text, force=force)
+    return {**out, "text": text, "cached": False} | ({"note": written} if written else {})

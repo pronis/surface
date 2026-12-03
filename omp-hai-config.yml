@@ -21,5 +21,16 @@ compaction:
 # would become a top-level tool too, one that posts to omp's own server: off.
 tools:
   commands: false
+
+# The local models get the plain old-text/new-text edit tool, as the coding lane gives them
+# (docs/coding-lane.md): omp does not recognise these names and hands them its `hashline` patch
+# syntax, which Qwen3.6 on the Tiiny got wrong in 22 of 25 edits in a 3-hour run (2026-12-03).
+# A key matches any model whose name contains it; a cloud model keeps omp's own pick.
+edit:
+  modelVariants:
+    hai/hai-local: replace
+    hai/any-local: replace
+    hai/any-shared: replace
+    hai/box/: replace
 dev:
   autoqa: false

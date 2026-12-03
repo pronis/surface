@@ -28,10 +28,11 @@ providers:
       - id: any-local
         name: any loaded local model through hai-context
         contextWindow: 32768
-        # 8192, not 4096: a 3-hour omp-hai run on the Tiiny's Qwen3.6-35B-A3B (2026-12-02) lost
-        # 8 replies cut at 4096, each a source file whose tool call is then dropped (~7 min apiece
-        # with hai-context's rest); 16384 (the bench) lost one reply but 26 minutes with it.
-        maxTokens: 8192
+        # A cut reply's tool call is dropped whole: a 3-hour omp-hai run on the Tiiny's
+        # Qwen3.6-35B-A3B lost 8 replies at 4096 (2026-12-02), a lane agent 2 at 8192, each a
+        # source file written in one call (2026-12-03). hai-context streams from the box, so a
+        # 16k reply arrives whole (784 s, 2026-11-26).
+        maxTokens: 16384
         reasoning: true
         compat:
           thinkingFormat: qwen-chat-template

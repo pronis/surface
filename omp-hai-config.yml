@@ -14,3 +14,12 @@ theme:
 # 2026-11-22). Needs read and grep in --tools; omp marks it experimental.
 compaction:
   experimentalContextManagement: true
+
+# MCP tools (context7, the memoryfield) as top-level tools rather than bash commands listed in
+# the prompt: a local model never ran context7 as a command in ~6 hours of PBR runs
+# (2026-12-02); the request then carries their schemas, ~1.5k tokens. omp's issue reporter
+# would become a top-level tool too, one that posts to omp's own server: off.
+tools:
+  commands: false
+dev:
+  autoqa: false

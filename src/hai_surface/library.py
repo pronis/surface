@@ -248,8 +248,8 @@ MANIFEST: tuple[Entry, ...] = (
     Entry("notifications", "Notifications", "Which one stays on screen, and what a click opens",
           "docs/notifications.md", DOCUMENTATION, _DOCS, panels=("activity",), hub="messaging"),
     # Last: how people work on HAI OS together, read once the parts above are known.
-    Entry("collaborating", "COLLABORATING.md", "The current state for anyone building on it or running their own box",
-          "COLLABORATING.md", DOCUMENTATION, _DOCS),
+    Entry("collaborating", "CONTRIBUTING.md", "How a change lands, and the current state for anyone building on it or running their own box",
+          "CONTRIBUTING.md", DOCUMENTATION, _DOCS),
     # The How-to tab in the order a newcomer needs them: what it is and a running box, then
     # their accounts, keeping it alive, sharing it, and last building on it.
     Entry("handbook", f"{NAME} — Documentation",

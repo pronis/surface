@@ -12,8 +12,8 @@ from pathlib import Path
 import httpx
 import pytest
 
-from hai_surface import clearance, models, sources
-from hai_surface.config import Config
+from pronis_surface import clearance, models, sources
+from pronis_surface.config import Config
 from tests.test_gateway import TOKEN, ask_over_the_socket
 
 STUB = Path(__file__).parent / "support" / "clearance_stub.py"

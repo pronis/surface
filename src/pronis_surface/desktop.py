@@ -14,7 +14,7 @@ import shutil
 import subprocess
 from pathlib import Path
 
-from hai_surface.terminals.tmux import USER_BIN, _desktop_env
+from pronis_surface.terminals.tmux import USER_BIN, _desktop_env
 
 
 def own_scope() -> list[str]:

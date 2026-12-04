@@ -57,7 +57,7 @@ from datetime import date, datetime, timedelta
 from functools import lru_cache
 from pathlib import Path
 
-from hai_surface import (
+from pronis_surface import (
     agenda,
     chats,
     choices,

@@ -57,7 +57,7 @@ from collections.abc import Callable, Generator
 from contextlib import contextmanager
 from pathlib import Path
 
-from hai_surface import stages, statefile
+from pronis_surface import stages, statefile
 
 QUARANTINED = "QUARANTINED "
 

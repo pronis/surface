@@ -20,7 +20,7 @@ import sys
 import threading
 import time
 
-from hai_surface import (
+from pronis_surface import (
     addon_seam,
     away_mail,
     library,
@@ -29,15 +29,15 @@ from hai_surface import (
     reminders,
     shutdown,
 )
-from hai_surface.config import COCKPIT, Config, ConfigError, token_for
-from hai_surface.dbus_daemon import own_notifications, restore_holder, takeover_notifications
-from hai_surface.dbus_notify import dbus_notifications
-from hai_surface.gateway import Gateway
-from hai_surface.handlers import chat as chat_area
-from hai_surface.handlers import inbox as inbox_area
-from hai_surface.runs import poll_runs
-from hai_surface.sessionlog import SessionLog
-from hai_surface.sources import (
+from pronis_surface.config import COCKPIT, Config, ConfigError, token_for
+from pronis_surface.dbus_daemon import own_notifications, restore_holder, takeover_notifications
+from pronis_surface.dbus_notify import dbus_notifications
+from pronis_surface.gateway import Gateway
+from pronis_surface.handlers import chat as chat_area
+from pronis_surface.handlers import inbox as inbox_area
+from pronis_surface.runs import poll_runs
+from pronis_surface.sessionlog import SessionLog
+from pronis_surface.sources import (
     bus_events,
     chat_frames,
     chat_reasoning,
@@ -47,7 +47,7 @@ from hai_surface.sources import (
     poll_terminal_activity,
     resolve_approval,
 )
-from hai_surface.state import feed_cache
+from pronis_surface.state import feed_cache
 
 
 async def supervised(pump, *, backoff_s: float = 1.0, max_backoff_s: float = 60.0) -> None:
@@ -59,7 +59,7 @@ async def supervised(pump, *, backoff_s: float = 1.0, max_backoff_s: float = 60.
         try:
             return await pump()
         except Exception:  # noqa: BLE001 - the pumps' outermost boundary
-            logging.getLogger("hai_surface").exception(
+            logging.getLogger("pronis_surface").exception(
                 "pump %s failed, restarting in %.1fs", pump.__name__, delay)
         await asyncio.sleep(delay)
         # A pump that ran a while before failing starts its backoff over.
@@ -86,7 +86,7 @@ async def run(config: Config) -> None:
             try:
                 gateway.state.save_feed(cache)
             except OSError as exc:
-                logging.getLogger("hai_surface").warning("feed cache not written: %s", exc)
+                logging.getLogger("pronis_surface").warning("feed cache not written: %s", exc)
             signal.signal(signal.SIGTERM, signal.SIG_DFL)
             os.kill(os.getpid(), signal.SIGTERM)
 
@@ -153,7 +153,7 @@ async def run(config: Config) -> None:
             await gateway.ingest_bus(payload)
 
     async with gateway.serve():
-        logging.getLogger("hai_surface").info(
+        logging.getLogger("pronis_surface").info(
             "surface gateway on ws://%s:%s (approvals: %s, notifications: %s)",
             config.host,
             config.port,
@@ -161,7 +161,7 @@ async def run(config: Config) -> None:
             config.notifications_route,
         )
         if await models.keep_idle_current():
-            logging.getLogger("hai_surface").info(
+            logging.getLogger("pronis_surface").info(
                 "load when needed: idle time moved to %ss", models.SLEEP_IDLE_S)
         pumps = [pump_bus, pump_reasoning, pump_notifications, pump_budget, pump_terminal, pump_runs,
                  watch_shutdown, watch_inbox,

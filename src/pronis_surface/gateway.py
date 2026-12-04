@@ -17,7 +17,7 @@ import httpx
 from websockets.asyncio.server import ServerConnection, serve
 from websockets.exceptions import ConnectionClosed
 
-from hai_surface import (
+from pronis_surface import (
     boxes,
     chats,
     choices,
@@ -35,10 +35,10 @@ from hai_surface import (
     terminal,
     voice,
 )
-from hai_surface.agui import EventType as AG
-from hai_surface.agui import Sequencer, event
-from hai_surface.config import COCKPIT, GATEWAY, OMP, PHONE, Config
-from hai_surface.handlers import (  # noqa: F401
+from pronis_surface.agui import EventType as AG
+from pronis_surface.agui import Sequencer, event
+from pronis_surface.config import COCKPIT, GATEWAY, OMP, PHONE, Config
+from pronis_surface.handlers import (  # noqa: F401
     ANY,
     COCKPIT_ONLY,
     GATEWAY_OR_COCKPIT,
@@ -48,14 +48,14 @@ from hai_surface.handlers import (  # noqa: F401
     Handler,
     handles,
 )
-from hai_surface.handlers import chat as chat_area
-from hai_surface.handlers import inbox as inbox_area
-from hai_surface.handlers import models as models_area
-from hai_surface.handlers import sharing as sharing_area
-from hai_surface.handlers import speech as speech_area
-from hai_surface.sessionlog import SessionLog
-from hai_surface.state import SurfaceState
-from hai_surface.translate import Translator
+from pronis_surface.handlers import chat as chat_area
+from pronis_surface.handlers import inbox as inbox_area
+from pronis_surface.handlers import models as models_area
+from pronis_surface.handlers import sharing as sharing_area
+from pronis_surface.handlers import speech as speech_area
+from pronis_surface.sessionlog import SessionLog
+from pronis_surface.state import SurfaceState
+from pronis_surface.translate import Translator
 
 logger = logging.getLogger(__name__)
 
@@ -74,7 +74,7 @@ async def _leaves_box(model: str) -> bool:
         return True
     if not model.startswith(choices.TIER):
         return False
-    from hai_surface import coding  # coding -> terminal -> sources: a cycle at import time
+    from pronis_surface import coding  # coding -> terminal -> sources: a cycle at import time
     name = model.removeprefix(choices.TIER)
     listed = next((t for t in await asyncio.to_thread(coding.tiers) if t.get("name") == name), {})
     return choices.tier_kind(listed) != "local"
@@ -1238,15 +1238,15 @@ class Gateway:
 
 
 # Each area registers its kinds into HANDLERS on import and never imports this module back.
-from hai_surface.handlers import agents as agents_area  # noqa: E402,F401
-from hai_surface.handlers import clearance as clearance_area  # noqa: E402,F401
-from hai_surface.handlers import library as library_area  # noqa: E402,F401
-from hai_surface.handlers import marketplace as marketplace_area  # noqa: E402,F401
-from hai_surface.handlers import pages as pages_area  # noqa: E402,F401
-from hai_surface.handlers import policy as policy_area  # noqa: E402,F401
-from hai_surface.handlers import setup as setup_area  # noqa: E402,F401
-from hai_surface.handlers import shutdown as shutdown_area  # noqa: E402,F401
-from hai_surface.handlers import terminals as terminals_area  # noqa: E402,F401
+from pronis_surface.handlers import agents as agents_area  # noqa: E402,F401
+from pronis_surface.handlers import clearance as clearance_area  # noqa: E402,F401
+from pronis_surface.handlers import library as library_area  # noqa: E402,F401
+from pronis_surface.handlers import marketplace as marketplace_area  # noqa: E402,F401
+from pronis_surface.handlers import pages as pages_area  # noqa: E402,F401
+from pronis_surface.handlers import policy as policy_area  # noqa: E402,F401
+from pronis_surface.handlers import setup as setup_area  # noqa: E402,F401
+from pronis_surface.handlers import shutdown as shutdown_area  # noqa: E402,F401
+from pronis_surface.handlers import terminals as terminals_area  # noqa: E402,F401
 
 # Every kind a token other than the cockpit's may send.
 ANY_PRINCIPAL = frozenset(kind for kind, h in HANDLERS.items() if h.principal == ANY)

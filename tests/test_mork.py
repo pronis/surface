@@ -4,7 +4,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from hai_surface import mork
+from pronis_surface import mork
 
 MSF = (
     "// <!-- <mdb:mork:z v=\"1.4\"/> -->\n"
@@ -26,7 +26,7 @@ def test_every_truncation_ends(tmp_path: Path) -> None:
     # One child runs every prefix: a loop that never ends fails by timeout.
     code = (
         "import sys, pathlib\n"
-        "from hai_surface import mork\n"
+        "from pronis_surface import mork\n"
         "text = pathlib.Path(sys.argv[1]).read_text()\n"
         "p = pathlib.Path(sys.argv[2])\n"
         "for k in range(len(text) + 1):\n"

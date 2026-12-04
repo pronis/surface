@@ -6,11 +6,11 @@ import json
 
 import pytest
 
-from hai_surface import coding, sources, thinking
-from hai_surface.config import COCKPIT, GATEWAY, SURFACE, Config
-from hai_surface.gateway import Gateway, _Client
-from hai_surface.handlers import HANDLERS
-from hai_surface.handlers import models as models_area
+from pronis_surface import coding, sources, thinking
+from pronis_surface.config import COCKPIT, GATEWAY, SURFACE, Config
+from pronis_surface.gateway import Gateway, _Client
+from pronis_surface.handlers import HANDLERS
+from pronis_surface.handlers import models as models_area
 
 
 @pytest.fixture

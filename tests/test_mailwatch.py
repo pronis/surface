@@ -5,10 +5,10 @@ import json
 import httpx
 import pytest
 
-from hai_surface import mailwatch, sources
-from hai_surface.config import Config
-from hai_surface.gateway import Gateway
-from hai_surface.translate import Translator
+from pronis_surface import mailwatch, sources
+from pronis_surface.config import Config
+from pronis_surface.gateway import Gateway
+from pronis_surface.translate import Translator
 
 
 def inbox(*uids):

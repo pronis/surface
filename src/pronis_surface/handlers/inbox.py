@@ -11,14 +11,14 @@ from typing import TYPE_CHECKING
 import httpx
 from websockets.asyncio.server import ServerConnection
 
-from hai_surface import chats, dbus_daemon, inbox
-from hai_surface.agui import EventType as AG
-from hai_surface.agui import event
-from hai_surface.config import COCKPIT, SURFACE, token_for
-from hai_surface.handlers import ANY, COCKPIT_ONLY, handles
+from pronis_surface import chats, dbus_daemon, inbox
+from pronis_surface.agui import EventType as AG
+from pronis_surface.agui import event
+from pronis_surface.config import COCKPIT, SURFACE, token_for
+from pronis_surface.handlers import ANY, COCKPIT_ONLY, handles
 
 if TYPE_CHECKING:
-    from hai_surface.gateway import _Client
+    from pronis_surface.gateway import _Client
 
 logger = logging.getLogger(__name__)
 

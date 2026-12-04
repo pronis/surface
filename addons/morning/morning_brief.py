@@ -12,9 +12,9 @@ from __future__ import annotations
 
 import sys
 
-from hai_morning import mail_rank
-from hai_surface import brief, runs
-from hai_surface.config import SURFACE, Config, token_for
+from pronis_morning import mail_rank
+from pronis_surface import brief, runs
+from pronis_surface.config import SURFACE, Config, token_for
 
 
 def chats_line(token: str, part: str = "chats") -> str:

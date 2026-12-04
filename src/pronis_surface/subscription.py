@@ -21,7 +21,7 @@ import time
 import tomllib
 from pathlib import Path
 
-from hai_surface import dreamfile
+from pronis_surface import dreamfile
 
 TABLE = "operator.subscription"
 KEY = "limit_percent"

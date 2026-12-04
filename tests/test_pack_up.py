@@ -6,7 +6,7 @@ import json
 
 import pytest
 
-from hai_surface import pack_up
+from pronis_surface import pack_up
 
 
 def test_no_file_reads_as_off_like_the_hook():

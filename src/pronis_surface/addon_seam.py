@@ -113,8 +113,8 @@ def load_handlers(root: str | Path) -> list[str]:
     handler) is logged, its kinds are taken back out of the table, and core keeps running.
     Returns the modules that loaded; `pumps` then asks them for their background loops. An addons seam that fails is logged and loads nothing.
     """
-    from hai_surface import chats, mail_picks, suggestions
-    from hai_surface.handlers import ANY, HANDLERS
+    from pronis_surface import chats, mail_picks, suggestions
+    from pronis_surface.handlers import ANY, HANDLERS
 
     try:
         entries = contributions(root).get("surface", [])

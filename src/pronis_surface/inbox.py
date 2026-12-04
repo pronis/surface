@@ -56,8 +56,8 @@ from pathlib import Path
 
 import httpx
 
-from hai_surface import chats, facts, llm, stages, statefile
-from hai_surface.terminal import _desktop_env
+from pronis_surface import chats, facts, llm, stages, statefile
+from pronis_surface.terminal import _desktop_env
 
 DIR_ENV = "HAI_INBOX_DIR"
 OWNER_ENV = "HAI_OWNER_NAME"

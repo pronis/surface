@@ -21,9 +21,9 @@ import logging
 import os
 from pathlib import Path
 
-from hai_surface.agui import EventType as AG
-from hai_surface.agui import apply_patch, event
-from hai_surface.translate import is_message, is_work
+from pronis_surface.agui import EventType as AG
+from pronis_surface.agui import apply_patch, event
+from pronis_surface.translate import is_message, is_work
 
 MAX_MESSAGES = 200
 # The feed a reconnecting client is handed back. The two snapshots carry the

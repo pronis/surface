@@ -1,7 +1,7 @@
 import importlib.util
 from pathlib import Path
 
-from hai_surface import brief, facts, proposals
+from pronis_surface import brief, facts, proposals
 
 SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "work_summary.py"
 

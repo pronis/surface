@@ -1,6 +1,6 @@
 /* The Marketplace, opened on top of the cockpit (overlay.js): a menu with three tabs.
 
-   Addons: one card per catalogue addon, from the `addons.read` frame (src/hai_surface/
+   Addons: one card per catalogue addon, from the `addons.read` frame (src/pronis_surface/
    marketplace.py), its illustration (`art`) on the card, its screenshot (`image`) in the details.
    The switch (role switch) sends `addons.change`; the gateway clones a missing checkout,
    stores the choice, answers with the rows again and runs the apply in the background: the

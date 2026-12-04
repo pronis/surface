@@ -24,7 +24,7 @@ import re
 from datetime import UTC, datetime
 from pathlib import Path
 
-from hai_surface import models, statefile
+from pronis_surface import models, statefile
 
 TIER = "tier:"
 #: A model a friend's box lends: `shared/<remote>/<model>`, hai-context's own id for it.

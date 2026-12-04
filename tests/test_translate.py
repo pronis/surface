@@ -4,9 +4,9 @@ from __future__ import annotations
 
 import pytest
 
-from hai_surface import sources
-from hai_surface.agui import EventType as AG
-from hai_surface.translate import (
+from pronis_surface import sources
+from pronis_surface.agui import EventType as AG
+from pronis_surface.translate import (
     TOOL_RESULT_PREVIEW,
     Translator,
     importance,

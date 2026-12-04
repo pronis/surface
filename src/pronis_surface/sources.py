@@ -19,11 +19,11 @@ from urllib.parse import quote
 import httpx
 import websockets
 
-from hai_surface import agent_spend as spend
-from hai_surface import caps, choices, dreamfile, llm, subscription, wire
-from hai_surface.agent_spend import run_totals
-from hai_surface.config import COCKPIT, GATEWAY, SURFACE, Config, token_for
-from hai_surface.models import CLOUD_PREFIX
+from pronis_surface import agent_spend as spend
+from pronis_surface import caps, choices, dreamfile, llm, subscription, wire
+from pronis_surface.agent_spend import run_totals
+from pronis_surface.config import COCKPIT, GATEWAY, SURFACE, Config, token_for
+from pronis_surface.models import CLOUD_PREFIX
 
 logger = logging.getLogger(__name__)
 
@@ -366,7 +366,7 @@ async def poll_terminal_activity(
     read from tmux rather than from the agent: whether any session this surface
     launched has written to its window recently.
     """
-    from hai_surface import terminal
+    from pronis_surface import terminal
 
     busy = None
     while True:
@@ -1001,7 +1001,7 @@ async def chat_frames(
         return
     if picked.startswith(choices.TIER):
         tier = picked.removeprefix(choices.TIER)
-        from hai_surface import coding  # coding -> terminal -> sources: a cycle at import time
+        from pronis_surface import coding  # coding -> terminal -> sources: a cycle at import time
         listed = next((t for t in await asyncio.to_thread(coding.tiers)
                        if t.get("name") == tier), {})
         if choices.tier_kind(listed) == "cloud":

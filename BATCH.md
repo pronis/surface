@@ -21,7 +21,7 @@ One section per conductor batch: what landed, what is still unproven, what the n
 
 The batch gate is `./.conductor-check`: every executable `check.sh` in the tree through `chrome-headless-shell` first, then `uv sync --locked`, `ruff` and `pytest`. It is green, and each earlier task's own observable was re-run after every later commit (63 tests, five browser checks).
 
-`integration/check.sh` is the batch's end-to-end grade and the one check that runs the shipped sidecar rather than a piece of it: the real `hai_surface.__main__.run` — its own bus client, approvals poll and REST answer — against a fake OpenJarvis, with the cockpit, the face and an A2UI panel driven over CDP on the far side, an Approve click round-tripping through the gateway to the fake approvals endpoint, and a 100 KB screenshot proving the page painted.
+`integration/check.sh` is the batch's end-to-end grade and the one check that runs the shipped sidecar rather than a piece of it: the real `pronis_surface.__main__.run` — its own bus client, approvals poll and REST answer — against a fake OpenJarvis, with the cockpit, the face and an A2UI panel driven over CDP on the far side, an Approve click round-tripping through the gateway to the fake approvals endpoint, and a 100 KB screenshot proving the page painted.
 
 ### What stays unverified, and why
 
@@ -36,7 +36,7 @@ The batch gate is `./.conductor-check`: every executable `check.sh` in the tree 
 - **The AG-UI stream on `:18700`** is the only surface contract: token in the first frame (or a bearer header), `STATE_SNAPSHOT` + `MESSAGES_SNAPSHOT` on every connect, per-thread `seq` numbering, and `CUSTOM` events named `sense.message`, `a2ui.panel`, `approval.requested` / `approval.resolved`, `session.list` / `session.replay`.
 - **Approval answers are REST**, `POST /v1/approvals/{id}/approve|deny`, made by the gateway on the client's behalf. Nothing else should invent an approval event type.
 - **The avatar contract** — `setAvatarState` / `fireCue` / `setViseme` / `setGaze` plus `window.__avatar` diagnostics — is shared by both bodies and by the native window, so the voice lane can drive visemes without knowing which body is loaded.
-- **The session log** (`hai_surface/sessionlog.py`) is the accountability record R8 asks for: append-only, size-capped, replayable in the exact order a live client saw.
+- **The session log** (`pronis_surface/sessionlog.py`) is the accountability record R8 asks for: append-only, size-capped, replayable in the exact order a live client saw.
 - **`integration/selftest.py` is the seam to extend**: point it at a real engine by dropping the fake `Engine` handler, and the rest of the harness stands.
 
 ### Decisions only the owner can take

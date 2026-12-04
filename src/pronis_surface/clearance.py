@@ -30,7 +30,7 @@ from pathlib import Path
 
 import httpx
 
-from hai_surface import choices, jobs, models, setup, sources
+from pronis_surface import choices, jobs, models, setup, sources
 
 #: The five kinds of work hai-context routes by (`hai_context.identity.KINDS`). Copied, not imported:
 #: a lane's code stays out of the others' imports (RULES.md). The tool refuses a sixth too.

@@ -10,8 +10,8 @@ from __future__ import annotations
 
 import sys
 
-from hai_surface import runs, week
-from hai_surface.config import SURFACE, Config, token_for
+from pronis_surface import runs, week
+from pronis_surface.config import SURFACE, Config, token_for
 
 
 def main() -> int:

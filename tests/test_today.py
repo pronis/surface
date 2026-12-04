@@ -3,7 +3,7 @@
 import json
 from datetime import date
 
-from hai_surface import brief, today
+from pronis_surface import brief, today
 from tests.test_agenda import _calendar, _prefs, _us
 
 DAY = date(2026, 10, 7)  # a Wednesday

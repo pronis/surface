@@ -4,7 +4,7 @@
    `[data-surface="dawn"]`, `[data-surface="mail"]` and
    `[data-surface="agenda"]`; app.js holds the socket and hands in `send`.
 
-   Wire shape (src/hai_surface/morning.py):
+   Wire shape (src/pronis_surface/morning.py):
      -> {"type":"morning"}
      <- CUSTOM morning.read {owner, mail:{profile, engine_error?, accounts:[{name, source?,
                                           offline, synced, messages:[{from, subject, date, read, body,
@@ -45,7 +45,7 @@
 
    From 17:00 the same page turns to the evening (`phase()`): sunset on the line goes
    violet, the mail panel shows what the day held, and a journal box saves
-   into the owner's Daily Journal through the gateway (src/hai_surface/day.py):
+   into the owner's Daily Journal through the gateway (src/pronis_surface/day.py):
      -> {"type":"day"}                 <- CUSTOM day.read {commits, activity, runs,
                                                            journal:{on, written, text}}
      -> {"type":"journal.save", text, base, section:"journal"|"objective"}
@@ -57,7 +57,7 @@
    On an earlier day the box edits that day's `## Journal` instead, sent with
    `date:"YYYY-MM-DD"` and no section; its base is that day's day.read text.
 
-   The agenda panel turns to the facts the engine remembered today (src/hai_surface/facts.py),
+   The agenda panel turns to the facts the engine remembered today (src/pronis_surface/facts.py),
    so the owner decides what stays in every prompt; nothing moves without the button:
      -> {"type":"memory.review"}
      <- CUSTOM memory.reviewed {today:[{text, chars, source, trust, action:"keep"|"archive", why}],
@@ -68,7 +68,7 @@
      <- CUSTOM memory.archived {moved, restored, ...memory.reviewed} | {error}
    Fact text is untrusted: textContent only.
 
-   The local model writes one short text per part per day (src/hai_surface/brief.py):
+   The local model writes one short text per part per day (src/pronis_surface/brief.py):
      -> {"type":"brief", part:"dawn"|"dusk"|"chats"|"conduct"|"week", force?}
      <- CUSTOM brief.read {part, date, text?, error?, off?, quote?:{text, author, work}}
    The two chat parts are off until ticked; the tick answers as the part read again:
@@ -77,7 +77,7 @@
    the journal note's reflection is theirs:
      -> {"type":"brief.edit", part, text}
      <- CUSTOM brief.read {part, date, text, quote?} | {error}
-   and reads the mail the morning job rated Important (addons/morning/hai_morning/mail_rank.py):
+   and reads the mail the morning job rated Important (addons/morning/pronis_morning/mail_rank.py):
      -> {"type":"work"}  (after a day.read whose commit count moved)
      <- CUSTOM work.read {date, repos:{"<repo>": text}, overall, error?}
      -> {"type":"mail.rank"}

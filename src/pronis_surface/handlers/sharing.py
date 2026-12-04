@@ -22,11 +22,11 @@ from urllib.parse import urlsplit
 
 from websockets.asyncio.server import ServerConnection
 
-from hai_surface import boxes, models, sources, statefile
-from hai_surface.handlers import COCKPIT_ONLY, handles
+from pronis_surface import boxes, models, sources, statefile
+from pronis_surface.handlers import COCKPIT_ONLY, handles
 
 if TYPE_CHECKING:
-    from hai_surface.gateway import _Client
+    from pronis_surface.gateway import _Client
 
 logger = logging.getLogger(__name__)
 

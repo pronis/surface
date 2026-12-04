@@ -12,8 +12,8 @@ from pathlib import Path
 
 import pytest
 
-from hai_surface.jobs import JobsError, read, save, set_key, start
-from hai_surface.name import NAME
+from pronis_surface.jobs import JobsError, read, save, set_key, start
+from pronis_surface.name import NAME
 
 JOBS = """# the manifest's own comment
 [jobs.dream-tick]
@@ -373,7 +373,7 @@ def test_stop_ends_the_jobs_children_too(files, tmp_path):
     import os
     import subprocess
 
-    from hai_surface.jobs import stop
+    from pronis_surface.jobs import stop
     jobs, dream = files
     argv = ["sh", "-c", "sleep 60 & echo $!; wait"]
     child = subprocess.Popen(argv, stdout=subprocess.PIPE, text=True, start_new_session=True)
@@ -485,8 +485,8 @@ def test_a_count_out_of_range_or_a_job_without_one_is_refused(counted, change):
 
 # ---- jobs added on this box, timer jobs, the unlisted check (2026-11-15) ----
 
-from hai_surface import jobs as jobs_module  # noqa: E402
-from hai_surface.jobs import add, remove  # noqa: E402
+from pronis_surface import jobs as jobs_module  # noqa: E402
+from pronis_surface.jobs import add, remove  # noqa: E402
 
 TIMERS = [
     {"unit": "hai-git-sync.timer", "activates": "hai-git-sync.service",

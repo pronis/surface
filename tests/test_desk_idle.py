@@ -3,7 +3,7 @@ import struct
 import threading
 import time
 
-from hai_surface import desk_idle
+from pronis_surface import desk_idle
 
 
 def _global(name, iface, version):
@@ -14,7 +14,7 @@ def _global(name, iface, version):
 
 def test_the_compositor_idle_clock_drives_in_use(caplog):
     """A fake compositor: registry globals, sync done, then idled and resumed."""
-    caplog.set_level("INFO", logger="hai_surface.desk_idle")
+    caplog.set_level("INFO", logger="pronis_surface.desk_idle")
     ours, theirs = socket.socketpair()
     desk = desk_idle.Desk(dict, idle_s=60)
     assert desk.in_use() is None and desk.idle_for(0.0) is None

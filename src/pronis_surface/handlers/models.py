@@ -11,14 +11,14 @@ from typing import TYPE_CHECKING
 import httpx
 from websockets.asyncio.server import ServerConnection
 
-from hai_surface import boxes, choices, coding, models, sources, thinking
-from hai_surface.config import COCKPIT
-from hai_surface.handlers import COCKPIT_ONLY, handles
-from hai_surface.handlers import chat as chat_area
-from hai_surface.handlers import sharing as sharing_area
+from pronis_surface import boxes, choices, coding, models, sources, thinking
+from pronis_surface.config import COCKPIT
+from pronis_surface.handlers import COCKPIT_ONLY, handles
+from pronis_surface.handlers import chat as chat_area
+from pronis_surface.handlers import sharing as sharing_area
 
 if TYPE_CHECKING:
-    from hai_surface.gateway import _Client
+    from pronis_surface.gateway import _Client
 
 logger = logging.getLogger(__name__)
 
@@ -163,7 +163,7 @@ async def model_menu(gw) -> dict:
     `llama-server` has loaded (choosing another restarts it), a cloud route is one of
     hai-context's pinned purposes (choosing one escalates the next turn instead).
     """
-    from hai_surface.gateway import WAKE_PHRASE_DEFAULT  # the gateway imports this module
+    from pronis_surface.gateway import WAKE_PHRASE_DEFAULT  # the gateway imports this module
 
     active = await sources.engine_model(gw.config)
     try:

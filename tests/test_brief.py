@@ -4,7 +4,7 @@ from datetime import datetime, timedelta
 
 import pytest
 
-from hai_surface import brief, day
+from pronis_surface import brief, day
 
 NOW = datetime(2026, 10, 7, 8, 0).astimezone()
 EVENING = NOW.replace(hour=18)
@@ -672,7 +672,7 @@ def test_the_morning_mail_is_what_the_job_rated_important(box, monkeypatch):
                "read": False}]
     monkeypatch.setattr(brief.morning, "read",
                         lambda: {"mail": {"accounts": [{"name": "work", "messages": unread}]}})
-    from hai_surface import mail_picks
+    from pronis_surface import mail_picks
     monkeypatch.setattr(mail_picks, "_providers", [lambda shown: shown is None and {"at": "x", "picks": [
         {"date": "2026-10-07T06:00+02:00", "from": "Ana", "subject": "contract",
          "account": "work"},

@@ -3,7 +3,7 @@
    model's verdict on the whole fleet, and removing a model. Owns the DOM inside #board-clearance,
    in the Local model panel. The rules live in hai-os (capabilities.py, clearance.py,
    clearance_bench.py, estimate.py); the gateway spawns them and lists the models itself
-   (src/hai_surface/clearance.py), so this file only asks and shows. A row's id is qualified:
+   (src/pronis_surface/clearance.py), so this file only asks and shows. A row's id is qualified:
    local/<gguf stem> or box/<box>/<catalogue id>.
 
      -> {"type":"clearance"}

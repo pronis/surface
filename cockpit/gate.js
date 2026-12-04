@@ -3,7 +3,7 @@
    module owns the DOM inside `[data-surface="gate"]` only; app.js holds the
    socket and hands in `send`.
 
-   Wire shapes (src/hai_surface/gateway.py, the engine's /v1/policy routes):
+   Wire shapes (src/pronis_surface/gateway.py, the engine's /v1/policy routes):
      -> {"type":"policy"}
      -> {"type":"policy.bar","context":"autonomous","bar":"read"}
      -> {"type":"policy.rule","tool":"bash","class":"network"|"","decision":"allow"|"deny"|"clear"}

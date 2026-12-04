@@ -7,7 +7,7 @@ from datetime import UTC, datetime
 import httpx
 import pytest
 
-from hai_surface import caldav
+from pronis_surface import caldav
 from tests.support.fake_caldav import FakeCalDAV
 
 PASSWORD = "hunter2-SECRET"

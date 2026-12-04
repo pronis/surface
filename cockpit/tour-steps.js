@@ -52,8 +52,8 @@ const PENCIL = { title: "Edit the layout", menu: true, target: "#head-edit", pre
 
 const HANDBOOK = { id: "handbook", title: `${NAME} — Documentation`,
   blurb: `What ${NAME} is and why, for someone meeting it for the first time` };
-const COLLABORATING = { id: "collaborating", title: "COLLABORATING.md",
-  blurb: "The current state for anyone building on it or running their own box" };
+const CONTRIBUTING = { id: "collaborating", title: "CONTRIBUTING.md",
+  blurb: "How a change lands, and the current state for anyone building on it or running their own box" };
 
 // Edit mode, shown in the welcome tour and replayable on its own (`edit`).
 const EDITING = [
@@ -106,12 +106,12 @@ export const TOURS = {
         text: `The first guide is the main document. It says what ${NAME} is, why it exists and how its parts fit. `
           + "The name at the top left of the cockpit opens it too. Its list of sections jumps to any part, "
           + "and Share saves the whole page as one file you can send to someone." },
-      { title: "Working on it together", doc: COLLABORATING, target: "#reader",
-        text: "Read COLLABORATING before changing anything. Many people run this on their own machines, "
+      { title: "Working on it together", doc: CONTRIBUTING, target: "#reader",
+        text: "Read CONTRIBUTING before changing anything. Many people run this on their own machines, "
           + "so a disagreement usually ends as a setting with a safe default. Anything risky ships switched off, "
           + "and a new feature most likely starts as an addon. A bug fix goes straight in once the repository's check passes. "
-          + "A change to how something works goes through a pull request, with its reasons written in DECISIONS." },
-      { title: "Closing the library", doc: COLLABORATING, target: "#reader-close", press: true,
+          + "Anything else comes as a pull request, opened early as a draft so others see it, with its reasons written in DECISIONS." },
+      { title: "Closing the library", doc: CONTRIBUTING, target: "#reader-close", press: true,
         text: "Close puts the library away and brings you back to the cockpit. "
           + "Whatever you were reading is still in the library next time." },
       { title: "Four pages", target: mode("morning"), press: true,

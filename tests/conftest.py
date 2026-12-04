@@ -27,6 +27,13 @@ os.environ.setdefault("GST_REGISTRY", str(Path(os.environ.get(
 
 
 @pytest.fixture(autouse=True)
+def no_outside_hai_os_root(monkeypatch):
+    # library.root() prefers HAI_OS_ROOT over the test's soul path: one exported in the shell
+    # let the save tests commit their fixtures into a real checkout (2026-12-04).
+    monkeypatch.delenv("HAI_OS_ROOT", raising=False)
+
+
+@pytest.fixture(autouse=True)
 def talks_in_tmp(monkeypatch, tmp_path):
     """Every chat turn saves the talk (talks.py): never into the owner's state."""
     monkeypatch.setattr(talks, "talks_dir", lambda: tmp_path / "talks")

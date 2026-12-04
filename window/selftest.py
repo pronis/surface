@@ -40,7 +40,7 @@ hai_window = importlib.util.module_from_spec(_SPEC)
 _SPEC.loader.exec_module(hai_window)  # imports gi lazily, so this needs no display
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "src"))
-from hai_surface.name import module_source as name_module  # noqa: E402
+from pronis_surface.name import module_source as name_module  # noqa: E402
 
 TITLE = "HAI OS avatar"
 #: The closed window: an orb over its dock, which is the only size it has when

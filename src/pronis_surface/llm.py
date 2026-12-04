@@ -19,7 +19,7 @@ import time
 
 import httpx
 
-from hai_surface import choices
+from pronis_surface import choices
 
 CONTEXT_URL = "http://127.0.0.1:18701"
 JOB_ENV = "HAI_JOB_MODEL"
@@ -62,7 +62,7 @@ def ask(tier: str, prompt: str, *, parent: str, timeout: float = ASK_TIMEOUT_S) 
     `runs.jsonl` row (`HAI_RUN_PARENT`), which is how the trust panel tells a chat turn
     from a coding run."""
     # Imported here: coding -> terminal -> sources -> llm would be a cycle at import time.
-    from hai_surface import coding
+    from pronis_surface import coding
     if not coding.TIER_NAME.fullmatch(tier):
         raise AskError(f"{tier[:64]!r} is not a tier name")
     try:
@@ -85,7 +85,7 @@ def ask(tier: str, prompt: str, *, parent: str, timeout: float = ASK_TIMEOUT_S) 
 def _local(tier: str) -> str:
     """The name to ask hai-context for when this tier is a local model, which keeps the direct
     request and its tuning: `hai-local`, or `any-local` (the owner's box first); else ""."""
-    from hai_surface import coding
+    from pronis_surface import coding
     listed = next((t for t in coding.tiers() if t.get("name") == tier), None)
     if listed is None or choices.tier_kind(listed) != "local":
         return ""

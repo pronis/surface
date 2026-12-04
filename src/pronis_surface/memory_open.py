@@ -19,7 +19,7 @@ import os
 from pathlib import Path
 from urllib.parse import quote
 
-from hai_surface import desktop
+from pronis_surface import desktop
 
 HOME = Path.home()
 

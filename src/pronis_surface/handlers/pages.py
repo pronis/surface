@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING
 import httpx
 from websockets.asyncio.server import ServerConnection
 
-from hai_surface import (
+from pronis_surface import (
     brief,
     calendars,
     day,
@@ -22,11 +22,11 @@ from hai_surface import (
     tailnet,
     week,
 )
-from hai_surface.config import SURFACE, token_for
-from hai_surface.handlers import COCKPIT_ONLY, handles
+from pronis_surface.config import SURFACE, token_for
+from pronis_surface.handlers import COCKPIT_ONLY, handles
 
 if TYPE_CHECKING:
-    from hai_surface.gateway import _Client
+    from pronis_surface.gateway import _Client
 
 
 @handles("morning", principal=COCKPIT_ONLY)

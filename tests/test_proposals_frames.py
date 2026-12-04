@@ -10,9 +10,9 @@ from pathlib import Path
 import pytest
 from websockets.asyncio.client import connect
 
-from hai_surface import proposals
-from hai_surface.agui import EventType as AG
-from hai_surface.gateway import Gateway
+from pronis_surface import proposals
+from pronis_surface.agui import EventType as AG
+from pronis_surface.gateway import Gateway
 from tests.test_agent_policy import COCKPIT_TOKEN, SURFACE_TOKEN, config
 from tests.test_gateway import read_until
 

@@ -9,8 +9,8 @@ import subprocess
 import sys
 from pathlib import Path
 
-from hai_surface import runs
-from hai_surface.translate import Translator
+from pronis_surface import runs
+from pronis_surface.translate import Translator
 
 
 def _write(path: Path, *rows: dict) -> None:

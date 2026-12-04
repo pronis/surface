@@ -11,11 +11,11 @@ from pathlib import Path
 import pytest
 from websockets.asyncio.client import connect
 
-from hai_surface import gateway, inbox
-from hai_surface.agui import EventType as AG
-from hai_surface.gateway import Gateway
-from hai_surface.handlers import inbox as inbox_area
-from hai_surface.inbox import DesktopApp, Inbox
+from pronis_surface import gateway, inbox
+from pronis_surface.agui import EventType as AG
+from pronis_surface.gateway import Gateway
+from pronis_surface.handlers import inbox as inbox_area
+from pronis_surface.inbox import DesktopApp, Inbox
 from tests.support import chat_hooks
 from tests.test_agent_policy import COCKPIT_TOKEN, SURFACE_TOKEN, config
 from tests.test_gateway import read_until

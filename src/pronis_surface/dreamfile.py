@@ -23,7 +23,7 @@ import re
 import tomllib
 from pathlib import Path
 
-from hai_surface import addon_seam, statefile
+from pronis_surface import addon_seam, statefile
 
 #: What a job only this box's overlay names runs; `background/trust.py`'s `OWN_JOB_KEYS`.
 OWN_JOB_KEYS = frozenset({"command", "prompt", "timer"})

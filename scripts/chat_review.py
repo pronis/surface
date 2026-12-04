@@ -11,8 +11,8 @@ from __future__ import annotations
 
 import sys
 
-from hai_surface import brief, runs
-from hai_surface.config import SURFACE, Config, token_for
+from pronis_surface import brief, runs
+from pronis_surface.config import SURFACE, Config, token_for
 
 
 def main() -> int:

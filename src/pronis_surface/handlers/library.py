@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING
 
 from websockets.asyncio.server import ServerConnection
 
-from hai_surface import (
+from pronis_surface import (
     choices,
     jobs,
     layout,
@@ -17,11 +17,11 @@ from hai_surface import (
     self_compact,
     transcripts,
 )
-from hai_surface.handlers import COCKPIT_ONLY, handles
-from hai_surface.terminals.table import TerminalError, load_table, profile_launchers
+from pronis_surface.handlers import COCKPIT_ONLY, handles
+from pronis_surface.terminals.table import TerminalError, load_table, profile_launchers
 
 if TYPE_CHECKING:
-    from hai_surface.gateway import _Client
+    from pronis_surface.gateway import _Client
 
 
 @handles("transcripts")

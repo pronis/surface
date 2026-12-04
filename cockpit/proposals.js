@@ -1,6 +1,6 @@
 /* The evening's list of changes the machine made or proposes (D.83), under the
    memory review on the Morning page. The gateway runs hai-os's machine/proposals.py
-   (src/hai_surface/proposals.py); every reply is the fresh list:
+   (src/pronis_surface/proposals.py); every reply is the fresh list:
      -> {"type":"proposals.list"}
      -> {"type":"proposals.act", id, action:"approve"|"approve-share"|"keep"|"cancel"|"reject"}
      -> {"type":"proposals.act", action:"keep-applied"}

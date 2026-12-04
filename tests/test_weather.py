@@ -7,7 +7,7 @@ import json
 
 import pytest
 
-from hai_surface import weather
+from pronis_surface import weather
 
 RAW = {"current": {"temperature_2m": 14.2, "weather_code": 3},
        "daily": {"temperature_2m_max": [17.0], "temperature_2m_min": [9.0],

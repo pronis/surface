@@ -12,15 +12,15 @@ from typing import TYPE_CHECKING
 from websockets.asyncio.server import ServerConnection
 from websockets.exceptions import ConnectionClosed
 
-from hai_surface import choices, coding, research
-from hai_surface.agui import EventType as AG
-from hai_surface.agui import event
-from hai_surface.config import COCKPIT, GATEWAY, OMP
-from hai_surface.handlers import ANY, handles
-from hai_surface.handlers import chat as chat_area
+from pronis_surface import choices, coding, research
+from pronis_surface.agui import EventType as AG
+from pronis_surface.agui import event
+from pronis_surface.config import COCKPIT, GATEWAY, OMP
+from pronis_surface.handlers import ANY, handles
+from pronis_surface.handlers import chat as chat_area
 
 if TYPE_CHECKING:
-    from hai_surface.gateway import _Client
+    from pronis_surface.gateway import _Client
 
 
 logger = logging.getLogger(__name__)

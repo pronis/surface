@@ -7,9 +7,9 @@ import json
 
 import pytest
 
-from hai_surface import dnd, favorites
-from hai_surface.config import COCKPIT, SURFACE
-from hai_surface.gateway import Gateway, _Client
+from pronis_surface import dnd, favorites
+from pronis_surface.config import COCKPIT, SURFACE
+from pronis_surface.gateway import Gateway, _Client
 from tests.test_models import config
 
 

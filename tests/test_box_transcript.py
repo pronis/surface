@@ -18,13 +18,13 @@ import pytest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
 
-from hai_surface import choices, voice  # noqa: E402
-from hai_surface import sources as sources_area  # noqa: E402
-from hai_surface.config import COCKPIT, Config  # noqa: E402
-from hai_surface.gateway import Gateway, _Client  # noqa: E402
-from hai_surface.handlers import HANDLERS  # noqa: E402
-from hai_surface.handlers import models as models_area  # noqa: E402
-from hai_surface.handlers import speech as speech_area  # noqa: E402
+from pronis_surface import choices, voice  # noqa: E402
+from pronis_surface import sources as sources_area  # noqa: E402
+from pronis_surface.config import COCKPIT, Config  # noqa: E402
+from pronis_surface.gateway import Gateway, _Client  # noqa: E402
+from pronis_surface.handlers import HANDLERS  # noqa: E402
+from pronis_surface.handlers import models as models_area  # noqa: E402
+from pronis_surface.handlers import speech as speech_area  # noqa: E402
 
 LOCAL = "the laptop heard this"
 
@@ -144,7 +144,7 @@ async def test_the_microphone_s_end_of_utterance_asks_the_box_first(box, tmp_pat
     today's path gives (here the batch stub, since no streaming engine is installed)."""
     from websockets.asyncio.client import connect
 
-    from hai_surface.sessionlog import SessionLog
+    from pronis_surface.sessionlog import SessionLog
 
     monkeypatch.setenv("HAI_VOICE_STREAM", "/nonexistent/python -m hai_voice --stream")
     if answer is not None:

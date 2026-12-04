@@ -2,7 +2,7 @@ import json
 
 import pytest
 
-from hai_surface.tailnet import fold
+from pronis_surface.tailnet import fold
 
 ME, OTHER, THIRD = 1, 2, 3
 STATUS = {
@@ -54,7 +54,7 @@ def test_server_can_be_this_box():
 
 
 def test_commits_keep_each_other_authors_newest_and_drop_the_owner_and_bots():
-    from hai_surface.tailnet import fold_commits
+    from pronis_surface.tailnet import fold_commits
     logs = {
         "hai-memoryfield": "2026-09-29T00:00:00+00:00\tHurleveur\tme@x\tSHA\tpage\n",
         "hai-os": "2026-09-21T21:15:12+02:00\tAda\td@x\tSHA\tnewer by instant\n"
@@ -77,7 +77,7 @@ def test_commits_keep_each_other_authors_newest_and_drop_the_owner_and_bots():
 
 
 def test_people_json_names_accounts_by_login_in_every_spelling(tmp_path, monkeypatch):
-    from hai_surface import tailnet
+    from pronis_surface import tailnet
     f = tmp_path / "people.json"
     monkeypatch.setenv("HAI_PEOPLE_FILE", str(f))
     assert tailnet.named_people() == {}  # absent: nobody named
@@ -93,7 +93,7 @@ def test_people_json_names_accounts_by_login_in_every_spelling(tmp_path, monkeyp
 
 
 async def test_read_adds_a_named_matrix_address(tmp_path, monkeypatch):
-    from hai_surface import tailnet
+    from pronis_surface import tailnet
     status = tmp_path / "status.json"
     status.write_text(json.dumps(STATUS))
     (tmp_path / "people.json").write_text(json.dumps({"people": {

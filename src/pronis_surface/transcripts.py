@@ -38,7 +38,7 @@ from pathlib import Path
 from typing import NamedTuple
 from urllib.parse import quote
 
-from hai_surface import statefile
+from pronis_surface import statefile
 
 HOME = Path.home()
 
@@ -93,7 +93,7 @@ def roots(profile_launchers: dict[str, str] | None = None) -> dict[str, list[Roo
     name to the launcher that passes it, which only the launcher table knows.
     """
     # Lazy: records imports this module, and STATE_DIR has one definition there.
-    from hai_surface.terminals import records, tmux
+    from pronis_surface.terminals import records, tmux
 
     profiles = Path(os.environ.get("HAI_OMP_PROFILES") or HOME / ".omp/profiles")
     omp = [Root(Path(os.environ.get("HAI_OMP_SESSIONS") or HOME / ".omp/agent/sessions"), "omp")]

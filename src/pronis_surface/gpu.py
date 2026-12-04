@@ -255,7 +255,7 @@ if __name__ == "__main__":
     import sys
 
     if sys.argv[1:] == ["--now"]:
-        from hai_surface import models
+        from pronis_surface import models
 
         _shown = subprocess.run(["systemctl", "--user", "show", "-p", "ActiveState", models.UNIT],
                                 capture_output=True, text=True, timeout=5, check=False).stdout

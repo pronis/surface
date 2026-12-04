@@ -10,10 +10,10 @@ import time
 import pytest
 from websockets.asyncio.client import connect
 
-from hai_surface import memory_open
-from hai_surface.agui import EventType as AG
-from hai_surface.config import Config
-from hai_surface.gateway import Gateway
+from pronis_surface import memory_open
+from pronis_surface.agui import EventType as AG
+from pronis_surface.config import Config
+from pronis_surface.gateway import Gateway
 from tests.test_gateway import TOKEN, read_until
 
 

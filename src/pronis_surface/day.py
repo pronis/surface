@@ -43,7 +43,7 @@ from datetime import date, datetime, time, timedelta
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from hai_surface import agent_spend, runs
+from pronis_surface import agent_spend, runs
 
 MAX_ENTRY = 20_000
 AW_URL = "http://127.0.0.1:5600/api/0"

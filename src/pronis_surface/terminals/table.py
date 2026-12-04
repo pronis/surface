@@ -9,9 +9,9 @@ import tomllib
 from pathlib import Path
 from typing import Any
 
-from hai_surface import statefile
-from hai_surface.config import DEFAULT_DREAM_TOML
-from hai_surface.sources import read_dial
+from pronis_surface import statefile
+from pronis_surface.config import DEFAULT_DREAM_TOML
+from pronis_surface.sources import read_dial
 
 DEFAULT_TABLE = Path(__file__).resolve().parent.parent.parent.parent / "terminals.toml"
 

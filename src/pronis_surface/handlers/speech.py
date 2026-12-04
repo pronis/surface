@@ -20,14 +20,14 @@ import httpx
 from websockets.asyncio.server import ServerConnection
 from websockets.exceptions import ConnectionClosed
 
-from hai_surface import sources, voice
-from hai_surface.agui import EventType as AG
-from hai_surface.agui import event
-from hai_surface.handlers import COCKPIT_ONLY, OWNER, handles
-from hai_surface.handlers.chat import ask_in_talk, say_in_talk
+from pronis_surface import sources, voice
+from pronis_surface.agui import EventType as AG
+from pronis_surface.agui import event
+from pronis_surface.handlers import COCKPIT_ONLY, OWNER, handles
+from pronis_surface.handlers.chat import ask_in_talk, say_in_talk
 
 if TYPE_CHECKING:
-    from hai_surface.gateway import _Client
+    from pronis_surface.gateway import _Client
 
 logger = logging.getLogger(__name__)
 

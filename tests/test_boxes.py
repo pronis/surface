@@ -12,7 +12,7 @@ import subprocess
 import httpx
 import pytest
 
-from hai_surface import boxes
+from pronis_surface import boxes
 
 REAL_PEERS = boxes._peers  # conftest swaps the module's own for an empty list
 KEY = "0b0c5e4a-1234-4abc-8def-0123456789ab"
@@ -166,8 +166,8 @@ def test_state_reports_keyed_and_never_the_key(monkeypatch):
 
 
 def test_the_card_handler_answers_with_the_boxes_and_a_refusal_beside_them(monkeypatch):
-    from hai_surface import setup
-    from hai_surface.handlers import setup as card
+    from pronis_surface import setup
+    from pronis_surface.handlers import setup as card
 
     async def check(argv=None):
         return {"steps": []}

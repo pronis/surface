@@ -5,8 +5,8 @@ before its resolution arrived flashed as a live Approve/Deny card on every open.
 """
 from __future__ import annotations
 
-from hai_surface.config import COCKPIT
-from hai_surface.gateway import Gateway
+from pronis_surface.config import COCKPIT
+from pronis_surface.gateway import Gateway
 from tests.test_models import config
 
 

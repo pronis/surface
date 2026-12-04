@@ -7,8 +7,8 @@ in the tab row; then this terminal attaches to the same tmux session. `attach [f
 lists the live tabs whose folder is that one or under it and attaches to the one picked.
 Closing this terminal only detaches: the session goes on in the cockpit.
 
-    python -m hai_surface.terminals.project_tab new claude "$ZED_WORKTREE_ROOT"
-    python -m hai_surface.terminals.project_tab attach "$ZED_WORKTREE_ROOT"
+    python -m pronis_surface.terminals.project_tab new claude "$ZED_WORKTREE_ROOT"
+    python -m pronis_surface.terminals.project_tab attach "$ZED_WORKTREE_ROOT"
 
 The socket is the cockpit's alone (`gateway.handler`), so this presents the `cockpit`
 token from the owner's token store, read in-process and never printed.
@@ -23,7 +23,7 @@ import shutil
 import sys
 from pathlib import Path
 
-from hai_surface.config import (
+from pronis_surface.config import (
     COCKPIT,
     DEFAULT_PORT,
     DEFAULT_TOKEN_DIR,
@@ -31,7 +31,7 @@ from hai_surface.config import (
     read_tokens,
     token_for,
 )
-from hai_surface.terminals import tmux
+from pronis_surface.terminals import tmux
 
 #: How long the socket may take to answer each step before this gives up.
 STEP_S = 15.0

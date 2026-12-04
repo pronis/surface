@@ -11,7 +11,7 @@ from datetime import datetime, timedelta
 
 import pytest
 
-from hai_surface import brief, day, llm
+from pronis_surface import brief, day, llm
 from tests.support import chat_hooks
 
 NOW = datetime(2026, 10, 7, 8, 0).astimezone()
@@ -334,7 +334,7 @@ def test_how_he_chatted_reads_todays_chats_stamped_and_counts_them_in_code(seams
 
 
 def test_a_past_day_on_the_page_reads_its_own_chats_up_to_its_end(seams):
-    from hai_surface.handlers import pages
+    from pronis_surface.handlers import pages
 
     gw = type("Gw", (), {"config": type("C", (), {"tokens": {"surface": "t"}})()})()
     seams.told[ROOM_A] = [{"at": today(-2), "text": "THE DAY BEFORE", "who": "Bob"},

@@ -4,7 +4,7 @@ Agreed with the owner on 2026-10-21, after D.90 shipped "every picker lists ever
 
 ## What was decided
 
-- Every picker uses the same code (`cockpit/model-select.js`, `src/hai_surface/choices.py`) and lists **models**, not tiers. Subscription models still come last, and the header still has "no model" and "load when needed" at the top.
+- Every picker uses the same code (`cockpit/model-select.js`, `src/pronis_surface/choices.py`) and lists **models**, not tiers. Subscription models still come last, and the header still has "no model" and "load when needed" at the top.
 - An option a picker cannot run is **left out**, not greyed.
 - **Local models are the owner's actual GGUFs**, listed by name (`models.local_models`, `choices.short_model`). Picking one in the header loads it (`models.select_local`), so the small GGUF menu beside the header folds into the picker. The Jobs, Coder and Morning pickers list the same names, but they run on whichever GGUF is loaded: a job never swaps the model under the chat.
 - **One completion or agent** is chosen in the chat: a two-state switch beside the compose box, remembered across restarts. Agent mode runs tools, so the usual approval cards apply. The Coder is always an agent. Jobs keep the mode their tier already has, so their picker changes only the model.
@@ -31,7 +31,7 @@ The owner found the native menu plain and too wide: the browser's own popup size
 
 ### Chunks
 
-A. Done (hai-surface ba64481). **`choices.py` sends state, not marks.** Each option gains `state` (`running`, `loaded`, `idle`, `busy`, or absent) and `meta` (the short grey text). The "✓" marks leave the labels of model rows; the header's power rows ("load when needed", "share with friends", "transcribe on …") become `on: true|false` instead of a "✓ " prefix. Files: `src/hai_surface/choices.py`, `tests/test_choices.py`, `tests/test_sharing.py`. Done-check: the suites pass; one test lists every option of every picker and asserts each `state` is one of the allowed values.
+A. Done (hai-surface ba64481). **`choices.py` sends state, not marks.** Each option gains `state` (`running`, `loaded`, `idle`, `busy`, or absent) and `meta` (the short grey text). The "✓" marks leave the labels of model rows; the header's power rows ("load when needed", "share with friends", "transcribe on …") become `on: true|false` instead of a "✓ " prefix. Files: `src/pronis_surface/choices.py`, `tests/test_choices.py`, `tests/test_sharing.py`. Done-check: the suites pass; one test lists every option of every picker and asserts each `state` is one of the allowed values.
 
 B. Done (hai-surface 8286e8c, 29338b6). **`model-select.js` draws the menu.** The `<select>` stays in the page as the value and the `change` event every caller already uses (`answering.js`, `coder.js`, `jobs.js`, the Morning page), hidden from sight; a button and a listbox are drawn beside it from the same options. Keyboard and screen readers: the button opens the list (Enter, Space, ArrowDown), the list is `role=listbox` with `aria-activedescendant`, arrows move, Enter picks, Escape closes and returns focus, typing filters. Power rows render as switches at the end of the list. Files: `cockpit/model-select.js`, `cockpit/style.css`, `cockpit/index.html` only if the mount needs it, `cockpit/selftest.py`. Done-check: the selftest opens the header menu, picks a model by keyboard and asserts the hidden select's value and the `change` handler's call; screenshots of the open menu in the default dark theme and in light mode.
 

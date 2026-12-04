@@ -5,7 +5,7 @@
    a row dragged by its grip sends the whole new order. This module owns the DOM inside
    `[data-surface="jobs"]` only; app.js holds the socket and hands in `send`.
 
-   Wire shapes (src/hai_surface/jobs.py):
+   Wire shapes (src/pronis_surface/jobs.py):
      -> {"type":"jobs"}                                  <- CUSTOM jobs.read  {gates, jobs:[...], dream:{...}}
         a job's `description` ("" when the manifest has none) is the hover help on its name
         a job's `config` ({id, title, focus}) opens through the library editor, not this panel
@@ -795,7 +795,7 @@ function dreamBlock(view) {
   const dream = knobBlock(view, "job-dream", "Dreaming", DREAM,
     "numbers for dream-tick and dream-wrap only");
   // The explanation opens in the same reader the face's library uses, by the
-  // library's own id (src/hai_surface/library.py), so the page lives in one place.
+  // library's own id (src/pronis_surface/library.py), so the page lives in one place.
   const how = node("button", "chip", "How dreaming works");
   how.type = "button";
   how.onclick = () => document.dispatchEvent(new CustomEvent("hai:library",

@@ -12,8 +12,8 @@ import time
 
 import pytest
 
-from hai_surface import desktop
-from hai_surface.terminals import serve as terminal_serve
+from pronis_surface import desktop
+from pronis_surface.terminals import serve as terminal_serve
 from tests.support.terminal_kit import FakeConnection
 
 pytestmark = pytest.mark.usefixtures("_terminal_state", "_tmux_test_socket")

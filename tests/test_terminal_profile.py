@@ -8,8 +8,8 @@ from pathlib import Path
 
 import pytest
 
-from hai_surface.terminals import claude_profile, tmux
-from hai_surface.terminals.table import TerminalError, load_table
+from pronis_surface.terminals import claude_profile, tmux
+from pronis_surface.terminals.table import TerminalError, load_table
 
 ROOT = Path(__file__).resolve().parents[2]
 PROFILE = ROOT / "hai-memoryfield" / "claude"

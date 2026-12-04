@@ -8,9 +8,9 @@ from pathlib import Path
 
 import pytest
 
-from hai_surface.terminals import records as terminal_records
-from hai_surface.terminals import table as terminal_table
-from hai_surface.terminals import tmux as terminal_tmux
+from pronis_surface.terminals import records as terminal_records
+from pronis_surface.terminals import table as terminal_table
+from pronis_surface.terminals import tmux as terminal_tmux
 from tests.support.terminal_kit import TABLE
 
 pytestmark = pytest.mark.usefixtures("_terminal_state", "_tmux_test_socket")
@@ -325,7 +325,7 @@ def test_no_terminal_kind_runs_companions_or_addons_and_nothing_still_names_one(
     assert not {"companions", "addons"} & set(table)
 
     root = Path(__file__).resolve().parents[1]
-    sources = [*root.glob("cockpit/*.js"), root / "cockpit/selftest.py", *root.glob("src/hai_surface/**/*.py"),
+    sources = [*root.glob("cockpit/*.js"), root / "cockpit/selftest.py", *root.glob("src/pronis_surface/**/*.py"),
                root / "terminals.toml"]
     assert len(sources) > 20 and all(p.is_file() for p in sources)
     pattern = re.compile(

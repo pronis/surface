@@ -7,11 +7,11 @@ from typing import TYPE_CHECKING
 
 from websockets.asyncio.server import ServerConnection
 
-from hai_surface import pack_up, shutdown, stack
-from hai_surface.handlers import COCKPIT_ONLY, handles
+from pronis_surface import pack_up, shutdown, stack
+from pronis_surface.handlers import COCKPIT_ONLY, handles
 
 if TYPE_CHECKING:
-    from hai_surface.gateway import _Client
+    from pronis_surface.gateway import _Client
 
 
 @handles("shutdown")

@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import pytest
 
-from hai_surface import soul
-from hai_surface.soul import MAX_CHARS, RULEBOOK_NOTE, SoulError
+from pronis_surface import soul
+from pronis_surface.soul import MAX_CHARS, RULEBOOK_NOTE, SoulError
 
 RULES = "Keep the source.\nBuild only what is needed.\n"
 

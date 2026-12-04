@@ -11,10 +11,10 @@ import subprocess
 
 import pytest
 
-from hai_surface.terminals import records as terminal_records
-from hai_surface.terminals import serve as terminal_serve
-from hai_surface.terminals import table as terminal_table
-from hai_surface.terminals import tmux as terminal_tmux
+from pronis_surface.terminals import records as terminal_records
+from pronis_surface.terminals import serve as terminal_serve
+from pronis_surface.terminals import table as terminal_table
+from pronis_surface.terminals import tmux as terminal_tmux
 from tests.support.terminal_kit import FakeConnection, _resume, _resume_table
 
 pytestmark = pytest.mark.usefixtures("_terminal_state", "_tmux_test_socket")

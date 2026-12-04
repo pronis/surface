@@ -47,7 +47,7 @@ import time
 from collections.abc import Callable, Iterable
 from pathlib import Path
 
-from hai_surface import boxes, desk_idle, statefile, terminal
+from pronis_surface import boxes, desk_idle, statefile, terminal
 
 logger = logging.getLogger(__name__)
 

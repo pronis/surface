@@ -43,8 +43,8 @@ from jeepney import (
 )
 from jeepney.io.asyncio import open_dbus_connection
 
-from hai_surface import statefile, terminal
-from hai_surface.dbus_notify import urgency_of
+from pronis_surface import statefile, terminal
+from pronis_surface.dbus_notify import urgency_of
 
 logger = logging.getLogger(__name__)
 
@@ -482,7 +482,7 @@ async def takeover_notifications(
     monitor's copies are dropped while the daemon owns the name, because the
     monitor sees the calls the daemon answers too.
     """
-    from hai_surface.dbus_notify import dbus_notifications
+    from pronis_surface.dbus_notify import dbus_notifications
 
     owned = False
 

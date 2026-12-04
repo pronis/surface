@@ -39,7 +39,7 @@ from email.utils import parsedate_to_datetime
 from html.parser import HTMLParser
 from pathlib import Path
 
-from hai_surface import agenda, calendars, mork, prospects, suggestions, weather
+from pronis_surface import agenda, calendars, mork, prospects, suggestions, weather
 
 log = logging.getLogger(__name__)
 

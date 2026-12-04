@@ -8,16 +8,16 @@ from typing import TYPE_CHECKING
 
 from websockets.asyncio.server import ServerConnection
 
-from hai_surface import chats
-from hai_surface.config import OMP
-from hai_surface.handlers import GATEWAY_OR_COCKPIT, handles
-from hai_surface.handlers import chat as chat_area
-from hai_surface.terminals import serve as terminal_serve
-from hai_surface.terminals.spawn import spawn
-from hai_surface.terminals.table import TerminalError, load_table
+from pronis_surface import chats
+from pronis_surface.config import OMP
+from pronis_surface.handlers import GATEWAY_OR_COCKPIT, handles
+from pronis_surface.handlers import chat as chat_area
+from pronis_surface.terminals import serve as terminal_serve
+from pronis_surface.terminals.spawn import spawn
+from pronis_surface.terminals.table import TerminalError, load_table
 
 if TYPE_CHECKING:
-    from hai_surface.gateway import _Client
+    from pronis_surface.gateway import _Client
 
 
 @handles("terminal.spawn", principal=GATEWAY_OR_COCKPIT)

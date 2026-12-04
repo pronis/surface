@@ -15,9 +15,9 @@ import time
 from pathlib import Path
 from typing import Any
 
-from hai_surface.sources import read_dial
-from hai_surface.terminals import claude_profile
-from hai_surface.terminals.table import TerminalError
+from pronis_surface.sources import read_dial
+from pronis_surface.terminals import claude_profile
+from pronis_surface.terminals.table import TerminalError
 
 logger = logging.getLogger(__name__)
 

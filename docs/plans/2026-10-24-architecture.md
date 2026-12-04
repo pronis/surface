@@ -8,7 +8,7 @@ Every chunk keeps behaviour: the same frames on the socket, the same pages, the 
 
 `terminal.py`'s `load_table` drops the shipped `shell` launcher unless the gateway's environment has `HAI_TERMINAL_SHELL=1`, because a raw shell runs whatever arrives on the socket with nobody asking; `claude` and `omp` ask the owner before each command. A custom terminal (`add_custom`, the cockpit's "+") is checked only for a valid key and a non-empty command, so typing `bash` there is the same raw shell with no opt-in.
 
-- Files: `src/hai_surface/terminal.py`, `tests/test_terminal.py`, `terminals.toml` (the comment above `[terminals.shell]`).
+- Files: `src/pronis_surface/terminal.py`, `tests/test_terminal.py`, `terminals.toml` (the comment above `[terminals.shell]`).
 - Rule: `add_custom_terminal` refuses an `argv[0]` whose basename is a shell (`sh`, `bash`, `zsh`, `dash`, `fish`, `ksh`) unless `HAI_TERMINAL_SHELL=1`, with the same reason the shipped entry gives. One set, `SHELLS`, used by both places. Anything else stays allowed: a custom command is a program the owner typed in, and the gate is about the one program that asks nothing.
 - Done: a test adds `bash` as a custom terminal and sees `TerminalError`, then sets the variable and sees it accepted; `load_table` and the existing shell test unchanged.
 
@@ -34,20 +34,20 @@ Every chunk keeps behaviour: the same frames on the socket, the same pages, the 
 
 **2a. The table in `gateway.py`.** A `HANDLERS: dict[str, Handler]` filled by a decorator `@handles("dial", principal=COCKPIT)` on methods; `_dispatch` looks the kind up, checks the kind's principal rule in one place, calls the handler, and answers `refused`/`error` as today. `principal` takes `OWNER` (the default, today's `owner()` rule), `COCKPIT` (the 49 stricter ones) or `ANY` (today's `ANY_PRINCIPAL`). The per-handler `raise PermissionError` lines go, their tests stay and still pass because the refusal now comes from the table.
 
-- Files: `src/hai_surface/gateway.py`, `tests/test_gateway.py`, `tests/test_gateway_spine.py`.
+- Files: `src/pronis_surface/gateway.py`, `tests/test_gateway.py`, `tests/test_gateway_spine.py`.
 - Constraint: no handler body changes; the branch's code becomes the method's body unchanged. The `voice` kind has three branches on message shape; they become one handler that branches inside.
 - Done: a property test enumerates `HANDLERS` and asserts every kind the cockpit sends (`grep -oh 'type: "[a-z._]*"' cockpit/*.js avatar/*.js`, committed as a fixture list) has a handler, and every kind with a `COCKPIT` rule refuses the `evals` principal; the existing 54 + spine tests pass unchanged.
 
-**2b. Handlers by area.** The table lets handler groups leave `gateway.py`: `src/hai_surface/handlers/<area>.py` (terminals, chat and voice, panels, policy and dial, setup, shutdown) each registering into the table at import. `Gateway` keeps connection handling, the resume, the pumps and the chat turn.
+**2b. Handlers by area.** The table lets handler groups leave `gateway.py`: `src/pronis_surface/handlers/<area>.py` (terminals, chat and voice, panels, policy and dial, setup, shutdown) each registering into the table at import. `Gateway` keeps connection handling, the resume, the pumps and the chat turn.
 
-- Files: `gateway.py`, new `src/hai_surface/handlers/*.py`, tests moved with their handlers.
+- Files: `gateway.py`, new `src/pronis_surface/handlers/*.py`, tests moved with their handlers.
 - Done: `gateway.py` under 1,000 lines; the 2a property test still passes; `docs/ARCHITECTURE.md` names the package.
 
 ## 3. `terminal.py` and `hai_window.py` by job
 
 **3a. `terminal.py`** (1,545 lines) holds four jobs: the allowlist (`CUSTOM_KEY_RE` through `remove_custom_terminal`, lines 254 to 426), tmux (`_tmux`, sessions, `runs_shell`, held messages, lines 534 to 795), the session records and restore (lines 853 to 1,145), and the attachment and the control socket (`Attachment`, `serve`, `_pump`). They become `terminals/table.py`, `terminals/tmux.py`, `terminals/records.py` and `terminals/serve.py`, with `terminal.py` re-exporting what `gateway.py`, `__main__.py` and the tests import, so no caller changes in the same commit.
 
-- Files: `src/hai_surface/terminal.py`, new `src/hai_surface/terminals/`, `tests/test_terminal.py` split to match.
+- Files: `src/pronis_surface/terminal.py`, new `src/pronis_surface/terminals/`, `tests/test_terminal.py` split to match.
 - Done: `tests/test_terminal*.py` pass; the integration leg passes; a live terminal attaches after the restart (`tmux -L hai ls` shows the client).
 
 **3b. `hai_window.py`** (2,401 lines). `main()` is one closure from line 692 to the end, so the split is by what each group of inner functions holds: placement (`anchor*`, `follow_fullscreen`, `place_beside*`, `rescale`, `resize_to`), pages and permissions (`make_view`, `on_permission`, `navigation_verdict`, `token_script`, `wire`, `on_page_message`), cards (`new_card`, `show_toast`, `show_ask`, `drop_card`, `restack`) and Cinny (`make_cinny`, `on_cinny*`). Each becomes a class in `window/<job>.py` taking the window and the state it reads; `main()` wires them. `music.py`, `tray.py` and `hypr.py` already have this shape.

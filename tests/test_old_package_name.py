@@ -35,6 +35,19 @@ def test_old_name_is_the_new_module_object():
     assert done.returncode == 0 and done.stdout.strip() == "ok", done.stderr
 
 
+def test_the_plain_names_are_this_repos_packages_not_a_folder_that_shares_the_name():
+    # The composition root holds a folder named `surface` and is on sys.path for some code: a namespace package would pass every other check here.
+    done = run("""
+        import morning, surface
+        from pathlib import Path
+        for mod, home in ((surface, Path.cwd() / "src" / "surface"), (morning, Path.cwd() / "addons/morning" / "morning")):
+            assert mod.__file__ is not None, mod
+            assert Path(mod.__file__).resolve().parent == home.resolve(), (mod.__file__, home)
+        print("ok")
+    """)
+    assert done.returncode == 0 and done.stdout.strip() == "ok", done.stderr
+
+
 def test_a_patch_through_the_old_name_reaches_the_new_one():
     done = run("""
         from unittest import mock

@@ -2381,7 +2381,8 @@ class Handler(BaseHTTPRequestHandler):
                 current = message.get("id") or TALK_LIST["current"]
                 reply = {"type": "CUSTOM", "name": "talk.list",
                          "value": {**TALK_LIST, "current": current}}
-                if message["type"] == "talk.open" and TALK_ANSWERING:
+                jarvis = any(t["id"] == message.get("id") and t.get("answering") for t in TALK_LIST["talks"])
+                if message["type"] == "talk.open" and (TALK_ANSWERING or jarvis):
                     # Mirrors chat.switch_talk during an answer: the live talk stays current.
                     reply["value"] = {**TALK_LIST, "view": {"id": message["id"], "messages": [
                         {"role": "user", "content": "saved question"},
@@ -11054,6 +11055,32 @@ def main() -> int:
                 return fail(f"the mark outlived the answer: {cdp.evaluate(dots)}")
             live({"type": "CUSTOM", "name": "talk.list", "value": TALK_LIST})
             print("ok talk view a talk read during an answer stays apart and takes over at its end", flush=True)
+            # A chat's @jarvis turn (gateway.talk_listing's `answering`), with no answer of the
+            # cockpit's own: marked, read-only with its dots, and opened for real once it ends.
+            plain = TALK_LIST["talks"]
+            TALK_LIST["talks"] = [plain[0], {**plain[1], "answering": True}]
+            del TALK_ASKS[:]
+            live({"type": "CUSTOM", "name": "talk.list", "value": TALK_LIST})
+            on = until(lambda: cdp.evaluate(dots), lambda d: d and "orb grey" in d[0], 5)
+            if len(on or []) != 1 or "orb grey" not in on[0]:
+                return fail(f"a talk @jarvis is answering has no mark: {on}")
+            cdp.evaluate(f"{rows}[1].click()")
+            waiting = ("[...document.querySelectorAll('#talk-view .msg-assistant')].at(-1)?.matches(':empty:not(.ended)')")
+            seen = until(lambda: cdp.evaluate(shapes), lambda r: r["view"], 5)
+            time.sleep(1)  # a page that asks again on every list would have asked many times by now
+            asks = [(a["type"], a.get("id")) for a in TALK_ASKS]
+            if not seen or not cdp.evaluate(waiting) or "still answering" not in seen["note"] \
+                    or asks != [("talk.open", "bbbbbbbbbbbb")]:
+                return fail(f"a talk @jarvis is answering did not show it waits: {asks} {seen}")
+            TALK_LIST["talks"] = plain
+            del TALK_ASKS[:]
+            live({"type": "CUSTOM", "name": "talk.list", "value": TALK_LIST})
+            seen = until(lambda: cdp.evaluate(shapes), lambda r: r["view"] is None, 5)
+            asks = [(a["type"], a.get("id")) for a in TALK_ASKS]
+            if not seen or asks != [("talk.open", "bbbbbbbbbbbb")] or cdp.evaluate(dots):
+                return fail(f"the @jarvis turn's end did not open its talk: {asks} {seen}")
+            live({"type": "CUSTOM", "name": "talk.list", "value": TALK_LIST})
+            print("ok talk view a talk @jarvis is answering is marked and opens when it ends", flush=True)
         failed = talk_view_leg()
         if failed is not None:
             return failed

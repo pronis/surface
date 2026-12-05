@@ -531,3 +531,39 @@ async def test_the_new_talk_time_is_kept_and_checked(monkeypatch):
     for principal in ("phone", "omp", None):
         with pytest.raises(PermissionError):
             await models_area.set_fresh(gateway, _Client(principal), {"minutes": 10})
+
+
+async def test_a_talk_an_at_jarvis_hit_is_writing_is_listed_as_answering_on_every_page():
+    """A chat's `@jarvis` turn runs in the Messages addon, where it can wait minutes on an
+    approval: the Talk list says it is answering, to every page, when it starts and ends."""
+    from hai_surface.handlers import chat as chat_area
+    gateway, pages = _quiet_gateway(said=False)
+    talks.save("aaaaaaaaaaaa", [{"id": "u1", "role": "user", "content": "research this"}],
+               {"source": {"kind": "jarvis", "network": "slack", "room": "dm"}})
+    running = {"aaaaaaaaaaaa"}
+    saved = chats.snapshot()
+    chats.register(jarvis_running=lambda talk_id="": (talk_id in running) if talk_id else bool(running))
+
+    def lists(page):
+        q = pages[page].queue
+        return [f["value"] for f in (q.get_nowait() for _ in range(q.qsize())) if f.get("name") == "talk.list"]
+
+    try:
+        seen = await chat_area.answering_once(gateway, frozenset())
+        assert seen == {"aaaaaaaaaaaa"}
+        [listed] = lists("cockpit")
+        assert [t.get("answering") for t in listed["talks"] if t["id"] == "aaaaaaaaaaaa"] == [True]
+        assert len(lists("phone")) == 1 and lists("omp") == []
+        # Nothing changed: no frame, whatever the tick.
+        assert await chat_area.answering_once(gateway, seen) == seen
+        assert lists("cockpit") == []
+        # The turn ends: one last list, with the talk no longer answering.
+        running.clear()
+        assert await chat_area.answering_once(gateway, seen) == frozenset()
+        [listed] = lists("cockpit")
+        assert [t.get("answering") for t in listed["talks"] if t["id"] == "aaaaaaaaaaaa"] == [None]
+        # No turn, none before: the folder is not even read.
+        assert await chat_area.answering_once(gateway, frozenset()) == frozenset()
+        assert lists("cockpit") == []
+    finally:
+        chats.restore(saved)

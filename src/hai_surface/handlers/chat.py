@@ -322,11 +322,32 @@ async def fresh_once(gw, now: float | None = None) -> bool:
         return False
     listing = await switch_talk(gw, _Owner(), {"type": "talk.new"})
     # A page's own talk.new answers that page alone; here no page asked, so all hear.
+    _tell_pages(gw, listing)
+    return True
+
+
+def _tell_pages(gw, listing: dict) -> None:
     frame = gw.stamp(event(AG.CUSTOM, gw.translator.session_id, name="talk.list", value=listing))
     for client in list(gw._clients):
         if client.principal in (COCKPIT, PHONE):
             client.offer(frame)
-    return True
+
+
+#: How often the talks a `@jarvis` hit is writing are looked at, so a turn shows soon.
+ANSWERING_TICK_S = 3
+
+
+async def answering_once(gw, was: frozenset) -> frozenset:
+    """Every page gets the Talk list when the talks a `@jarvis` hit is writing change, so a
+    chat's turn (which can wait minutes on an approval) reads as answering until it ends. The
+    folder is read only while a hit runs or just after; returns the answering talks' ids."""
+    if not was and not chats.jarvis_running():
+        return was
+    listing = gw.talk_listing(_Owner())
+    now = frozenset(t["id"] for t in listing["talks"] if t.get("answering"))
+    if now != was:
+        _tell_pages(gw, listing)
+    return now
 
 
 class _Owner:
@@ -338,3 +359,13 @@ async def watch_fresh(gw) -> None:
     while True:
         await asyncio.sleep(FRESH_TICK_S)
         await fresh_once(gw)
+
+
+async def watch_answering(gw) -> None:
+    seen: frozenset = frozenset()
+    while True:
+        await asyncio.sleep(ANSWERING_TICK_S)
+        try:
+            seen = await answering_once(gw, seen)
+        except (OSError, ValueError) as exc:  # one bad read must not end the watch
+            logger.warning("talks: answering check failed: %r", exc)

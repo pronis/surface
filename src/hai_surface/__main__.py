@@ -138,6 +138,9 @@ async def run(config: Config) -> None:
     async def watch_fresh() -> None:
         await chat_area.watch_fresh(gateway)
 
+    async def watch_answering() -> None:
+        await chat_area.watch_answering(gateway)
+
     async def pump_notifications() -> None:
         # takeover (default): the avatar is the one notification surface on any
         # desktop; daemon / monitor are its halves alone; off ignores the bus,
@@ -165,7 +168,8 @@ async def run(config: Config) -> None:
                 "load when needed: idle time moved to %ss", models.SLEEP_IDLE_S)
         pumps = [pump_bus, pump_reasoning, pump_notifications, pump_budget, pump_terminal, pump_runs,
                  watch_shutdown, watch_inbox,
-                 gateway.watch_gpu, watch_reminders, watch_mail, watch_away, watch_fresh]
+                 gateway.watch_gpu, watch_reminders, watch_mail, watch_away, watch_fresh,
+                 watch_answering]
         if config.approvals_source == "poll":
             pumps.append(pump_approvals)
         pumps += addon_seam.pumps(gateway)  # the enabled addons' own loops (Messages' feed watchers)

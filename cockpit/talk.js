@@ -6,7 +6,8 @@
    attached page at once.
 
    Wire shapes:
-     -> {"type":"talk.list"}           <- CUSTOM talk.list {current, talks:[{id,title,updated,count}]}
+     -> {"type":"talk.list"}           <- CUSTOM talk.list {current, talks:[{id,title,updated,count,answering?}]}
+                                          (also sent unasked when a chat's @jarvis turn starts or ends)
      -> {"type":"talk.new"}            <- MESSAGES_SNAPSHOT (broadcast), then CUSTOM talk.list
      -> {"type":"talk.open","id":...}  <- the same two
      -> {"type":"talk.delete","id":...} <- CUSTOM talk.list, the talk gone to the Trash; the one
@@ -72,6 +73,8 @@ function view(id, messages) {
   const box = $("talk-view");
   box.replaceChildren();
   drawThread(box, messages);
+  // A chat's @jarvis turn saves its reply only when it ends: its dots stand in until then.
+  if (answering(id)) box.append(node("div", "msg msg-assistant"));
   box.hidden = false;
   el.transcript.hidden = true;
   box.scrollTop = box.scrollHeight;
@@ -85,8 +88,12 @@ function viewClosed() {
   el.transcript.scrollTop = el.transcript.scrollHeight;
 }
 
+/** A chat's @jarvis turn is still writing this talk (gateway.talk_listing). */
+const answering = (id) => Boolean(shown?.talks?.find((t) => t.id === id)?.answering);
+
 function goLive() {
-  if (!model.viewing || leaving || model.state.chat_turn) return;
+  // A talk @jarvis is writing stays read-only: the list it sends when the turn ends opens it.
+  if (!model.viewing || leaving || model.state.chat_turn || answering(model.viewing)) return;
   leaving = true;
   ask({ type: "talk.open", id: model.viewing });
 }
@@ -106,9 +113,9 @@ export function talkList(value) {
     $("talk-status").textContent = value.error;
     return;
   }
+  shown = value;
   if (value?.view) view(value.view.id, value.view.messages);
   else if (leaving && value?.current === model.viewing) viewClosed();
-  shown = value;
   if (value?.current) model.liveTalk = value.current;
   drawList();
   goLive();
@@ -118,8 +125,9 @@ function drawList() {
   const value = shown;
   const onScreen = model.viewing || value?.current;
   const list = $("talk-list");
-  $("talk-status").textContent = model.viewing
-    ? "Reading. The answer goes on; this talk takes over when it ends." : "";
+  $("talk-status").textContent = !model.viewing ? ""
+    : answering(model.viewing) ? "@jarvis is still answering this chat message; its reply shows here when it ends."
+      : "Reading. The answer goes on; this talk takes over when it ends.";
   // The talk on screen stays listed whatever the pick, so New talk never vanishes from the list.
   const chat = (talk) => talk.source?.kind === "jarvis";
   const talks = ((value && value.talks) || []).filter((talk) => filter === "all" || talk.id === onScreen
@@ -176,7 +184,7 @@ function talkRow(talk, value, onScreen, { unread = talk.unread, inner = false } 
   row.type = "button";
   row.setAttribute("aria-current", String(talk.id === onScreen));
   const title = node("span", "session-title", talk.title);
-  if (talk.id === value.current && model.state.chat_turn) {
+  if (talk.answering || (talk.id === value.current && model.state.chat_turn)) {
     const dot = node("span", "session-answering");
     dot.title = "Answering";
     dot.setAttribute("role", "img");

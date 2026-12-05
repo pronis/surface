@@ -1,4 +1,4 @@
-"""A fake of what the Messages addon registers into `pronis_surface.chats`, for core's own tests.
+"""A fake of what the Messages addon registers into `surface.chats`, for core's own tests.
 
 Core never imports the addon; a test of the Inbox or the brief that needs chats puts the
 hooks it wants here, and the monkeypatch takes them back out.
@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from urllib.parse import unquote
 
-from pronis_surface import chats
+from surface import chats
 
 
 def room_of(path: str) -> str:

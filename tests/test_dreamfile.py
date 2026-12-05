@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import threading
 
-from pronis_surface import caps, dreamfile
+from surface import caps, dreamfile
 
 TRACKED = (
     '[operator.gates]\n# the default a fresh box starts on\ndial = "assistant"\n'

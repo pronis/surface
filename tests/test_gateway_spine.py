@@ -7,10 +7,10 @@ import json
 
 from websockets.asyncio.client import connect
 
-from pronis_surface.agui import EventType as AG
-from pronis_surface.config import Config
-from pronis_surface.gateway import Gateway
-from pronis_surface.handlers import inbox as inbox_area
+from surface.agui import EventType as AG
+from surface.config import Config
+from surface.gateway import Gateway
+from surface.handlers import inbox as inbox_area
 from tests.fakes import chunk
 
 TOKEN = "cockpit-secret"
@@ -113,7 +113,7 @@ async def test_a_resync_resends_the_gpu_and_inbox_frames_the_connect_sent(monkey
 async def test_a_drafting_failure_of_any_shape_is_logged_and_the_loop_ends_quietly(
     monkeypatch, caplog
 ):
-    from pronis_surface import inbox
+    from surface import inbox
 
     gateway = Gateway(Config(tokens={"cockpit": TOKEN, "surface": "s"}, host="127.0.0.1", port=0))
     monkeypatch.setattr(gateway.inbox, "next_draft", lambda *a, **k: {"quiet_s": 999})
@@ -170,7 +170,7 @@ async def test_an_approval_is_read_while_a_chat_turn_is_still_running():
 
 
 async def test_the_hotkey_presents_a_token_voice_toggle_accepts_with_many_tokens():
-    from pronis_surface.__main__ import voice_toggle
+    from surface.__main__ import voice_toggle
 
     tokens = {"cockpit": TOKEN, "gateway": "gw", "surface": "sf", "omp": "omp"}
     gateway = Gateway(Config(tokens=tokens, host="127.0.0.1", port=0))
@@ -195,7 +195,7 @@ async def test_the_hotkey_reaches_the_page_behind_a_long_snapshot():
     still going out: the send raised ConnectionClosed, the gateway dropped the
     connection, and the toggle it had sent was never read (2026-11-13, F10 did nothing).
     """
-    from pronis_surface.__main__ import voice_toggle
+    from surface.__main__ import voice_toggle
 
     gateway = cockpit_gateway()
     feed = [{"type": AG.CUSTOM, "name": "activity", "value": {"pad": "x" * 400}}] * 400
@@ -216,7 +216,7 @@ async def test_the_hotkey_reaches_the_page_behind_a_long_snapshot():
 
 
 async def test_a_pump_that_raises_is_restarted_not_fatal(caplog):
-    from pronis_surface.__main__ import supervised
+    from surface.__main__ import supervised
 
     runs = []
 

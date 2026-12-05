@@ -1,10 +1,10 @@
-"""The terminal on the gateway's socket. It lives in `pronis_surface/terminals/` by job (the
+"""The terminal on the gateway's socket. It lives in `surface/terminals/` by job (the
 allowlist, tmux, the session records, the socket); this module re-exports what the rest of
 the surface imports, so no caller names the package."""
 
 from __future__ import annotations
 
-from pronis_surface.terminals.records import (
+from surface.terminals.records import (
     PASTE_DIR,
     SESSIONS_FILE,
     _forget,
@@ -13,7 +13,7 @@ from pronis_surface.terminals.records import (
     _resume_args,
     restore_sessions,
 )
-from pronis_surface.terminals.serve import (
+from surface.terminals.serve import (
     MAX_PASTE_BYTES,
     Attachment,
     _listing,
@@ -21,7 +21,7 @@ from pronis_surface.terminals.serve import (
     _sessions_frame,
     serve,
 )
-from pronis_surface.terminals.table import (
+from surface.terminals.table import (
     CUSTOM_KEY_RE,
     DEFAULT_TABLE,
     SHELLS,
@@ -32,7 +32,7 @@ from pronis_surface.terminals.table import (
     load_table,
     remove_custom_terminal,
 )
-from pronis_surface.terminals.tmux import (
+from surface.terminals.tmux import (
     ACTIVE_WITHIN_S,
     CLAUDE_KEYS,
     SESSION_ID_OPTION,

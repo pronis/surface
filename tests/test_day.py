@@ -5,7 +5,7 @@ from datetime import UTC, date, datetime, timedelta
 
 import pytest
 
-from pronis_surface import day
+from surface import day
 
 NOW = datetime(2026, 10, 7, 21, 30).astimezone()
 
@@ -208,7 +208,7 @@ def test_a_journal_edited_since_the_page_read_it_is_not_overwritten(quiet_day):
 
 
 def test_an_earlier_days_journal_is_edited_and_its_machine_part_kept(quiet_day, monkeypatch):
-    from pronis_surface.handlers.pages import save_journal
+    from surface.handlers.pages import save_journal
 
     today = date.today()
     written = datetime.combine(today, datetime.min.time()).replace(hour=9, minute=5).astimezone()
@@ -474,7 +474,7 @@ def test_each_repository_is_priced_by_where_its_agents_ran(tmp_path):
     deepest repository holding the turn's directory, never on hai-os around a sidecar."""
     import json
 
-    from pronis_surface import agent_spend
+    from surface import agent_spend
 
     root = tmp_path / "code"
     for repo in ("hai-os", "hai-os/hai-surface", "hai-os/hai-context"):
@@ -518,7 +518,7 @@ def test_a_turn_is_priced_where_its_edits_and_commands_went(tmp_path):
     where its session last worked, and to its cwd before the session went anywhere."""
     import json
 
-    from pronis_surface import agent_spend
+    from surface import agent_spend
 
     root = tmp_path / "code"
     for repo in ("hai-os", "hai-os/hai-surface", "sdks"):
@@ -574,7 +574,7 @@ def test_midnight_on_a_clock_change_day_is_the_real_local_midnight(monkeypatch, 
 
 
 def test_the_journal_read_takes_an_obsidian_edit_and_nothing_of_the_day(quiet_day, monkeypatch):
-    from pronis_surface.handlers.pages import read_journal
+    from surface.handlers.pages import read_journal
 
     def slow(*args, **kwargs):
         raise AssertionError("the journal read priced the day's commits")

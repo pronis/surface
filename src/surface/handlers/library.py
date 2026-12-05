@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING
 
 from websockets.asyncio.server import ServerConnection
 
-from pronis_surface import (
+from surface import (
     choices,
     jobs,
     layout,
@@ -17,11 +17,11 @@ from pronis_surface import (
     self_compact,
     transcripts,
 )
-from pronis_surface.handlers import COCKPIT_ONLY, handles
-from pronis_surface.terminals.table import TerminalError, load_table, profile_launchers
+from surface.handlers import COCKPIT_ONLY, handles
+from surface.terminals.table import TerminalError, load_table, profile_launchers
 
 if TYPE_CHECKING:
-    from pronis_surface.gateway import _Client
+    from surface.gateway import _Client
 
 
 @handles("transcripts")

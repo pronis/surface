@@ -6,11 +6,11 @@ import json
 
 import pytest
 
-from pronis_surface import coding, sources, thinking
-from pronis_surface.config import COCKPIT, GATEWAY, SURFACE, Config
-from pronis_surface.gateway import Gateway, _Client
-from pronis_surface.handlers import HANDLERS
-from pronis_surface.handlers import models as models_area
+from surface import coding, sources, thinking
+from surface.config import COCKPIT, GATEWAY, SURFACE, Config
+from surface.gateway import Gateway, _Client
+from surface.handlers import HANDLERS
+from surface.handlers import models as models_area
 
 
 @pytest.fixture

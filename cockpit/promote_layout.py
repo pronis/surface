@@ -1,6 +1,6 @@
 """Make the owner's own arrangement the one the cockpit ships with.
 
-The page renders ~/.config/hai/cockpit-layout.json (src/pronis_surface/layout.py)
+The page renders ~/.config/hai/cockpit-layout.json (src/surface/layout.py)
 over layout-default.json whenever the owner has saved one, so a rearrangement
 reaches the other box and a fresh profile only once it is copied here:
 
@@ -20,7 +20,7 @@ rewritten.
 import json
 from pathlib import Path
 
-from pronis_surface import layout
+from surface import layout
 
 DEFAULT = Path(__file__).with_name("layout-default.json")
 

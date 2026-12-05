@@ -8,9 +8,9 @@ import json
 import httpx
 import pytest
 
-from pronis_surface import caps, sources
-from pronis_surface.config import Config
-from pronis_surface.sources import parse_sse
+from surface import caps, sources
+from surface.config import Config
+from surface.sources import parse_sse
 from tests.fakes import (
     AGENT_SPEND_BODY,
     CLOUD_LEDGER_BODY,
@@ -298,7 +298,7 @@ async def test_a_caller_that_names_a_model_keeps_it():
 async def test_terminal_activity_is_emitted_only_when_it_changes(monkeypatch):
     """The orb's poll is every couple of seconds for as long as the gateway
     runs, so a frame per poll would be a frame per two seconds forever."""
-    from pronis_surface import terminal
+    from surface import terminal
 
     readings = iter([[], ["hai-omp-1"], ["hai-omp-1"], [], []])
     monkeypatch.setattr(terminal, "active_sessions", lambda *a, **k: next(readings, []))

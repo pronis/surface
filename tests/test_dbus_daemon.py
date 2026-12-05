@@ -20,7 +20,7 @@ from pathlib import Path
 
 import pytest
 
-from pronis_surface.dbus_daemon import own_notifications
+from surface.dbus_daemon import own_notifications
 
 REPO_SRC = str(Path(__file__).resolve().parents[1] / "src")
 
@@ -29,7 +29,7 @@ async def test_request_name_conflict_is_retried_not_fatal(monkeypatch):
     """A name already held elsewhere (dunst, until stopped by hand) must not be fatal:
     the daemon keeps retrying so it starts working the moment the name frees up,
     with no restart needed."""
-    import pronis_surface.dbus_daemon as mod
+    import surface.dbus_daemon as mod
 
     class _FakeConn:
         async def close(self):
@@ -68,7 +68,7 @@ async def test_a_connection_failure_is_retried_not_fatal(monkeypatch):
         calls += 1
         raise OSError("no such bus")
 
-    import pronis_surface.dbus_daemon as mod
+    import surface.dbus_daemon as mod
 
     monkeypatch.setattr(mod, "open_dbus_connection", failing_open)
     monkeypatch.setattr(mod, "RECONNECT_DELAY", 0)
@@ -100,8 +100,8 @@ _DRIVER = textwrap.dedent("""
     import asyncio, json, sys, threading
     sys.path.insert(0, sys.argv[1])
     import os
-    import pronis_surface.dbus_daemon as daemon
-    from pronis_surface.dbus_daemon import own_notifications
+    import surface.dbus_daemon as daemon
+    from surface.dbus_daemon import own_notifications
     from jeepney import DBusAddress, MatchRule, message_bus, new_method_call
     from jeepney.io.blocking import open_dbus_connection
 
@@ -211,14 +211,14 @@ def test_a_real_notify_is_owned_and_answered(tmp_path):
 
 def test_a_notification_from_a_hook_is_traced_to_its_terminal():
     """`notify-send` run by a hook of the program in the pane: two parents up."""
-    from pronis_surface.dbus_daemon import session_of
+    from surface.dbus_daemon import session_of
 
     parents = {900: 800, 800: 700, 700: 1}  # notify-send -> hook shell -> claude
     assert session_of(900, {700: "hai-claude-1"}, parents.get) == "hai-claude-1"
 
 
 def test_a_notification_from_outside_every_terminal_has_none():
-    from pronis_surface.dbus_daemon import session_of
+    from surface.dbus_daemon import session_of
 
     parents = {900: 800, 800: 1}
     assert session_of(900, {700: "hai-claude-1"}, parents.get) is None
@@ -227,7 +227,7 @@ def test_a_notification_from_outside_every_terminal_has_none():
 
 def test_a_notification_from_outside_every_terminal_carries_its_process_chain():
     """What the window walks to the sender's own window (`hypr.focus_nearest`)."""
-    from pronis_surface.dbus_daemon import traced
+    from surface.dbus_daemon import traced
 
     parents = {900: 800, 800: 700, 700: 1}  # notify-send -> hook shell -> alacritty
     assert traced(900, {}, parents.get) == {"pids": [900, 800, 700]}
@@ -238,14 +238,14 @@ def test_a_notification_from_outside_every_terminal_carries_its_process_chain():
 
 
 def test_a_parent_loop_ends_the_walk():
-    from pronis_surface.dbus_daemon import session_of
+    from surface.dbus_daemon import session_of
 
     assert session_of(900, {700: "hai-claude-1"}, {900: 800, 800: 900}.get) is None
 
 
 # -- takeover: the avatar as the one notification surface, on any desktop ----
 
-from pronis_surface.dbus_daemon import (  # noqa: E402
+from surface.dbus_daemon import (  # noqa: E402
     restore_holder,
     silence_holder,
     takeover_notifications,
@@ -273,7 +273,7 @@ async def test_silence_waits_for_a_holder_then_records_how_to_undo_it(tmp_path):
 async def test_omarchy_restarts_its_shell_so_the_name_comes_free(tmp_path, monkeypatch):
     """quickshell keeps the name for its whole life once it registered it, so
     switching the plugin off alone leaves every notification untraceable."""
-    from pronis_surface import dbus_daemon
+    from surface import dbus_daemon
 
     monkeypatch.setattr(dbus_daemon.shutil, "which", lambda name: "/usr/bin/" + name)
     ran = []
@@ -289,7 +289,7 @@ async def test_omarchy_restarts_its_shell_so_the_name_comes_free(tmp_path, monke
 
 
 async def test_a_failed_step_stops_the_rest_and_is_retried(tmp_path, monkeypatch):
-    from pronis_surface import dbus_daemon
+    from surface import dbus_daemon
 
     monkeypatch.setattr(dbus_daemon.shutil, "which", lambda name: "/usr/bin/" + name)
     ran = []
@@ -408,7 +408,7 @@ async def test_an_unwritable_record_runs_no_step_and_does_not_kill_the_task(tmp_
 _MALFORMED = textwrap.dedent("""
     import asyncio, json, sys, threading
     sys.path.insert(0, sys.argv[1])
-    from pronis_surface.dbus_daemon import own_notifications
+    from surface.dbus_daemon import own_notifications
     from jeepney import DBusAddress, new_method_call
     from jeepney.io.blocking import open_dbus_connection
 

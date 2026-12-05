@@ -38,7 +38,7 @@ from collections.abc import AsyncIterator, Mapping
 from datetime import UTC, datetime
 from pathlib import Path
 
-log = logging.getLogger("pronis_surface.runs")
+log = logging.getLogger("surface.runs")
 
 STATE = Path.home() / ".local" / "state" / "hai"
 

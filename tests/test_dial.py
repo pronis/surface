@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import pytest
 
-from pronis_surface.dial import DialError, write
-from pronis_surface.sources import read_dial
+from surface.dial import DialError, write
+from surface.sources import read_dial
 
 
 def test_write_lands_in_the_overlay_and_leaves_the_tracked_file_alone(tmp_path, unsafe_unlocked):
@@ -40,7 +40,7 @@ def test_nothing_but_the_dial_is_writable(tmp_path):
     """There is no spend line to write any more (2026-09-17): the dial's own
     `daily_usd` is the cap, so `dream.toml` carries no `cost_ceiling_usd` for
     the cockpit to set and `dial.py` offers no way to put one back."""
-    import pronis_surface.dial as dial_module
+    import surface.dial as dial_module
 
     assert dial_module.__all__ == ["DIALS", "DialError", "write"]
     assert not hasattr(dial_module, "write_ceiling")

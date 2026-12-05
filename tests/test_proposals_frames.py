@@ -10,9 +10,9 @@ from pathlib import Path
 import pytest
 from websockets.asyncio.client import connect
 
-from pronis_surface import proposals
-from pronis_surface.agui import EventType as AG
-from pronis_surface.gateway import Gateway
+from surface import proposals
+from surface.agui import EventType as AG
+from surface.gateway import Gateway
 from tests.test_agent_policy import COCKPIT_TOKEN, SURFACE_TOKEN, config
 from tests.test_gateway import read_until
 

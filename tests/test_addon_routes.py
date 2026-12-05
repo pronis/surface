@@ -6,7 +6,7 @@ import json
 
 import pytest
 
-from pronis_surface import addon_routes
+from surface import addon_routes
 from tests.support.addon_kit import add_addon, enable, make_box
 
 
@@ -82,7 +82,7 @@ def test_the_panels_route_needs_the_token_and_follows_disable(box):
 def test_a_failing_addons_py_is_a_503_with_the_error_not_a_crash(box):
     tmp, root = box
     (tmp / "repos/hai-prospects/hai-addon.toml").write_text("id = 'prospects'\ncore_api = 99\n")
-    from pronis_surface import addon_seam
+    from surface import addon_seam
     addon_seam.clear_cache()
     for path in ("/addons/panels.json", "/addons/prospects/prospects.js"):
         status, _, body = get(root, path)

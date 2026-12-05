@@ -1,5 +1,5 @@
 /* The calendars HAI OS keeps itself, managed from the Morning page's Agenda panel
-   (src/pronis_surface/calendars.py). The "+" in the panel's heading opens the form (a name and
+   (src/surface/calendars.py). The "+" in the panel's heading opens the form (a name and
    an iCal address) above the list of them; each row removes in two clicks.
 
    Wire shape:
@@ -10,7 +10,7 @@
      -> {"type":"calendars.add", name, account}  (a connected mailbox's CalDAV calendar;
         the server resolves the provider's host, and no password is sent or kept)
      -> {"type":"calendars.copy", id, account, calendar}  (an iCal row's "Copy into"; an empty
-        account stops it; the calendar-mirror job copies, src/pronis_surface/calendar_mirror.py)
+        account stops it; the calendar-mirror job copies, src/surface/calendar_mirror.py)
      <- CUSTOM calendars.list {calendars:[...]} | {error}
 
    The address can carry a secret token, so the page never gets it back: only the host.

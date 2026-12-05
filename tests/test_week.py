@@ -6,7 +6,7 @@ from datetime import date, datetime
 
 import pytest
 
-from pronis_surface import brief, day, week
+from surface import brief, day, week
 
 SUNDAY = datetime(2026, 11, 15, 20, 0).astimezone()
 WEDNESDAY = datetime(2026, 11, 18, 9, 0).astimezone()
@@ -179,7 +179,7 @@ def test_a_past_day_shows_its_own_week_once_that_week_is_over():
 
 
 def test_the_page_asks_for_the_week_of_the_day_on_screen(seams):
-    from pronis_surface.handlers import pages
+    from surface.handlers import pages
 
     journal, _ = seams
     (journal / "2026-11-03.md").write_text("A day.\n", encoding="utf-8")

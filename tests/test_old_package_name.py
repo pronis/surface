@@ -1,4 +1,4 @@
-"""`hai_surface` and `hai_morning` stay importable as aliases of `pronis_surface` and `pronis_morning` (rename plan R2)."""
+"""`hai_surface` and `hai_morning` stay importable as aliases of `surface` and `morning` (rename plan R2)."""
 
 import subprocess
 import sys
@@ -20,16 +20,16 @@ def test_old_name_is_the_new_module_object():
         import warnings
         warnings.simplefilter("error")
         import hai_surface.name as old
-        import pronis_surface.name as new
-        assert old is new and new.__spec__.name.startswith("pronis_surface"), new.__spec__
-        import hai_surface, pronis_surface
-        assert hai_surface is pronis_surface
+        import surface.name as new
+        assert old is new and new.__spec__.name.startswith("surface"), new.__spec__
+        import hai_surface, surface
+        assert hai_surface is surface
         from hai_surface.terminals import records
-        import pronis_surface.terminals.records as real
-        assert records is real and real.__spec__.name == "pronis_surface.terminals.records"
+        import surface.terminals.records as real
+        assert records is real and real.__spec__.name == "surface.terminals.records"
         import hai_morning.mail_rank as old_m
-        import pronis_morning.mail_rank as new_m
-        assert old_m is new_m and new_m.__spec__.name == "pronis_morning.mail_rank"
+        import morning.mail_rank as new_m
+        assert old_m is new_m and new_m.__spec__.name == "morning.mail_rank"
         print("ok")
     """)
     assert done.returncode == 0 and done.stdout.strip() == "ok", done.stderr
@@ -38,7 +38,7 @@ def test_old_name_is_the_new_module_object():
 def test_a_patch_through_the_old_name_reaches_the_new_one():
     done = run("""
         from unittest import mock
-        import pronis_surface.name as new
+        import surface.name as new
         with mock.patch("hai_surface.name.module_source", lambda: b"patched"):
             assert new.module_source() == b"patched"
         assert new.module_source() != b"patched"
@@ -49,9 +49,9 @@ def test_a_patch_through_the_old_name_reaches_the_new_one():
 
 def test_python_dash_m_runs_the_new_code_under_both_names():
     old = run(None, "--help", module="hai_surface.jobs")
-    new = run(None, "--help", module="pronis_surface.jobs")
+    new = run(None, "--help", module="surface.jobs")
     assert new.returncode == 0 and "usage:" in new.stdout
-    assert old.returncode == new.returncode and old.stdout.replace("hai_surface", "pronis_surface") == new.stdout, old.stderr
+    assert old.returncode == new.returncode and old.stdout.replace("hai_surface", "surface") == new.stdout, old.stderr
 
 
 def test_importing_the_old_name_warns_about_nothing():

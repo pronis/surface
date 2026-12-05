@@ -10,7 +10,7 @@ from __future__ import annotations
 import os
 from pathlib import Path
 
-from pronis_surface import statefile
+from surface import statefile
 
 #: The hook's own default, used while no file exists.
 DEFAULT_TOKENS = 170_000

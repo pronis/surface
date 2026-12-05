@@ -1,5 +1,5 @@
 """The Local model panel's clearance section: which kinds of work each model may take, the
-coding rate measured for it, and the benches queued to measure more (pronis_surface/clearance.py).
+coding rate measured for it, and the benches queued to measure more (surface/clearance.py).
 
 Every kind is the cockpit's alone: a switch changes where hai-context routes work, and a queue
 starts a run on a model box, so a terminal's child holding the surface token must not send one.
@@ -14,11 +14,11 @@ from typing import TYPE_CHECKING
 
 from websockets.asyncio.server import ServerConnection
 
-from pronis_surface import clearance
-from pronis_surface.handlers import COCKPIT_ONLY, handles
+from surface import clearance
+from surface.handlers import COCKPIT_ONLY, handles
 
 if TYPE_CHECKING:
-    from pronis_surface.gateway import _Client
+    from surface.gateway import _Client
 
 NAME = "clearance.state"
 

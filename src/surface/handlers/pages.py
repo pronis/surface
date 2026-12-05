@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING
 import httpx
 from websockets.asyncio.server import ServerConnection
 
-from pronis_surface import (
+from surface import (
     brief,
     calendars,
     day,
@@ -22,11 +22,11 @@ from pronis_surface import (
     tailnet,
     week,
 )
-from pronis_surface.config import SURFACE, token_for
-from pronis_surface.handlers import COCKPIT_ONLY, handles
+from surface.config import SURFACE, token_for
+from surface.handlers import COCKPIT_ONLY, handles
 
 if TYPE_CHECKING:
-    from pronis_surface.gateway import _Client
+    from surface.gateway import _Client
 
 
 @handles("morning", principal=COCKPIT_ONLY)

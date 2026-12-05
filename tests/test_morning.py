@@ -2,7 +2,7 @@ import os
 import time
 from pathlib import Path
 
-from pronis_surface import mork, morning
+from surface import mork, morning
 
 PREFS = """\
 user_pref("mail.accountmanager.accounts", "account2,account1,account3");

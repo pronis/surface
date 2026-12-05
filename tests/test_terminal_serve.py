@@ -17,10 +17,10 @@ import types
 
 import pytest
 
-from pronis_surface.terminals import records as terminal_records
-from pronis_surface.terminals import serve as terminal_serve
-from pronis_surface.terminals import table as terminal_table
-from pronis_surface.terminals import tmux as terminal_tmux
+from surface.terminals import records as terminal_records
+from surface.terminals import serve as terminal_serve
+from surface.terminals import table as terminal_table
+from surface.terminals import tmux as terminal_tmux
 from tests.support.terminal_kit import (
     PWD_TABLE,
     TABLE,
@@ -522,9 +522,9 @@ async def test_the_gateway_routes_terminal_and_logs_the_launch(tmp_path, monkeyp
     """End to end over a real socket: one port, one token, the path decides."""
     from websockets.asyncio.client import connect
 
-    from pronis_surface.config import Config
-    from pronis_surface.gateway import Gateway
-    from pronis_surface.sessionlog import SessionLog
+    from surface.config import Config
+    from surface.gateway import Gateway
+    from surface.sessionlog import SessionLog
 
     path = tmp_path / "terminals.toml"
     path.write_text(TABLE)

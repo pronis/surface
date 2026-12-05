@@ -27,8 +27,8 @@ import uuid
 from collections import defaultdict, deque
 from typing import Any
 
-from pronis_surface.agui import EventType as AG
-from pronis_surface.agui import event
+from surface.agui import EventType as AG
+from surface.agui import event
 
 # R10: the surface gets a preview of a tool result, never the payload.
 TOOL_RESULT_PREVIEW = 4000

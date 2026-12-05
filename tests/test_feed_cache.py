@@ -10,7 +10,7 @@ import subprocess
 import sys
 import time
 
-from pronis_surface.state import MAX_FEED, SurfaceState
+from surface.state import MAX_FEED, SurfaceState
 
 NOTICE = {"type": "CUSTOM", "name": "notification", "value": {"summary": "hi"}, "timestamp": 1.0}
 
@@ -93,7 +93,7 @@ def test_a_sigterm_leaves_the_feed_for_the_next_gateway(tmp_path):
         "HAI_SURFACE_UPSTREAM": "http://127.0.0.1:1",
         "HAI_SURFACE_NOTIFICATIONS_ROUTE": "off",
     }
-    proc = subprocess.Popen([sys.executable, "-m", "pronis_surface"], env=env,
+    proc = subprocess.Popen([sys.executable, "-m", "surface"], env=env,
                             stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
     try:
         deadline = time.monotonic() + 15

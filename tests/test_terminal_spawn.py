@@ -14,13 +14,13 @@ from pathlib import Path
 
 import pytest
 
-from pronis_surface.config import Config
-from pronis_surface.gateway import Gateway
-from pronis_surface.terminals import records as terminal_records
-from pronis_surface.terminals import serve as terminal_serve
-from pronis_surface.terminals import spawn as terminal_spawn
-from pronis_surface.terminals import table as terminal_table
-from pronis_surface.terminals import tmux as terminal_tmux
+from surface.config import Config
+from surface.gateway import Gateway
+from surface.terminals import records as terminal_records
+from surface.terminals import serve as terminal_serve
+from surface.terminals import spawn as terminal_spawn
+from surface.terminals import table as terminal_table
+from surface.terminals import tmux as terminal_tmux
 from tests.fakes import chat_source, dream_toml
 from tests.support.terminal_kit import FakeConnection
 
@@ -158,7 +158,7 @@ def gateway(tmp_path) -> Gateway:
 
 
 async def send_as(tmp_path, principal, **message) -> list[dict]:
-    from pronis_surface.gateway import _Client
+    from surface.gateway import _Client
 
     conn, gw = FakeConnection(), gateway(tmp_path)
     await gw._dispatch(conn, _Client(principal), json.dumps({"type": "terminal.spawn", **message}))
@@ -211,7 +211,7 @@ def listed(env: dict[str, str] | None) -> list[dict]:
 
     src = Path(terminal_records.__file__).resolve().parents[2]
     run = subprocess.run(
-        [sys.executable, "-m", "pronis_surface.terminals.records", "--launchers"],
+        [sys.executable, "-m", "surface.terminals.records", "--launchers"],
         capture_output=True, text=True, timeout=30,
         env={**os.environ, "PYTHONPATH": str(src), **(env or {})},
     )
@@ -228,7 +228,7 @@ def test_the_places_listing_is_the_folders_the_cockpit_row_pins(tmp_path):
         {"places": [str(tmp_path / "proj"), str(tmp_path / "gone"), "/etc"]}))
     src = Path(terminal_records.__file__).resolve().parents[2]
     run = subprocess.run(
-        [sys.executable, "-m", "pronis_surface.terminals.records", "--places"],
+        [sys.executable, "-m", "surface.terminals.records", "--places"],
         capture_output=True, text=True, timeout=30,
         env={**os.environ, "PYTHONPATH": str(src), "HOME": str(tmp_path),
              "HAI_FAVORITES_FILE": str(tmp_path / "favorites.json")},
@@ -305,7 +305,7 @@ def test_the_check_runs_from_the_command_line_with_its_exit_status(tmp_path):
     launcher_table(tmp_path, {"fake-claude": "exit 1", "fake-omp": "echo omp/18"})
     src = Path(terminal_records.__file__).resolve().parents[2]
     run = subprocess.run(
-        [sys.executable, "-m", "pronis_surface.terminals.records", "--check"],
+        [sys.executable, "-m", "surface.terminals.records", "--check"],
         capture_output=True, text=True, timeout=30,
         env={**os.environ, "PYTHONPATH": str(src), "HAI_SURFACE_TERMINALS": str(tmp_path / "terminals.toml")},
     )
@@ -326,7 +326,7 @@ def test_only_missing_programs_exit_3_from_the_command_line(tmp_path):
     launcher_table(tmp_path, {"fake-claude": None, "fake-omp": "echo omp/18"})
     src = Path(terminal_records.__file__).resolve().parents[2]
     run = subprocess.run(
-        [sys.executable, "-m", "pronis_surface.terminals.records", "--check"],
+        [sys.executable, "-m", "surface.terminals.records", "--check"],
         capture_output=True, text=True, timeout=30,
         env={**os.environ, "PYTHONPATH": str(src), "HAI_SURFACE_TERMINALS": str(tmp_path / "terminals.toml")},
     )

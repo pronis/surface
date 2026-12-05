@@ -8,11 +8,11 @@ from typing import TYPE_CHECKING
 
 from websockets.asyncio.server import ServerConnection
 
-from pronis_surface import caps, dial, sources, subscription
-from pronis_surface.handlers import COCKPIT_ONLY, handles
+from surface import caps, dial, sources, subscription
+from surface.handlers import COCKPIT_ONLY, handles
 
 if TYPE_CHECKING:
-    from pronis_surface.gateway import _Client
+    from surface.gateway import _Client
 
 
 @handles("dial", principal=COCKPIT_ONLY)

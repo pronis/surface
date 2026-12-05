@@ -10,7 +10,7 @@ from __future__ import annotations
 import shutil
 from pathlib import Path
 
-from pronis_surface import addon_seam
+from surface import addon_seam
 
 
 def _real_addons_py() -> Path:

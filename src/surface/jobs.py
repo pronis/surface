@@ -840,7 +840,7 @@ def main(argv: list[str] | None = None) -> int:
 
     from .config import DEFAULT_JOBS_TOML
 
-    parser = argparse.ArgumentParser(prog="python -m pronis_surface.jobs",
+    parser = argparse.ArgumentParser(prog="python -m surface.jobs",
                                      description="Add, remove or list this machine's background jobs.")
     parser.add_argument("--jobs-toml", default=os.environ.get("HAI_SURFACE_JOBS_TOML", DEFAULT_JOBS_TOML))
     verbs = parser.add_subparsers(dest="verb", required=True)

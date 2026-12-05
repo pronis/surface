@@ -8,16 +8,16 @@ from typing import TYPE_CHECKING
 
 from websockets.asyncio.server import ServerConnection
 
-from pronis_surface import chats
-from pronis_surface.config import OMP
-from pronis_surface.handlers import GATEWAY_OR_COCKPIT, handles
-from pronis_surface.handlers import chat as chat_area
-from pronis_surface.terminals import serve as terminal_serve
-from pronis_surface.terminals.spawn import spawn
-from pronis_surface.terminals.table import TerminalError, load_table
+from surface import chats
+from surface.config import OMP
+from surface.handlers import GATEWAY_OR_COCKPIT, handles
+from surface.handlers import chat as chat_area
+from surface.terminals import serve as terminal_serve
+from surface.terminals.spawn import spawn
+from surface.terminals.table import TerminalError, load_table
 
 if TYPE_CHECKING:
-    from pronis_surface.gateway import _Client
+    from surface.gateway import _Client
 
 
 @handles("terminal.spawn", principal=GATEWAY_OR_COCKPIT)

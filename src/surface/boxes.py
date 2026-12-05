@@ -27,7 +27,7 @@ from urllib.parse import urlsplit
 
 import httpx
 
-from pronis_surface import statefile
+from surface import statefile
 
 DEFAULT_FILE = "~/.config/hai/boxes.json"
 DEFAULT_KEY_DIR = "~/.config/hai/credentials"

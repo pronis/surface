@@ -8,10 +8,10 @@ import json
 import httpx
 import pytest
 
-from pronis_surface import boxes, choices, coding, models, sources
-from pronis_surface.config import COCKPIT, GATEWAY, SURFACE, Config
-from pronis_surface.gateway import Gateway, _Client
-from pronis_surface.handlers import models as models_area
+from surface import boxes, choices, coding, models, sources
+from surface.config import COCKPIT, GATEWAY, SURFACE, Config
+from surface.gateway import Gateway, _Client
+from surface.handlers import models as models_area
 
 GATEWAY_TOKEN = "gateway-secret"
 SURFACE_TOKEN = "surface-secret"
@@ -414,7 +414,7 @@ async def test_a_failed_server_reads_as_no_model(monkeypatch):
 
 
 def test_only_the_cockpit_may_answer_a_held_message_in_a_terminal(monkeypatch):
-    from pronis_surface import terminal
+    from surface import terminal
 
     asked = []
     monkeypatch.setattr(terminal, "answer_held_message", lambda *a: asked.append(a) or True)

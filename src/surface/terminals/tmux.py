@@ -15,9 +15,9 @@ import time
 from pathlib import Path
 from typing import Any
 
-from pronis_surface.sources import read_dial
-from pronis_surface.terminals import claude_profile
-from pronis_surface.terminals.table import TerminalError
+from surface.sources import read_dial
+from surface.terminals import claude_profile
+from surface.terminals.table import TerminalError
 
 logger = logging.getLogger(__name__)
 

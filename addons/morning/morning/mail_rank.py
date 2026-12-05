@@ -40,8 +40,8 @@ from pathlib import Path
 
 import httpx
 
-from pronis_surface import brief, llm, morning, prospects, sources, stages
-from pronis_surface.config import Config
+from surface import brief, llm, morning, prospects, sources, stages
+from surface.config import Config
 
 #: The newest unread messages of each inbox the job grades when the Jobs panel sets no count.
 ROWS = 30

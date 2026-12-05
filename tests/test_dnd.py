@@ -7,9 +7,9 @@ import json
 
 import pytest
 
-from pronis_surface import dnd, favorites
-from pronis_surface.config import COCKPIT, SURFACE
-from pronis_surface.gateway import Gateway, _Client
+from surface import dnd, favorites
+from surface.config import COCKPIT, SURFACE
+from surface.gateway import Gateway, _Client
 from tests.test_models import config
 
 

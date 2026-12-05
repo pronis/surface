@@ -6,28 +6,28 @@ import sys
 
 import pytest
 
-from pronis_surface import (  # noqa: F401  (the gateway import registers core's handlers)
+from surface import (  # noqa: F401  (the gateway import registers core's handlers)
     addon_seam,
     gateway,
 )
-from pronis_surface.handlers import HANDLERS
+from surface.handlers import HANDLERS
 from tests.support.addon_kit import add_addon, enable, make_box
 
 CORE_KIND = "layout"  # a kind core handles; the assertions below read it from HANDLERS, not from here
 
-OK = ('from pronis_surface.handlers import OWNER, handles\n\n'
+OK = ('from surface.handlers import OWNER, handles\n\n'
       '@handles("zz.ping", principal=OWNER)\nasync def ping(gw, connection, client, message):\n    pass\n')
 BROKEN = 'raise RuntimeError("addon does not import")\n'
-ANY_KIND = ('from pronis_surface.handlers import ANY, handles\n\n'
+ANY_KIND = ('from surface.handlers import ANY, handles\n\n'
             '@handles("zz.open", principal=ANY)\nasync def open_(gw, connection, client, message):\n    pass\n')
-COLLIDES = ('from pronis_surface.handlers import OWNER, handles\n\n'
+COLLIDES = ('from surface.handlers import OWNER, handles\n\n'
             '@handles("zz.first", principal=OWNER)\nasync def first(gw, connection, client, message):\n    pass\n\n'
             f'@handles("{CORE_KIND}", principal=OWNER)\nasync def second(gw, connection, client, message):\n    pass\n')
 
-REGISTERS_THEN_COLLIDES = ('from pronis_surface import suggestions\n'
+REGISTERS_THEN_COLLIDES = ('from surface import suggestions\n'
                            'suggestions.register(events_on=lambda day: [{"title": "x"}])\n' + COLLIDES)
 
-REGISTERS_PICKS_THEN_COLLIDES = ('from pronis_surface import mail_picks\n'
+REGISTERS_PICKS_THEN_COLLIDES = ('from surface import mail_picks\n'
                                  'mail_picks.register(important=lambda shown=None: {"at": "x"})\n' + COLLIDES)
 
 
@@ -94,7 +94,7 @@ def test_a_kind_open_to_every_token_is_refused(box):
 def test_a_refused_module_takes_its_suggestion_providers_back_with_it(box):
     from datetime import date
 
-    from pronis_surface import suggestions
+    from surface import suggestions
     tmp, root = box
     before = suggestions.snapshot()
     assert load(tmp, root, alpha={"zz_reg": REGISTERS_THEN_COLLIDES}) == []
@@ -103,7 +103,7 @@ def test_a_refused_module_takes_its_suggestion_providers_back_with_it(box):
 
 
 def test_a_refused_module_takes_its_mail_provider_back_with_it(box):
-    from pronis_surface import mail_picks
+    from surface import mail_picks
     tmp, root = box
     before = mail_picks.snapshot()
     assert load(tmp, root, alpha={"zz_picks": REGISTERS_PICKS_THEN_COLLIDES}) == []

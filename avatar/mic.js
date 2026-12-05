@@ -4,7 +4,7 @@
    the permission and the device, and nothing on the other side of the socket
    can reach either. What it produces goes out as one more client message on
    the socket that is already open and already authenticated, and
-   `pronis_surface/voice.py` spawns hai-voice over it.
+   `surface/voice.py` spawns hai-voice over it.
 
    This file exists because the cockpit had all of it and the always-on window
    had none of it, for no reason but that the code sat in `cockpit/app.js`. The

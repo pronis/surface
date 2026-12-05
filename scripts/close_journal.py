@@ -21,8 +21,8 @@ from __future__ import annotations
 import sys
 from datetime import date, datetime, time
 
-from pronis_surface import brief, day
-from pronis_surface.config import SURFACE, Config, token_for
+from surface import brief, day
+from surface.config import SURFACE, Config, token_for
 
 
 def _words(text: str) -> str:

@@ -8,10 +8,10 @@ import json
 import pytest
 from websockets.asyncio.client import connect
 
-from pronis_surface import talks
-from pronis_surface.agui import EventType as AG
-from pronis_surface.config import Config
-from pronis_surface.gateway import Gateway
+from surface import talks
+from surface.agui import EventType as AG
+from surface.config import Config
+from surface.gateway import Gateway
 
 TOKEN = "cockpit-token"
 

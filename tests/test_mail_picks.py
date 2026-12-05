@@ -6,8 +6,8 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
-from pronis_surface import brief, library, mail_picks
-from pronis_surface.handlers import pages
+from surface import brief, library, mail_picks
+from surface.handlers import pages
 
 EMPTY = {"keys": [], "picks": [], "near": [], "at": None}
 NOW = datetime(2026, 11, 11, 8, 0, tzinfo=UTC)

@@ -11,4 +11,4 @@ docs = "docs/morning.md"
 file = "jobs.toml"
 
 [surface]
-handlers = ["pronis_morning.handlers"]
+handlers = ["morning.handlers"]

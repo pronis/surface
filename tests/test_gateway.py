@@ -14,7 +14,7 @@ import pytest
 from websockets.asyncio.client import connect
 from websockets.exceptions import ConnectionClosed
 
-from hai_surface import (
+from surface import (
     brief,
     caps,
     day,
@@ -28,13 +28,13 @@ from hai_surface import (
     sources,
     tailnet,
 )
-from hai_surface.agui import EventType as AG
-from hai_surface.agui import event
-from hai_surface.config import Config
-from hai_surface.gateway import ANY, COCKPIT_ONLY, HANDLERS, TALK, Gateway, Handler, _Client
-from hai_surface.handlers import chat as chat_area
-from hai_surface.sessionlog import SessionLog
-from hai_surface.state import SurfaceState
+from surface.agui import EventType as AG
+from surface.agui import event
+from surface.config import Config
+from surface.gateway import ANY, COCKPIT_ONLY, HANDLERS, TALK, Gateway, Handler, _Client
+from surface.handlers import chat as chat_area
+from surface.sessionlog import SessionLog
+from surface.state import SurfaceState
 from tests.fakes import approval_resolver, bus, chat_source, chunk, failing_approval_resolver
 
 TOKEN = "shared-local-token"
@@ -601,7 +601,7 @@ async def test_past_sessions_list_50_or_100_and_nothing_else(monkeypatch):
     """The count's click asks for 100; any other ask, or none, gets 50. The
     order button asks for `started` or `saved`; anything else is by use. Saved
     lists the saved sessions alone, by use."""
-    from hai_surface import transcripts
+    from surface import transcripts
 
     asked: list[tuple[int, str, bool]] = []
     monkeypatch.setattr(transcripts, "sessions",

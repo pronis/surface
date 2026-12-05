@@ -9,8 +9,8 @@ from pathlib import Path
 
 import pytest
 
-from hai_surface import library
-from hai_surface.library import LibraryError
+from surface import library
+from surface.library import LibraryError
 
 DOCS = Path(__file__).parents[2] / "docs"
 

@@ -2,7 +2,7 @@
 
 Every other check in this repo fakes one half. `cockpit/selftest.py` drives the
 page off the translator directly; the pytest suite drives the gateway with no
-page at all. This one runs the shipped sidecar — `hai_surface.__main__.run`, its
+page at all. This one runs the shipped sidecar — `surface.__main__.run`, its
 own bus client, approvals poll and REST answer — against a fake engine, and
 grades the cockpit, the face and an A2UI panel in one browser on the far side.
 
@@ -37,7 +37,7 @@ ROOT = HERE.parent
 # The gateway run here is the shipped one, and its modules take the owner's home
 # when imported: run records, agent spend, notes, the armed shutdown. Against the
 # real one the ledger drew every coding run this box ever paid for beside the
-# fixture's two. An empty home, set before anything of hai_surface is imported,
+# fixture's two. An empty home, set before anything of surface is imported,
 # with only the browser the check drives linked into it.
 _home = Path(tempfile.mkdtemp(prefix="hai-integration-home-"))
 (_home / ".cache").mkdir()
@@ -54,9 +54,9 @@ sys.path.insert(0, str(ROOT / "cockpit"))
 
 import selftest as cockpit  # noqa: E402 - the WebSocket wire, the CDP client and the fixture
 
-from hai_surface.__main__ import run as run_gateway  # noqa: E402
-from hai_surface.config import Config  # noqa: E402
-from hai_surface.name import module_source as name_module  # noqa: E402
+from surface.__main__ import run as run_gateway  # noqa: E402
+from surface.config import Config  # noqa: E402
+from surface.name import module_source as name_module  # noqa: E402
 
 FAKE_PORT = cockpit.free_port()
 GW_PORT = cockpit.free_port()

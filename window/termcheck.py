@@ -43,10 +43,10 @@ sys.path.insert(0, str(ROOT / "src"))
 
 import websockets  # noqa: E402
 
-from hai_surface import terminal  # noqa: E402
-from hai_surface.name import module_source as name_module  # noqa: E402
-from hai_surface.terminals import records as terminal_records  # noqa: E402
-from hai_surface.terminals import tmux as terminal_tmux  # noqa: E402
+from surface import terminal  # noqa: E402
+from surface.name import module_source as name_module  # noqa: E402
+from surface.terminals import records as terminal_records  # noqa: E402
+from surface.terminals import tmux as terminal_tmux  # noqa: E402
 
 FIXTURE = ROOT / "tests" / "tui_fixture.py"
 TOKEN = "termcheck-" + uuid.uuid4().hex[:8]

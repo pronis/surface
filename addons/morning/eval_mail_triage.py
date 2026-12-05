@@ -17,7 +17,7 @@ from __future__ import annotations
 import time
 from pathlib import Path
 
-from hai_morning import mail_rank
+from morning import mail_rank
 
 TOKEN_FILE = Path.home() / ".config/hai/tokens/evals"
 

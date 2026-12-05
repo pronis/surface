@@ -6,7 +6,7 @@ from datetime import date, datetime
 
 import pytest
 
-from hai_surface import reminders, travel
+from surface import reminders, travel
 
 DAY = date(2026, 11, 23)
 HOME = ("50.8466", "4.3528")
@@ -158,7 +158,7 @@ def test_once_announces_with_the_trip(asked, monkeypatch):
 
     class Gateway:
         def __init__(self):
-            from hai_surface.translate import Translator
+            from surface.translate import Translator
             self.translator, self.emitted = Translator(), []
 
         async def emit(self, events):

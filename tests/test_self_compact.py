@@ -6,7 +6,7 @@ import json
 
 import pytest
 
-from hai_surface import self_compact
+from surface import self_compact
 
 
 def test_no_file_reads_as_on_at_the_hook_default():

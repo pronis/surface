@@ -8,10 +8,10 @@ import json
 import httpx
 import pytest
 
-from hai_surface import sources
-from hai_surface.config import COCKPIT, SURFACE, Config
-from hai_surface.gateway import Gateway, _Client
-from hai_surface.handlers import models as models_area
+from surface import sources
+from surface.config import COCKPIT, SURFACE, Config
+from surface.gateway import Gateway, _Client
+from surface.handlers import models as models_area
 
 CONFIG = Config(tokens={"cockpit": "cockpit-token"})
 ASKED = [{"role": "user", "content": "hi"}]

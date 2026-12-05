@@ -8,10 +8,10 @@ import json
 import pytest
 from websockets.asyncio.client import connect
 
-from hai_surface import talks
-from hai_surface.agui import EventType as AG
-from hai_surface.config import Config
-from hai_surface.gateway import Gateway
+from surface import talks
+from surface.agui import EventType as AG
+from surface.config import Config
+from surface.gateway import Gateway
 
 TOKEN = "cockpit-token"
 

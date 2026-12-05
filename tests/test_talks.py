@@ -6,10 +6,10 @@ import json
 import pytest
 from websockets.asyncio.client import connect
 
-from hai_surface import chats, research, talks
-from hai_surface.agui import EventType as AG
-from hai_surface.config import Config
-from hai_surface.gateway import Gateway
+from surface import chats, research, talks
+from surface.agui import EventType as AG
+from surface.config import Config
+from surface.gateway import Gateway
 from tests.fakes import chat_source, chunk
 
 TOKEN = "cockpit-secret"
@@ -439,7 +439,7 @@ async def test_a_coding_agent_neither_reads_nor_switches_the_talks(gateway_url, 
 
 
 def _quiet_gateway(said=True):
-    from hai_surface.gateway import _Client
+    from surface.gateway import _Client
     gateway = Gateway(Config(tokens={"cockpit": TOKEN}, host="127.0.0.1", port=0))
     # A whole number: a monotonic reading's fraction made `start + 30 * 60 - start`
     # come out under 1800 in some runs, so a check at the boundary failed by chance.
@@ -453,7 +453,7 @@ def _quiet_gateway(said=True):
 
 
 async def test_a_quiet_talk_gives_way_to_a_new_one_on_every_page():
-    from hai_surface.handlers import chat as chat_area
+    from surface.handlers import chat as chat_area
     gateway, pages = _quiet_gateway()
     old = gateway._talk_id
     start = gateway._talk_at
@@ -479,7 +479,7 @@ async def test_a_quiet_talk_gives_way_to_a_new_one_on_every_page():
 
 
 async def test_a_quiet_talk_stays_during_an_answer_when_off_or_after_a_turn():
-    from hai_surface.handlers import chat as chat_area
+    from surface.handlers import chat as chat_area
     gateway, _ = _quiet_gateway()
     old, start = gateway._talk_id, gateway._talk_at
     gateway._turn = object()  # an answer on its way, maybe still before its first word
@@ -494,7 +494,7 @@ async def test_a_quiet_talk_stays_during_an_answer_when_off_or_after_a_turn():
 
 
 async def test_a_turn_ending_or_a_talk_opened_restarts_the_quiet_time():
-    from hai_surface.handlers import chat as chat_area
+    from surface.handlers import chat as chat_area
     gateway = Gateway(Config(tokens={"cockpit": TOKEN}, host="127.0.0.1", port=0),
                       chat=chat_source([chunk("chatcmpl-q"), chunk("chatcmpl-q", content="hi"),
                                         chunk("chatcmpl-q", finish="stop")]))
@@ -513,9 +513,9 @@ async def test_a_turn_ending_or_a_talk_opened_restarts_the_quiet_time():
 
 
 async def test_the_new_talk_time_is_kept_and_checked(monkeypatch):
-    from hai_surface.gateway import _Client
-    from hai_surface.handlers import chat as chat_area
-    from hai_surface.handlers import models as models_area
+    from surface.gateway import _Client
+    from surface.handlers import chat as chat_area
+    from surface.handlers import models as models_area
 
     async def menu(gw):
         return {"talk": {"fresh": chat_area.fresh_minutes(gw)}}

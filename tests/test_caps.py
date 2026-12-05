@@ -6,7 +6,7 @@ import json
 
 import pytest
 
-from hai_surface import caps
+from surface import caps
 
 
 def dream(tmp_path, body: str = '[operator.gates]\ndial = "partner"\n'):

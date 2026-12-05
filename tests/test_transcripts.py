@@ -17,7 +17,7 @@ import pytest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
 
-from hai_surface import notes, statefile, transcripts  # noqa: E402
+from surface import notes, statefile, transcripts  # noqa: E402
 
 
 def write_jsonl(path, records) -> None:
@@ -133,7 +133,7 @@ def omp_sources(tmp_path, monkeypatch, stores):
     """One omp session in each kind of root: the default profile, two named
     profiles (one with a launcher in the table, one without) and a cockpit tab's
     own directory. The tab's copy of STEM_TAB is also in the spare profile, older."""
-    from hai_surface.terminals import records
+    from surface.terminals import records
 
     _, default = stores
     profiles, state = tmp_path / "profiles", tmp_path / "state"
@@ -418,9 +418,9 @@ async def test_a_note_answers_only_the_asker_and_never_the_session_log(vault, tm
     """
     from websockets.asyncio.client import connect
 
-    from hai_surface.config import Config
-    from hai_surface.gateway import Gateway
-    from hai_surface.sessionlog import SessionLog
+    from surface.config import Config
+    from surface.gateway import Gateway
+    from surface.sessionlog import SessionLog
 
     log = SessionLog(str(tmp_path / "sessions.db"))
     gateway = Gateway(Config(tokens={"cockpit": "t"}, host="127.0.0.1", port=0), log=log)
@@ -446,9 +446,9 @@ async def test_a_refused_path_answers_with_an_error_rather_than_silence(vault, t
     """A dead click is indistinguishable from a broken page; a refusal is not."""
     from websockets.asyncio.client import connect
 
-    from hai_surface.config import Config
-    from hai_surface.gateway import Gateway
-    from hai_surface.sessionlog import SessionLog
+    from surface.config import Config
+    from surface.gateway import Gateway
+    from surface.sessionlog import SessionLog
 
     gateway = Gateway(
         Config(tokens={"cockpit": "t"}, host="127.0.0.1", port=0),
@@ -472,9 +472,9 @@ async def test_the_socket_keeps_serving_while_a_transcript_is_read(stores, tmp_p
     """The read is off the event loop: a 40 MB log must not stall other clients."""
     from websockets.asyncio.client import connect
 
-    from hai_surface.config import Config
-    from hai_surface.gateway import Gateway
-    from hai_surface.sessionlog import SessionLog
+    from surface.config import Config
+    from surface.gateway import Gateway
+    from surface.sessionlog import SessionLog
 
     claude, _ = stores
     claude_session(claude, "-home-someone-code", "f8503e97")
@@ -494,7 +494,7 @@ async def test_the_socket_keeps_serving_while_a_transcript_is_read(stores, tmp_p
         async with connect(url, additional_headers={"x-hai-token": "t"}) as ws:
             while json.loads(await ws.recv())["type"] != "STATE_SNAPSHOT":
                 pass
-            import hai_surface.transcripts as module
+            import surface.transcripts as module
 
             original, module.read = module.read, counting_read
             try:

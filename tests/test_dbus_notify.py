@@ -29,7 +29,7 @@ from pathlib import Path
 
 import pytest
 
-from hai_surface.dbus_notify import dbus_notifications, urgency_of
+from surface.dbus_notify import dbus_notifications, urgency_of
 
 REPO_SRC = str(Path(__file__).resolve().parents[1] / "src")
 
@@ -64,7 +64,7 @@ def _af_unix_available() -> bool:
 _DRIVER = textwrap.dedent("""
     import asyncio, json, sys, threading
     sys.path.insert(0, sys.argv[1])
-    from hai_surface.dbus_notify import dbus_notifications
+    from surface.dbus_notify import dbus_notifications
     from jeepney import DBusAddress, new_method_call
     from jeepney.io.blocking import open_dbus_connection
 
@@ -143,7 +143,7 @@ async def test_a_connection_failure_is_retried_not_fatal(monkeypatch):
         calls += 1
         raise OSError("no such bus")
 
-    import hai_surface.dbus_notify as mod
+    import surface.dbus_notify as mod
 
     monkeypatch.setattr(mod, "open_dbus_connection", failing_open)
     monkeypatch.setattr(mod, "RECONNECT_DELAY", 0)
@@ -164,7 +164,7 @@ async def test_a_refused_become_monitor_is_not_taken_for_success():
 
     from jeepney import new_error
 
-    from hai_surface import dbus_notify
+    from surface import dbus_notify
 
     class Refusing:
         outgoing_serial = itertools.count(1)

@@ -7,7 +7,7 @@ from datetime import date
 
 import pytest
 
-from hai_surface import agenda, drawer_calendar, morning, prospects, suggestions
+from surface import agenda, drawer_calendar, morning, prospects, suggestions
 from tests.test_agenda import _calendar, _us
 from tests.test_gateway import ask_over_the_socket
 

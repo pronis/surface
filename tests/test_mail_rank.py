@@ -4,8 +4,8 @@ from pathlib import Path
 
 import pytest
 
-from hai_morning import mail_rank
-from hai_surface import library, morning, sources
+from morning import mail_rank
+from surface import library, morning, sources
 
 NOW = datetime(2026, 11, 11, 8, 0, tzinfo=UTC)
 

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from hai_surface.config import (
+from surface.config import (
     DEFAULT_BUDGET_POLL_S,
     DEFAULT_DREAM_TOML,
     DEFAULT_PORT,

@@ -6,7 +6,7 @@ import io
 import os
 from pathlib import Path
 
-from hai_surface import gpu
+from surface import gpu
 
 PCI = "0000:01:00.0"
 
@@ -142,8 +142,8 @@ def test_watch_remembers_when_the_card_came_on(tmp_path):
 
 
 async def test_the_gateway_tells_only_cockpit_clients_when_the_reading_changes(monkeypatch):
-    from hai_surface.config import COCKPIT, SURFACE
-    from hai_surface.gateway import Gateway, _Client
+    from surface.config import COCKPIT, SURFACE
+    from surface.gateway import Gateway, _Client
     from tests.test_models import config
 
     frames = iter([{"type": "gpu.state", "card": "suspended"}] * 2
@@ -221,9 +221,9 @@ def test_watch_keeps_the_last_caller_while_the_card_is_held(tmp_path, monkeypatc
 async def test_the_gpu_frame_carries_the_box_only_when_one_is_configured(monkeypatch, tmp_path):
     import json
 
-    from hai_surface import boxes as gateway_boxes
-    from hai_surface import sources
-    from hai_surface.gateway import Gateway
+    from surface import boxes as gateway_boxes
+    from surface import sources
+    from surface.gateway import Gateway
     from tests.test_models import config
 
     calls = []

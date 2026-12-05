@@ -7,7 +7,7 @@ from datetime import UTC, datetime
 
 import pytest
 
-from hai_surface import mail_text, morning
+from surface import mail_text, morning
 from tests.test_morning import make_profile, mbox
 
 NOW = datetime(2026, 10, 6, 9, 0, tzinfo=UTC)

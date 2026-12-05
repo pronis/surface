@@ -2,7 +2,7 @@ from datetime import datetime
 
 import pytest
 
-from pronis_surface import stages
+from surface import stages
 
 NOW = datetime(2026, 10, 7, 8, 0).astimezone()
 

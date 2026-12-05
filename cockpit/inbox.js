@@ -5,7 +5,7 @@
    DOM inside `[data-surface="inbox"]` only; app.js holds the socket and hands
    in `send`.
 
-   Wire shapes (src/pronis_surface/inbox.py), every answer a private CUSTOM frame:
+   Wire shapes (src/surface/inbox.py), every answer a private CUSTOM frame:
      -> {"type":"inbox"}                                   <- inbox.read View
      -> {"type":"inbox.prefs", apps:[{name, on, draft}], people:[str], read_clears?:bool, tab_count?:bool}   <- inbox.read
      -> {"type":"inbox.draft", id, text}   the owner's edit  <- inbox.read

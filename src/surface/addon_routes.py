@@ -22,7 +22,7 @@ import urllib.parse
 from pathlib import Path
 
 try:
-    from pronis_surface import addon_seam
+    from surface import addon_seam
 except ImportError:  # loaded by path, beside addon_seam.py
     import importlib.util
     import sys

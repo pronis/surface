@@ -20,7 +20,7 @@ import uuid
 from datetime import datetime
 from pathlib import Path
 
-from pronis_surface.transcripts import to_trash
+from surface.transcripts import to_trash
 
 logger = logging.getLogger(__name__)
 

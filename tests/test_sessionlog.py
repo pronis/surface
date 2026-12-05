@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from pronis_surface.sessionlog import SessionLog
+from surface.sessionlog import SessionLog
 
 
 def test_replay_returns_the_appended_sequence_in_order():

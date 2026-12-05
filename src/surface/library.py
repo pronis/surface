@@ -143,7 +143,7 @@ MANIFEST: tuple[Entry, ...] = (
           "Profile/news.md", INSTRUCTIONS, _PROSPECTING, prospect=True),
     Entry("prospect-ranking", "How each feed scores", "Rewritten by prospect-news after every run",
           "Feeds.md", INSTRUCTIONS, _PROSPECTING, prospect=True),
-    # Beside the profile notes, though it steers the Morning page's mail (addons/morning/pronis_morning/mail_rank.py).
+    # Beside the profile notes, though it steers the Morning page's mail (addons/morning/morning/mail_rank.py).
     Entry("mail-criteria", "What mail matters", "What the morning job rates as Important mail",
           "Profile/mail.md", INSTRUCTIONS, _PROSPECTING, job="morning-brief", prospect=True),
     Entry("claude", "CLAUDE.md", "The composition — true in every repo here",

@@ -24,7 +24,7 @@ import re
 import time
 from pathlib import Path
 
-from pronis_surface import inbox
+from surface import inbox
 
 TOKEN_FILE = Path.home() / ".config/hai/tokens/evals"
 OWNER = "Sam"

@@ -1,6 +1,6 @@
-"""The old name of `pronis_surface`, kept while configs and other repositories still import `hai_surface` (rename plan R2; removed in R7).
+"""The old name of `surface`, kept while configs and other repositories still import `hai_surface` (rename plan R2; removed in R7).
 
-`import hai_surface.x` gives the very module `pronis_surface.x`, never a second copy, so module state, `mock.patch`
+`import hai_surface.x` gives the very module `surface.x`, never a second copy, so module state, `mock.patch`
 targets and class identity stay shared, and `python -m hai_surface...` runs the new module's code.
 """
 
@@ -9,7 +9,7 @@ import importlib.abc
 import importlib.util
 import sys
 
-_OLD, _NEW = __name__, "pronis_surface"
+_OLD, _NEW = __name__, "surface"
 
 
 class _Alias(importlib.abc.MetaPathFinder, importlib.abc.Loader):

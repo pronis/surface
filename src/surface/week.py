@@ -23,7 +23,7 @@ import re
 import threading
 from datetime import date, datetime, timedelta
 
-from pronis_surface import brief, day, prospects, stages
+from surface import brief, day, prospects, stages
 
 #: A long day's note is cut here: five of them still fit a small model's context once boiled down.
 MAX_NOTE_CHARS = 12000

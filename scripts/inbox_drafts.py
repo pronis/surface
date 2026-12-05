@@ -13,9 +13,9 @@ from __future__ import annotations
 import asyncio
 import sys
 
-from pronis_surface import inbox, runs
-from pronis_surface.config import SURFACE, Config, token_for
-from pronis_surface.handlers import inbox as inbox_area
+from surface import inbox, runs
+from surface.config import SURFACE, Config, token_for
+from surface.handlers import inbox as inbox_area
 
 
 async def run(box: inbox.Inbox, token: str) -> int:

@@ -5,10 +5,10 @@ import json
 import httpx
 import pytest
 
-from pronis_surface import mailwatch, sources
-from pronis_surface.config import Config
-from pronis_surface.gateway import Gateway
-from pronis_surface.translate import Translator
+from surface import mailwatch, sources
+from surface.config import Config
+from surface.gateway import Gateway
+from surface.translate import Translator
 
 
 def inbox(*uids):

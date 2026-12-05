@@ -9,10 +9,10 @@ from __future__ import annotations
 import pytest
 import websockets
 
-from pronis_surface.terminals import project_tab
-from pronis_surface.terminals import serve as terminal_serve
-from pronis_surface.terminals import table as terminal_table
-from pronis_surface.terminals import tmux as terminal_tmux
+from surface.terminals import project_tab
+from surface.terminals import serve as terminal_serve
+from surface.terminals import table as terminal_table
+from surface.terminals import tmux as terminal_tmux
 from tests.support.terminal_kit import PWD_TABLE
 
 pytestmark = pytest.mark.usefixtures("_terminal_state", "_tmux_test_socket")

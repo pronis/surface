@@ -1,6 +1,6 @@
 /* The one model picker. The header, the Coder's two menus, the Background panel's per-job
    menu and the Morning page's are all this: `mount(select, consumer, {...})` fills a
-   <select> from the options the gateway sent for that consumer (src/pronis_surface/choices.py),
+   <select> from the options the gateway sent for that consumer (src/surface/choices.py),
    and keeps it filled when a fresh list arrives. The options are models; one a picker
    cannot run is left out by the gateway, never greyed. `keepMode` narrows the list to the
    selected option's `mode` (a job keeps the mode its tier has).

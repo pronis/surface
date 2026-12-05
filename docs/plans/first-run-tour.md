@@ -33,7 +33,7 @@ The owner changed the shape mid-build: "per panel and replayable … there is a 
 
 ## Chunks
 
-1. **Gateway: `tour.say`.** `src/pronis_surface/handlers/` gains `tour.say` (cockpit only): validated `id` (`tour-…`) and text, `say_in_talk` into the live talk, `speak` true reads it aloud through the same code as `voice.say` (factored, not copied). Done: a test in `tests/` drives the handler and finds the assistant message in the saved talk; a bad id or empty text writes nothing.
+1. **Gateway: `tour.say`.** `src/surface/handlers/` gains `tour.say` (cockpit only): validated `id` (`tour-…`) and text, `say_in_talk` into the live talk, `speak` true reads it aloud through the same code as `voice.say` (factored, not copied). Done: a test in `tests/` drives the handler and finds the assistant message in the saved talk; a bad id or empty text writes nothing.
 2. **Cockpit: tour engine, tours, cue.** `cockpit/tour.js`, `cockpit/tour-steps.js` (welcome + per panel), `cockpit/tour.css`; `marketplace.js`'s intro lights the cue instead of opening; the tour button beside each touring panel's `?`; palette entries. Done: selftest drives start → next through every step → end on a served cockpit, each step's target present, no console error; screenshots of the cue, a spotlit step and the Marketplace chapter.
 3. **Library and docs.** `COLLABORATING.md` becomes a library entry; `docs/surface.md` and `docs/tutorials/first-box.md` ("Your first five minutes") describe the tour; `docs/marketplace.md` describes the changed first open. Done: hai-surface `tests/test_library.py` green, prettier clean.
 

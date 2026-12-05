@@ -32,7 +32,7 @@ import time
 import tomllib
 from pathlib import Path
 
-from pronis_surface import desk_idle, statefile, terminal
+from surface import desk_idle, statefile, terminal
 
 logger = logging.getLogger(__name__)
 

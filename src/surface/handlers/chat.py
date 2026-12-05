@@ -11,14 +11,14 @@ from typing import TYPE_CHECKING
 
 from websockets.asyncio.server import ServerConnection
 
-from pronis_surface import chats, talks
-from pronis_surface.agui import EventType as AG
-from pronis_surface.agui import event
-from pronis_surface.config import COCKPIT, PHONE
-from pronis_surface.handlers import ANY, COCKPIT_ONLY, TALK, handles
+from surface import chats, talks
+from surface.agui import EventType as AG
+from surface.agui import event
+from surface.config import COCKPIT, PHONE
+from surface.handlers import ANY, COCKPIT_ONLY, TALK, handles
 
 if TYPE_CHECKING:
-    from pronis_surface.gateway import _Client
+    from surface.gateway import _Client
 
 logger = logging.getLogger(__name__)
 

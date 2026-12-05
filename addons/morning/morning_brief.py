@@ -12,9 +12,9 @@ from __future__ import annotations
 
 import sys
 
-from pronis_morning import mail_rank
-from pronis_surface import brief, runs
-from pronis_surface.config import SURFACE, Config, token_for
+from morning import mail_rank
+from surface import brief, runs
+from surface.config import SURFACE, Config, token_for
 
 
 def chats_line(token: str, part: str = "chats") -> str:

@@ -26,9 +26,9 @@ from typing import Any
 
 from websockets.exceptions import ConnectionClosed
 
-from pronis_surface import desktop, favorites, transcripts
-from pronis_surface.terminals import records, tmux
-from pronis_surface.terminals.table import (
+from surface import desktop, favorites, transcripts
+from surface.terminals import records, tmux
+from surface.terminals.table import (
     DEFAULT_TABLE,
     TerminalError,
     _load_user_terms,

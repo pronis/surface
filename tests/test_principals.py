@@ -10,9 +10,9 @@ import pytest
 from websockets.asyncio.client import connect
 from websockets.exceptions import ConnectionClosed
 
-from pronis_surface import sources
-from pronis_surface.config import GATEWAY, SURFACE, Config, ConfigError, read_tokens, token_for
-from pronis_surface.gateway import GATEWAY_OR_COCKPIT, HANDLERS, Gateway
+from surface import sources
+from surface.config import GATEWAY, SURFACE, Config, ConfigError, read_tokens, token_for
+from surface.gateway import GATEWAY_OR_COCKPIT, HANDLERS, Gateway
 from tests.fakes import AGENT_SPEND_BODY, RUN_SPEND_BODY, chat_source
 from tests.test_sources import TOKEN, FakeContext, dream_toml
 
@@ -139,13 +139,13 @@ async def test_the_budget_poll_presents_the_surfaces_own_token(tmp_path):
 
 def dispatched_kinds() -> set[str]:
     """Every `type` `_dispatch` acts on: the handler table's keys."""
-    from pronis_surface import gateway as gw
+    from surface import gateway as gw
 
     return set(gw.HANDLERS)
 
 
 def test_the_open_kinds_are_all_dispatched():
-    from pronis_surface.gateway import ANY_PRINCIPAL
+    from surface.gateway import ANY_PRINCIPAL
 
     kinds = dispatched_kinds()
     assert len(kinds) > 60 and "approval" in kinds and "layout.save" in kinds
@@ -154,7 +154,7 @@ def test_the_open_kinds_are_all_dispatched():
 
 @pytest.mark.parametrize("who", ["omp", SURFACE, GATEWAY])
 async def test_an_agent_token_sends_nothing_but_the_open_kinds(who):
-    from pronis_surface.gateway import ANY_PRINCIPAL
+    from surface.gateway import ANY_PRINCIPAL
 
     answered = []
 
@@ -228,8 +228,8 @@ async def test_the_phone_asks_in_talk_and_sends_nothing_else(monkeypatch):
     talks and a one-off approval answer, never a standing rule, a terminal, a setting or the
     owner's mail."""
     monkeypatch.delenv("HAI_TALKS_DIR", raising=False)  # the state folder is tmp (conftest)
-    from pronis_surface.config import PHONE
-    from pronis_surface.gateway import ANY_PRINCIPAL, TALK
+    from surface.config import PHONE
+    from surface.gateway import ANY_PRINCIPAL, TALK
 
     talk = {k for k, h in HANDLERS.items() if h.principal == TALK}
     assert talk == {"approval", "chat", "chat.regenerate", "chat.stop", "talk.delete", "talk.list", "talk.new",

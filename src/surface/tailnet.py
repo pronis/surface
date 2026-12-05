@@ -28,7 +28,7 @@ import os
 from datetime import datetime
 from pathlib import Path
 
-from pronis_surface import statefile
+from surface import statefile
 
 #: The node the first dot tracks, by its tailscale hostname.
 SERVER_ENV = "HAI_TAILNET_SERVER"

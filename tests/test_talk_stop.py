@@ -11,12 +11,12 @@ import httpx
 import pytest
 from websockets.asyncio.client import connect
 
-from pronis_surface import research, sources, talks
-from pronis_surface.agui import EventType as AG
-from pronis_surface.agui import event
-from pronis_surface.config import Config
-from pronis_surface.gateway import Gateway
-from pronis_surface.handlers import agents
+from surface import research, sources, talks
+from surface.agui import EventType as AG
+from surface.agui import event
+from surface.config import Config
+from surface.gateway import Gateway
+from surface.handlers import agents
 
 TOKEN = "cockpit-token"
 ASKED = {"type": "chat", "messages": [{"role": "user", "content": "go"}]}

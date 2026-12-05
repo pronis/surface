@@ -4,7 +4,7 @@ import json
 
 import pytest
 
-from pronis_surface import away_mail
+from surface import away_mail
 
 ROW = {"activityType": "approval", "status": "pending", "approval_id": "a1",
        "payload": {"tool": "bash", "agent": "coder", "arguments": {"command": "rm -rf /secret-path"}}}

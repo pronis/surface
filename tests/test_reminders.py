@@ -6,7 +6,7 @@ from datetime import date, datetime
 
 import pytest
 
-from pronis_surface import agenda, calendars, reminders, travel
+from surface import agenda, calendars, reminders, travel
 
 
 @pytest.fixture(autouse=True)
@@ -115,7 +115,7 @@ class FakeGateway:
     """The two calls `once` makes, recorded; `bus` is the translator's real shape."""
 
     def __init__(self):
-        from pronis_surface.translate import Translator
+        from surface.translate import Translator
         self.translator = Translator()
         self.emitted = []
 
@@ -147,7 +147,7 @@ def test_once_lifts_do_not_disturb_and_survives_a_restart(tmp_path, monkeypatch)
 
 
 def test_only_a_web_link_reaches_the_page():
-    from pronis_surface.translate import Translator
+    from surface.translate import Translator
 
     def url(link):
         data = {"app_name": "Calendar", "summary": "s", "body": "b", "url": link}

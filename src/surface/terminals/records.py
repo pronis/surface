@@ -16,9 +16,9 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
-from pronis_surface import transcripts
-from pronis_surface.terminals import tmux
-from pronis_surface.terminals.table import (
+from surface import transcripts
+from surface.terminals import tmux
+from surface.terminals.table import (
     OPT_IN_LAUNCHERS,
     TerminalError,
     load_table,
@@ -420,26 +420,26 @@ if __name__ == "__main__":
         raise SystemExit(CHECK_EXIT[_state])
     if sys.argv[1:] == ["--tabs"]:
         # Talk's system_status: the open tabs exactly as the cockpit's tab row lists them.
-        from pronis_surface.terminals import serve
+        from surface.terminals import serve
 
         print(json.dumps(serve._sessions_frame(load_table())["sessions"]))
         raise SystemExit(0)
     if sys.argv[1:2] == ["--replies"] and len(sys.argv) <= 3:
         # Talk's tab_messages: what each open tab's agent said last, or one tab's.
-        from pronis_surface.terminals import serve
+        from surface.terminals import serve
 
         print(json.dumps(tab_replies(serve._sessions_frame(load_table())["sessions"],
                                      "".join(sys.argv[2:]))))
         raise SystemExit(0)
     if sys.argv[1:] == ["--places"]:
         # The `code` tool's folders for a tab: the ones the cockpit's folder row pins.
-        from pronis_surface.terminals import serve
+        from surface.terminals import serve
 
         print(json.dumps(serve._pins(serve.HAI_OS_ROOT)))
         raise SystemExit(0)
     if sys.argv[1:] != ["--launchers"]:
         raise SystemExit(
-            "usage: python -m pronis_surface.terminals.records"
+            "usage: python -m surface.terminals.records"
             " --launchers | --places | --check | --tabs | --replies [tab]")
     _table = load_table()
     print(json.dumps([{"key": k, "title": _table[k]["title"]}

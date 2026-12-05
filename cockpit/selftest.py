@@ -93,13 +93,13 @@ def skip_messages(what: str) -> None:
 def skip_prospects(what: str) -> None:
     print(f"skip prospects {what}: the addon checkout is absent ({PROSPECTS})", flush=True)
 
-from pronis_surface.agui import EventType as AG  # noqa: E402
-from pronis_surface.agui import event  # noqa: E402
-from pronis_surface.layout import validate as layout_validate  # noqa: E402
-from pronis_surface.name import NAME  # noqa: E402
-from pronis_surface.name import module_source as name_module  # noqa: E402
-from pronis_surface.state import SurfaceState  # noqa: E402
-from pronis_surface.translate import Translator  # noqa: E402
+from surface.agui import EventType as AG  # noqa: E402
+from surface.agui import event  # noqa: E402
+from surface.layout import validate as layout_validate  # noqa: E402
+from surface.name import NAME  # noqa: E402
+from surface.name import module_source as name_module  # noqa: E402
+from surface.state import SurfaceState  # noqa: E402
+from surface.translate import Translator  # noqa: E402
 
 
 class QuietServer(ThreadingHTTPServer):
@@ -1824,7 +1824,7 @@ class Handler(BaseHTTPRequestHandler):
                 # The header-button leg reads this list directly rather than off
                 # anything drawn on the page — but the page's *own* display of a
                 # recording is graded too, so this answers the way the real
-                # gateway does (pronis_surface/voice.py): the growing hypothesis
+                # gateway does (surface/voice.py): the growing hypothesis
                 # while the chunks are still arriving, the accurate transcript
                 # at the end frame.
                 first_chunk = "chunk" in message and not any(
@@ -10934,7 +10934,7 @@ def main() -> int:
         if failed is not None:
             return failed
         def regenerate_leg():
-            from pronis_surface.agui import event as snapshot_event  # main() rebinds `event`
+            from surface.agui import event as snapshot_event  # main() rebinds `event`
             # Two finished exchanges: Copy under each answer, Regenerate only under the last,
             # and pressing it asks the last question again with the context before it.
             thread = [{"id": "rq1", "role": "user", "content": "first question"},

@@ -9,9 +9,9 @@ import time
 
 import pytest
 
-from pronis_surface import shutdown
-from pronis_surface.config import COCKPIT, SURFACE
-from pronis_surface.gateway import Gateway, _Client
+from surface import shutdown
+from surface.config import COCKPIT, SURFACE
+from surface.gateway import Gateway, _Client
 from tests.test_models import config
 
 
@@ -82,7 +82,7 @@ def test_background_work_keeps_a_done_terminal_up():
 
 
 def test_a_subagent_counts_until_its_stop_and_expires(tmp_path):
-    from pronis_surface import terminal
+    from surface import terminal
 
     (tmp_path / "%3").mkdir()
     marker = tmp_path / "%3" / "agent-1"

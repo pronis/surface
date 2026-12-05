@@ -9,7 +9,7 @@ import time
 
 import pytest
 
-from pronis_surface import facts
+from surface import facts
 
 NOW = time.mktime((2026, 10, 7, 20, 0, 0, 0, 0, -1))
 MORNING = time.mktime((2026, 10, 7, 8, 0, 0, 0, 0, -1))

@@ -23,7 +23,7 @@ import os
 from pathlib import Path
 from typing import Any
 
-from pronis_surface import statefile
+from surface import statefile
 
 #: How the profile's commands name their own folder (`install-profile.sh` layout).
 CONFIG_DIR_REF = "${CLAUDE_CONFIG_DIR:-$HOME/.claude}"

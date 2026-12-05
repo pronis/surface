@@ -9,8 +9,8 @@ from datetime import datetime
 
 import pytest
 
-from pronis_surface import calendar_mirror as mirror
-from pronis_surface import calendars
+from surface import calendar_mirror as mirror
+from surface import calendars
 from tests.support.fake_caldav import FakeCalDAV
 
 SOURCE = "abcd1234"

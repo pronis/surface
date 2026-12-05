@@ -25,7 +25,7 @@ import subprocess
 from collections.abc import Callable
 from pathlib import Path
 
-from pronis_surface import stages, statefile
+from surface import stages, statefile
 
 #: Resolved against the composition root (the directory above `hai-surface/`);
 #: `HAI_PROPOSALS_CLI` replaces the whole argv, which is how a test points this at a stand-in.

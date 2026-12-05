@@ -11,9 +11,9 @@ from __future__ import annotations
 import os
 from pathlib import Path
 
-from pronis_surface import statefile
-from pronis_surface.self_compact import profile
-from pronis_surface.shutdown import CLOCK
+from surface import statefile
+from surface.self_compact import profile
+from surface.shutdown import CLOCK
 
 #: The hook's own default hour, kept when the owner turns the soft shutdown off.
 DEFAULT_HOUR = 19

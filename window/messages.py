@@ -17,7 +17,7 @@ import urllib.parse
 from gi.repository import Gdk, Gio, GLib, Gtk, WebKit2
 from shared import loopback_base
 
-# The gateway's do-not-disturb switch (`src/pronis_surface/dnd.py` writes it). The window
+# The gateway's do-not-disturb switch (`src/surface/dnd.py` writes it). The window
 # reads the file itself: the cockpit page that shows the switch is not loaded while the
 # window is an orb, and Cinny must stay silent then too.
 DND_FILE = os.path.expanduser(os.environ.get("HAI_DND_FILE") or "~/.local/state/hai/dnd.json")

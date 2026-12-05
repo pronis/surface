@@ -7,9 +7,9 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from pronis_surface.terminals import records, tmux
-from pronis_surface.terminals.serve import _inside
-from pronis_surface.terminals.table import TerminalError
+from surface.terminals import records, tmux
+from surface.terminals.serve import _inside
+from surface.terminals.table import TerminalError
 
 logger = logging.getLogger(__name__)
 

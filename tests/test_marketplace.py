@@ -14,8 +14,8 @@ import sys
 
 import pytest
 
-from pronis_surface import marketplace, setup
-from pronis_surface.gateway import COCKPIT_ONLY, HANDLERS
+from surface import marketplace, setup
+from surface.gateway import COCKPIT_ONLY, HANDLERS
 
 # Copied from `addons.py`'s real output: a row per catalogue addon.
 ROWS = {"addons": [

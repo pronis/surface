@@ -4,9 +4,9 @@ from __future__ import annotations
 
 import pytest
 
-from pronis_surface import sources
-from pronis_surface.agui import EventType as AG
-from pronis_surface.translate import (
+from surface import sources
+from surface.agui import EventType as AG
+from surface.translate import (
     TOOL_RESULT_PREVIEW,
     Translator,
     importance,

@@ -14,8 +14,8 @@ from __future__ import annotations
 
 import sys
 
-from pronis_surface import brief, facts, proposals, runs
-from pronis_surface.config import SURFACE, Config, token_for
+from surface import brief, facts, proposals, runs
+from surface.config import SURFACE, Config, token_for
 
 
 def main() -> int:

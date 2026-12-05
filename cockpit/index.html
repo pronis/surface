@@ -149,7 +149,7 @@ try {
     </span>
     <!-- "Shut down after last activity": the first click asks, inline (a
          confirm() freezes WebKitGTK's renderer); the second arms the gateway's
-         watch (src/pronis_surface/shutdown.py), which powers the box off once
+         watch (src/surface/shutdown.py), which powers the box off once
          every terminal tab has been quiet for the minutes local.env sets. The
          label says what it is waiting on; a click while armed cancels. -->
     <span class="power-wrap">
@@ -213,7 +213,7 @@ try {
       <div id="head-more-menu" class="head-menu" hidden></div>
     </span>
     <!-- Do not disturb: no popup and no orange line, only the Activity rows.
-         The gateway keeps the switch (src/pronis_surface/dnd.py). The phones' do-not-disturb
+         The gateway keeps the switch (src/surface/dnd.py). The phones' do-not-disturb
          sign, a circle with a bar across: an outline while off, filled amber while on. -->
     <button type="button" id="head-dnd" class="head-btn dnd" title="Do not disturb: no popups, no orange line"
             aria-label="Do not disturb" aria-pressed="false">
@@ -837,7 +837,7 @@ try {
     <div id="jobs-list" class="jobs"><p class="empty">Asking the gateway for the jobs…</p></div>
     <div id="jobs-timers" class="jobs"></div>
   </section>
-  <!-- The Inbox (inbox.js, src/pronis_surface/inbox.py): notifications from the
+  <!-- The Inbox (inbox.js, src/surface/inbox.py): notifications from the
        apps and people the owner picked, each with a reply the local model
        drafted. Approving copies the reply and opens the app; nothing is sent. -->
   <section id="inbox" class="panel inbox" data-surface="inbox" data-category="Your day">
@@ -1124,7 +1124,7 @@ try {
         <button id="memory-archive" class="journal-save" type="button">Archive ticked, keep the rest</button>
       </div>
       <!-- Under the facts: every change the machine made or proposes, for the owner to
-           keep, cancel, approve or reject (proposals.js, src/pronis_surface/proposals.py; D.83). -->
+           keep, cancel, approve or reject (proposals.js, src/surface/proposals.py; D.83). -->
       <h3 class="prop-head">Changes the machine made or proposes</h3>
       <ol id="proposals-list" class="prop-list"><li class="empty">Reading the changes…</li></ol>
       <div id="proposals-foot" class="memory-foot">

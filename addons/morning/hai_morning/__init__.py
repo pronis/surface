@@ -1,6 +1,6 @@
-"""The old name of `pronis_morning`, kept while configs and other repositories still import `hai_morning` (rename plan R2; removed in R7).
+"""The old name of `morning`, kept while configs and other repositories still import `hai_morning` (rename plan R2; removed in R7).
 
-`import hai_morning.x` gives the very module `pronis_morning.x`, never a second copy, so module state, `mock.patch`
+`import hai_morning.x` gives the very module `morning.x`, never a second copy, so module state, `mock.patch`
 targets and class identity stay shared, and `python -m hai_morning...` runs the new module's code.
 """
 
@@ -9,7 +9,7 @@ import importlib.abc
 import importlib.util
 import sys
 
-_OLD, _NEW = __name__, "pronis_morning"
+_OLD, _NEW = __name__, "morning"
 
 
 class _Alias(importlib.abc.MetaPathFinder, importlib.abc.Loader):

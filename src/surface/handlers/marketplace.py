@@ -6,11 +6,11 @@ from typing import TYPE_CHECKING
 
 from websockets.asyncio.server import ServerConnection
 
-from pronis_surface import marketplace
-from pronis_surface.handlers import COCKPIT_ONLY, handles
+from surface import marketplace
+from surface.handlers import COCKPIT_ONLY, handles
 
 if TYPE_CHECKING:
-    from pronis_surface.gateway import _Client
+    from surface.gateway import _Client
 
 
 @handles("addons")

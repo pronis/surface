@@ -5,7 +5,7 @@
 //
 // Phase 3: the document itself is no longer only the shipped default — on
 // load the page asks the gateway for the owner's own rearrangement
-// (src/pronis_surface/layout.py) and renders that instead when there is one;
+// (src/surface/layout.py) and renders that instead when there is one;
 // save() is the write side, for Phase 4's editor to call.
 window.HaiLayout = { doc: null, pages: [], showPage: () => {}, save: () => {} };
 

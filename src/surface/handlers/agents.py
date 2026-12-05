@@ -12,15 +12,15 @@ from typing import TYPE_CHECKING
 from websockets.asyncio.server import ServerConnection
 from websockets.exceptions import ConnectionClosed
 
-from pronis_surface import choices, coding, research
-from pronis_surface.agui import EventType as AG
-from pronis_surface.agui import event
-from pronis_surface.config import COCKPIT, GATEWAY, OMP
-from pronis_surface.handlers import ANY, handles
-from pronis_surface.handlers import chat as chat_area
+from surface import choices, coding, research
+from surface.agui import EventType as AG
+from surface.agui import event
+from surface.config import COCKPIT, GATEWAY, OMP
+from surface.handlers import ANY, handles
+from surface.handlers import chat as chat_area
 
 if TYPE_CHECKING:
-    from pronis_surface.gateway import _Client
+    from surface.gateway import _Client
 
 
 logger = logging.getLogger(__name__)

@@ -136,7 +136,7 @@ class Pages:
         view = WebKit2.WebView(web_context=self.context, user_content_manager=manager)
         view.set_is_muted(self.args.mute)
         # The page records the microphone itself and sends the samples over the
-        # socket it already holds (pronis_surface/voice.py) — the same path the cockpit
+        # socket it already holds (surface/voice.py) — the same path the cockpit
         # uses in a browser. WebKitGTK keeps capture off unless asked, and there is
         # no chrome here to answer a permission prompt with, so this window answers
         # for the two pages it ever loads: its own.

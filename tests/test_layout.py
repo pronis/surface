@@ -12,7 +12,7 @@ import json
 
 import pytest
 
-from pronis_surface import layout
+from surface import layout
 
 
 def fits() -> dict:

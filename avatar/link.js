@@ -31,7 +31,7 @@ const MAX_CHAT = 40; // as the cockpit: the last messages a turn carries as cont
    the face's own state says thinking, listening and speaking, an answer arrives as a
    notice, and only a failure he must know about is said, as a toast beside the orb. */
 function warn(text) {
-  window.showToast?.("HAI OS", text, "", 1);
+  window.showToast?.("Pronis", text, "", 1);
 }
 
 /* The dot on the orb's ring is this window's whole health readout — the point of

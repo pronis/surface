@@ -1,4 +1,4 @@
-<!doctype html><meta charset="utf-8"><title>HAI OS avatar — code-built body</title>
+<!doctype html><meta charset="utf-8"><title>Pronis avatar — code-built body</title>
 <style>
 html,body{margin:0;height:100%;background:transparent}
 /* A column: the orb takes its square off the top and the dock fills the rest,
@@ -299,7 +299,7 @@ attachLink();
   const q = new URLSearchParams(location.search);
   function apply() {
     if (q.get("state")) setAvatarState(q.get("state"));
-    if (q.get("toast")) showToast("HAI OS", q.get("toast"), "", 1);
+    if (q.get("toast")) showToast("Pronis", q.get("toast"), "", 1);
     if (q.get("viseme") !== null) setViseme(Number(q.get("viseme")));
     if (q.get("cue")) fireCue(q.get("cue"));
     if (q.get("gaze")) {

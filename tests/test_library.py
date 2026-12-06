@@ -45,7 +45,7 @@ def box(tmp_path, monkeypatch):
     (tmp_path / "README.md").write_text("# HAI OS\n")
     docs = tmp_path / "docs"
     docs.mkdir()
-    (docs / "HAI-OS.html").write_text("<!DOCTYPE html><title>HAI OS</title>")
+    (docs / "pronis.html").write_text("<!DOCTYPE html><title>Pronis</title>")
     (docs / "coding-lane.md").write_text("# The coding lane\n")
     (docs / "dreaming.md").write_text("# Dreaming\n")
     (docs / "run-ledger.md").write_text("# The run ledger\n")
@@ -208,7 +208,7 @@ def test_a_claude_md_saves_as_typed_without_the_prompts_guard(box, monkeypatch):
 
 def test_a_page_saves_under_its_own_name(box):
     library.write("handbook", "<!DOCTYPE html><title>edited</title>")
-    assert (box / "docs/HAI-OS.html").read_text() == "<!DOCTYPE html><title>edited</title>"
+    assert (box / "docs/pronis.html").read_text() == "<!DOCTYPE html><title>edited</title>"
 
 
 def test_a_page_asks_through_a_file_the_gateway_names(box, tmp_path, monkeypatch):

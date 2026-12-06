@@ -737,7 +737,7 @@ PAGE_VIEW = {
 # The handbook in its vocabulary: an article of labelled sections and one library link. The script and
 # the handler are what a hostile file would carry; the page must rebuild the markup without them.
 HANDBOOK_VIEW = {
-    "id": "handbook", "editable": True, "path": "/tmp/HAI-OS.html",
+    "id": "handbook", "editable": True, "path": "/tmp/pronis.html",
     "title": f"{NAME} — Documentation", "max_chars": 0, "drift": False, "kind": "html",
     "text": '<article class="doc" data-title="HAI OS">'
             '<section id="what" data-label="What it is"><h2>What HAI OS is</h2>'
@@ -13232,6 +13232,10 @@ def main() -> int:
         if not (first and first["search"].endswith("keep-layout=1") and first["talk"] == "3"
                 and first["cachedTalk"] == 3):
             return fail(f"the stored layout was not rendered and kept for the next load: {first}")
+        # A browser that saved the layout before the rename holds it under `hai.layout`: put
+        # the copy back there, so the next load must carry it across to `pronis.layout`.
+        cdp.evaluate("(() => { const v = localStorage.getItem('pronis.layout');"
+                     " localStorage.setItem('hai.layout', v); localStorage.removeItem('pronis.layout'); })()")
         LAYOUT_GATE.clear()
         LAYOUT_ANSWER[0] = gate_layout()
         try:
@@ -13248,6 +13252,10 @@ def main() -> int:
                             f"its cached layout: {early}")
             if held != ["layout"]:
                 return fail(f"the cached layout was graded with the answer not held: {held}")
+            moved = cdp.evaluate("[localStorage.getItem('hai.layout'),"
+                                 " localStorage.getItem('pronis.layout') !== null]")
+            if moved != [None, True]:
+                return fail(f"a saved hai.layout was not carried over to pronis.layout: {moved}")
             placed = [m for m in early["posted"] if m.get("placed")]
             if len(placed) != 1 or not placed[0]["grid"]:
                 return fail(f"the page did not tell the window once, after placing the panels: "

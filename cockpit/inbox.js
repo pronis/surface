@@ -361,7 +361,7 @@ function tellMorning(view) {
   const threads = (view.threads || []).filter((t) => t.state === "waiting").slice(0, MORNING_ROWS)
     .map((t) => ({ id: t.id, app: t.app, who: t.who, since: t.first_at,
       preview: t.messages?.length ? t.messages[t.messages.length - 1].text : "" }));
-  document.dispatchEvent(new CustomEvent("hai:inbox", { detail: { waiting: view.waiting ?? threads.length, threads } }));
+  document.dispatchEvent(new CustomEvent("pronis:inbox", { detail: { waiting: view.waiting ?? threads.length, threads } }));
 }
 
 // The waiting count on the page tab that holds the panel (modes.js builds the strip).
@@ -403,11 +403,11 @@ export function initInbox(sendFn) {
   window.addEventListener("pointercancel", release);
   host.addEventListener("focusout", () => setTimeout(flush, 0));
   // After modes.js has built the strip for the same event.
-  document.addEventListener("hai:layout", () => setTimeout(() => badge(last?.waiting ?? 0), 0));
+  document.addEventListener("pronis:layout", () => setTimeout(() => badge(last?.waiting ?? 0), 0));
   // A row on the Morning page: the page holding this panel, and the card in it.
-  document.addEventListener("hai:inbox-focus", (e) => {
+  document.addEventListener("pronis:inbox-focus", (e) => {
     focusId = e.detail?.id;
-    document.dispatchEvent(new CustomEvent("hai:jump", { detail: { surface: "inbox" } }));
+    document.dispatchEvent(new CustomEvent("pronis:jump", { detail: { surface: "inbox" } }));
     reveal(focusId);
   });
 }

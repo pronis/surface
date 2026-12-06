@@ -140,7 +140,7 @@ $("deck-read").addEventListener("click", () => {
   const li = el.dockSay._row;
   if (li && el.dockSay.classList.contains("notice") && !li.classList.contains("seen")) readNotice(li);
 });
-document.addEventListener("hai:layout", (e) => {
+document.addEventListener("pronis:layout", (e) => {
   if (!e.detail.current) return;
   streamPage = e.detail.current.id;
   keptFilter();
@@ -216,7 +216,7 @@ function terminalSeen() {
     window.haiStore.set(TERMINAL_SEEN, JSON.stringify(map));
   }
 }
-for (const type of ["hai:terminal-shown", "hai:layout", "visibilitychange"]) {
+for (const type of ["pronis:terminal-shown", "pronis:layout", "visibilitychange"]) {
   document.addEventListener(type, terminalSeen);
 }
 /** Ties a row to the terminal it came from; already seen if that terminal was shown since. */
@@ -301,7 +301,7 @@ function openRow(li) {
   } else if (li._ask) {
     window.startTerminal?.(window.askAgent?.() ?? "claude", { cd: "@hai-os", prefill: li._ask });
   } else if (opens) {
-    document.dispatchEvent(new CustomEvent("hai:jump", { detail: { surface: opens.surface } }));
+    document.dispatchEvent(new CustomEvent("pronis:jump", { detail: { surface: opens.surface } }));
     if (opens.slug) sendQuiet({ type: "research.read", slug: opens.slug });
     // An @jarvis answer's notice: the talk it was written into (the messages addon's jarvis_live.on_hit).
     if (opens.talk) sendQuiet({ type: "talk.open", id: opens.talk });
@@ -311,7 +311,7 @@ function openRow(li) {
 /* An answer's card beside the orb, clicked: the window opens the cockpit and calls this
    (hai_window.open_talk), the same as its Activity row's double-click. */
 window.openTalk = (id) => {
-  document.dispatchEvent(new CustomEvent("hai:jump", { detail: { surface: "talk" } }));
+  document.dispatchEvent(new CustomEvent("pronis:jump", { detail: { surface: "talk" } }));
   sendQuiet({ type: "talk.open", id });
 };
 
@@ -362,7 +362,7 @@ function toastNotice(row, value) {
   setTimeout(() => card.remove(), TOAST_MS);
 }
 
-document.addEventListener("hai:layout", () => { if (toasts && streamShown()) toasts.replaceChildren(); });
+document.addEventListener("pronis:layout", () => { if (toasts && streamShown()) toasts.replaceChildren(); });
 
 function sortStream() {
   const btn = $("stream-sort");

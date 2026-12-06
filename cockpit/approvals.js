@@ -90,7 +90,7 @@ function renderApprovalNotices() {
 
 // layout.js announces every page it shows, and overlay.js the panel coming up on top and
 // going back: each is when the panel comes or goes.
-for (const name of ["hai:layout", "hai:panel-open", "hai:panel-close"]) {
+for (const name of ["pronis:layout", "pronis:panel-open", "pronis:panel-close"]) {
   document.addEventListener(name, renderApprovalNotices);
 }
 

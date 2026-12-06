@@ -315,7 +315,7 @@ export function renderSetup() {
 
 // The installer's tab finishing is the moment to grade the box again — the
 // owner should not have to press "check again" to learn whether it worked.
-document.addEventListener("hai:terminal-done", (e) => {
+document.addEventListener("pronis:terminal-done", (e) => {
   if (e.detail.key !== "install") return;
   model.setupRan = "install.sh";
   if (sendQuiet({ type: "setup" })) model.setupDone = "pending";
@@ -325,7 +325,7 @@ document.addEventListener("hai:terminal-done", (e) => {
 /* "Save and install" and the terminal's install offers run companions.sh on the gateway (marketplace.py),
    never in a terminal tab. Whoever starts one calls followCompanions(): it asks the gateway for the run's
    state until it ends, writes the card's note line, and tells the page's other parts through the
-   "hai:companions-run" event (the terminal's offer buttons listen for it). */
+   "pronis:companions-run" event (the terminal's offer buttons listen for it). */
 let follow = null; // {timer, seen, idle}: the poll of the run being followed
 
 export function followCompanions() {
@@ -351,7 +351,7 @@ export function companionsRunLine(run) {
 export function setupRunUpdate(value) {
   const run = value?.run?.companions;
   if (!follow || !run) return;
-  document.dispatchEvent(new CustomEvent("hai:companions-run", { detail: run }));
+  document.dispatchEvent(new CustomEvent("pronis:companions-run", { detail: run }));
   if (run.state === "running") { follow.seen = true; follow.idle = 0; }
   const over = run.state === "done" || run.state === "failed" || (run.state === "idle" && !follow.seen && ++follow.idle > 3);
   if (run.state !== "idle") {

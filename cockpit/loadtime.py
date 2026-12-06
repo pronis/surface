@@ -76,7 +76,7 @@ RECORDER = """
     }
     if (window.HaiLayout) spent(window.HaiLayout, "showPage", "showPage");
     // Registered after every script's own listener, so it runs last.
-    document.addEventListener("hai:layout", () => at("layout-listeners-done"), { once: true });
+    document.addEventListener("pronis:layout", () => at("layout-listeners-done"), { once: true });
     const grid = document.getElementById("grid");
     if (!grid) return;
     new MutationObserver(() => { if (grid.classList.contains("grid-stack")) at("grid-placed"); })
@@ -105,9 +105,9 @@ RECORDER = """
       return super.send(data);
     }
   };
-  document.addEventListener("hai:link", (e) => at("link-" + e.detail.status));
-  document.addEventListener("hai:layout-answer", (e) => at("answer-" + e.detail.name));
-  document.addEventListener("hai:layout", () => at("layout-rendered"));
+  document.addEventListener("pronis:link", (e) => at("link-" + e.detail.status));
+  document.addEventListener("pronis:layout-answer", (e) => at("answer-" + e.detail.name));
+  document.addEventListener("pronis:layout", () => at("layout-rendered"));
 })();
 """
 
@@ -164,7 +164,7 @@ DOC_TIMING = """
     else if (frame) { seen.disconnect(); frame.addEventListener("load", painted, { once: true }); }
   });
   seen.observe(body, { childList: true, subtree: true });
-  document.dispatchEvent(new CustomEvent("hai:library", { detail: { id, title: id } }));
+  document.dispatchEvent(new CustomEvent("pronis:library", { detail: { id, title: id } }));
   setTimeout(() => done(-1), 15000);
 }))
 """
@@ -194,7 +194,7 @@ OPEN_FOR_SHOT = """
   };
   const watch = new MutationObserver(() => { if (seen()) watch.disconnect(); });
   watch.observe(body, { childList: true, subtree: true });
-  document.dispatchEvent(new CustomEvent("hai:library", { detail: { id, title: id } }));
+  document.dispatchEvent(new CustomEvent("pronis:library", { detail: { id, title: id } }));
   setTimeout(() => done(null), 15000);
 }))
 """

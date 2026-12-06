@@ -24,14 +24,14 @@
 
   // The page showPage() most recently rendered — the same object reference
   // doc.pages holds, so mutating its .items/.rows here mutates the document
-  // save() later sends. Refreshed off "hai:layout", which layout.js already
+  // save() later sends. Refreshed off "pronis:layout", which layout.js already
   // dispatches on every page switch (Phase 2), not just on load — nothing new
   // to wire for that.
   let currentPage = null;
   let dragging = false;
   let saveTimer = null;
 
-  document.addEventListener("hai:layout", (e) => {
+  document.addEventListener("pronis:layout", (e) => {
     if (e.detail.current) currentPage = e.detail.current;
   });
 
@@ -737,10 +737,10 @@
     // before doing it, or the reset is thrown away half-sent and the page
     // comes back on the layout the owner just asked to be rid of.
     await new Promise((resolve) => {
-      const done = () => { clearTimeout(timer); document.removeEventListener("hai:layout-answer", onSaved); resolve(); };
+      const done = () => { clearTimeout(timer); document.removeEventListener("pronis:layout-answer", onSaved); resolve(); };
       const timer = setTimeout(done, 2000);
       function onSaved(e) { if (e.detail.name === "layout.saved") done(); }
-      document.addEventListener("hai:layout-answer", onSaved);
+      document.addEventListener("pronis:layout-answer", onSaved);
       if (!window.HaiLayout.save(def)) done();
     });
     location.reload();

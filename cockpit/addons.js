@@ -11,7 +11,7 @@ const grid = () => document.getElementById("grid");
 // Tracked here because layout.js has no getter; a panel that arrives after the page
 // was placed is shown by placing that page once more.
 let current = null;
-document.addEventListener("hai:layout", (e) => { current = e.detail.current; });
+document.addEventListener("pronis:layout", (e) => { current = e.detail.current; });
 
 async function text(url) {
   const res = await fetch(url, { cache: "no-store" });

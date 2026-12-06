@@ -260,7 +260,7 @@ export function stackChecked(v) {
   refreshLooks("stale", staleNow || restartingNow);
   titleRefresh();
   // The Marketplace shows its own restart control from the same check (marketplace.js).
-  document.dispatchEvent(new CustomEvent("hai:stack", { detail: v }));
+  document.dispatchEvent(new CustomEvent("pronis:stack", { detail: v }));
 }
 const checkStack = () => {
   if (document.visibilityState === "visible") sendQuiet({ type: "stack.check" });

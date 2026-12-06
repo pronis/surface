@@ -129,7 +129,7 @@
         a.title = `Open ${t.store}`;
         a.onclick = (e) => {
           e.preventDefault();
-          document.dispatchEvent(new CustomEvent("hai:memory-open", { detail: { tier: t.tier } }));
+          document.dispatchEvent(new CustomEvent("pronis:memory-open", { detail: { tier: t.tier } }));
         };
         return a;
       };
@@ -214,7 +214,7 @@
       host.append(node("p", "lede", `${v.notes} notes in ${v.vault} — click one to read it here`));
       const open = (note, href) => (e) => {
         e.preventDefault();
-        document.dispatchEvent(new CustomEvent("hai:note", { detail: { path: note, title: note } }));
+        document.dispatchEvent(new CustomEvent("pronis:note", { detail: { path: note, title: note } }));
       };
       const noteCell = (x) => {
         const a = node("a", "note-link", x.note);

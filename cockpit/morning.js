@@ -1110,7 +1110,7 @@ function groupToggle() {
 
 /* "Waiting on you": the Inbox's threads nobody has answered yet, one line each
    (app · who · how long · the last message), a toggle beside the mail. morning.read
-   carries them as `inbox`; inbox.js re-announces them on every change (hai:inbox)
+   carries them as `inbox`; inbox.js re-announces them on every change (pronis:inbox)
    so the list never waits for this page's own refresh. A click opens the
    thread in the Inbox panel, on whichever page holds it. Strangers' text:
    textContent only. Nothing waiting draws nothing, and neither does a layout
@@ -1139,7 +1139,7 @@ function renderWaiting(inbox) {
     li.tabIndex = 0;
     li.setAttribute("role", "button");
     li.title = "Open it in the Inbox";
-    const go = () => document.dispatchEvent(new CustomEvent("hai:inbox-focus", { detail: { id: t.id } }));
+    const go = () => document.dispatchEvent(new CustomEvent("pronis:inbox-focus", { detail: { id: t.id } }));
     li.onclick = go;
     li.onkeydown = (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); go(); } };
     items.push(li);
@@ -1319,7 +1319,7 @@ function libraryLink(l) {
   a.href = "#";
   a.onclick = (e) => {
     e.preventDefault();
-    document.dispatchEvent(new CustomEvent("hai:library-tab", { detail: l.library }));
+    document.dispatchEvent(new CustomEvent("pronis:library-tab", { detail: l.library }));
   };
   return a;
 }
@@ -1331,7 +1331,7 @@ function docLink(l) {
   if (l.title) a.title = l.title;
   a.onclick = (e) => {
     e.preventDefault();
-    document.dispatchEvent(new CustomEvent("hai:library", { detail: { id: l.doc, title: l.label } }));
+    document.dispatchEvent(new CustomEvent("pronis:library", { detail: { id: l.doc, title: l.label } }));
   };
   return a;
 }
@@ -1349,7 +1349,7 @@ function extraLink(l) {
 }
 
 let shownLinks = [];
-document.addEventListener("hai:links", () => renderLinks(shownLinks));
+document.addEventListener("pronis:links", () => renderLinks(shownLinks));
 // A drawer tab an addon added widens the handles' column, which the ring is sized around.
 
 function renderLinks(links) {
@@ -1865,8 +1865,8 @@ export function initMorning(sendFn) {
   requestAnimationFrame(draw);
   // The Inbox's own answers keep "Waiting on you" current; once one has come,
   // morning.read's copy (cached for its refresh) never paints over it.
-  document.addEventListener("hai:inbox", (e) => { inboxLive = true; renderWaiting(e.detail); });
-  document.addEventListener("hai:layout", () => { if (holdsInbox() !== inboxPlaced) renderWaiting(lastInbox); });
+  document.addEventListener("pronis:inbox", (e) => { inboxLive = true; renderWaiting(e.detail); });
+  document.addEventListener("pronis:layout", () => { if (holdsInbox() !== inboxPlaced) renderWaiting(lastInbox); });
   for (const b of $("mail-tabs").children) {
     b.onclick = () => toggleMailTab(b.dataset.tab);
   }

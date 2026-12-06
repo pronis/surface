@@ -12,7 +12,7 @@ import { blueprintDocument, shareButton, standalone } from "./share.js";
 // A note is read here rather than handed to Obsidian: snapshot.js draws the
 // vault tile with no socket of its own (it must render with the gateway down),
 // so it asks for a note by event and this is what answers.
-document.addEventListener("hai:note", (e) => {
+document.addEventListener("pronis:note", (e) => {
   current = null;
   openReader(e.detail.title || e.detail.path, "vault note");
   readerMessage("Reading the note…");
@@ -21,7 +21,7 @@ document.addEventListener("hai:note", (e) => {
 
 // A memory tier clicked on the Memory panel opens on the desktop, in Obsidian or
 // the file manager; the gateway finds its store from the tier's name.
-document.addEventListener("hai:memory-open", (e) => {
+document.addEventListener("pronis:memory-open", (e) => {
   send({ type: "memory.open", tier: e.detail.tier });
 });
 
@@ -89,9 +89,9 @@ const tabOf = (id) => libraryIndex?.tabs.find((t) =>
   t.groups.some((g) => g.entries.some((e) => e.id === id)))?.id ?? null;
 // The jobs panel opens a job's config file here, where the library's answers land.
 // A docs page in the reader asks with `follow`, so its link joins the way back.
-document.addEventListener("hai:library", (e) => (e.detail.follow ? follow : openGoverning)(e.detail));
+document.addEventListener("pronis:library", (e) => (e.detail.follow ? follow : openGoverning)(e.detail));
 // The Morning page's Sources link opens the library on the tab its notes are under.
-document.addEventListener("hai:library-tab", (e) => openLibrary(e.detail));
+document.addEventListener("pronis:library-tab", (e) => openLibrary(e.detail));
 // A button carrying `data-doc` (a library.py id) opens that file the same way.
 document.addEventListener("click", (e) => {
   const btn = e.target.closest?.("[data-doc]");
@@ -120,7 +120,7 @@ function docButtons(index) {
       // GridStack arms a drag on mousedown anywhere on the item in edit mode
       // (edit.js's "x" does the same).
       btn.addEventListener("mousedown", (e) => e.stopPropagation());
-      btn.onclick = () => document.dispatchEvent(new CustomEvent("hai:library",
+      btn.onclick = () => document.dispatchEvent(new CustomEvent("pronis:library",
         { detail: { id: entry.id, title: entry.title, blurb: entry.blurb } }));
       h2.append(btn);
     }
@@ -220,8 +220,8 @@ export function mountBlueprintPage(host, value) {
     data,
     enabled: model.addonsOn,
     tools: [share],
-    onDoc: (id, title) => document.dispatchEvent(new CustomEvent("hai:library", { detail: { id, title: title || id, follow: true } })),
-    onAsk: (text) => document.dispatchEvent(new CustomEvent("hai:ask", { detail: { id: value.id, text } })),
+    onDoc: (id, title) => document.dispatchEvent(new CustomEvent("pronis:library", { detail: { id, title: title || id, follow: true } })),
+    onAsk: (text) => document.dispatchEvent(new CustomEvent("pronis:ask", { detail: { id: value.id, text } })),
   });
   return view;
 }
@@ -242,7 +242,7 @@ export function librarySaved(value) {
 
 // A page's "Ask an AI": the gateway saves its Markdown, then the Terminal
 // panel's ask agent (Claude Code by default) opens in hai-os on a prefill naming it.
-document.addEventListener("hai:ask", (e) => send({ type: "library.ask", id: e.detail.id, text: e.detail.text }));
+document.addEventListener("pronis:ask", (e) => send({ type: "library.ask", id: e.detail.id, text: e.detail.text }));
 
 export function libraryAsked(value) {
   // A refusal goes in the reader's subtitle: the page stays as the owner left it.

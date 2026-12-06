@@ -4562,7 +4562,7 @@ def main() -> int:
         # The blueprint is drawn natively in the reader (no frame, no Markdown): the module the
         # Marketplace's tab mounts, on the real data, full window with one slim row of chrome.
         # (It is not listed: the Marketplace's Blueprint tab holds it, library.py `hidden`.)
-        cdp.evaluate("document.dispatchEvent(new CustomEvent('hai:library',"
+        cdp.evaluate("document.dispatchEvent(new CustomEvent('pronis:library',"
                      " {detail: {id: 'blueprint', title: 'HAI OS — Blueprint'}}))")
         drawn = until(
             lambda: cdp.evaluate(
@@ -6278,7 +6278,7 @@ def main() -> int:
         if state != ["false", False, False, True, True, "Message hai…"]:
             return fail(f"turning Talk's research switch off: {state}")
         # "hey jarvis" fills the box while Talk's page is hidden: shown again, its line is whole.
-        cdp.evaluate("document.dispatchEvent(new CustomEvent('hai:jump', {detail: {surface: 'talk'}}))")
+        cdp.evaluate("document.dispatchEvent(new CustomEvent('pronis:jump', {detail: {surface: 'talk'}}))")
         until(lambda: cdp.evaluate("!!document.querySelector('#compose-input').offsetParent"), bool, 5)
         # "hey jarvis" is the Voice addon's: the composer choice is hidden until an addons.read says voice is on.
         wake_shown = "(() => { const w = document.querySelector('#compose-wake');" \
@@ -7036,7 +7036,7 @@ def main() -> int:
         if not opened:
             return fail("the launcher row's coder button did not open the coder form")
         # Graded by eye like the pickers above: the form on its line under the launcher row.
-        cdp.evaluate("document.dispatchEvent(new CustomEvent('hai:jump', {detail: {surface: 'terminal'}}))")
+        cdp.evaluate("document.dispatchEvent(new CustomEvent('pronis:jump', {detail: {surface: 'terminal'}}))")
         until(lambda: cdp.evaluate("document.getElementById('coder-form').getClientRects().length"), bool, 5)
         grab("coder", ".terminal-panel")
         pick_in("#coder-planner", "tier:opus")
@@ -7461,7 +7461,7 @@ def main() -> int:
         # A layout with no Inbox panel draws no Waiting on you: its rows would open nothing.
         waiting_js = ("[document.getElementById('mail-tabs').hidden,"
                       " document.getElementById('waiting-list').childElementCount]")
-        relayout_js = ("document.dispatchEvent(new CustomEvent('hai:layout',"
+        relayout_js = ("document.dispatchEvent(new CustomEvent('pronis:layout',"
                        " {detail: {pages: window.HaiLayout.pages}}))")
         cdp.evaluate("window._keptPages = window.HaiLayout.pages;"
                      " window.HaiLayout.pages = window._keptPages.map((p) =>"
@@ -7538,7 +7538,7 @@ def main() -> int:
         cdp.evaluate("(() => { const s = document.createElement('section'); s.className = 'panel';"
                      " s.dataset.surface = 'lift-orphan'; s.innerHTML = '<h2>orphan</h2>';"
                      " document.body.append(s); window.haiPanels.register(s);"
-                     " document.dispatchEvent(new CustomEvent('hai:jump',"
+                     " document.dispatchEvent(new CustomEvent('pronis:jump',"
                      " {detail: {surface: 'lift-orphan'}})); })()")
         orphan = until(lambda: cdp.evaluate(
             "document.querySelector('dialog.lift[open]')?.dataset.panel ?? null"),
@@ -8833,7 +8833,7 @@ def main() -> int:
         # state shows installing, then done. No terminal is started and the dialog is not closed.
         STACK_RESTARTING[:] = ["hai-gateway"]
         # A stale gateway alone (git_sync held its restart back) is not this page's business: no control yet.
-        cdp.evaluate("document.dispatchEvent(new CustomEvent('hai:stack', {detail: {restarting: ['hai-gateway'], cuts: []}}))")
+        cdp.evaluate("document.dispatchEvent(new CustomEvent('pronis:stack', {detail: {restarting: ['hai-gateway'], cuts: []}}))")
         time.sleep(0.3)
         if not cdp.evaluate("document.getElementById('market-restart').hidden"):
             return fail("the restart control showed before any switch here needed it")
@@ -13728,7 +13728,7 @@ def main() -> int:
         # naming the file, and the reader steps aside.
         reader_title = "document.getElementById('reader-title').textContent"
         mode_before = cdp.evaluate("document.body.dataset.mode")
-        cdp.evaluate("document.dispatchEvent(new CustomEvent('hai:library',"
+        cdp.evaluate("document.dispatchEvent(new CustomEvent('pronis:library',"
                      " {detail: {id: 'blueprint', title: 'HAI OS — Blueprint'}}))")
         if until(lambda: cdp.evaluate(reader_title), lambda v: v == "HAI OS — Blueprint", 5) \
                 != "HAI OS — Blueprint":

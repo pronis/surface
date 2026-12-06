@@ -98,7 +98,7 @@ function setLink(status, why) {
   // layout.js is waiting on an answer that will never come when there is no
   // gateway; this is how it learns to stop waiting and paint the shipped
   // default straight away, rather than holding the page blank for its ceiling.
-  document.dispatchEvent(new CustomEvent("hai:link", { detail: { status } }));
+  document.dispatchEvent(new CustomEvent("pronis:link", { detail: { status } }));
 }
 
 useLink(createLink({
@@ -167,7 +167,7 @@ useLink(createLink({
 }));
 
 // The terminal heading's self-compact switch and number (terminal.js), a classic
-// script with no socket of its own; the answer comes back as `hai:compact`.
+// script with no socket of its own; the answer comes back as `pronis:compact`.
 window.setCompact = (on, tokens) => link.send({ type: "compact.set", on, tokens });
 // A terminal tab whose program is missing (terminal.js) ticks the companion app that
 // installs it; the `setup.read` answer opens the companions tab (setup.js).
@@ -358,9 +358,9 @@ function custom(ev) {
   } else if (ev.name?.startsWith("layout.")) {
     // layout.js holds the document and every placement decision; this file
     // holds the socket. The frame crosses between them as an event rather
-    // than as a second connection of its own, the way hai:note already does
+    // than as a second connection of its own, the way pronis:note already does
     // in the other direction.
-    document.dispatchEvent(new CustomEvent("hai:layout-answer", { detail: { name: ev.name, value } }));
+    document.dispatchEvent(new CustomEvent("pronis:layout-answer", { detail: { name: ev.name, value } }));
   } else if (ev.name === "a2ui.panel") {
     a2uiPanel(value, ev);
   } else if (ev.name === "a2ui.page") {
@@ -395,7 +395,7 @@ function custom(ev) {
   } else if (ev.name === "transcript.list") {
     transcriptList(value);
   } else if (ev.name === "compact.state") {
-    document.dispatchEvent(new CustomEvent("hai:compact", { detail: value }));
+    document.dispatchEvent(new CustomEvent("pronis:compact", { detail: value }));
   } else if (ev.name === "transcript.saved") {
     transcriptSaved(value);
   } else if (ev.name === "transcript.deleted") {

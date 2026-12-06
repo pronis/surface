@@ -44,7 +44,7 @@ const FILTER_KEY = "hai-talk-filter";
 const opened = new Set(); // the chats whose earlier talks are unfolded, for this visit
 
 // research.js's listing: only his own pages join this list; the rest are behind All research.
-document.addEventListener("hai:research-pages", (e) => {
+document.addEventListener("pronis:research-pages", (e) => {
   mine = (e.detail || []).filter((p) => p.asked_by === "owner");
   drawList();
 });

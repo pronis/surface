@@ -15,8 +15,8 @@
                a classic script or an addon.
    A panel built after load (an addon under /addons/<id>/) is handed to
    `registerPanel(section)` first, which parks it out of sight until opened.
-   Each open and close is announced on the section itself as `hai:panel-open` /
-   `hai:panel-close` (bubbling), for a module that wants to refresh on open. */
+   Each open and close is announced on the section itself as `pronis:panel-open` /
+   `pronis:panel-close` (bubbling), for a module that wants to refresh on open. */
 
 const lifted = new Map(); // surface -> { dialog, anchor, hidden, className, style }
 
@@ -57,7 +57,7 @@ function close(surface, dialog) {
     section.className = held.className;
     if (held.style === null) section.removeAttribute("style");
     else section.setAttribute("style", held.style);
-    section.dispatchEvent(new CustomEvent("hai:panel-close", { bubbles: true, detail: { surface } }));
+    section.dispatchEvent(new CustomEvent("pronis:panel-close", { bubbles: true, detail: { surface } }));
   } else {
     held.anchor.remove();
   }
@@ -101,7 +101,7 @@ export function openPanel(surface) {
   lifted.set(surface, held);
   document.body.append(dialog);
   dialog.showModal();
-  section.dispatchEvent(new CustomEvent("hai:panel-open", { bubbles: true, detail: { surface } }));
+  section.dispatchEvent(new CustomEvent("pronis:panel-open", { bubbles: true, detail: { surface } }));
   return section;
 }
 

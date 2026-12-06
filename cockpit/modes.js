@@ -3,7 +3,7 @@
 // filling it and switching back costs nothing. Which page carries which
 // panel is read off layout.js's fetched document — the page's only copy of
 // that table now (selftest.py derives its expectation from the same object)
-// — so everything here waits on the "hai:layout" event that says it arrived.
+// — so everything here waits on the "pronis:layout" event that says it arrived.
 (() => {
   const KEY = "pronis.mode";
   const $ = (id) => document.getElementById(id);
@@ -21,7 +21,7 @@
     return el;
   }
 
-  document.addEventListener("hai:layout", boot, { once: true });
+  document.addEventListener("pronis:layout", boot, { once: true });
 
   function boot() {
     const pages = window.HaiLayout.pages;
@@ -59,7 +59,7 @@
       el.classList.add("jump");
     }
     // Another module's way in (the Morning page's "Waiting on you" rows).
-    document.addEventListener("hai:jump", (e) => { if (e.detail?.surface) jump(e.detail.surface); });
+    document.addEventListener("pronis:jump", (e) => { if (e.detail?.surface) jump(e.detail.surface); });
 
     // -- the ⌘K palette ----------------------------------------------------
     const palette = $("palette");

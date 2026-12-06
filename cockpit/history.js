@@ -112,7 +112,7 @@ export function renderHistory() {
 }
 
 const expandedSessions = new Set();
-document.addEventListener("hai:terminal-sessions", renderHistory);
+document.addEventListener("pronis:terminal-sessions", renderHistory);
 
 export const askHistory = () => {
   link.send({ type: "transcripts", limit: model.historyLimit, order: model.historyOrder });
@@ -192,7 +192,7 @@ export function transcriptSaved(value) {
 
 function setSaved(ids) {
   model.saved = new Set(ids);
-  document.dispatchEvent(new CustomEvent("hai:sessions-saved"));
+  document.dispatchEvent(new CustomEvent("pronis:sessions-saved"));
 }
 
 export function transcriptDeleted(value) {

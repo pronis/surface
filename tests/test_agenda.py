@@ -4,7 +4,7 @@ import json
 import sqlite3
 from datetime import UTC, date, datetime
 
-from hai_surface import agenda
+from surface import agenda
 
 TODAY = date(2026, 10, 7)  # a Wednesday
 
@@ -75,7 +75,7 @@ def test_only_open_tasks_whose_date_has_come(tmp_path, monkeypatch):
 
 
 def test_weather_is_off_unset_and_shaped_from_open_meteo(monkeypatch):
-    from hai_surface import weather
+    from surface import weather
     monkeypatch.delenv("HAI_WEATHER_LAT", raising=False)
     assert weather.read() is None
     raw = {"current": {"temperature_2m": 17.6, "weather_code": 55},

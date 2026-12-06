@@ -21,8 +21,8 @@ from __future__ import annotations
 import sys
 from datetime import date, datetime, time
 
-from hai_surface import brief, day
-from hai_surface.config import SURFACE, Config, token_for
+from surface import brief, day
+from surface.config import SURFACE, Config, token_for
 
 
 def _words(text: str) -> str:

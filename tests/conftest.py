@@ -9,11 +9,11 @@ from pathlib import Path
 import httpx
 import pytest
 
-from hai_surface import agent_spend, boxes, dnd, inbox, morning, runs, sources, talks
-from hai_surface.handlers import inbox as inbox_area
-from hai_surface.terminals import records as terminal_records
-from hai_surface.terminals import table as terminal_table
-from hai_surface.terminals import tmux as terminal_tmux
+from surface import agent_spend, boxes, dnd, inbox, morning, runs, sources, talks
+from surface.handlers import inbox as inbox_area
+from surface.terminals import records as terminal_records
+from surface.terminals import table as terminal_table
+from surface.terminals import tmux as terminal_tmux
 from tests.support.terminal_kit import TABLE
 
 # A bare `pytest` gets what gpu-quiet.sh gives the gate: the tests that start Xvfb and
@@ -70,7 +70,7 @@ def no_live_queue(monkeypatch):
 def no_real_systemd(monkeypatch):
     """The Background panel reads the user's timers and Run now starts a timer's service:
     never the owner's systemd. Unanswered by default; a test that wants timers fakes them."""
-    from hai_surface import jobs
+    from surface import jobs
 
     def refuse(*args):
         raise jobs.JobsError("systemd is not reachable in the suite")
@@ -85,7 +85,7 @@ def no_real_desktop_idle(monkeypatch):
     """`shutdown.run` asks the live compositor whether someone is at the desk: never the
     real one, whose typing owner would hold every test's poweroff. Unknown, as on a box
     with no session; a test that wants a person there sets `in_use` itself."""
-    from hai_surface import desk_idle
+    from surface import desk_idle
 
     monkeypatch.setattr(desk_idle.Desk, "start", lambda self: None)
 

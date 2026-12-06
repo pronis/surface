@@ -7,4 +7,4 @@
 # toggle recording, and exits.
 set -eu
 cd "$HOME/.local/share/hai/root/hai-surface"
-exec .venv/bin/python -m hai_surface --voice-toggle
+exec .venv/bin/python -m surface --voice-toggle

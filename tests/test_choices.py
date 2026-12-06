@@ -9,10 +9,10 @@ import time
 import httpx
 import pytest
 
-from hai_surface import choices, coding, dreamfile, llm, sources, subscription
-from hai_surface.config import COCKPIT, GATEWAY, SURFACE, Config
-from hai_surface.gateway import Gateway, _Client
-from hai_surface.handlers import models as models_area
+from surface import choices, coding, dreamfile, llm, sources, subscription
+from surface.config import COCKPIT, GATEWAY, SURFACE, Config
+from surface.gateway import Gateway, _Client
+from surface.handlers import models as models_area
 
 LOCAL = [
     {"id": "local:/m/Qwen3-0.6B-Q8_0.gguf", "name": "Qwen3-0.6B-Q8_0.gguf", "active": True},
@@ -457,8 +457,8 @@ async def test_a_subscription_pick_is_kept_across_a_restart_and_a_local_pick_cle
 
     async def loaded():
         return None
-    monkeypatch.setattr("hai_surface.models.loaded_model", loaded)
-    monkeypatch.setattr("hai_surface.models.select_none", lambda: _value(None))
+    monkeypatch.setattr("surface.models.loaded_model", loaded)
+    monkeypatch.setattr("surface.models.select_none", lambda: _value(None))
     await first.select_model(_Client(COCKPIT), {"model": "none"})
     assert gateway()._pick == ""
 
@@ -477,7 +477,7 @@ async def test_the_local_tier_in_the_header_is_the_loaded_gguf_not_a_kept_pick(
         gateway, monkeypatch):
     async def loaded():
         return "/m/Qwen3-0.6B-Q8_0.gguf"
-    monkeypatch.setattr("hai_surface.models.loaded_model", loaded)
+    monkeypatch.setattr("surface.models.loaded_model", loaded)
     first = gateway()
     await first.select_model(_Client(COCKPIT), {"model": "tier:haiku"})
     menu = await first.select_model(_Client(COCKPIT), {"model": "tier:ctx-local"})

@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 from datetime import UTC, datetime, timedelta
 
-from hai_surface import agent_spend
+from surface import agent_spend
 
 
 def test_module_self_check_passes():

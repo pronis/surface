@@ -17,7 +17,7 @@ import pytest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
 
-from hai_surface import setup  # noqa: E402
+from surface import setup  # noqa: E402
 from tests.fakes import assert_grandchild_killed, hangs_with_a_grandchild  # noqa: E402
 
 UNFINISHED = {"done": False, "launcher": "install", "steps": [
@@ -75,8 +75,8 @@ async def test_the_gateway_answers_a_setup_frame_privately(tmp_path, monkeypatch
     """One `{"type":"setup"}` in, one CUSTOM `setup.read` back on that socket."""
     from websockets.asyncio.client import connect
 
-    from hai_surface.config import Config
-    from hai_surface.gateway import Gateway
+    from surface.config import Config
+    from surface.gateway import Gateway
 
     stand_in = tmp_path / "setup_state.py"
     stand_in.write_text(f"import json\nprint(json.dumps({UNFINISHED!r}))\n")
@@ -129,8 +129,8 @@ async def test_only_the_cockpit_may_apply(tmp_path, monkeypatch):
     socket too; an engine-config edit is the cockpit's alone, like the gate's."""
     from websockets.asyncio.client import connect
 
-    from hai_surface.config import COCKPIT, GATEWAY, SURFACE, Config
-    from hai_surface.gateway import Gateway
+    from surface.config import COCKPIT, GATEWAY, SURFACE, Config
+    from surface.gateway import Gateway
 
     ran = tmp_path / "ran"
     stand_in = tmp_path / "engine_config.py"
@@ -214,8 +214,8 @@ async def test_only_the_cockpit_may_choose_companions(tmp_path, monkeypatch):
     """Ticking an app starts downloads on this box: a surface-token child is refused."""
     from websockets.asyncio.client import connect
 
-    from hai_surface.config import COCKPIT, GATEWAY, SURFACE, Config
-    from hai_surface.gateway import Gateway
+    from surface.config import COCKPIT, GATEWAY, SURFACE, Config
+    from surface.gateway import Gateway
 
     ran = tmp_path / "ran"
     stand_in = tmp_path / "companions.py"
@@ -254,9 +254,9 @@ async def test_companions_install_runs_on_the_gateway_not_in_a_terminal(tmp_path
     card keeps it so it can follow the run; neither opens a terminal tab."""
     from websockets.asyncio.client import connect
 
-    from hai_surface import marketplace
-    from hai_surface.config import COCKPIT, GATEWAY, SURFACE, Config
-    from hai_surface.gateway import Gateway
+    from surface import marketplace
+    from surface.config import COCKPIT, GATEWAY, SURFACE, Config
+    from surface.gateway import Gateway
 
     stand_in = tmp_path / "companions.py"
     stand_in.write_text("import json\nprint(json.dumps({'companions': []}))\n")

@@ -9,7 +9,7 @@ from zoneinfo import ZoneInfo
 import httpx
 import pytest
 
-from hai_surface import agenda, calendar_mirror, calendars
+from surface import agenda, calendar_mirror, calendars
 from tests.support.fake_caldav import FakeCalDAV
 
 ACCOUNT = "owner@example.com"

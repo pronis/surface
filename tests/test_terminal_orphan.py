@@ -14,9 +14,9 @@ from pathlib import Path
 
 import pytest
 
-from hai_surface.terminals import records as terminal_records
-from hai_surface.terminals import table as terminal_table
-from hai_surface.terminals import tmux as terminal_tmux
+from surface.terminals import records as terminal_records
+from surface.terminals import table as terminal_table
+from surface.terminals import tmux as terminal_tmux
 
 pytestmark = pytest.mark.usefixtures("_terminal_state", "_tmux_test_socket")
 

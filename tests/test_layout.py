@@ -12,7 +12,7 @@ import json
 
 import pytest
 
-from hai_surface import layout
+from surface import layout
 
 
 def fits() -> dict:

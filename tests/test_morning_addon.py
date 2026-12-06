@@ -8,13 +8,13 @@ from pathlib import Path
 
 import pytest
 
-from hai_surface import (  # noqa: F401  (gateway registers core's handlers)
+from surface import (  # noqa: F401  (gateway registers core's handlers)
     addon_seam,
     dreamfile,
     gateway,
     mail_picks,
 )
-from hai_surface.handlers import HANDLERS
+from surface.handlers import HANDLERS
 from tests.support.addon_kit import enable, make_box
 
 REPO = Path(__file__).resolve().parents[1]
@@ -29,7 +29,7 @@ def box(tmp_path, monkeypatch):
     (tmp_path / "catalogue.toml").write_text("[addons]\n" + ROW)
     picks, path, modules, handlers = mail_picks.snapshot(), list(sys.path), set(sys.modules), dict(HANDLERS)
     mail_picks.clear()
-    sys.modules.pop("hai_morning.handlers", None)
+    sys.modules.pop("morning.handlers", None)
     yield tmp_path, root
     mail_picks.restore(picks)
     sys.path[:] = path
@@ -46,7 +46,7 @@ def test_on_the_box_runs_the_brief_job_from_the_repo_and_hands_the_page_its_mail
     job = table["morning-brief"]
     assert job["enabled"] is True and job["repo"].endswith("/hai-surface")
     assert (REPO / job["entrypoint"]).is_file(), "the job's script is not where the job says"
-    assert addon_seam.load_handlers(root) == ["hai_morning.handlers"]
+    assert addon_seam.load_handlers(root) == ["morning.handlers"]
     assert mail_picks.active()
 
 

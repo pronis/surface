@@ -11,12 +11,12 @@ import httpx
 import pytest
 from websockets.asyncio.client import connect
 
-from hai_surface import research, sources, talks
-from hai_surface.agui import EventType as AG
-from hai_surface.agui import event
-from hai_surface.config import Config
-from hai_surface.gateway import Gateway
-from hai_surface.handlers import agents
+from surface import research, sources, talks
+from surface.agui import EventType as AG
+from surface.agui import event
+from surface.config import Config
+from surface.gateway import Gateway
+from surface.handlers import agents
 
 TOKEN = "cockpit-token"
 ASKED = {"type": "chat", "messages": [{"role": "user", "content": "go"}]}

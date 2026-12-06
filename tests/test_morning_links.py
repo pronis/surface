@@ -1,10 +1,10 @@
-"""The Morning page's row of links and the Prospects view (src/hai_surface/prospects.py)."""
+"""The Morning page's row of links and the Prospects view (src/surface/prospects.py)."""
 
 from __future__ import annotations
 
 import os
 
-from hai_surface import prospects
+from surface import prospects
 
 
 def test_the_links_row_names_sources_focus_point_and_only_safe_links(tmp_path, monkeypatch):

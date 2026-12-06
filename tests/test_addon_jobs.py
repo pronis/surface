@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from hai_surface import addon_seam, dreamfile, jobs
+from surface import addon_seam, dreamfile, jobs
 from tests.support.addon_kit import add_addon, enable, make_box
 
 JOB = '[jobs.prospect-scan]\nrepo = "hai-prospects"\nentrypoint = "scan.py"\ntrigger = "idle"\n'

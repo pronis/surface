@@ -2,11 +2,11 @@
 
 from __future__ import annotations
 
-from hai_surface import talks
-from hai_surface.agui import EventType as AG
-from hai_surface.agui import event
-from hai_surface.state import SurfaceState
-from hai_surface.translate import Translator
+from surface import talks
+from surface.agui import EventType as AG
+from surface.agui import event
+from surface.state import SurfaceState
+from surface.translate import Translator
 
 THREAD = "session-1"
 START = {"type": "tool_call_start",

@@ -13,11 +13,11 @@ from datetime import UTC, datetime, timedelta
 import httpx
 import pytest
 
-from hai_surface import boxes, choices, jobs, models, sources
-from hai_surface.config import COCKPIT, GATEWAY, SURFACE, Config
-from hai_surface.gateway import Gateway, _Client
-from hai_surface.handlers import COCKPIT_ONLY, HANDLERS, sharing
-from hai_surface.handlers import models as models_area
+from surface import boxes, choices, jobs, models, sources
+from surface.config import COCKPIT, GATEWAY, SURFACE, Config
+from surface.gateway import Gateway, _Client
+from surface.handlers import COCKPIT_ONLY, HANDLERS, sharing
+from surface.handlers import models as models_area
 
 SURFACE_TOKEN = "surface-secret"
 ID = "shared/ada-box/Tiny-Model-1B"
@@ -825,7 +825,7 @@ async def test_a_box_turn_in_one_completion_goes_to_hai_context_and_says_why_it_
 
 
 async def test_switching_sharing_on_lends_every_own_box_as_a_local_model(file, monkeypatch):
-    from hai_surface import boxes
+    from surface import boxes
 
     monkeypatch.setattr(models, "loaded_model", lambda: _async(None))
     boxes.path().write_text(json.dumps({"boxes": {"tiiny": {"url": "http://172.16.7.177"}}}))

@@ -9,10 +9,10 @@ import httpx
 import pytest
 from websockets.asyncio.client import connect
 
-from hai_surface import sources
-from hai_surface.agui import EventType as AG
-from hai_surface.config import COCKPIT, GATEWAY, OMP, SURFACE, Config
-from hai_surface.gateway import Gateway, _Client
+from surface import sources
+from surface.agui import EventType as AG
+from surface.config import COCKPIT, GATEWAY, OMP, SURFACE, Config
+from surface.gateway import Gateway, _Client
 from tests.test_gateway import read_until
 
 SURFACE_TOKEN = "surface-secret"
@@ -141,7 +141,7 @@ async def test_only_the_cockpit_may_clear_or_click_a_notice(monkeypatch):
         clicked.append(nid)
         return True
 
-    monkeypatch.setattr("hai_surface.dbus_daemon.invoke_default", invoke)
+    monkeypatch.setattr("surface.dbus_daemon.invoke_default", invoke)
     gateway = Gateway(config())
     seen = lambda: [e["value"] for e in gateway.state.feed  # noqa: E731
                     if e.get("name") == "notification.seen"]

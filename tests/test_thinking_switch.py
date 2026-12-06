@@ -6,11 +6,11 @@ import json
 
 import pytest
 
-from hai_surface import coding, sources, thinking
-from hai_surface.config import COCKPIT, GATEWAY, SURFACE, Config
-from hai_surface.gateway import Gateway, _Client
-from hai_surface.handlers import HANDLERS
-from hai_surface.handlers import models as models_area
+from surface import coding, sources, thinking
+from surface.config import COCKPIT, GATEWAY, SURFACE, Config
+from surface.gateway import Gateway, _Client
+from surface.handlers import HANDLERS
+from surface.handlers import models as models_area
 
 
 @pytest.fixture

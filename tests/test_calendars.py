@@ -12,7 +12,7 @@ from datetime import UTC, date, datetime, timedelta
 import httpx
 import pytest
 
-from hai_surface import agenda, calendars
+from surface import agenda, calendars
 from tests.test_gateway import ask_over_the_socket
 
 TOKEN_IN_URL = "SECRETTOKEN123"
@@ -188,7 +188,7 @@ async def test_only_the_cockpit_adds_or_removes_a_calendar(monkeypatch, token, a
 
 def test_the_clash_check_and_the_drawer_see_a_kept_calendar_with_no_profile():
     """A box with no Thunderbird: the suggestion clash rule and the 14-day drawer still read it."""
-    from hai_surface import drawer_calendar, prospects
+    from surface import drawer_calendar, prospects
     keep()
     pending = [{"title": "Other", "date": "2026-10-08", "start": "10:45", "end": "11:30"},
                {"title": "Dentist, Rue Royale", "date": "2026-10-08", "start": "10:30"}]

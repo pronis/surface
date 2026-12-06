@@ -8,10 +8,10 @@ import json
 import httpx
 import pytest
 
-from hai_surface import coding, sources, talks
-from hai_surface import gateway as gateway_module
-from hai_surface.config import Config
-from hai_surface.gateway import KEPT_HOME_NOTE, Gateway
+from surface import coding, sources, talks
+from surface import gateway as gateway_module
+from surface.config import Config
+from surface.gateway import KEPT_HOME_NOTE, Gateway
 
 CONFIG = Config(tokens={"cockpit": "cockpit-token"})
 ASKED = [{"role": "user", "content": "go on"}]

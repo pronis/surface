@@ -19,7 +19,7 @@ import pytest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
 
-from hai_surface import research  # noqa: E402
+from surface import research  # noqa: E402
 
 # Echoes back whatever subcommand and arguments it was called with, so a test
 # can assert the CLI was handed the slug or question it expects — the pipe is
@@ -194,9 +194,9 @@ async def test_a_missing_cli_says_so_rather_than_hanging():
 
 from websockets.asyncio.client import connect  # noqa: E402
 
-from hai_surface.agui import EventType as AG  # noqa: E402
-from hai_surface.config import Config  # noqa: E402
-from hai_surface.gateway import Gateway  # noqa: E402
+from surface.agui import EventType as AG  # noqa: E402
+from surface.config import Config  # noqa: E402
+from surface.gateway import Gateway  # noqa: E402
 
 TOKEN = "shared-local-token"
 
@@ -591,7 +591,7 @@ async def test_a_research_run_streams_each_step_to_the_window(running, tmp_path,
 
 async def _retry_run(running, tmp_path, monkeypatch, replies):
     """Run a question whose CLI answers each call with the next of `replies` (None is a page); return the frames seen and how many calls ran."""
-    from hai_surface.handlers import agents
+    from surface.handlers import agents
 
     monkeypatch.setattr(agents, "RETRY_S", 0.05)
     count = tmp_path / "count"

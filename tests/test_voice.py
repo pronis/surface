@@ -24,8 +24,8 @@ import pytest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
 
-from hai_surface import voice  # noqa: E402
-from hai_surface.handlers import speech as speech_area  # noqa: E402
+from surface import voice  # noqa: E402
+from surface.handlers import speech as speech_area  # noqa: E402
 from tests.fakes import assert_grandchild_killed, hangs_with_a_grandchild  # noqa: E402
 
 # Prints a fixed transcript, so the pipe is what is under test and not a model.
@@ -116,9 +116,9 @@ async def test_the_gateway_transcribes_without_recording_any_of_it(tmp_path, mon
     """
     from websockets.asyncio.client import connect
 
-    from hai_surface.config import Config
-    from hai_surface.gateway import Gateway
-    from hai_surface.sessionlog import SessionLog
+    from surface.config import Config
+    from surface.gateway import Gateway
+    from surface.sessionlog import SessionLog
 
     # A script file rather than `python -c`: the override is shlex-split, and a
     # quoted one-liner would be testing the quoting rather than the path.
@@ -157,9 +157,9 @@ async def test_a_broken_recording_answers_with_an_error_rather_than_silence(tmp_
     """A refusal the page can print. A socket that says nothing looks like a dead button."""
     from websockets.asyncio.client import connect
 
-    from hai_surface.config import Config
-    from hai_surface.gateway import Gateway
-    from hai_surface.sessionlog import SessionLog
+    from surface.config import Config
+    from surface.gateway import Gateway
+    from surface.sessionlog import SessionLog
 
     gateway = Gateway(
         Config(tokens={"cockpit": "t"}, host="127.0.0.1", port=0),
@@ -241,9 +241,9 @@ async def test_partials_reach_only_the_connection_recording_and_the_final_still_
     """
     from websockets.asyncio.client import connect
 
-    from hai_surface.config import Config
-    from hai_surface.gateway import Gateway
-    from hai_surface.sessionlog import SessionLog
+    from surface.config import Config
+    from surface.gateway import Gateway
+    from surface.sessionlog import SessionLog
 
     stream = tmp_path / "stream.py"
     stream.write_text(STREAMS_PARTIALS)
@@ -301,9 +301,9 @@ async def test_the_wake_words_partials_reach_the_owners_pages_and_no_one_elses(
     while another token's socket still sees nothing of them."""
     from websockets.asyncio.client import connect
 
-    from hai_surface.config import Config
-    from hai_surface.gateway import Gateway
-    from hai_surface.sessionlog import SessionLog
+    from surface.config import Config
+    from surface.gateway import Gateway
+    from surface.sessionlog import SessionLog
 
     stream = tmp_path / "stream.py"
     stream.write_text(STREAMS_PARTIALS)
@@ -355,9 +355,9 @@ async def test_a_pages_mic_button_ends_the_wake_words_recording_instead_of_openi
     end that follow open nothing more and answer nothing twice."""
     from websockets.asyncio.client import connect
 
-    from hai_surface.config import Config
-    from hai_surface.gateway import Gateway
-    from hai_surface.sessionlog import SessionLog
+    from surface.config import Config
+    from surface.gateway import Gateway
+    from surface.sessionlog import SessionLog
 
     monkeypatch.setenv("HAI_VOICE_STREAM", NO_STREAMING_ENGINE)
     monkeypatch.setenv("HAI_VOICE_TRANSCRIBE", f"{sys.executable} -c pass")  # hears nothing
@@ -412,9 +412,9 @@ async def test_an_oversized_streamed_utterance_is_refused(tmp_path, monkeypatch)
     """The cap applies to accumulated PCM the same way it does a one-shot upload."""
     from websockets.asyncio.client import connect
 
-    from hai_surface.config import Config
-    from hai_surface.gateway import Gateway
-    from hai_surface.sessionlog import SessionLog
+    from surface.config import Config
+    from surface.gateway import Gateway
+    from surface.sessionlog import SessionLog
 
     monkeypatch.setenv("HAI_VOICE_STREAM", NO_STREAMING_ENGINE)
     gateway = Gateway(
@@ -447,9 +447,9 @@ async def test_a_missing_streaming_engine_still_yields_a_final_transcript(tmp_pa
     """No `--stream` engine installed: partials never arrive, but the accurate final still does."""
     from websockets.asyncio.client import connect
 
-    from hai_surface.config import Config
-    from hai_surface.gateway import Gateway
-    from hai_surface.sessionlog import SessionLog
+    from surface.config import Config
+    from surface.gateway import Gateway
+    from surface.sessionlog import SessionLog
 
     stub = tmp_path / "stt.py"
     stub.write_text("print('hello from the microphone')\n")
@@ -489,9 +489,9 @@ async def test_the_stream_has_the_last_word_when_double_shot_is_off(tmp_path, mo
     """
     from websockets.asyncio.client import connect
 
-    from hai_surface.config import Config
-    from hai_surface.gateway import Gateway
-    from hai_surface.sessionlog import SessionLog
+    from surface.config import Config
+    from surface.gateway import Gateway
+    from surface.sessionlog import SessionLog
 
     stream = tmp_path / "stream.py"
     stream.write_text(STREAMS_PARTIALS)
@@ -532,9 +532,9 @@ async def test_a_streaming_process_that_falls_behind_never_stops_the_socket(tmp_
     engine answers instead."""
     from websockets.asyncio.client import connect
 
-    from hai_surface.config import Config
-    from hai_surface.gateway import Gateway
-    from hai_surface.sessionlog import SessionLog
+    from surface.config import Config
+    from surface.gateway import Gateway
+    from surface.sessionlog import SessionLog
 
     stalls = tmp_path / "stalls.py"
     stalls.write_text("import time; time.sleep(60)\n")
@@ -577,9 +577,9 @@ async def test_prewarm_loads_the_next_streaming_process_before_it_is_needed(tmp_
     Off is the default and starts nothing until a recording does — which is the
     difference between ~950 MB resident all day and ~950 MB while he is talking.
     """
-    from hai_surface.config import Config
-    from hai_surface.gateway import Gateway
-    from hai_surface.sessionlog import SessionLog
+    from surface.config import Config
+    from surface.gateway import Gateway
+    from surface.sessionlog import SessionLog
 
     stream = tmp_path / "stream.py"
     stream.write_text(STREAMS_PARTIALS)
@@ -616,9 +616,9 @@ async def test_the_hotkey_reaches_every_page_but_its_own_connection(tmp_path):
     """
     from websockets.asyncio.client import connect
 
-    from hai_surface.config import Config
-    from hai_surface.gateway import Gateway
-    from hai_surface.sessionlog import SessionLog
+    from surface.config import Config
+    from surface.gateway import Gateway
+    from surface.sessionlog import SessionLog
 
     log = SessionLog(str(tmp_path / "s.db"))
     gateway = Gateway(Config(tokens={"cockpit": "t"}, host="127.0.0.1", port=0), log=log)
@@ -687,9 +687,9 @@ async def test_a_spoken_ask_starts_one_turn_on_the_gateways_own_history(tmp_path
     transcript the next user turn of the live talk, carried with what was said before."""
     from websockets.asyncio.client import connect
 
-    from hai_surface.config import Config
-    from hai_surface.gateway import Gateway
-    from hai_surface.sessionlog import SessionLog
+    from surface.config import Config
+    from surface.gateway import Gateway
+    from surface.sessionlog import SessionLog
     from tests.fakes import chunk
 
     monkeypatch.setenv("HAI_VOICE_STREAM", NO_STREAMING_ENGINE)
@@ -739,9 +739,9 @@ async def test_a_spoken_ask_starts_one_turn_on_the_gateways_own_history(tmp_path
 async def test_a_spoken_ask_nobody_spoke_into_starts_no_turn(tmp_path, monkeypatch):
     from websockets.asyncio.client import connect
 
-    from hai_surface.config import Config
-    from hai_surface.gateway import Gateway
-    from hai_surface.sessionlog import SessionLog
+    from surface.config import Config
+    from surface.gateway import Gateway
+    from surface.sessionlog import SessionLog
 
     monkeypatch.setenv("HAI_VOICE_STREAM", NO_STREAMING_ENGINE)
     stub = tmp_path / "stt.py"
@@ -785,9 +785,9 @@ async def test_every_page_sees_listening_while_an_utterance_records_and_no_repla
     out of the session log: a replayed `active: true` would leave the orb listening."""
     from websockets.asyncio.client import connect
 
-    from hai_surface.config import Config
-    from hai_surface.gateway import Gateway
-    from hai_surface.sessionlog import SessionLog
+    from surface.config import Config
+    from surface.gateway import Gateway
+    from surface.sessionlog import SessionLog
 
     stub = tmp_path / "stt.py"
     stub.write_text("print('hello')\n")

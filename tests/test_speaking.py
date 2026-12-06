@@ -21,12 +21,12 @@ import pytest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
 
-from hai_surface.config import COCKPIT, Config  # noqa: E402
-from hai_surface.gateway import Gateway, _Client, reply_text  # noqa: E402
-from hai_surface.handlers import models as models_area  # noqa: E402
-from hai_surface.handlers import speech as speech_area  # noqa: E402
-from hai_surface.handlers.chat import _save_talk  # noqa: E402
-from hai_surface.handlers.speech import _SentenceSplitter  # noqa: E402
+from surface.config import COCKPIT, Config  # noqa: E402
+from surface.gateway import Gateway, _Client, reply_text  # noqa: E402
+from surface.handlers import models as models_area  # noqa: E402
+from surface.handlers import speech as speech_area  # noqa: E402
+from surface.handlers.chat import _save_talk  # noqa: E402
+from surface.handlers.speech import _SentenceSplitter  # noqa: E402
 from tests.fakes import chat_source, chunk  # noqa: E402
 
 TOKEN = "shared-local-token"
@@ -329,7 +329,7 @@ async def test_an_answers_speak_button_reads_it_with_the_speak_switch_off(tmp_pa
 async def test_a_tour_step_is_written_into_the_talk_and_read_aloud(tmp_path, monkeypatch):
     """The first-run tour's words are the box's own message in the live talk, saved with
     the step's id, and read aloud only when the page asks for it."""
-    from hai_surface import talks
+    from surface import talks
 
     gateway, log = speaking_gateway(tmp_path, monkeypatch)
     gateway._voice = "off"
@@ -352,7 +352,7 @@ async def test_a_talk_the_tour_starts_is_named_after_the_tour(tmp_path, monkeypa
     """A talk holding only the tour's lines was listed as "(untitled talk)": the tour names
     it, the name stays once the person asks something there, and a talk the person had
     already started keeps the title their first message gave it."""
-    from hai_surface import talks
+    from surface import talks
 
     gateway, _ = speaking_gateway(tmp_path, monkeypatch)
     gateway._voice = "off"
@@ -427,7 +427,7 @@ async def test_a_box_that_never_speaks_ignores_the_speak_button(tmp_path, monkey
 async def test_a_message_that_holds_its_socket_is_named_in_the_log(tmp_path, monkeypatch, caplog):
     """One socket's messages are read in turn, so a slow one delays a Stop behind it: the
     log names it, with how long it took."""
-    import hai_surface.gateway as gateway_module
+    import surface.gateway as gateway_module
 
     gateway, _ = speaking_gateway(tmp_path, monkeypatch)
     monkeypatch.setattr(gateway_module, "SLOW_MESSAGE_S", 0.0)
@@ -676,7 +676,7 @@ def test_splitter_never_loses_or_reorders_text_across_arbitrary_chunk_boundaries
 def test_no_test_reaches_the_real_speaker():
     # A plain `Config` speaks, so without conftest's redirect a chat turn in any
     # test loads Kokoro from hai-voice's live venv (2026-10-19: 300% CPU per gate).
-    from hai_surface import voice
+    from surface import voice
 
     assert "hai-voice" not in voice.speak_command()[0]
 
@@ -711,7 +711,7 @@ async def test_the_wake_phrase_is_editable_kept_and_read_by_the_wake_service(tmp
     assert menu_after["voice"] == {"wake": 4, "wake_phrase": "ok computer"}
     assert Gateway(Config(tokens={"cockpit": TOKEN}))._wake_phrase == "ok computer"
     # hai-wake.service reads the same file and key (hai-voice `wake_service.wake_phrase`)
-    from hai_surface import choices
+    from surface import choices
 
     saved = json.loads(choices.state_file("header").read_text())
     assert saved["wake_phrase"] == "ok computer" and saved["wake"] == "4"

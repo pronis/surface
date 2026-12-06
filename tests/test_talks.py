@@ -536,7 +536,7 @@ async def test_the_new_talk_time_is_kept_and_checked(monkeypatch):
 async def test_a_talk_an_at_jarvis_hit_is_writing_is_listed_as_answering_on_every_page():
     """A chat's `@jarvis` turn runs in the Messages addon, where it can wait minutes on an
     approval: the Talk list says it is answering, to every page, when it starts and ends."""
-    from hai_surface.handlers import chat as chat_area
+    from surface.handlers import chat as chat_area
     gateway, pages = _quiet_gateway(said=False)
     talks.save("aaaaaaaaaaaa", [{"id": "u1", "role": "user", "content": "research this"}],
                {"source": {"kind": "jarvis", "network": "slack", "room": "dm"}})

@@ -498,8 +498,9 @@ TIMERS = [
 ]
 
 
-def _fake_systemd(monkeypatch, user_units, calls=None):
-    """`systemctl --user` as this box answers: list-timers JSON, show blocks, start and stop."""
+def _fake_systemd(monkeypatch, user_units, calls=None, renamed=False):
+    """`systemctl --user` as this box answers: list-timers JSON, show blocks, start and stop. `renamed`:
+    a box that ran hai-os setup since the pronis rename, where each root timer's `hai` name is an alias."""
     units = {
         "hai-git-sync.timer": {"Description": "Sync the checkouts", "Unit": "hai-git-sync.service",
                                "FragmentPath": f"{user_units}/hai-git-sync.timer", "ActiveState": "active"},
@@ -513,16 +514,25 @@ def _fake_systemd(monkeypatch, user_units, calls=None):
                                  "ExecMainStartTimestamp": "@1794736832", "ExecMainExitTimestamp": "@1794736840"},
     }
 
+    def new(name):
+        return "pronis" + name.removeprefix("hai") if renamed and name.startswith("hai") else name
+
+    if renamed:
+        units = {new(n): {**u, "FragmentPath": u.get("FragmentPath", "").replace("/hai", "/pronis")}
+                 for n, u in units.items()}
+        Path(user_units).mkdir(parents=True, exist_ok=True)
+        (Path(user_units) / "pronis-git-sync.timer").symlink_to("/checkout/units/pronis-git-sync.timer")
+
     def systemctl(*args):
         if calls is not None:
             calls.append(args)
         if args[0] == "list-timers":
-            return json.dumps(TIMERS)
+            return json.dumps([{**row, "unit": new(row["unit"])} for row in TIMERS])
         if args[0] == "show":
             names = args[args.index("--") + 1:]
             return "\n\n".join(
-                "\n".join([f"Id={n}", *(f"{k}={v}" for k, v in units.get(n, {}).items())])
-                if n in units else f"Id={n}\nLoadState=not-found" for n in names) + "\n"
+                "\n".join([f"Id={new(n)}", *(f"{k}={v}" for k, v in units.get(new(n), {}).items())])
+                if new(n) in units else f"Id={n}\nLoadState=not-found" for n in names) + "\n"
         return ""
 
     monkeypatch.setattr(jobs_module, "_systemctl", systemctl)
@@ -775,3 +785,19 @@ def test_read_carries_what_a_jobs_own_change_check_waits_for(files):
     by_id = {j["id"]: j for j in read(jobs, dream)["jobs"]}
     assert by_id["observe"]["change_help"] == "a new release"
     assert by_id["dream-tick"]["change_help"] == ""
+
+
+def test_after_the_pronis_rename_a_timer_reads_and_enables_by_the_name_this_box_links(files, tmp_path, monkeypatch):
+    # hai-os setup links `pronis-git-sync.timer` and keeps `hai-git-sync.timer` as an alias: systemd lists
+    # the timer by its new name and refuses to enable the alias.
+    Path(files[0]).write_text(JOBS + '\n[jobs.git-sync]\ntimer = "hai-git-sync.timer"\ntrigger = "timer"\nevery = "15m"\n')
+    calls = []
+    _fake_systemd(monkeypatch, tmp_path / "units", calls, renamed=True)
+    view = read(*files)
+    (sync,) = view["timers"]
+    assert sync["systemd"]["next"].startswith("2026-11-15T10:15"), "its times are read under the new name"
+    assert [u["timer"] for u in view["unlisted"]] == ["site.timer"], "the new names are not second timers"
+    save(*files, {"job": "git-sync", "enabled": False})
+    calls.clear()
+    save(*files, {"job": "git-sync", "enabled": True})
+    assert ("enable", "pronis-git-sync.timer") in calls

@@ -56,9 +56,9 @@ def seed(profile: str, wake: bool) -> None:
         cdp = selftest.CDP(target)
         cdp.call("Page.navigate", url=SEED_URL)
         selftest.until(lambda: cdp.evaluate("location.href"), lambda h: h == SEED_URL, 10)
-        dawn = "" if wake else 'localStorage.setItem("hai.dawn", new Date().toDateString());'
-        cdp.evaluate(f'localStorage.setItem("hai.phase", "dawn"); {dawn}')
-        assert cdp.evaluate('localStorage.getItem("hai.phase")') == "dawn", "the seed did not take"
+        dawn = "" if wake else 'localStorage.setItem("pronis.dawn", new Date().toDateString());'
+        cdp.evaluate(f'localStorage.setItem("pronis.phase", "dawn"); {dawn}')
+        assert cdp.evaluate('localStorage.getItem("pronis.phase")') == "dawn", "the seed did not take"
         # --disable-storage-reset keeps the HTTP cache too: the run must start cold.
         cdp.call("Network.clearBrowserCache")
         try:

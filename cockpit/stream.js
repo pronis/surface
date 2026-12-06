@@ -16,11 +16,11 @@ export const rows = new Map(); // toolCallId / messageId -> <li>, for rows that 
    rows not yet seen first (.seen), then every other row newest first; only a
    notice or a row from a cockpit terminal can be seen, the engine's own runs
    and tool calls are a log. */
-const STREAM_SORT = "hai.activity-sort";
+const STREAM_SORT = "pronis.activity-sort";
 const ACT_ON = new Set(["approval", "error", "security"]);
 let streamSort = "time";
 const SORTS = ["time", "priority", "unread"];
-try { const kept = localStorage.getItem(STREAM_SORT); if (SORTS.includes(kept)) streamSort = kept; } catch { /* private mode */ }
+{ const kept = window.haiStore.get(STREAM_SORT); if (SORTS.includes(kept)) streamSort = kept; }
 let rowSeq = 0;
 const unread = (r) => (r.classList.contains("kind-notice") || r._terminal) && !r.classList.contains("seen");
 function ahead(a, b) {
@@ -59,10 +59,10 @@ const DASHBOARD_MAIL = svg("M2 9.5l2-6h8l2 6v3.5H2z M2 9.5h3.5l1 1.5h3l1-1.5H14"
    always shows. style.css hides an off kind by #stream[data-hide~=kind]; the
    count follows. Each page's Activity keeps its own toggles, by page id; the
    old app-wide choice is the default of a page never set. */
-const STREAM_FILTER = "hai.activity-filter";
+const STREAM_FILTER = "pronis.activity-filter";
 // The toggles' own key: under STREAM_FILTER a lone "messages" also meant the
 // cycling button's "messages only", so hiding one kind came back as two others.
-const STREAM_HIDDEN = "hai.activity-hidden";
+const STREAM_HIDDEN = "pronis.activity-hidden";
 const FILTERS = { work: '.row[data-notice="work"]', messages: '.row[data-notice="message"]',
   mail: '.row[data-notice="mail"]',
   notices: '.row.kind-notice:not([data-notice="work"], [data-notice="message"], [data-notice="mail"], [data-notice="terminal"], [data-notice="talk"])',
@@ -77,14 +77,12 @@ const OLD_FILTER = { all: [], messages: ["mail", "notices", "agents"], notices: 
 let hidden = new Set();
 let streamPage = "";
 function keptFilter() {
-  let kept = null, old = false;
-  try {
-    kept = localStorage.getItem(`${STREAM_HIDDEN}.${streamPage}`);
-    if (kept === null) {
-      old = true;
-      kept = localStorage.getItem(`${STREAM_FILTER}.${streamPage}`) ?? localStorage.getItem(STREAM_FILTER);
-    }
-  } catch { /* private mode */ }
+  let old = false;
+  let kept = window.haiStore.get(`${STREAM_HIDDEN}.${streamPage}`);
+  if (kept === null) {
+    old = true;
+    kept = window.haiStore.get(`${STREAM_FILTER}.${streamPage}`) ?? window.haiStore.get(STREAM_FILTER);
+  }
   const names = old && kept in OLD_FILTER ? OLD_FILTER[kept] : (kept || "").split(" ");
   hidden = new Set(names.filter((n) => n in FILTERS));
 }
@@ -100,7 +98,7 @@ for (const name of Object.keys(FILTERS)) {
   btn.innerHTML = FILTER_ICON[name];
   btn.addEventListener("click", () => {
     if (!hidden.delete(name)) hidden.add(name);
-    try { localStorage.setItem(`${STREAM_HIDDEN}.${streamPage}`, [...hidden].join(" ")); } catch { /* private mode: this session only */ }
+    window.haiStore.set(`${STREAM_HIDDEN}.${streamPage}`, [...hidden].join(" "));
     filterStream();
   });
   $("stream-filter").append(btn);
@@ -198,8 +196,8 @@ export function pushRow(kind, label, preview, ts, key, rank) {
    restart) replays the feed, and the replay would bring those rows back lit
    until each tab was shown again. A closed window hides the page, which
    `visibilityState` reports, so nothing is seen while it is closed. */
-const TERMINAL_SEEN = "hai.activity.terminal-seen";
-const terminalSeenAt = () => { try { return JSON.parse(localStorage.getItem(TERMINAL_SEEN)) || {}; } catch { return {}; } };
+const TERMINAL_SEEN = "pronis.activity.terminal-seen";
+const terminalSeenAt = () => { try { return JSON.parse(window.haiStore.get(TERMINAL_SEEN)) || {}; } catch { return {}; } };
 function terminalSeen() {
   const screen = document.getElementById("terminal-screen");
   const name = screen?.dataset.tab;
@@ -215,7 +213,7 @@ function terminalSeen() {
   const map = terminalSeenAt();
   if (newest > (map[name] || 0)) {
     map[name] = newest;
-    try { localStorage.setItem(TERMINAL_SEEN, JSON.stringify(map)); } catch { /* private mode: this load only */ }
+    window.haiStore.set(TERMINAL_SEEN, JSON.stringify(map));
   }
 }
 for (const type of ["hai:terminal-shown", "hai:layout", "visibilitychange"]) {
@@ -377,7 +375,7 @@ new MutationObserver(() => { if (streamSort === "unread") sortStream(); })
   .observe(el.stream, { subtree: true, attributeFilter: ["class"] });
 $("stream-sort").addEventListener("click", () => {
   streamSort = SORTS[(SORTS.indexOf(streamSort) + 1) % SORTS.length];
-  try { localStorage.setItem(STREAM_SORT, streamSort); } catch { /* private mode: this session only */ }
+  window.haiStore.set(STREAM_SORT, streamSort);
   sortStream();
 });
 sortStream();

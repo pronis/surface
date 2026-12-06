@@ -26,7 +26,7 @@ import { sendQuiet } from "./wire.js";
 import { NAME } from "./name.js";
 import { openMarketplace } from "./marketplace.js";
 
-const MUTE = "hai.tour.mute";    // "1": the tour is shown and written, never said
+const MUTE = "pronis.tour.mute";    // "1": the tour is shown and written, never said
 const GAP = 14, EDGE = 12, PAD = 6;
 const $ = (id) => document.getElementById(id);
 

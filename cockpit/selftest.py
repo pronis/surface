@@ -3290,7 +3290,7 @@ PLACEMENT = """(() => {
 # posted to the window, and how many mode buttons the strip holds.
 CACHE_STATE = """(() => {
   let copy = null;
-  try { copy = JSON.parse(localStorage.getItem('hai.layout')); } catch {}
+  try { copy = JSON.parse(localStorage.getItem('pronis.layout')); } catch {}
   const page = copy && copy.pages && copy.pages.find((p) => p.id === 'cockpit');
   const item = page && page.items.find((i) => i.surface === 'talk');
   const el = document.querySelector('[data-surface="talk"]');
@@ -3795,7 +3795,7 @@ MODE_TABLE = """(() => {
 
 MODE_STATE = """(() => ({
   mode: document.body.dataset.mode,
-  stored: localStorage.getItem('hai.mode'),
+  stored: localStorage.getItem('pronis.mode'),
   active: [...document.querySelectorAll('#modes button.active')].map(b => b.dataset.mode),
   visible: """ + json.dumps(MODE_IDS) + """
     .filter(id => document.getElementById(id).getClientRects().length > 0),
@@ -3922,14 +3922,14 @@ def main() -> int:
         cdp.call("Page.addScriptToEvaluateOnNewDocument", source="""
           // Morning's first-open-of-the-day redirect depends on the clock;
           // every leg here grades the page as if today had already begun.
-          try { localStorage.setItem("hai.dawn", new Date().toDateString()); } catch {}
+          try { localStorage.setItem("pronis.dawn", new Date().toDateString()); } catch {}
           // ...and as the morning, whatever the hour: the evening is graded on its own.
-          try { localStorage.setItem("hai.phase", "dawn"); } catch {}
+          try { localStorage.setItem("pronis.phase", "dawn"); } catch {}
           // The Messages iframe is about:blank until Cinny loads and inherits this
           // origin: only the top page may wipe the layout copy.
           if (window.top !== window) {
           } else if (!location.search.includes("keep-layout")) {
-            try { localStorage.removeItem("hai.layout"); } catch {}
+            try { localStorage.removeItem("pronis.layout"); } catch {}
           } else {
             window.__posted = [];
             window.webkit = {messageHandlers: {hai: {postMessage: (m) => window.__posted.push(
@@ -5042,7 +5042,7 @@ def main() -> int:
         pick_genre = ("(v => { const s = document.getElementById('deck-genre'); s.value = v;"
                       " s.dispatchEvent(new Event('change'));"
                       " return {title: document.getElementById('deck-title').textContent,"
-                      "  kept: localStorage.getItem('hai.genre')}; })(%s)")
+                      "  kept: localStorage.getItem('pronis.genre')}; })(%s)")
         synth = cdp.evaluate(pick_genre % json.dumps("coding"))
         space = cdp.evaluate(pick_genre % json.dumps("research"))
         auto = cdp.evaluate(pick_genre % json.dumps(""))
@@ -5108,7 +5108,7 @@ def main() -> int:
                   opacity: getComputedStyle(d).opacity,
                   box: {top: dr.top, left: dr.left, right: dr.right, bottom: dr.bottom},
                   viewport: document.documentElement.clientWidth,
-                  kept: localStorage.getItem('hai.timesOpen')};
+                  kept: localStorage.getItem('pronis.timesOpen')};
         })()"""
         times = cdp.evaluate(times_state)
         if times["expanded"] != "false" or times["shown"] != "hidden":
@@ -5209,7 +5209,7 @@ def main() -> int:
         if not until(lambda: not cdp.evaluate(menu_open), bool, 5):
             return fail("a press outside the pinned window menu did not close it")
         said = until(lambda: cdp.evaluate(explain), lambda e: e["hidden"], 5)
-        if not said["hidden"] or cdp.evaluate("localStorage.getItem('hai.autoShutdownExplained')") != "1":
+        if not said["hidden"] or cdp.evaluate("localStorage.getItem('pronis.autoShutdownExplained')") != "1":
             return fail(f"the Auto shut down note is still shown after the drawer closed: {said}")
         cdp.evaluate("document.querySelector('.time-switch[data-for=time-at]').click()")
         until(lambda: cdp.evaluate(explain), lambda e: e["checked"] == "false", 5)
@@ -10338,7 +10338,7 @@ def main() -> int:
         if OBJECTIVE_SAVES != [aim] or JOURNAL_SAVES or "objective" not in objective[0]:
             return fail(f"the morning's objective did not reach the gateway as its own section: "
                         f"{OBJECTIVE_SAVES} {JOURNAL_SAVES} {objective}")
-        cdp.evaluate("localStorage.setItem('hai.phase', 'dusk')")
+        cdp.evaluate("localStorage.setItem('pronis.phase', 'dusk')")
         dusk = until(lambda: cdp.evaluate(
             "(() => ({rows: [...document.querySelectorAll('#day-list .mail-row .mail-from')]"
             "  .map((r) => r.textContent),"
@@ -10686,7 +10686,7 @@ def main() -> int:
             "  .map((e) => e.textContent),"
             " agenda: [...document.querySelectorAll('#agenda-list .mail-from')]"
             "  .map((e) => e.textContent),"
-            " kept: Object.keys(localStorage).filter((k) => k.startsWith('hai.morning.last.'))"
+            " kept: Object.keys(localStorage).filter((k) => k.startsWith('pronis.morning.last.'))"
             "  .map((k) => localStorage.getItem(k)).join('')}))()")
         # The page names yesterday from its clock at the click, so the fake and this check
         # take theirs now, not at import: a gate crossing midnight read one day off.
@@ -10747,7 +10747,7 @@ def main() -> int:
                      " t.dispatchEvent(new Event('blur')); })()")
         edited = until(lambda: cdp.evaluate(
             "[document.getElementById('journal-status').textContent,"
-            " Object.keys(localStorage).filter((k) => k.startsWith('hai.journal.'))"
+            " Object.keys(localStorage).filter((k) => k.startsWith('pronis.journal.'))"
             "  .map((k) => localStorage.getItem(k)).join('')]"),
             lambda v: v[0].startswith("Saved"), 5)
         if (PAST_JOURNAL_SAVES != [{"type": "journal.save", "text": added, "base": PAST_NOTE,
@@ -11099,7 +11099,7 @@ def main() -> int:
                          "this run (seen)": 1}:
             return fail(f"a repeated notice took two rows, or a closed card dimmed "
                         f"another run's row: {collapsed}")
-        cdp.evaluate("localStorage.setItem('hai.phase', 'dawn')")
+        cdp.evaluate("localStorage.setItem('pronis.phase', 'dawn')")
         # Back to the morning within a tick, so the shots after this one are the
         # dawn page and not the evening still waiting for the clock to turn it.
         # 10 s: the page is still replaying the reconnect above, and under a
@@ -11999,7 +11999,7 @@ def main() -> int:
                         TERMINAL_STATE.append({"name": f"hai-{seen_key}-{n}", "key": seen_key,
                                                "title": seen_key, "state": "done",
                                                "since": since, "cwd": TERMINAL_DIRS["cwd"]})
-                cdp.evaluate("localStorage.setItem('hai.terminal.seen', JSON.stringify("
+                cdp.evaluate("localStorage.setItem('pronis.terminal.seen', JSON.stringify("
                              f"{{'hai-{seen_key}-91': 's1', 'hai-{seen_key}-92': 's1'}}))")
                 # The header's pick on the owner's own box, through the same reload: the box's
                 # models were fetched only as the menu opened, which rebuilt the open menu
@@ -12013,8 +12013,8 @@ def main() -> int:
                 shared_failures[0] = 1
                 # A saved entry leaves no draft, only the base: a reload showed the draft
                 # alone, an empty box until day.read answered, ~20 s live (2026-11-13).
-                cdp.evaluate("localStorage.setItem('hai.objective.base', 'kept objective');"
-                             " localStorage.setItem('hai.objective.draft', '');"
+                cdp.evaluate("localStorage.setItem('pronis.objective.base', 'kept objective');"
+                             " localStorage.setItem('pronis.objective.draft', '');"
                              " document.getElementById('journal-entry').value = 'kept objective'")
                 # Saved means in the note too, which journal.read answers from on connect,
                 # and in the box: other text there would be an edit the reload saves.
@@ -12050,7 +12050,7 @@ def main() -> int:
                         "(() => ({tabs:"
                         " [...document.querySelectorAll('#terminal-tabs button')]"
                         "  .map(b => b.textContent),"
-                        " want: localStorage.getItem('hai.terminal.tab')}))()"
+                        " want: localStorage.getItem('pronis.terminal.tab')}))()"
                     )
                     return fail(f"a reload did not come back to the tab that was "
                                 f"showing: {state}")
@@ -12722,10 +12722,10 @@ def main() -> int:
                 cdp.click(moon_on["x"], moon_on["y"])
                 moon_off = until(lambda js=moon_js: cdp.evaluate(js), lambda v: v["phase"] == "dawn", 5)
                 cdp.evaluate("(() => { const h = new Date().getHours();"
-                             " localStorage.setItem('hai.phase', h >= 17 || h < 4 ? 'dusk' : 'dawn'); })()")
-                pin_left = until(lambda: cdp.evaluate("localStorage.getItem('hai.phase')"),
+                             " localStorage.setItem('pronis.phase', h >= 17 || h < 4 ? 'dusk' : 'dawn'); })()")
+                pin_left = until(lambda: cdp.evaluate("localStorage.getItem('pronis.phase')"),
                                  lambda v: v is None, 5)
-                cdp.evaluate("localStorage.setItem('hai.phase', 'dawn')")
+                cdp.evaluate("localStorage.setItem('pronis.phase', 'dawn')")
                 phase_now = until(lambda: cdp.evaluate("document.body.dataset.phase"),
                                   lambda v: v == "dawn", 10)
                 if ((moon_was["phase"], moon_was["title"], moon_on["phase"], moon_on["title"],
@@ -13457,7 +13457,7 @@ def main() -> int:
             live = [s["name"] for s in TERMINAL_STATE]
         if not live:
             return fail("the coding leg left no fake terminal to open")
-        cdp.evaluate("localStorage.setItem('hai.terminal.tab', 'hai-gone-1')")
+        cdp.evaluate("localStorage.setItem('pronis.terminal.tab', 'hai-gone-1')")
         tab_state = (
             "(() => { const on = document.querySelector('#terminal-tabs button.active');"
             " return {url: location.search, mode: document.body.dataset.mode,"
@@ -13693,7 +13693,7 @@ def main() -> int:
             "(() => { const s = document.getElementById('terminal-ask-agent');"
             " return {hidden: s.parentElement.hidden, label: s.parentElement.firstChild.textContent,"
             " options: [...s.options].map(o => o.value),"
-            " value: s.value, stored: window.haiStore.get('hai.askAgent')}; })()"),
+            " value: s.value, stored: window.haiStore.get('pronis.askAgent')}; })()"),
             lambda v: v["options"], 5)
         if ask_sel["options"] != ["omp-cloud", "omp-hai"] or ask_sel["hidden"] \
                 or ask_sel["label"] != "debug tool" \
@@ -13721,7 +13721,7 @@ def main() -> int:
             if not launch or launch["launch"] != want or mark not in launch.get("prefill", ""):
                 return fail(f"with the ask agent on {agent} the double-click launched "
                             f"{launch} ({TERMINAL_LAUNCH_MSGS})")
-        if cdp.evaluate("window.haiStore.get('hai.askAgent')") != "omp-cloud":
+        if cdp.evaluate("window.haiStore.get('pronis.askAgent')") != "omp-cloud":
             return fail("the ask-agent menu did not keep its pick in haiStore")
         # A page's Ask an AI opens the same ask agent: the gateway saves the
         # page's Markdown under the page's own id, the agent opens on the prefill
@@ -13753,11 +13753,11 @@ def main() -> int:
         if until(lambda: cdp.evaluate("document.body.dataset.mode"), lambda v: v == mode_before, 5) \
                 != mode_before:
             return fail(f"the page did not return to {mode_before} after the ask")
-        cdp.evaluate("window.haiStore.remove('hai.askAgent')")
+        cdp.evaluate("window.haiStore.remove('pronis.askAgent')")
 
         # Planted above, gone before the next leg: a remembered tab that does
         # not exist is this leg's own fixture, not the page's normal state.
-        cdp.evaluate("localStorage.removeItem('hai.terminal.tab')")
+        cdp.evaluate("localStorage.removeItem('pronis.terminal.tab')")
 
         # A parked call reaches the owner on a page with no approvals panel:
         # coding carries none, so both rows float under the header, newest

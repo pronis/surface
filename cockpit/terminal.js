@@ -93,7 +93,7 @@
 
   // Folded, the launcher and folder rows give their height to the screen (xterm
   // refits from its ResizeObserver). Kept per window, like the last tab.
-  const FOLD = "hai.terminal.folded";
+  const FOLD = "pronis.terminal.folded";
   const foldBtn = document.getElementById("terminal-fold");
   const fold = (on) => {
     panel.classList.toggle("folded", on);
@@ -133,11 +133,11 @@
   let activeTab = null;
   //: Where `activate` records the terminal on screen, so the next load of this
   //: page can go back to it. Per browser profile, which is per window here.
-  const LAST_TAB = "hai.terminal.tab";
+  const LAST_TAB = "pronis.terminal.tab";
   // Session name -> the `since` stamp of the finish last seen on screen.
-  const SEEN = "hai.terminal.seen";
+  const SEEN = "pronis.terminal.seen";
   // The launcher an ask opens, and the keys the gateway offers for it (`prefill`).
-  const ASK_AGENT = "hai.askAgent";
+  const ASK_AGENT = "pronis.askAgent";
   let askKeys = [];
   window.askAgent = () => {
     const key = window.haiStore.get(ASK_AGENT);
@@ -158,7 +158,7 @@
   // Same source app.js reads, and in the same order: this script runs first, so
   // on a `?token=` load localStorage has not been written yet and the query
   // parameter is the only copy — app.js strips it from the URL a moment later.
-  const token = () => window.haiToken || qs.get("token") || window.haiStore.get("hai.token") || "";
+  const token = () => window.haiToken || qs.get("token") || window.haiStore.get("pronis.token") || "";
 
   // The chip stays short; `tip`, when given, is the longer hover help.
   const say = (msg, bad, tip) => {
@@ -779,8 +779,8 @@
       "Sign in once per computer: omp --profile cloud login openai-codex."],
   };
   import("./name.js").then(({ NAME }) => { VARIANTS["claude-hai"][1] = claudeHaiNote(NAME); });
-  const SHOWN_VARIANTS = "hai.terminal.variants";
-  const CARD_SEEN = "hai.terminal.runnerCardSeen";
+  const SHOWN_VARIANTS = "pronis.terminal.variants";
+  const CARD_SEEN = "pronis.terminal.runnerCardSeen";
   const storedList = (k) => { try { return JSON.parse(window.haiStore.get(k)) || []; } catch { return []; } };
   const card = document.getElementById("terminal-runner-card");
   let lastLaunchers = [];

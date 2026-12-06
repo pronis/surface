@@ -20,7 +20,7 @@
   const TEXT_TITLE = 64;      // layout.py's own ceilings for a text box's words.
   const TEXT_SUBTITLE = 160;
   const DESCRIPTION = 240;    // layout.py's ceiling on a panel's description.
-  const MODE_KEY = "hai.mode"; // modes.js's own localStorage key, kept in step rather than imported.
+  const MODE_KEY = "pronis.mode"; // modes.js's own localStorage key, kept in step rather than imported.
 
   // The page showPage() most recently rendered — the same object reference
   // doc.pages holds, so mutating its .items/.rows here mutates the document
@@ -554,7 +554,7 @@
     for (const b of nav.querySelectorAll("button[data-mode]")) {
       b.classList.toggle("active", b.dataset.mode === id);
     }
-    try { localStorage.setItem(MODE_KEY, id); } catch { /* private mode: a session-only choice */ }
+    window.haiStore.set(MODE_KEY, id); // blocked storage: a session-only choice
   }
 
   function renumberModeStrip() {

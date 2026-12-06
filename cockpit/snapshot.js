@@ -15,7 +15,7 @@
   const SRC = new URLSearchParams(location.search).get("snapshot") || "data/snapshot.json";
   const EVERY_MS = 60_000;
   // cockpit_server.py wants the token for data/; the window hands it as window.haiToken (app.js).
-  const token = () => window.haiToken || window.haiStore.get("hai.token") || "";
+  const token = () => window.haiToken || window.haiStore.get("pronis.token") || "";
   const $ = (id) => document.getElementById(id);
   // Snapshot text is data: a link it names is drawn only for a scheme the page would let leave
   // (the siblings' guard, prospects.js and morning.js).

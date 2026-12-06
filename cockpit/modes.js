@@ -5,7 +5,7 @@
 // that table now (selftest.py derives its expectation from the same object)
 // — so everything here waits on the "hai:layout" event that says it arrived.
 (() => {
-  const KEY = "hai.mode";
+  const KEY = "pronis.mode";
   const $ = (id) => document.getElementById(id);
   const nav = $("modes");
   const paletteOpenBtn = $("palette-open");
@@ -41,7 +41,7 @@
       document.body.dataset.mode = mode;
       window.HaiLayout.showPage(mode);
       for (const b of buttons) b.classList.toggle("active", b.dataset.mode === mode);
-      try { localStorage.setItem(KEY, mode); } catch { /* private mode: a session-only choice */ }
+      window.haiStore.set(KEY, mode); // blocked storage: a session-only choice
     }
 
     // Jump to a surface: stay if the current page carries it, else the first
@@ -158,16 +158,14 @@
       if (i >= 0 && pages[i]) { apply(pages[i].id); e.preventDefault(); }
     });
 
-    let stored = null;
-    try { stored = localStorage.getItem(KEY); } catch { /* same */ }
+    const stored = window.haiStore.get(KEY);
     // A launcher outside the page (avatar window, a morning shortcut) opens a
     // mode via the URL; it wins over the stored choice for this one load, then
     // is remembered like a click. An unknown name falls to the stored/default path.
     const wanted = new URLSearchParams(location.search).get("mode");
     // The first open of the day, before noon, lands on Morning; morning.js
-    // stamps `hai.dawn` when its wake sequence runs, so this happens once.
-    let dawned = true;
-    try { dawned = localStorage.getItem("hai.dawn") === new Date().toDateString(); } catch { /* same */ }
+    // stamps `pronis.dawn` when its wake sequence runs, so this happens once.
+    const dawned = window.haiStore.get("pronis.dawn") === new Date().toDateString();
     const hour = new Date().getHours();
     const dawn = !dawned && hour >= 4 && hour < 12 && pages.some((p) => p.id === "morning");
     apply(pages.some((p) => p.id === wanted) ? wanted : dawn ? "morning" : (stored || pages[0].id));

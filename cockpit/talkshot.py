@@ -67,8 +67,8 @@ def main() -> int:
                          deviceScaleFactor=1, mobile=False)
         cdp.call("Runtime.enable")
         cdp.call("Page.addScriptToEvaluateOnNewDocument", source="""
-          try { localStorage.setItem("hai.dawn", new Date().toDateString()); } catch {}
-          try { localStorage.setItem("hai.phase", "dawn"); } catch {}
+          try { localStorage.setItem("pronis.dawn", new Date().toDateString()); } catch {}
+          try { localStorage.setItem("pronis.phase", "dawn"); } catch {}
           document.addEventListener("DOMContentLoaded", () => {
             const calm = document.createElement("style");
             calm.textContent = "*, *::backdrop { backdrop-filter: none !important; }"

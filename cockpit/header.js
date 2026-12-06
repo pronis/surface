@@ -89,9 +89,9 @@ paintTheme();
 // the watch; the page only arms it, cancels it and draws what it answers.
 let shutdown = { armed: false, minutes: 5 };
 // The last time each daily row was on at, shown dimmed while it is off.
-const LAST_TIMES_KEY = "hai.timesLast";
+const LAST_TIMES_KEY = "pronis.timesLast";
 const lastTimes = { at: "20:00", wake: "08:00" };
-try { Object.assign(lastTimes, JSON.parse(localStorage.getItem(LAST_TIMES_KEY))); } catch { /* defaults */ }
+try { Object.assign(lastTimes, JSON.parse(window.haiStore.get(LAST_TIMES_KEY))); } catch { /* defaults */ }
 const setTimeRow = (input, on) => {
   input.closest("label").classList.toggle("off", !on);
   const sw = input.closest("label").querySelector(".time-switch");
@@ -122,7 +122,7 @@ export function renderShutdown(v) {
   for (const [input, key] of [[el.timeAt, "at"], [el.timeWake, "wake"]]) {
     if (v[key] && v[key] !== lastTimes[key]) {
       lastTimes[key] = v[key];
-      try { localStorage.setItem(LAST_TIMES_KEY, JSON.stringify(lastTimes)); } catch { /* memory only */ }
+      window.haiStore.set(LAST_TIMES_KEY, JSON.stringify(lastTimes));
     }
     if (document.activeElement !== input) input.value = v[key] || lastTimes[key];
     setTimeRow(input, !!v[key]);
@@ -180,21 +180,21 @@ export function renderPackUp(v) {
   setTimeRow(el.timeSoft, !!v.at);
 }
 // The times drawer stays as the owner left it, across reloads too (a restart reloads the page).
-const TIMES_OPEN_KEY = "hai.timesOpen";
+const TIMES_OPEN_KEY = "pronis.timesOpen";
 // The Auto shut down note is said once: closing the drawer while it shows marks it read.
-const AT_EXPLAINED_KEY = "hai.autoShutdownExplained";
+const AT_EXPLAINED_KEY = "pronis.autoShutdownExplained";
 const setTimesOpen = (open) => {
   if (!open && !$("time-explain").hidden) { window.haiStore.set(AT_EXPLAINED_KEY, "1"); renderShutdown(shutdown); }
   el.timesToggle.setAttribute("aria-expanded", String(open));
   el.headPower.closest(".power-wrap").classList.toggle("times-open", open);
-  try { localStorage.setItem(TIMES_OPEN_KEY, open ? "1" : ""); } catch { /* memory only */ }
+  window.haiStore.set(TIMES_OPEN_KEY, open ? "1" : "");
 };
 el.timesToggle.onclick = () => setTimesOpen(el.timesToggle.getAttribute("aria-expanded") !== "true");
 // A press anywhere outside the drawer and its power button closes it.
 document.addEventListener("pointerdown", (e) => {
   if (el.timesToggle.getAttribute("aria-expanded") === "true" && !el.headPower.closest(".power-wrap").contains(e.target)) setTimesOpen(false);
 });
-try { setTimesOpen(localStorage.getItem(TIMES_OPEN_KEY) === "1"); } catch { setTimesOpen(false); }
+setTimesOpen(window.haiStore.get(TIMES_OPEN_KEY) === "1");
 // Read even while disarmed: the scheduled time arms the watch from the gateway side.
 setInterval(() => sendQuiet({ type: "shutdown" }), 5000);
 

@@ -74,13 +74,13 @@ const avatar = createAvatarBridge();
 function readToken() {
   const given = qs.get("token");
   if (given) {
-    window.haiStore.set("hai.token", given);
+    window.haiStore.set("pronis.token", given);
     qs.delete("token");
     const rest = qs.toString();
     history.replaceState(null, "", location.pathname + (rest ? "?" + rest : ""));
   }
   // The window hands its token as `window.haiToken`, never in the URL (hai_window.token_script).
-  return window.haiToken || window.haiStore.get("hai.token") || "";
+  return window.haiToken || window.haiStore.get("pronis.token") || "";
 }
 
 // -- the socket -------------------------------------------------------------

@@ -388,17 +388,17 @@ window.HaiLayout = { doc: null, pages: [], showPage: () => {}, save: () => {} };
   // trip. Only a copy: the gateway's answer is still what the page ends up
   // showing. Storage can throw (private mode, a full quota), and then the page
   // simply waits the way it does with no copy at all.
-  const CACHE_KEY = "hai.layout";
+  const CACHE_KEY = "pronis.layout";
 
   function cachedDoc() {
     try {
-      const v = JSON.parse(localStorage.getItem(CACHE_KEY));
+      const v = JSON.parse(window.haiStore.get(CACHE_KEY));
       return isDoc(v) ? v : null;
     } catch { return null; }
   }
 
   function remember(d) {
-    try { localStorage.setItem(CACHE_KEY, JSON.stringify(d)); return true; } catch { return false; }
+    return window.haiStore.set(CACHE_KEY, JSON.stringify(d));
   }
 
   // The owner's own rearrangement wins over the shipped default when there is

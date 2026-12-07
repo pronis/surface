@@ -38,7 +38,7 @@ def test_a_declared_file_is_served_with_its_content_type(box):
     "/addons/prospects/../money/money.js",      # traversal
     "/addons/prospects/%2e%2e/money/money.js",  # encoded traversal
     "/addons/prospects/..%2fmoney%2fmoney.js",
-    "/addons/prospects/hai-addon.toml",         # the manifest
+    "/addons/prospects/addon.toml",         # the manifest
     "/addons/prospects/",                       # no listing
     "/addons/prospects",
     "/addons/money/money.js",                   # declared, but its addon is disabled
@@ -64,7 +64,7 @@ def test_the_panels_route_lists_urls_not_filesystem_paths(box):
 
 def test_a_page_panel_tells_the_cockpit_to_place_it_in_the_page(box):
     tmp, root = box
-    manifest = tmp / "repos/hai-money/hai-addon.toml"
+    manifest = tmp / "repos/hai-money/addon.toml"
     manifest.write_text(manifest.read_text() + 'place = "page"\n')
     enable(tmp, "prospects", "money")
     rows = {p["id"]: p for p in json.loads(get(root, "/addons/panels.json")[2])}
@@ -81,7 +81,7 @@ def test_the_panels_route_needs_the_token_and_follows_disable(box):
 
 def test_a_failing_addons_py_is_a_503_with_the_error_not_a_crash(box):
     tmp, root = box
-    (tmp / "repos/hai-prospects/hai-addon.toml").write_text("id = 'prospects'\ncore_api = 99\n")
+    (tmp / "repos/hai-prospects/addon.toml").write_text("id = 'prospects'\ncore_api = 99\n")
     from surface import addon_seam
     addon_seam.clear_cache()
     for path in ("/addons/panels.json", "/addons/prospects/prospects.js"):
@@ -99,7 +99,7 @@ def test_an_image_is_served_for_an_addon_that_is_switched_off(box):
     _, root = box
     assert get(root, "/addons/money/shot.png") == (200, "image/png", b"\x89PNG money")
     for path in ("/addons/prospects/shot.png",         # no image declared
-                 "/addons/money/hai-addon.toml",       # the image is the one extra file
+                 "/addons/money/addon.toml",       # the image is the one extra file
                  "/addons/money/cockpit/money.js",     # a disabled addon's panel stays unserved
                  "/addons/money/%2e%2e/shot.png"):
         assert get(root, path)[0] == 404, path

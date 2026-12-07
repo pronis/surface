@@ -192,7 +192,7 @@ def test_switching_through_the_gateway_path_grows_and_restores_the_real_contribu
     addon = repos / "hai-demo"
     addon.mkdir(parents=True)
     (addon / "p.js").write_text("")
-    (addon / "hai-addon.toml").write_text(
+    (addon / "addon.toml").write_text(
         'id = "demo"\ncore_api = 1\nname = "Demo"\nslots = ["surface"]\ntier = "supported"\n'
         '[[panels]]\nid = "demo"\ncategory = "x"\njs = "p.js"\n')
     catalogue = tmp_path / "catalogue.toml"

@@ -301,7 +301,7 @@ _FROM_ADDONS = "From your addons"
 
 
 def addon_entries() -> tuple[Entry, ...]:
-    """The pages the enabled addons bring (`[[pages]]` in their hai-addon.toml, listed by
+    """The pages the enabled addons bring (`[[pages]]` in their addon.toml, listed by
     `addons.py contributions`): an addon's documentation reaches the library only while it is on."""
     try:
         rows = addon_seam.contributions(root()).get("pages", [])

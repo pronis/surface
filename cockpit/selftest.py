@@ -40,7 +40,7 @@ sys.path.insert(0, str(HERE.parent / "src"))
 #: server serves /addons/*). Without it the page has no Prospects panel, Events/News tabs or
 #: Sources link, and every assertion about them is skipped, never weakened.
 PROSPECTS = Path(os.environ.get("HAI_PROSPECTS_DIR") or HERE.parents[1] / "hai-prospects")
-HAVE_PROSPECTS = (PROSPECTS / "hai-addon.toml").is_file()
+HAVE_PROSPECTS = any((PROSPECTS / n).is_file() for n in ("addon.toml", "hai-addon.toml"))
 # Every theme the window menu offers (model.js THEMES), the default (the first) last, and every
 # look, each theme in each mode, the default dark last, so the shots after a loop are of the
 # page as it boots.
@@ -75,7 +75,7 @@ PROSPECTS_PANEL = {"addon": "prospects", "id": "prospects", "category": "Backgro
 #: assertion about them is skipped, never weakened; `MESSAGES_SERVED` is the switch the last
 #: leg flips to see the page with the addon off and on.
 MESSAGES = Path(os.environ.get("HAI_MESSAGES_DIR") or HERE.parents[1] / "hai-texting")
-HAVE_MESSAGES = (MESSAGES / "hai-addon.toml").is_file()
+HAVE_MESSAGES = any((MESSAGES / n).is_file() for n in ("addon.toml", "hai-addon.toml"))
 MESSAGES_FILES = ("messages.html", "messages.js", "messages.css")
 MESSAGES_PANEL = {"addon": "messages", "id": "messages", "category": "Messages", "place": "page",
                   "html": "/addons/messages/messages.html",
@@ -2031,7 +2031,7 @@ class Handler(BaseHTTPRequestHandler):
                 else:
                     value = ({"addons": current_rows(), "dismissed": message.get("ids")}
                              if message.get("action") == "dismiss"
-                             else {"addons": current_rows(), "error": "alpha: no hai-addon.toml in /box/hai-alpha"})
+                             else {"addons": current_rows(), "error": "alpha: no addon.toml in /box/hai-alpha"})
                 reply = {"type": "CUSTOM", "name": "addons.read", "value": value}
                 send_frame(self.connection, json.dumps(reply).encode(), mask=False)
                 continue
@@ -8502,7 +8502,7 @@ def main() -> int:
         cdp.evaluate("document.querySelector('#setup .setup-addon[data-addon=alpha] input').click()")
         said = until(lambda: cdp.evaluate(
             "[...document.querySelectorAll('#setup .setup-note')].map(p => p.textContent)"),
-            lambda v: isinstance(v, list) and any("no hai-addon.toml" in t for t in v), 5)
+            lambda v: isinstance(v, list) and any("no addon.toml" in t for t in v), 5)
         if addons_change_frames != [{"type": "addons.change", "action": "enable", "ids": ["alpha"]}] or not said:
             return fail(f"a switch on the new-addons step went wrong: {addons_change_frames} {said}")
         del addons_change_frames[:]

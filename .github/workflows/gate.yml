@@ -13,9 +13,19 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   gate:
-    name: Gate
+    # One runner per group of legs, side by side: on one runner they starve each other of its few
+    # cores, and in a row they took 12 minutes (the cockpit leg alone about 6).
+    name: Gate (${{ matrix.name }})
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: cockpit, legs: cockpit }
+          - { name: avatar, legs: avatar avatar/rive }
+          - { name: window, legs: window }
+          - { name: python, legs: python integration }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -37,17 +47,12 @@ jobs:
           mkdir -p ~/.config/hai
           (umask 077 && openssl rand -hex 16 >~/.config/hai/token)
       - name: Run pronis's check that no code spells out the product name
+        if: matrix.name == 'python'
         run: engine/.venv/bin/python -m pytest -q machine/system/test_product_name_variable.py
-      # Side by side, the browser checks starve each other on a runner's few cores. A leg that
-      # passes alone is stamped, so the whole gate after them runs only what is left.
-      - name: Run the browser checks one at a time
+      - name: Run the gate's ${{ matrix.name }} legs
         working-directory: surface
-        run: |
-          rc=0
-          for leg in avatar avatar/rive window cockpit; do ./.conductor-check "$leg" || rc=1; done
-          exit $rc
-      - name: Run the gate
-        # Deselected: it follows a link into texting, which is private.
+        # Deselected: it follows a link into texting, which is private. The legs come from this
+        # file, never from a pull request's input.
         run: |
           PYTEST_ADDOPTS="-rfEs --deselect=tests/test_library.py::test_every_relative_link_between_docs_resolves" \
-            surface/.conductor-check
+            ./.conductor-check ${{ matrix.legs }}

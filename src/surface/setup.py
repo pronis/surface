@@ -118,10 +118,11 @@ async def choose_companions(value: object, argv: list[str] | None = None,
     return state
 
 
-async def _json(argv: list[str], *, timeout: float = TIMEOUT_S, what: str = "setup check",
+async def _json(argv: list[str], *, timeout: float | None = None, what: str = "setup check",
                 array: bool = False) -> dict | list:
     """One subprocess, one JSON object (with `array`, one JSON array) on its stdout.
     `what` names the tool in the errors: clearance.py runs hai-os's model tools through this too."""
+    timeout = TIMEOUT_S if timeout is None else timeout  # read now, so a test can shorten it
     try:
         proc = await asyncio.create_subprocess_exec(
             *argv, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,

@@ -38,6 +38,14 @@ jobs:
           (umask 077 && openssl rand -hex 16 >~/.config/hai/token)
       - name: Run pronis's check that no code spells out the product name
         run: engine/.venv/bin/python -m pytest -q machine/system/test_product_name_variable.py
+      # Side by side, the browser checks starve each other on a runner's few cores. A leg that
+      # passes alone is stamped, so the whole gate after them runs only what is left.
+      - name: Run the browser checks one at a time
+        working-directory: surface
+        run: |
+          rc=0
+          for leg in avatar avatar/rive window cockpit; do ./.conductor-check "$leg" || rc=1; done
+          exit $rc
       - name: Run the gate
         # Deselected: it follows a link into texting, which is private.
         run: |

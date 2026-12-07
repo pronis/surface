@@ -865,7 +865,7 @@ function restartControl(names) {
   return [say, go];
 }
 
-document.addEventListener("hai:stack", (e) => {
+document.addEventListener("pronis:stack", (e) => {
   const v = e.detail || {};
   pendingStack = v.error ? { restarting: [], cuts: [] } : { restarting: v.restarting || [], cuts: v.cuts || [] };
   renderRun();
@@ -952,7 +952,7 @@ document.fonts?.addEventListener?.("loadingdone", refit);
 for (const b of document.querySelectorAll("#market-tabs .reader-tab")) b.onclick = () => showTab(b.dataset.tab);
 $("head-market")?.addEventListener("click", () => openMarketplace("addons"));
 // Read when the panel comes up, so the rows are never older than the opening.
-$("market-addons")?.closest("section")?.addEventListener("hai:panel-open", () => {
+$("market-addons")?.closest("section")?.addEventListener("pronis:panel-open", () => {
   marketplaceAsk();
   showTab(pending ?? "addons");
   pending = null;

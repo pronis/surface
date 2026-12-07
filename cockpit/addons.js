@@ -5,13 +5,13 @@
    layout and overlay.js see it exactly like a core panel. A box with no addon, or a
    server that does not answer, mounts nothing and the page is unchanged. */
 
-const token = () => window.haiToken || new URLSearchParams(location.search).get("token") || window.haiStore?.get("hai.token") || "";
+const token = () => window.haiToken || new URLSearchParams(location.search).get("token") || window.haiStore?.get("pronis.token") || "";
 const grid = () => document.getElementById("grid");
 
 // Tracked here because layout.js has no getter; a panel that arrives after the page
 // was placed is shown by placing that page once more.
 let current = null;
-document.addEventListener("hai:layout", (e) => { current = e.detail.current; });
+document.addEventListener("pronis:layout", (e) => { current = e.detail.current; });
 
 async function text(url) {
   const res = await fetch(url, { cache: "no-store" });

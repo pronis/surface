@@ -66,7 +66,7 @@ function setBusy(busy) {
 function renderList() {
   const e = elements();
   // Talk's list (talk.js) shows the owner's own pages from this same listing.
-  document.dispatchEvent(new CustomEvent("hai:research-pages", { detail: pages }));
+  document.dispatchEvent(new CustomEvent("pronis:research-pages", { detail: pages }));
   e.list.replaceChildren();
   if (!pages.length) {
     e.list.append(node("p", "empty",

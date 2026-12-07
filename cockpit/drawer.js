@@ -83,7 +83,7 @@ function register(spec) {
   tabs.push(entry);
   handle.onclick = () => (!$("news-drawer").hidden && current === spec.id ? setOpen(false) : setOpen(true, spec.id));
   tab.onclick = () => showTab(spec.id);
-  document.dispatchEvent(new CustomEvent("hai:drawer-tabs"));
+  document.dispatchEvent(new CustomEvent("pronis:drawer-tabs"));
 }
 
 seam.drawer = {

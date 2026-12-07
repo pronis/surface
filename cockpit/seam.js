@@ -26,7 +26,7 @@ export const seam = {
   /** Extra entries in the Morning page's links row: {label, title, onClick}, after Instructions. */
   links: {
     list: () => links,
-    add: (entry) => { links.push(entry); document.dispatchEvent(new CustomEvent("hai:links")); },
+    add: (entry) => { links.push(entry); document.dispatchEvent(new CustomEvent("pronis:links")); },
   },
 };
 

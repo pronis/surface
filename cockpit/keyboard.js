@@ -74,9 +74,25 @@
   // without it, so every classic script and app.js reads and writes through here
   // (this is the first script loaded, and the only one all of them can reach).
   const guard = (fn, fallback) => (...args) => { try { return fn(...args); } catch { return fallback; } };
+  // Keys are `pronis.<x>`. A browser that saved `hai.<x>` before the rename keeps its state:
+  // the first read moves the old value across and removes the old key. With both present
+  // the new key wins and the old one is dropped. Writers write only the new key.
+  const legacy = (k) => (k.startsWith("pronis.") ? `hai.${k.slice(7)}` : null);
+  const read = (k) => {
+    const old = legacy(k);
+    let v = localStorage.getItem(k);
+    if (old !== null) {
+      const was = localStorage.getItem(old);
+      if (was !== null) {
+        if (v === null) { localStorage.setItem(k, was); v = was; }
+        localStorage.removeItem(old);
+      }
+    }
+    return v;
+  };
   window.haiStore = {
-    get: guard((k) => localStorage.getItem(k), null),
-    set: guard((k, v) => localStorage.setItem(k, v)),
-    remove: guard((k) => localStorage.removeItem(k)),
+    get: guard(read, null),
+    set: guard((k, v) => { localStorage.setItem(k, v); return true; }, false),
+    remove: guard((k) => { localStorage.removeItem(k); const old = legacy(k); if (old !== null) localStorage.removeItem(old); }),
   };
 })();

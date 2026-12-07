@@ -428,7 +428,7 @@ function focusLine(config) {
   const edit = node("button", "chip", "Edit focus");
   edit.type = "button";
   edit.title = `open ${config.title}`;
-  edit.onclick = () => document.dispatchEvent(new CustomEvent("hai:library",
+  edit.onclick = () => document.dispatchEvent(new CustomEvent("pronis:library",
     { detail: { id: config.id, title: config.title } }));
   line.append(edit);
   return line;
@@ -798,7 +798,7 @@ function dreamBlock(view) {
   // library's own id (src/surface/library.py), so the page lives in one place.
   const how = node("button", "chip", "How dreaming works");
   how.type = "button";
-  how.onclick = () => document.dispatchEvent(new CustomEvent("hai:library",
+  how.onclick = () => document.dispatchEvent(new CustomEvent("pronis:library",
     { detail: { id: "dreaming", title: "Dreaming" } }));
   dream.append(how, node("span", "job-ran", `dial ${view.dream?.dial ?? "?"} — set on Trust`));
   return dream;

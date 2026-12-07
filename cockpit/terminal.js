@@ -93,7 +93,7 @@
 
   // Folded, the launcher and folder rows give their height to the screen (xterm
   // refits from its ResizeObserver). Kept per window, like the last tab.
-  const FOLD = "hai.terminal.folded";
+  const FOLD = "pronis.terminal.folded";
   const foldBtn = document.getElementById("terminal-fold");
   const fold = (on) => {
     panel.classList.toggle("folded", on);
@@ -133,11 +133,11 @@
   let activeTab = null;
   //: Where `activate` records the terminal on screen, so the next load of this
   //: page can go back to it. Per browser profile, which is per window here.
-  const LAST_TAB = "hai.terminal.tab";
+  const LAST_TAB = "pronis.terminal.tab";
   // Session name -> the `since` stamp of the finish last seen on screen.
-  const SEEN = "hai.terminal.seen";
+  const SEEN = "pronis.terminal.seen";
   // The launcher an ask opens, and the keys the gateway offers for it (`prefill`).
-  const ASK_AGENT = "hai.askAgent";
+  const ASK_AGENT = "pronis.askAgent";
   let askKeys = [];
   window.askAgent = () => {
     const key = window.haiStore.get(ASK_AGENT);
@@ -158,7 +158,7 @@
   // Same source app.js reads, and in the same order: this script runs first, so
   // on a `?token=` load localStorage has not been written yet and the query
   // parameter is the only copy — app.js strips it from the URL a moment later.
-  const token = () => window.haiToken || qs.get("token") || window.haiStore.get("hai.token") || "";
+  const token = () => window.haiToken || qs.get("token") || window.haiStore.get("pronis.token") || "";
 
   // The chip stays short; `tip`, when given, is the longer hover help.
   const say = (msg, bad, tip) => {
@@ -548,7 +548,7 @@
     restore();
     // app.js fades the notices this terminal sent once it is on screen.
     screenHost.dataset.tab = tab.name || "";
-    document.dispatchEvent(new CustomEvent("hai:terminal-shown"));
+    document.dispatchEvent(new CustomEvent("pronis:terminal-shown"));
     tab.refit();
     // Picking a tab by hand means "I am about to type here", so it takes
     // focus: without this the terminal gets no keystrokes until an extra click
@@ -689,7 +689,7 @@
     if ([...live].join() !== [...conversations].join()) {
       conversations = live;
       paintSave();
-      document.dispatchEvent(new CustomEvent("hai:terminal-sessions"));
+      document.dispatchEvent(new CustomEvent("pronis:terminal-sessions"));
     }
     // A session gone from the list takes its seen mark with it.
     const map = seenMap();
@@ -707,7 +707,7 @@
         // stays (remain-on-exit), so the flip to `done` is the only sign.
         // app.js re-runs the setup check off it when the key is `install`.
         if (s.state === "done" && known.state !== "done") {
-          document.dispatchEvent(new CustomEvent("hai:terminal-done", {
+          document.dispatchEvent(new CustomEvent("pronis:terminal-done", {
             detail: { name: s.name, key: s.key } }));
         }
         known.task = s.task ?? known.task;
@@ -779,8 +779,8 @@
       "Sign in once per computer: omp --profile cloud login openai-codex."],
   };
   import("./name.js").then(({ NAME }) => { VARIANTS["claude-hai"][1] = claudeHaiNote(NAME); });
-  const SHOWN_VARIANTS = "hai.terminal.variants";
-  const CARD_SEEN = "hai.terminal.runnerCardSeen";
+  const SHOWN_VARIANTS = "pronis.terminal.variants";
+  const CARD_SEEN = "pronis.terminal.runnerCardSeen";
   const storedList = (k) => { try { return JSON.parse(window.haiStore.get(k)) || []; } catch { return []; } };
   const card = document.getElementById("terminal-runner-card");
   let lastLaunchers = [];
@@ -807,7 +807,7 @@
   }
 
   /** Sends the install of companion `app` to the gateway and keeps `offer` saying how it goes: the
-      gateway's run answers through "hai:companions-run" (setup.js), a failure re-enables the button. */
+      gateway's run answers through "pronis:companions-run" (setup.js), a failure re-enables the button. */
   function installOffer(offer, app) {
     const idle = offer.textContent;
     const show = (e) => {
@@ -820,14 +820,14 @@
       } else if (failed) {
         offer.textContent = `${app} failed: ${failed}`;
         offer.disabled = false;
-        document.removeEventListener("hai:companions-run", show);
+        document.removeEventListener("pronis:companions-run", show);
       } else if (run.state === "done") {
         offer.textContent = `${app} installed, click its button again`;
-        document.removeEventListener("hai:companions-run", show);
+        document.removeEventListener("pronis:companions-run", show);
       } else if (run.waiting) offer.textContent = `${app}: waiting for the box's own update to finish`;
       else if (run.queue?.includes(app)) offer.textContent = `${app} is queued`;
     };
-    document.addEventListener("hai:companions-run", show);
+    document.addEventListener("pronis:companions-run", show);
     offer.disabled = true;
     offer.textContent = `installing ${app}`;
     window.installCompanion?.(app);
@@ -1294,7 +1294,7 @@
       : saved ? "Saved in Past sessions; click to unsave"
       : "Keep this session in Past sessions under saved";
   }
-  document.addEventListener("hai:sessions-saved", paintSave);
+  document.addEventListener("pronis:sessions-saved", paintSave);
   saveBtn.onclick = () => {
     const id = activeConversation();
     if (id) window.saveSession?.(id, !window.sessionSaved?.(id));
@@ -1327,7 +1327,7 @@
       ? `Claude Code compacts itself once a context passes ${compactK.value}k tokens; click to switch it off`
       : "Self-compaction is off; click to switch it back on";
   }
-  document.addEventListener("hai:compact", (e) => {
+  document.addEventListener("pronis:compact", (e) => {
     if (e.detail.error) flash(e.detail.error, true);
     else compact = e.detail;
     if (compact) paintCompact();
@@ -1350,7 +1350,7 @@
     if (!pages.length) {
       // Layout not fetched yet; modes.js builds its buttons on this same event
       // and registered first, so they exist by the time this one runs.
-      document.addEventListener("hai:layout", showPanel, { once: true });
+      document.addEventListener("pronis:layout", showPanel, { once: true });
       return;
     }
     const carrying = pages.filter((p) => p.items.some((it) => it.surface === "terminal")).map((p) => p.id);

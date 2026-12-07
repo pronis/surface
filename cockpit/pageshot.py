@@ -51,8 +51,8 @@ def main() -> int:
         cdp.call("Runtime.enable")
         # The morning sequence already ran today, so the page is at rest, not mid-animation.
         cdp.call("Page.addScriptToEvaluateOnNewDocument", source="""
-          try { localStorage.setItem("hai.dawn", new Date().toDateString()); } catch {}
-          try { localStorage.setItem("hai.phase", "dawn"); } catch {}
+          try { localStorage.setItem("pronis.dawn", new Date().toDateString()); } catch {}
+          try { localStorage.setItem("pronis.phase", "dawn"); } catch {}
           document.addEventListener("DOMContentLoaded", () => {
             if (THEME) document.documentElement.dataset.theme = THEME;
             if (MODE === "light") document.documentElement.dataset.mode = "light";

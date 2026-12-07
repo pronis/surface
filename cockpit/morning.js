@@ -38,7 +38,7 @@
 
    The first time the dawn panel is on screen each day it runs the wake
    sequence — the day line sweeps in, the greeting types itself, the mail lands
-   line by line and the music fades up. `hai.dawn` holds the day it last ran;
+   line by line and the music fades up. `pronis.dawn` holds the day it last ran;
    modes.js reads the same key to open the page on Morning the first time the
    cockpit is opened before noon. The music follows the page: Coding and
    Research each have their own playlist (TRACKS), started at a random track.
@@ -136,14 +136,14 @@ const TRACKS = {
 };
 // A page starts its playlist anywhere in it, so the same track never always opens.
 const shuffleStart = () => Math.floor(Math.random() * TRACKS[trackId].length);
-const DAWN_KEY = "hai.dawn";
+const DAWN_KEY = "pronis.dawn";
 // v2: the first default (55%) sat far too low on headphones, and a level
 // kept under the old key would carry that over; a new key starts everyone
 // at full again.
-const VOLUME_KEY = "hai.volume.v2";
+const VOLUME_KEY = "pronis.volume.v2";
 // "dawn" or "dusk" pins the phase instead of the clock, until the clock reaches
 // that phase itself: the moon/sun on the clock (flipPhase) and the selftest's handle.
-const PHASE_KEY = "hai.phase";
+const PHASE_KEY = "pronis.phase";
 // An unsaved entry survives a reload; the base is the note's section text the
 // box was last filled from or saved as. One pair per section the box edits.
 const draftKey = (section = boxSection) => `hai.${section}.draft`;
@@ -153,7 +153,7 @@ const baseKey = (section = boxSection) => `hai.${section}.base`;
 const boxText = () => stored(draftKey()) || stored(baseKey()) || "";
 // Which of the Mail panel's lists are switched on ("mail", "waiting" or "both")
 // survives a reload.
-const MAIL_TAB_KEY = "hai.mail-tab";
+const MAIL_TAB_KEY = "pronis.mail-tab";
 const DUSK_HOUR = 17;
 const REFRESH_MS = 5 * 60 * 1000;
 const MAIL_ROWS = 14;
@@ -161,9 +161,9 @@ const MAIL_ROWS = 14;
 // picks, so four mails from one sender leave room for more senders.
 const IMPORTANT_ROWS = 10;
 // Whether Important is grouped by sender ("1") survives a reload.
-const MAIL_GROUP_KEY = "hai.mail-group";
+const MAIL_GROUP_KEY = "pronis.mail-group";
 // The senders folded shut under Important grouped by person, a JSON list, survives a reload.
-const MAIL_FOLD_KEY = "hai.mail-folded";
+const MAIL_FOLD_KEY = "pronis.mail-folded";
 // Commits listed per repository in the evening; the rest are counted.
 const DAY_COMMITS = 6;
 const BARS = 128;
@@ -254,19 +254,19 @@ const onScreen = (value) => !value.date || (viewDate ? value.date === viewDate :
 const ask = (type, extra = {}) => send({ type, ...(viewDate ? { date: viewDate } : {}), ...extra });
 
 function stored(key) {
-  try { return localStorage.getItem(key); } catch { return null; }
+  return window.haiStore.get(key);
 }
 function store(key, value) {
-  try { localStorage.setItem(key, value); } catch { /* private mode: this load only */ }
+  window.haiStore.set(key, value);
 }
 function unstore(key) {
-  try { localStorage.removeItem(key); } catch { /* private mode: nothing was kept */ }
+  window.haiStore.remove(key);
 }
 const today = () => new Date().toDateString();
 
 // The last answer of each read, kept for the same day only: a reload paints it
 // at once and the fresh answer replaces it. Mail subjects sit in the profile.
-const LAST_KEY = "hai.morning.last.";
+const LAST_KEY = "pronis.morning.last.";
 function remember(name, value) {
   // Only today is kept: a past day is read from the gateway each time.
   if (viewDate) return;
@@ -303,7 +303,7 @@ function flipPhase() {
 }
 // The Morning page plays the evening's track once the day is over.
 // A playlist picked on the deck (#deck-genre) wins over the page's until set back to Auto.
-const GENRE_KEY = "hai.genre";
+const GENRE_KEY = "pronis.genre";
 const trackFor = (mode) => {
   const picked = stored(GENRE_KEY);
   if (picked && TRACKS[picked]) return picked;
@@ -1110,7 +1110,7 @@ function groupToggle() {
 
 /* "Waiting on you": the Inbox's threads nobody has answered yet, one line each
    (app · who · how long · the last message), a toggle beside the mail. morning.read
-   carries them as `inbox`; inbox.js re-announces them on every change (hai:inbox)
+   carries them as `inbox`; inbox.js re-announces them on every change (pronis:inbox)
    so the list never waits for this page's own refresh. A click opens the
    thread in the Inbox panel, on whichever page holds it. Strangers' text:
    textContent only. Nothing waiting draws nothing, and neither does a layout
@@ -1139,7 +1139,7 @@ function renderWaiting(inbox) {
     li.tabIndex = 0;
     li.setAttribute("role", "button");
     li.title = "Open it in the Inbox";
-    const go = () => document.dispatchEvent(new CustomEvent("hai:inbox-focus", { detail: { id: t.id } }));
+    const go = () => document.dispatchEvent(new CustomEvent("pronis:inbox-focus", { detail: { id: t.id } }));
     li.onclick = go;
     li.onkeydown = (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); go(); } };
     items.push(li);
@@ -1319,7 +1319,7 @@ function libraryLink(l) {
   a.href = "#";
   a.onclick = (e) => {
     e.preventDefault();
-    document.dispatchEvent(new CustomEvent("hai:library-tab", { detail: l.library }));
+    document.dispatchEvent(new CustomEvent("pronis:library-tab", { detail: l.library }));
   };
   return a;
 }
@@ -1331,7 +1331,7 @@ function docLink(l) {
   if (l.title) a.title = l.title;
   a.onclick = (e) => {
     e.preventDefault();
-    document.dispatchEvent(new CustomEvent("hai:library", { detail: { id: l.doc, title: l.label } }));
+    document.dispatchEvent(new CustomEvent("pronis:library", { detail: { id: l.doc, title: l.label } }));
   };
   return a;
 }
@@ -1349,7 +1349,7 @@ function extraLink(l) {
 }
 
 let shownLinks = [];
-document.addEventListener("hai:links", () => renderLinks(shownLinks));
+document.addEventListener("pronis:links", () => renderLinks(shownLinks));
 // A drawer tab an addon added widens the handles' column, which the ring is sized around.
 
 function renderLinks(links) {
@@ -1865,8 +1865,8 @@ export function initMorning(sendFn) {
   requestAnimationFrame(draw);
   // The Inbox's own answers keep "Waiting on you" current; once one has come,
   // morning.read's copy (cached for its refresh) never paints over it.
-  document.addEventListener("hai:inbox", (e) => { inboxLive = true; renderWaiting(e.detail); });
-  document.addEventListener("hai:layout", () => { if (holdsInbox() !== inboxPlaced) renderWaiting(lastInbox); });
+  document.addEventListener("pronis:inbox", (e) => { inboxLive = true; renderWaiting(e.detail); });
+  document.addEventListener("pronis:layout", () => { if (holdsInbox() !== inboxPlaced) renderWaiting(lastInbox); });
   for (const b of $("mail-tabs").children) {
     b.onclick = () => toggleMailTab(b.dataset.tab);
   }

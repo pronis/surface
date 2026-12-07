@@ -26,7 +26,7 @@ import { sendQuiet } from "./wire.js";
 import { NAME } from "./name.js";
 import { openMarketplace } from "./marketplace.js";
 
-const MUTE = "hai.tour.mute";    // "1": the tour is shown and written, never said
+const MUTE = "pronis.tour.mute";    // "1": the tour is shown and written, never said
 const GAP = 14, EDGE = 12, PAD = 6;
 const $ = (id) => document.getElementById(id);
 
@@ -110,7 +110,7 @@ function start(name) {
   const steps = tour.steps.filter((s) => (s.when ? s.when() : true));
   active = { name, tour, steps, index: -1, run: Date.now().toString(36), said: new Set(), spoke: false };
   // A panel's tour starts where the panel is (modes.js: its page, or on top of this one).
-  if (document.querySelector(`section[data-surface="${CSS.escape(name)}"]`)) document.dispatchEvent(new CustomEvent("hai:jump", { detail: { surface: name } }));
+  if (document.querySelector(`section[data-surface="${CSS.escape(name)}"]`)) document.dispatchEvent(new CustomEvent("pronis:jump", { detail: { surface: name } }));
   document.addEventListener("keydown", onKey, true);
   addEventListener("resize", place);
   go(0);
@@ -157,8 +157,8 @@ function act(step, prev) {
   // Already showing (the step before opened the same): opened again it would read it afresh and lose its scroll.
   const same = (key) => prev?.[key] === step[key] && $("reader")?.open;
   if (step.page) document.querySelector(`#modes button[data-mode="${step.page}"]`)?.click();
-  if (step.library && !same("library")) document.dispatchEvent(new CustomEvent("hai:library-tab", { detail: step.library }));
-  if (step.doc && !same("doc")) document.dispatchEvent(new CustomEvent("hai:library", { detail: step.doc }));
+  if (step.library && !same("library")) document.dispatchEvent(new CustomEvent("pronis:library-tab", { detail: step.library }));
+  if (step.doc && !same("doc")) document.dispatchEvent(new CustomEvent("pronis:library", { detail: step.doc }));
   if (step.market) openMarketplace(step.market);
   if (step.menu && $("head-win-menu")?.hidden) $("head-win")?.click();
   // header.js's pencil toggles the same attribute; edit.js reacts to it, not to the click.

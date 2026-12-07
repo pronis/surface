@@ -12,7 +12,7 @@ export function useLink(l) { link = l; }
 // Silent when the gateway is down, deliberately: a save is a background write
 // the owner did not ask to watch, and layout.js keeps the document in memory
 // either way rather than reporting a failure into the reader overlay.
-document.addEventListener("hai:layout-save", (e) => {
+document.addEventListener("pronis:layout-save", (e) => {
   if (!link.send({ type: "layout.save", layout: e.detail.layout })) return;
   // A DOM event dispatches synchronously, so the caller reads this back the
   // moment dispatchEvent returns — that is how layout.js learns whether the

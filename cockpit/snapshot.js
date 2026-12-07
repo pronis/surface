@@ -15,7 +15,7 @@
   const SRC = new URLSearchParams(location.search).get("snapshot") || "data/snapshot.json";
   const EVERY_MS = 60_000;
   // cockpit_server.py wants the token for data/; the window hands it as window.haiToken (app.js).
-  const token = () => window.haiToken || window.haiStore.get("hai.token") || "";
+  const token = () => window.haiToken || window.haiStore.get("pronis.token") || "";
   const $ = (id) => document.getElementById(id);
   // Snapshot text is data: a link it names is drawn only for a scheme the page would let leave
   // (the siblings' guard, prospects.js and morning.js).
@@ -129,7 +129,7 @@
         a.title = `Open ${t.store}`;
         a.onclick = (e) => {
           e.preventDefault();
-          document.dispatchEvent(new CustomEvent("hai:memory-open", { detail: { tier: t.tier } }));
+          document.dispatchEvent(new CustomEvent("pronis:memory-open", { detail: { tier: t.tier } }));
         };
         return a;
       };
@@ -214,7 +214,7 @@
       host.append(node("p", "lede", `${v.notes} notes in ${v.vault} — click one to read it here`));
       const open = (note, href) => (e) => {
         e.preventDefault();
-        document.dispatchEvent(new CustomEvent("hai:note", { detail: { path: note, title: note } }));
+        document.dispatchEvent(new CustomEvent("pronis:note", { detail: { path: note, title: note } }));
       };
       const noteCell = (x) => {
         const a = node("a", "note-link", x.note);

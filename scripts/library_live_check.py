@@ -99,7 +99,7 @@ async def run(port: int, shots: pathlib.Path | None) -> int:
         label = await until(page, f"{research_btn}?.getAttribute('aria-label') || ''", bool)
         failures = []
 
-        await page.eval("document.dispatchEvent(new CustomEvent('hai:library-tab',"
+        await page.eval("document.dispatchEvent(new CustomEvent('pronis:library-tab',"
                         " { detail: 'documentation' }))")
         rows = await until(page, ROWS, lambda r: bool(r))
         await shot(page, shots, "library-documentation.png")

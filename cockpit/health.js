@@ -90,7 +90,7 @@ export async function loadDoctor() {
   // "When present": hai-doctor writes machine/doctor/last.json, and nothing breaks without it.
   // hai-cockpit.service links it under data/, which cockpit_server.py serves only with the token;
   // on a first ?token= load the token is still in the URL, stored only once the socket connects.
-  const token = window.haiToken || qs.get("token") || window.haiStore.get("hai.token") || "";
+  const token = window.haiToken || qs.get("token") || window.haiStore.get("pronis.token") || "";
   try {
     const res = await fetch(DOCTOR, { cache: "no-store", headers: { "x-hai-token": token } });
     if (!res.ok) return;

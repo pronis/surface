@@ -458,10 +458,18 @@ def _apply_timer(timer: str, on: bool, calendar: str | None) -> None:
             folder.rmdir()  # only when empty: another drop-in there is not the panel's
     _systemctl("daemon-reload")
     if on:
-        _systemctl("enable", timer)
+        _systemctl("enable", _linked_name(timer))
         _systemctl("restart", timer)  # recomputes the next fire from the new period
     else:
         _systemctl("stop", timer)
+
+
+def _linked_name(timer: str) -> str:
+    """The name this box links `timer` under. Once hai-os setup has run, a root timer's old `hai` name is an
+    alias of its `pronis` file, and `systemctl enable` refuses an alias; a box that has not run setup has
+    only the old name (hai-os docs/plans/2026-12-04-pronis-rename.md, R3)."""
+    new = "pronis" + timer.removeprefix("hai")
+    return new if timer.startswith("hai") and (USER_UNITS / new).is_symlink() else timer
 
 
 def _tiers(jobs_path: Path) -> list[str]:
@@ -726,12 +734,15 @@ def _systemd_timers(also: list[str]) -> dict[str, dict] | None:
     except (JobsError, ValueError, TypeError):
         return None
     times = {row.get("unit"): row for row in listed if isinstance(row, dict)}
+    # A name in `also` that is an alias (a root timer's old name, once setup has run) is listed by
+    # systemd under its unit's own name: its times are read there, and that name is not a second timer.
+    aliased = {unit.get("Id") for name, unit in timers.items() if name in also and unit.get("Id") != name}
     out = {}
     for name, unit in timers.items():
-        if unit.get("LoadState") == "not-found" or not unit.get("Id"):
+        if unit.get("LoadState") == "not-found" or not unit.get("Id") or (name in aliased and name not in also):
             continue
         service = services.get(unit.get("Unit") or "", {})
-        row = times.get(name, {})
+        row = times.get(name) or times.get(unit.get("Id"), {})
         out[name] = {
             "timer": name,
             "service": unit.get("Unit") or "",

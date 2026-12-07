@@ -112,7 +112,7 @@ export function renderHistory() {
 }
 
 const expandedSessions = new Set();
-document.addEventListener("hai:terminal-sessions", renderHistory);
+document.addEventListener("pronis:terminal-sessions", renderHistory);
 
 export const askHistory = () => {
   link.send({ type: "transcripts", limit: model.historyLimit, order: model.historyOrder });
@@ -146,16 +146,16 @@ el.historyOrder.onclick = () => {
 
 // The per-agent store lines (snapshot.js) are reference, not the list: closed
 // until asked for, and the choice kept for this viewer.
-const DETAILS = "hai.history.details";
+const DETAILS = "pronis.history.details";
 const showDetails = (open) => {
   el.historyDetails.setAttribute("aria-expanded", String(open));
   el.historyDetails.closest(".panel").classList.toggle("details-open", open);
 };
-try { showDetails(localStorage.getItem(DETAILS) === "1"); } catch { showDetails(false); }
+showDetails(window.haiStore.get(DETAILS) === "1");
 el.historyDetails.onclick = () => {
   const open = el.historyDetails.getAttribute("aria-expanded") !== "true";
   showDetails(open);
-  try { localStorage.setItem(DETAILS, open ? "1" : "0"); } catch { /* private mode: this load only */ }
+  window.haiStore.set(DETAILS, open ? "1" : "0");
 };
 
 export const sinceEpoch = (seconds) => {
@@ -192,7 +192,7 @@ export function transcriptSaved(value) {
 
 function setSaved(ids) {
   model.saved = new Set(ids);
-  document.dispatchEvent(new CustomEvent("hai:sessions-saved"));
+  document.dispatchEvent(new CustomEvent("pronis:sessions-saved"));
 }
 
 export function transcriptDeleted(value) {

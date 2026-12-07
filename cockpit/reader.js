@@ -475,7 +475,7 @@ export function renderEditor(host, { text, max, drift, note, emptyOk }, onSave) 
 let onDoc = null; // the listener of the framed page on screen: at most one, the last opened
 
 const openDoc = (id, title) =>
-  document.dispatchEvent(new CustomEvent("hai:library", { detail: { id, title: String(title || id), follow: true } }));
+  document.dispatchEvent(new CustomEvent("pronis:library", { detail: { id, title: String(title || id), follow: true } }));
 
 export function renderDocPage(host, text, id, full = true) {
   if (full) host.closest("dialog")?.classList.add("full");
@@ -499,7 +499,7 @@ export function renderDocPage(host, text, id, full = true) {
     if (e.data?.hai === "doc" && typeof e.data.id === "string") {
       openDoc(e.data.id, e.data.title);
     } else if (e.data?.hai === "ask" && typeof e.data.text === "string" && id) {
-      document.dispatchEvent(new CustomEvent("hai:ask", { detail: { id, text: e.data.text } }));
+      document.dispatchEvent(new CustomEvent("pronis:ask", { detail: { id, text: e.data.text } }));
     }
   };
   window.addEventListener("message", onDoc);

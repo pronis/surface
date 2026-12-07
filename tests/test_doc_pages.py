@@ -68,7 +68,7 @@ def _library_ids() -> set[str]:
 
 def test_the_handbook_is_one_article_in_the_pages_vocabulary():
     walk = _Walk()
-    walk.feed((DOCS / "HAI-OS.html").read_text(encoding="utf-8"))
+    walk.feed((DOCS / "pronis.html").read_text(encoding="utf-8"))
     assert walk.tags, "the handbook is empty"
     assert walk.roots == ["article"] and not walk.stray_text, (walk.roots, walk.stray_text[:80])
     root = walk.tags[0][1]
@@ -85,7 +85,7 @@ def test_the_handbook_is_one_article_in_the_pages_vocabulary():
 
 def test_every_link_in_the_handbook_opens_a_library_page_or_the_web():
     walk = _Walk()
-    walk.feed((DOCS / "HAI-OS.html").read_text(encoding="utf-8"))
+    walk.feed((DOCS / "pronis.html").read_text(encoding="utf-8"))
     links = [attrs for t, attrs in walk.tags if t == "a"]
     assert links, "the handbook links nowhere"
     ids = _library_ids()

@@ -270,7 +270,7 @@ window.HaiLayout = { doc: null, pages: [], showPage: () => {}, save: () => {} };
     // grid, and this is the first moment there is something worth showing.
     if (!current) window.webkit?.messageHandlers?.hai?.postMessage({ placed: true });
     current = page;
-    document.dispatchEvent(new CustomEvent("hai:layout", {
+    document.dispatchEvent(new CustomEvent("pronis:layout", {
       detail: { doc, pages: doc.pages, current: page },
     }));
   }
@@ -343,8 +343,8 @@ window.HaiLayout = { doc: null, pages: [], showPage: () => {}, save: () => {} };
     return new Promise((resolve) => {
       const done = (value) => {
         clearTimeout(timer);
-        document.removeEventListener("hai:layout-answer", onAnswer);
-        document.removeEventListener("hai:link", onLink);
+        document.removeEventListener("pronis:layout-answer", onAnswer);
+        document.removeEventListener("pronis:link", onLink);
         resolve(value);
       };
       const timer = ceiling ? setTimeout(() => done(null), ANSWER_TIMEOUT) : null;
@@ -357,8 +357,8 @@ window.HaiLayout = { doc: null, pages: [], showPage: () => {}, save: () => {} };
       function onLink(e) {
         if (e.detail.status !== "connecting" && e.detail.status !== "live") done(null);
       }
-      document.addEventListener("hai:layout-answer", onAnswer);
-      document.addEventListener("hai:link", onLink);
+      document.addEventListener("pronis:layout-answer", onAnswer);
+      document.addEventListener("pronis:link", onLink);
     });
   }
 
@@ -378,7 +378,7 @@ window.HaiLayout = { doc: null, pages: [], showPage: () => {}, save: () => {} };
     // script order guarantees a document has resolved by the time it runs —
     // it never does, so a synchronous read of window.HaiLayout.pages right
     // after this script tag would still see the empty array.
-    document.dispatchEvent(new CustomEvent("hai:layout", {
+    document.dispatchEvent(new CustomEvent("pronis:layout", {
       detail: { doc, pages: doc.pages, current: null },
     }));
   }
@@ -388,34 +388,34 @@ window.HaiLayout = { doc: null, pages: [], showPage: () => {}, save: () => {} };
   // trip. Only a copy: the gateway's answer is still what the page ends up
   // showing. Storage can throw (private mode, a full quota), and then the page
   // simply waits the way it does with no copy at all.
-  const CACHE_KEY = "hai.layout";
+  const CACHE_KEY = "pronis.layout";
 
   function cachedDoc() {
     try {
-      const v = JSON.parse(localStorage.getItem(CACHE_KEY));
+      const v = JSON.parse(window.haiStore.get(CACHE_KEY));
       return isDoc(v) ? v : null;
     } catch { return null; }
   }
 
   function remember(d) {
-    try { localStorage.setItem(CACHE_KEY, JSON.stringify(d)); return true; } catch { return false; }
+    return window.haiStore.set(CACHE_KEY, JSON.stringify(d));
   }
 
   // The owner's own rearrangement wins over the shipped default when there is
   // one; waiting for the gateway's answer and fetching the shipped file run
   // together, so a slow or absent gateway costs nothing beyond the ceiling
   // above. Exactly one render per document, from this one place, so modes.js's
-  // `{ once: true }` listener never sees a second "hai:layout" and builds its
+  // `{ once: true }` listener never sees a second "pronis:layout" and builds its
   // mode strip twice. A cached copy only moves that render earlier; when the
   // gateway then answers with something else, the page reloads and renders the
   // answer (now the cached copy) through this same single path, rather than
-  // teaching every "hai:layout" listener to be torn down and rebuilt for a
+  // teaching every "pronis:layout" listener to be torn down and rebuilt for a
   // case that only follows an edit made in another window.
   const early = cachedDoc();
   // Called now, not after the fetch: the listener has to be in place before
   // app.js's socket can deliver the answer.
   const answered = storedLayout(!early);
-  // Every "hai:layout" listener lives in a script after this one (edit.js
+  // Every "pronis:layout" listener lives in a script after this one (edit.js
   // wires its change handler on the first event, app.js is a module). The
   // gateway's answer can only come after app.js has run, but a cached render
   // could otherwise fire while the parser still waits on one of them.
@@ -458,11 +458,11 @@ window.HaiLayout = { doc: null, pages: [], showPage: () => {}, save: () => {} };
   // screen.
   window.HaiLayout.save = function save(newDoc = doc) {
     const detail = { layout: newDoc, sent: false };
-    document.dispatchEvent(new CustomEvent("hai:layout-save", { detail }));
+    document.dispatchEvent(new CustomEvent("pronis:layout-save", { detail }));
     return detail.sent;
   };
 
-  document.addEventListener("hai:layout-answer", (e) => {
+  document.addEventListener("pronis:layout-answer", (e) => {
     if (e.detail.name !== "layout.saved" || !e.detail.value) return;
     if (e.detail.value.error) {
       console.error("the gateway refused the layout; the page keeps the one on screen:",

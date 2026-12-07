@@ -254,7 +254,7 @@ MANIFEST: tuple[Entry, ...] = (
     # their accounts, keeping it alive, sharing it, and last building on it.
     Entry("handbook", f"{NAME} — Documentation",
           f"What {NAME} is and why, for someone meeting it for the first time",
-          "docs/HAI-OS.html", HOW_TO, _START, kind="html"),
+          "docs/pronis.html", HOW_TO, _START, kind="html"),
     Entry("first-box", "Your first box", "The tutorial: from a fresh account to a working box",
           "docs/tutorials/first-box.md", HOW_TO, _START),
     Entry("vm", "Run it in a virtual machine",

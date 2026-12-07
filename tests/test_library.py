@@ -45,7 +45,7 @@ def box(tmp_path, monkeypatch):
     (tmp_path / "README.md").write_text("# HAI OS\n")
     docs = tmp_path / "docs"
     docs.mkdir()
-    (docs / "pronis.html").write_text("<!DOCTYPE html><title>Pronis</title>")
+    (docs / "pronis.html").write_text(f"<!DOCTYPE html><title>{library.NAME}</title>")
     (docs / "coding-lane.md").write_text("# The coding lane\n")
     (docs / "dreaming.md").write_text("# Dreaming\n")
     (docs / "run-ledger.md").write_text("# The run ledger\n")

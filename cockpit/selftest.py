@@ -3823,6 +3823,20 @@ def until(fn, want, seconds=20.0):
     return value
 
 
+def until_none(fn, seconds=20.0):
+    """until for a thing that should go away: None once it has, else its last value.
+    `until` skips None as "not answered yet", so waiting there for None sat out the whole
+    timeout on every pass (six checks, 28 s a run, 2026-12-07). Not for a poll that spans a
+    reload, where None means the old page is gone, not the thing."""
+    deadline = time.time() + seconds
+    value, pause = fn(), 0.02
+    while value is not None and time.time() < deadline:
+        time.sleep(pause)
+        pause = min(pause * 2, 0.25)
+        value = fn()
+    return value
+
+
 def dismiss_setup(cdp) -> bool:
     """Close the setup card the way the owner does, with its own ×. A box that
     was never finished raises it on every load and it floats over the page's
@@ -6651,7 +6665,7 @@ def main() -> int:
         until(lambda: clearance_frames, bool, 5)
         if clearance_frames != [{"type": "clearance.remove", "model": target}]:
             return fail(f"the second press did not send exactly one remove: {clearance_frames}")
-        gone = until(lambda: cdp.evaluate(f"({rm_js})({json.dumps(target)})"), lambda v: v is None, 5)
+        gone = until_none(lambda: cdp.evaluate(f"({rm_js})({json.dumps(target)})"), 5)
         if gone is not None:
             return fail("the removed model's row is still drawn")
         # The arm falls back by itself after a few seconds.
@@ -8324,7 +8338,7 @@ def main() -> int:
         if not leave or not leave["next"] or not leave["hit"]:
             return fail(f"edit mode's own pencil is not right left of the window menu: {leave!r}")
         cdp.click(leave["x"], leave["y"])
-        if until(lambda: cdp.evaluate(EDIT_STATE), lambda v: v is None, 3) is not None:
+        if until_none(lambda: cdp.evaluate(EDIT_STATE), 3) is not None:
             return fail("the pencil beside the window menu did not leave edit mode")
         cdp.call("Input.dispatchMouseEvent", type="mouseMoved", x=0, y=0)
         press_pencil(cdp)
@@ -9307,7 +9321,7 @@ def main() -> int:
         problem = press("#tour-card .tour-ask")
         if problem:
             return fail(problem)
-        if until(lambda: cdp.evaluate("window.haiTours.active()"), lambda v: v is None, 5) is not None:
+        if until_none(lambda: cdp.evaluate("window.haiTours.active()"), 5) is not None:
             return fail("Ask here did not end the tour")
         if cdp.evaluate("document.activeElement?.id") != "compose-input":
             return fail(f"Ask here did not leave the cursor in Talk's box: {cdp.evaluate('document.activeElement?.id')}")
@@ -9350,7 +9364,7 @@ def main() -> int:
         problem = press("#tour-card .tour-keep")
         if problem:
             return fail(problem)
-        if until(lambda: cdp.evaluate("window.haiTours.active()"), lambda v: v is None, 5) is not None:
+        if until_none(lambda: cdp.evaluate("window.haiTours.active()"), 5) is not None:
             return fail("Keep discovering did not end the tour")
         if until(lambda: cdp.evaluate("window.__hinted"), lambda v: v is True, 5) is not True:
             return fail("Keep discovering did not point at the play button under the face")
@@ -9377,7 +9391,7 @@ def main() -> int:
                  windowsVirtualKeyCode=27, nativeVirtualKeyCode=27)
         cdp.call("Input.dispatchKeyEvent", type="keyUp", key="Escape", code="Escape",
                  windowsVirtualKeyCode=27, nativeVirtualKeyCode=27)
-        if until(lambda: cdp.evaluate("window.haiTours.active()"), lambda v: v is None, 5) is not None:
+        if until_none(lambda: cdp.evaluate("window.haiTours.active()"), 5) is not None:
             return fail("Escape did not end the terminal's tour")
         # The palette lists every tour; the face, its cue gone, opens the library again.
         rows = cdp.evaluate("""(() => { document.getElementById('palette-open').click();
@@ -12724,8 +12738,7 @@ def main() -> int:
                 moon_off = until(lambda js=moon_js: cdp.evaluate(js), lambda v: v["phase"] == "dawn", 5)
                 cdp.evaluate("(() => { const h = new Date().getHours();"
                              " localStorage.setItem('pronis.phase', h >= 17 || h < 4 ? 'dusk' : 'dawn'); })()")
-                pin_left = until(lambda: cdp.evaluate("localStorage.getItem('pronis.phase')"),
-                                 lambda v: v is None, 5)
+                pin_left = until_none(lambda: cdp.evaluate("localStorage.getItem('pronis.phase')"), 5)
                 cdp.evaluate("localStorage.setItem('pronis.phase', 'dawn')")
                 phase_now = until(lambda: cdp.evaluate("document.body.dataset.phase"),
                                   lambda v: v == "dawn", 10)

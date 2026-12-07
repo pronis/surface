@@ -26,6 +26,8 @@ import signal
 import subprocess
 from pathlib import Path
 
+from surface.pronis_env import env as read_env
+
 from .terminal import USER_BIN
 
 #: The interpreter and script, resolved against the composition root (the directory
@@ -58,7 +60,7 @@ class CodingError(RuntimeError):
 
 
 def command(root: Path | None = None) -> list[str]:
-    override = os.environ.get("HAI_CODER_CLI")
+    override = read_env("HAI_CODER_CLI")
     if override:
         return shlex.split(override)
     base = root or Path(__file__).resolve().parent.parent.parent.parent

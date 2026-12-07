@@ -17,6 +17,8 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
+from surface.pronis_env import env as read_env
+
 #: Interpreters whose own name says nothing; the script they run does.
 _INTERPRETERS = ("python", "node", "sh", "bash", "zsh")
 _DRM_NODE = re.compile(r"(card|renderD)\d+")
@@ -87,7 +89,7 @@ def holders(dev: Path | None, proc: str | Path = "/proc", sysfs: str | Path = "/
 def backend_key() -> str:
     """The key llama-server asks of every caller but /health (hai-os machine/boot/llama-key.sh),
     or "" where none is minted. Read per call, like the port."""
-    path = Path(os.environ.get("HAI_LLAMA_KEY_FILE", "~/.config/hai/credentials/llama"))
+    path = Path(read_env("HAI_LLAMA_KEY_FILE", "~/.config/hai/credentials/llama"))
     try:
         return path.expanduser().read_text(encoding="utf-8").strip()
     except FileNotFoundError:
@@ -149,7 +151,8 @@ def _unit_name(pid: str, proc: Path) -> str:
     """A scheduler job by its id, a HAI unit by its name, anything else by its command."""
     entry = proc / pid
     environ = (entry / "environ").read_bytes().split(b"\0")
-    job = next((e[15:].decode() for e in environ if e.startswith(b"HAI_RUNNER_JOB=")), "")
+    job = next((e.partition(b"=")[2].decode() for e in environ
+                if e.startswith((b"PRONIS_RUNNER_JOB=", b"HAI_RUNNER_JOB="))), "")
     if job:
         return job
     unit = (entry / "cgroup").read_text().strip().splitlines()[-1].rsplit("/", 1)[-1]
@@ -191,7 +194,7 @@ def _socket_callers(proc: Path) -> set[str]:
 def callers(proc: str | Path = "/proc", ledger: str | Path | None = None) -> list[str]:
     """Who is asking the local model right now: what keeps llama-server, and so the card, up.
     llama-server holding the card says nothing about why it is up."""
-    ledger = ledger or os.environ.get(
+    ledger = ledger or read_env(
         "HAI_CONTEXT_DB", "~/.local/share/hai/context/transcripts.sqlite3")
     return sorted(_ledger_tasks(Path(ledger).expanduser()) | _socket_callers(Path(proc)))
 

@@ -20,6 +20,7 @@ import uuid
 from datetime import datetime
 from pathlib import Path
 
+from surface.pronis_env import env as read_env
 from surface.transcripts import to_trash
 
 logger = logging.getLogger(__name__)
@@ -35,7 +36,7 @@ def talks_dir() -> Path:
     into the shared folder the first time it is used."""
     base = os.environ.get("XDG_STATE_HOME") or "~/.local/state"
     local = Path(base).expanduser() / "hai" / "talks"
-    shared = os.environ.get("HAI_TALKS_DIR")
+    shared = read_env("HAI_TALKS_DIR")
     if not shared:
         return local
     folder = Path(shared).expanduser()

@@ -24,11 +24,11 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import json
-import os
 from datetime import datetime
 from pathlib import Path
 
 from surface import statefile
+from surface.pronis_env import env as read_env
 
 #: The node the first dot tracks, by its tailscale hostname.
 SERVER_ENV = "HAI_TAILNET_SERVER"
@@ -142,7 +142,7 @@ def named_people() -> dict[str, dict]:
     """`people.json` as {login before its @, lowercased: {"matrix"?}},
     string fields only; empty when the file is absent. A file that is not JSON
     raises ValueError, so a typo shows instead of reading as nobody."""
-    path = Path(os.environ.get("HAI_PEOPLE_FILE", PEOPLE_FILE)).expanduser()
+    path = Path(read_env("HAI_PEOPLE_FILE", PEOPLE_FILE)).expanduser()
     raw = statefile.read_json(path, {})
     listed = raw.get("people") if isinstance(raw, dict) else None
     if not isinstance(listed, dict):
@@ -163,7 +163,7 @@ async def read(argv: list[str] | None = None) -> dict:
         status = json.loads(out)
     except ValueError:
         raise RuntimeError(f"tailscale status exited {code} without JSON") from None
-    folded = fold(status, os.environ.get(SERVER_ENV) or DEFAULT_SERVER)
+    folded = fold(status, read_env(SERVER_ENV) or DEFAULT_SERVER)
     _, me = await _run(["git", "-C", str(ROOT), "config", "user.name"])
     folded["commits"], folded["server"]["commit"] = await commits(ROOT, me.decode().strip())
     mapped = named_people()

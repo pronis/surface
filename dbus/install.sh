@@ -31,7 +31,7 @@ which is what hai-surface already defaults to on Omarchy. If you really do
 want the takeover, stop the shell yourself first and re-run with
 HAI_SURFACE_FORCE_NOTIFICATION_TAKEOVER=1.
 OMARCHY
-  [ "${HAI_SURFACE_FORCE_NOTIFICATION_TAKEOVER:-}" = "1" ] || exit 1
+  [ "${PRONIS_SURFACE_FORCE_NOTIFICATION_TAKEOVER:-${HAI_SURFACE_FORCE_NOTIFICATION_TAKEOVER:-}}" = "1" ] || exit 1
   echo "install.sh: forced past the Omarchy guard." >&2
 fi
 

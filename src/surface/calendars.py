@@ -54,6 +54,8 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import httpx
 
+from surface.pronis_env import env as read_env
+
 REFRESH_ENV = "HAI_CALENDAR_REFRESH_MINUTES"
 DEFAULT_REFRESH_MINUTES = 30
 MAX_BYTES = 5_000_000
@@ -419,7 +421,7 @@ def _refresh(cal_id: str) -> None:
 def _kick_stale(found: list[dict]) -> None:
     """Start a background fetch for each calendar not tried within the refresh interval."""
     try:
-        every = float(os.environ.get(REFRESH_ENV) or DEFAULT_REFRESH_MINUTES) * 60
+        every = float(read_env(REFRESH_ENV) or DEFAULT_REFRESH_MINUTES) * 60
     except ValueError:
         every = DEFAULT_REFRESH_MINUTES * 60
     for c in found:

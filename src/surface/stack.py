@@ -10,13 +10,14 @@ the whole argv (a test's stand-in), as `HAI_RUNNER_CLI` does for jobs.
 
 from __future__ import annotations
 
-import os
 import re
 import shlex
 import shutil
 import subprocess
 import threading
 from pathlib import Path
+
+from surface.pronis_env import env as read_env
 
 #: Seconds between the answer going out and the first unit stopping.
 PAUSE_S = 2
@@ -30,7 +31,7 @@ class StackError(Exception):
 
 
 def down() -> None:
-    argv = shlex.split(os.environ.get("HAI_STACK_DOWN_CLI", ""))
+    argv = shlex.split(read_env("HAI_STACK_DOWN_CLI", ""))
     if not argv:
         found = [shutil.which(p.name) or str(p.expanduser()) for p in HAICTL_FALLBACKS]
         haictl = next((f for f in found if Path(f).exists()), "")
@@ -61,7 +62,7 @@ WOULD_CUT = re.compile(r"; would cut off: (.+)$")
 
 def _sync_argv() -> tuple[list[str], bool]:
     """git_sync's argv, and whether it is a test's stand-in (`HAI_STACK_REFRESH_CLI`)."""
-    override = shlex.split(os.environ.get("HAI_STACK_REFRESH_CLI", ""))
+    override = shlex.split(read_env("HAI_STACK_REFRESH_CLI", ""))
     base = Path(__file__).resolve().parent.parent.parent.parent
     return override or [str(base / SYNC_PYTHON), str(base / SYNC_SCRIPT)], bool(override)
 

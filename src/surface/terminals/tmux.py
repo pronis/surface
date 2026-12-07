@@ -15,6 +15,7 @@ import time
 from pathlib import Path
 from typing import Any
 
+from surface.pronis_env import env as read_env
 from surface.sources import read_dial
 from surface.terminals import claude_profile
 from surface.terminals.table import TerminalError
@@ -678,7 +679,7 @@ def _argv_for(
     argv = [*argv, task] if task else argv
     # A pane's environment is the launcher's, never the cockpit's, so the per-box off
     # switch is read here: `HAI_TAB_SANDBOX=0` on hai-surface.service.
-    if not spec.get("sandbox") or os.environ.get("HAI_TAB_SANDBOX") == "0":
+    if not spec.get("sandbox") or read_env("HAI_TAB_SANDBOX") == "0":
         return argv
     return ["python3", spec["sandbox"], "--", *argv]
 

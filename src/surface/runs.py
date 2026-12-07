@@ -38,6 +38,8 @@ from collections.abc import AsyncIterator, Mapping
 from datetime import UTC, datetime
 from pathlib import Path
 
+from surface.pronis_env import env as read_env
+
 log = logging.getLogger("surface.runs")
 
 STATE = Path.home() / ".local" / "state" / "hai"
@@ -47,7 +49,7 @@ def report(line: str) -> None:
     """One line for hai-os's runner to announce as a quiet Activity row when the job
     exits cleanly (`HAI_JOB_REPORT`, restated from `background/runner.py`); nothing
     when the script runs by hand."""
-    path = os.environ.get("HAI_JOB_REPORT")
+    path = read_env("HAI_JOB_REPORT")
     if path:
         with open(path, "a", encoding="utf-8") as f:
             f.write(line + "\n")

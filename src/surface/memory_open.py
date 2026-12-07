@@ -20,13 +20,14 @@ from pathlib import Path
 from urllib.parse import quote
 
 from surface import desktop
+from surface.pronis_env import env as read_env
 
 HOME = Path.home()
 
 
 def snapshot_path() -> Path:
     """Where `observe.py` writes the snapshot, from the variable it reads."""
-    return Path(os.environ.get("HAI_SNAPSHOT") or HOME / ".local/state/hai/snapshot.json")
+    return Path(read_env("HAI_SNAPSHOT") or HOME / ".local/state/hai/snapshot.json")
 
 
 def obsidian_list() -> Path:

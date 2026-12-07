@@ -27,6 +27,8 @@ from pathlib import Path
 
 import httpx
 
+from surface.pronis_env import env as read_env
+
 from . import morning, sources, statefile
 
 logger = logging.getLogger(__name__)
@@ -41,7 +43,7 @@ def state_path() -> Path:
 
 def _minutes() -> int:
     try:
-        value = int(os.environ.get(CHECK_ENV, "").strip() or CHECK_MIN)
+        value = int(read_env(CHECK_ENV, "").strip() or CHECK_MIN)
     except ValueError:
         logger.warning("mailwatch: %s is not a whole number of minutes; using %s",
                        CHECK_ENV, CHECK_MIN)

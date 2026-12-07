@@ -9,10 +9,11 @@ so the page's refresh timer does not turn into a request a minute.
 from __future__ import annotations
 
 import json
-import os
 import time
 import urllib.parse
 import urllib.request
+
+from surface.pronis_env import env as read_env
 
 URL = "https://api.open-meteo.com/v1/forecast"
 KEEP_S = 30 * 60
@@ -31,7 +32,7 @@ _kept: tuple[float, tuple[str, str], dict | None] | None = None
 
 def read() -> dict | None:
     global _kept
-    where = tuple(os.environ.get(k, "").strip() for k in ("HAI_WEATHER_LAT", "HAI_WEATHER_LON"))
+    where = tuple(read_env(k, "").strip() for k in ("HAI_WEATHER_LAT", "HAI_WEATHER_LON"))
     if not all(where):
         return None
     if _kept and _kept[1] == where:

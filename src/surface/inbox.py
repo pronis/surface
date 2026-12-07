@@ -57,6 +57,7 @@ from pathlib import Path
 import httpx
 
 from surface import chats, facts, llm, stages, statefile
+from surface.pronis_env import env as read_env
 from surface.terminal import _desktop_env
 
 DIR_ENV = "HAI_INBOX_DIR"
@@ -192,7 +193,7 @@ ADDED_COLUMNS = ("history", "notes")
 
 
 def inbox_dir() -> Path:
-    explicit = os.environ.get(DIR_ENV)
+    explicit = read_env(DIR_ENV)
     if explicit:
         return Path(explicit).expanduser()
     base = os.environ.get("XDG_STATE_HOME") or "~/.local/state"
@@ -201,7 +202,7 @@ def inbox_dir() -> Path:
 
 def enabled_bridges() -> set[str]:
     """The network keys the owner enabled; none when the file is absent."""
-    path = Path(os.environ.get("HAI_BRIDGES_FILE") or BRIDGES_FILE).expanduser()
+    path = Path(read_env("HAI_BRIDGES_FILE") or BRIDGES_FILE).expanduser()
     try:
         raw = path.read_text(encoding="utf-8")
     except OSError:
@@ -233,7 +234,7 @@ def _about_key(who: str) -> str:
 def reply_check_s() -> float:
     """Seconds between looks for replies sent elsewhere; the default on a bad value."""
     try:
-        return max(float(os.environ.get(REPLY_CHECK_ENV) or 60.0), 5.0)
+        return max(float(read_env(REPLY_CHECK_ENV) or 60.0), 5.0)
     except ValueError:
         return 60.0
 
@@ -725,7 +726,7 @@ class Inbox:
 
     def draft(self, job: dict, ask: Callable[[str, str], str]) -> None:
         """Ask for one reply and file it, or file why there is none."""
-        owner = os.environ.get(OWNER_ENV, "").strip() or None
+        owner = read_env(OWNER_ENV, "").strip() or None
         notes: list[dict] = []
         try:
             reply, notes = compose(job["app"], job["who"], job["messages"], owner, ask,

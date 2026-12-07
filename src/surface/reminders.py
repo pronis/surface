@@ -27,6 +27,8 @@ import os
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
+from surface.pronis_env import env as read_env
+
 from . import agenda, morning, statefile, travel
 from .agui import EventType as AG
 from .agui import event as agui_event
@@ -48,7 +50,7 @@ def state_path() -> Path:
 
 def _minutes(env: str, default: int) -> int:
     try:
-        value = int(os.environ.get(env, "").strip() or default)
+        value = int(read_env(env, "").strip() or default)
     except ValueError:
         logger.warning("reminders: %s is not a whole number of minutes; using %s", env, default)
         return default
@@ -60,7 +62,7 @@ def due(events: list[dict], day: date, now: datetime,
     """`(key, event, minutes to its start)` for each of `day`'s events whose reminder
     window holds `now` and whose key is not in `done`. The window runs from the lead
     to the start, so a box that wakes inside it still gets told."""
-    if os.environ.get(ENV, "").strip().lower() in ("off", "0", "false", "no"):
+    if read_env(ENV, "").strip().lower() in ("off", "0", "false", "no"):
         return []
     place, online = _minutes(PLACE_ENV, PLACE_MIN), _minutes(ONLINE_ENV, ONLINE_MIN)
     buffer = _minutes(BUFFER_ENV, BUFFER_MIN)

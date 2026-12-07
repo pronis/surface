@@ -22,10 +22,11 @@ keeps honest are the same ones voice follows:
 
 from __future__ import annotations
 
-import os
 import tomllib
 from pathlib import Path
 from urllib.parse import quote
+
+from surface.pronis_env import env as read_env
 
 HOME = Path.home()
 #: A note big enough to matter is a few tens of KB; past this the reader would
@@ -42,11 +43,11 @@ def root() -> Path:
     ~/Documents/vault. A copy of hai-os's `background/vault_paths.py` `private()`, which this
     repo cannot import."""
     try:
-        cfg = tomllib.loads(Path(os.environ.get("HAI_VAULTS_FILE") or "~/.config/hai/vaults.toml")
+        cfg = tomllib.loads(Path(read_env("HAI_VAULTS_FILE") or "~/.config/hai/vaults.toml")
                             .expanduser().read_text(encoding="utf-8"))
     except FileNotFoundError:
         cfg = {}
-    return Path(os.environ.get("HAI_VAULT") or cfg.get("private") or HOME / "Documents/vault").expanduser()
+    return Path(read_env("HAI_VAULT") or cfg.get("private") or HOME / "Documents/vault").expanduser()
 
 
 def read(relative: str) -> dict:

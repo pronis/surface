@@ -20,6 +20,7 @@ import time
 import httpx
 
 from surface import choices
+from surface.pronis_env import env as read_env
 
 CONTEXT_URL = "http://127.0.0.1:18701"
 JOB_ENV = "HAI_JOB_MODEL"
@@ -51,7 +52,7 @@ class AskError(RuntimeError):
 
 def pick(*, settings: bool = False) -> str:
     """The id picked for this caller: a job's tier first, then the Morning setting."""
-    job = os.environ.get(JOB_ENV, "").strip()
+    job = read_env(JOB_ENV, "").strip()
     if job:
         return job if ":" in job or job.startswith(choices.BOX) else choices.TIER + job
     return choices.read_pick("morning") if settings else ""
@@ -135,7 +136,7 @@ def complete(token: str, system: str, user: str, *, max_tokens: int, local_extra
         response = httpx.post(
             f"{CONTEXT_URL}/v1/chat/completions",
             headers={"Authorization": f"Bearer {token}", TASK_HEADER: parent,
-                     **({PRIORITY_HEADER: "background"} if os.environ.get(RUNNER_JOB_ENV, "").strip()
+                     **({PRIORITY_HEADER: "background"} if read_env(RUNNER_JOB_ENV, "").strip()
                         else {})},
             json={
                 "model": local or DEFAULT_MODEL,

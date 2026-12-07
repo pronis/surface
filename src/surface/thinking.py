@@ -7,11 +7,12 @@ The cockpit writes `thinking.json`; hai-context reads it on every request
 from __future__ import annotations
 
 import json
-import os
 from pathlib import Path
 
+from surface.pronis_env import env as read_env
+
 THINKING_FILE = Path(
-    os.environ.get("HAI_THINKING_FILE") or Path.home() / ".config/hai/thinking.json"
+    read_env("HAI_THINKING_FILE") or Path.home() / ".config/hai/thinking.json"
 )
 
 #: The only names the file may carry, in the order the cockpit shows them.

@@ -23,7 +23,6 @@ begins with `-`, so no tool reads it as a flag.
 from __future__ import annotations
 
 import asyncio
-import os
 import re
 import shlex
 from pathlib import Path
@@ -31,6 +30,7 @@ from pathlib import Path
 import httpx
 
 from surface import choices, jobs, models, setup, sources
+from surface.pronis_env import env as read_env
 
 #: The five kinds of work hai-context routes by (`hai_context.identity.KINDS`). Copied, not imported:
 #: a lane's code stays out of the others' imports (RULES.md). The tool refuses a sixth too.
@@ -75,7 +75,7 @@ def _root() -> Path:
 
 def command(tool: str, root: Path | None = None) -> list[str]:
     script, env = TOOLS[tool]
-    override = os.environ.get(env)
+    override = read_env(env)
     if override:
         return shlex.split(override)
     base = root or _root()

@@ -32,7 +32,6 @@ import calendar
 import html
 import json
 import logging
-import os
 import re
 import shutil
 import sqlite3
@@ -40,6 +39,8 @@ import tempfile
 from collections.abc import Iterable
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
+
+from surface.pronis_env import env as read_env
 
 from . import calendars as kept  # `calendars()` below is Thunderbird's registry
 
@@ -78,7 +79,7 @@ def read(profile: Path | None, today: date | None = None) -> dict:
 
 
 def tasks(today: date) -> list[dict]:
-    env = os.environ.get(TASKS_ENV, "").strip()
+    env = read_env(TASKS_ENV, "").strip()
     path = Path(env).expanduser() if env else None
     if not path or not path.is_file():
         return []

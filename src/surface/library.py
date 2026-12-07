@@ -42,6 +42,8 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
+from surface.pronis_env import env as read_env
+
 from . import addon_seam, desktop, facts, mail_picks, prospects, soul, statefile
 from .name import NAME
 
@@ -326,7 +328,7 @@ def entries() -> tuple[Entry, ...]:
 def root() -> Path:
     """The composition root, found from the constitution rather than configured
     twice: `soul.path()` is already the one place that can be pointed elsewhere."""
-    return Path(os.environ.get("HAI_OS_ROOT") or soul.path().parents[3])
+    return Path(read_env("HAI_OS_ROOT") or soul.path().parents[3])
 
 
 def path_of(entry: Entry) -> Path:

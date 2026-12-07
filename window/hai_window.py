@@ -47,6 +47,7 @@ import hypr  # noqa: E402
 import kde  # noqa: E402
 import kwin  # noqa: E402
 import tray  # noqa: E402
+from pronis_env import env as read_env  # noqa: E402
 from shared import (  # noqa: E402,F401  (re-exported: the tests and checks read these off this module)
     ASK_TITLE,
     AVATAR_MARKERS,
@@ -133,7 +134,7 @@ LOGOUT_EXIT = 75
 
 
 def parse_args(argv=None):
-    env = os.environ.get
+    env = read_env
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     p.add_argument("--url", default=env("HAI_WINDOW_URL", DEFAULT_URL))
     # 256, not the avatar body's own 320: the orb and its label only fill the

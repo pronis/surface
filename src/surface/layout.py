@@ -22,9 +22,10 @@ message, so there is nothing to traverse.
 from __future__ import annotations
 
 import json
-import os
 import re
 from pathlib import Path
+
+from surface.pronis_env import env as read_env
 
 #: Beside the token this sidecar already reads, because the layout is
 #: configuration the owner edits and expects to find by hand.
@@ -51,7 +52,7 @@ class LayoutError(ValueError):
 
 
 def path() -> Path:
-    return Path(os.environ.get("HAI_COCKPIT_LAYOUT") or DEFAULT_PATH).expanduser()
+    return Path(read_env("HAI_COCKPIT_LAYOUT") or DEFAULT_PATH).expanduser()
 
 
 def read() -> dict:

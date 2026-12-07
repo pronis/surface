@@ -26,6 +26,8 @@ import sys
 import time
 from pathlib import Path
 
+from surface.pronis_env import env as read_env
+
 #: A panel poll and a Background poll arrive together; a few seconds of reuse
 #: keeps that to one subprocess, and an enable shows within the same few seconds.
 logger = logging.getLogger(__name__)
@@ -60,7 +62,7 @@ def _ask(root: str | Path, command: str) -> dict:
     if not script.is_file():
         return {}
     # The state file, catalogue and repos root are all found through these.
-    key = (str(script), command, *(os.environ.get(n) for n in ("HOME", "HAI_ADDONS_CATALOGUE", "HAI_REPOS")))
+    key = (str(script), command, os.environ.get("HOME"), read_env("HAI_ADDONS_CATALOGUE"), read_env("HAI_REPOS"))
     now = time.monotonic()
     hit = _cache.get(key)
     if hit and now - hit[0] < TTL:

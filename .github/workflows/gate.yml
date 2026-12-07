@@ -51,6 +51,10 @@ jobs:
         run: engine/.venv/bin/python -m pytest -q machine/system/test_product_name_variable.py
       - name: Run the gate's ${{ matrix.name }} legs
         working-directory: surface
+        # The avatar checks start a third of the cores' worth of Chromes at a time, sized for a
+        # desktop sharing them with the other legs; alone on a runner, one per core.
+        env:
+          HAI_GATE_JOBS: ${{ matrix.name == 'avatar' && '4' || '' }}
         # Deselected: it follows a link into texting, which is private. The legs come from this
         # file, never from a pull request's input.
         run: |

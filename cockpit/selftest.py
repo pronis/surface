@@ -4719,6 +4719,7 @@ def main() -> int:
         # The name's letters reach a keyboard user too: a keyboard focus on the name draws the same
         # help the pointer gets. A key first, so Chrome counts the focus as the keyboard's (:focus-visible).
         cdp.evaluate("document.getElementById('reader').close()")
+        time.sleep(0.3)  # Chrome's own pointerover for what the dialog uncovered; after the focus it ends the help
         cdp.key("Shift", "ShiftLeft")
         cdp.evaluate("document.querySelector('#link .brand').focus()")
         tip_text = until(lambda: cdp.evaluate(
@@ -7630,11 +7631,9 @@ def main() -> int:
                (True, 600): "6", (True, 540): "6", (True, 450): "6", (True, 400): "6",
                (True, 320): "6"}
         if not HAVE_PROSPECTS:
-            # Six pages, no Prospects button in the strip: some steps arrive at narrower widths,
-            # and edit mode needs no step at all at 1440.
-            # 760 takes step 1 too: 6px to spare (2026-11-26), read once 680's "2" stopped leaking in.
-            FIT.update({(False, 760): "1", (False, 680): "2", (False, 600): "3", (True, 880): "1",
-                        (True, 800): "2", (True, 1440): ""})
+            # Six pages, no Prospects button in the strip: 800 has room for one step less, and edit
+            # mode needs no step at all at 1440. Re-measured on 2026-12-07 for the wider name.
+            FIT.update({(False, 800): "1", (True, 1440): ""})
         def hit_state(selector):
             """Centre of `selector` hit-tested: is the element (or a child) what a click hits."""
             return cdp.evaluate(
@@ -9419,8 +9418,9 @@ def main() -> int:
         print("ok messages  the setup card asked, and Off was sent alone", flush=True)
 
         # B11: with the own server chosen the card asks "Do you already have a
-        # Matrix account?"; Yes is sent alone and Messages then offers the switcher.
-        if cdp.evaluate("document.getElementById('chat-account')?.hidden") is not True:
+        # Matrix account?"; Yes is sent alone and Messages then offers the switcher
+        # (the addon's own, so only where it is checked out).
+        if HAVE_MESSAGES and cdp.evaluate("document.getElementById('chat-account')?.hidden") is not True:
             return fail("the switcher is offered before the owner has an account")
         SETUP_OWN["on"] = True
         cdp.evaluate("document.querySelector('#setup .setup-again').click()")
@@ -9431,8 +9431,8 @@ def main() -> int:
             return fail(f"the Matrix-account question is not asked as Yes / No: {asks}")
         cdp.evaluate("document.querySelector('#setup .setup-pick[data-other=yes]').click()")
         shown = until(lambda: cdp.evaluate("document.getElementById('chat-account')?.hidden"),
-                      lambda v: v is False, 5)
-        if [f.get("choice") for f in setup_other_frames] != ["yes"] or shown is not False:
+                      lambda v: v is False if HAVE_MESSAGES else bool(setup_other_frames), 5)
+        if [f.get("choice") for f in setup_other_frames] != ["yes"] or (HAVE_MESSAGES and shown is not False):
             return fail(f"Yes did not reach Messages as a switcher: {setup_other_frames} {shown}")
         if cdp.evaluate("document.querySelector('#setup .setup-matrix-other')"):
             return fail("the Matrix-account question is asked again after an answer")
@@ -9731,6 +9731,7 @@ def main() -> int:
             return fail(f"opening an Important mail took it off the list: {done} {MAIL_DISMISSES}")
         # Hovering a mail shows the start of its text, as text (the fixture's body holds markup);
         # a mail with no text has no hover.
+        time.sleep(0.3)  # the closed reader's pointerover first, as at the name's letters
         cdp.evaluate(
             "(() => { const rows = [...document.querySelectorAll('#mail-list .mail-row')];"
             " rows.find((r) => r.textContent.includes('Mallory'))"

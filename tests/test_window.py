@@ -944,7 +944,8 @@ def _signal_owners(env, gc_signal):
                          env=env, capture_output=True, text=True, timeout=60)
     if "ValueError: Namespace WebKit2" in run.stderr:
         pytest.skip("no WebKit2 4.1 typelib")
-    return json.loads(run.stdout.strip().splitlines()[-1])
+    # xvfb-run puts stderr on stdout, and some WebKit builds warn after the answer.
+    return json.loads(next(line for line in run.stdout.splitlines() if line.startswith("{")))
 
 
 def test_the_toggle_signal_steals_javascriptcores_gc_signal_by_default():

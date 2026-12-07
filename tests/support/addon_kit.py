@@ -25,6 +25,9 @@ def make_box(tmp: Path, monkeypatch) -> Path:
     root = tmp / "root"
     (root / "machine/addons").mkdir(parents=True)
     shutil.copy(_real_addons_py(), root / "machine/addons/addons.py")
+    env_helper = _real_addons_py().parents[1] / "pronis_env.py"  # addons.py imports it once the root has it
+    if env_helper.is_file():
+        shutil.copy(env_helper, root / "machine/pronis_env.py")
     (root / "background").mkdir()
     (root / "background/jobs.toml").write_text(
         '[jobs.core-job]\nrepo = "hai-os"\nentrypoint = "x.py"\ntrigger = "idle"\n')

@@ -27,11 +27,15 @@ const $ = (id) => document.getElementById(id);
 const chat = [];
 const MAX_CHAT = 40; // as the cockpit: the last messages a turn carries as context
 
+// Not a static import: the face must still load where no server answers /name.js.
+let appName = "";
+import("../name.js").then(({ NAME }) => { appName = NAME; }, () => {});
+
 /* Nothing is written under the orb (2026-11-19, the owner: "doesn't make it very clean"):
    the face's own state says thinking, listening and speaking, an answer arrives as a
    notice, and only a failure he must know about is said, as a toast beside the orb. */
 function warn(text) {
-  window.showToast?.("Pronis", text, "", 1);
+  window.showToast?.(appName, text, "", 1);
 }
 
 /* The dot on the orb's ring is this window's whole health readout — the point of

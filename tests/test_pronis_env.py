@@ -18,6 +18,10 @@ RAW = re.compile(
     r"""os\.environ\.get\(\s*['"]HAI_|os\.environ\[\s*['"]HAI_[A-Z0-9_]+['"]\s*\](?!\s*=[^=])|os\.getenv\(\s*['"]HAI_"""
     r"""|['"]HAI_[A-Z0-9_]+['"]\s+(?:not\s+)?in\s+os\.environ|process\.env\.HAI_"""
 )
+# A read by a variable or constant (`os.environ.get(ROWS_ENV)`): the regex above cannot see its name.
+INDIRECT = re.compile(r"""os\.environ\.get\(\s*[^'"\s)]|os\.getenv\(\s*[^'"\s)]|os\.environ\[\s*[^'"\s\]]""")
+# Indirect reads of names that are not ours (desktop session variables), and a write.
+INDIRECT_OK = {"src/surface/terminals/tmux.py", "window/renderer_ab.py"}
 # Shell reads, outside Python (a docstring there may name `$HAI_X`).
 SHELL = re.compile(r"(?<!PRONIS_)\$\{HAI_|(?<!PRONIS_)\$HAI_")
 # A shell line that reads the old name only inside the nested default of the new one is fine.
@@ -47,7 +51,8 @@ def test_no_reader_of_a_hai_variable_skips_the_helper():
         for n, line in enumerate(text.splitlines(), 1):
             if line.lstrip().startswith(("#", "//")):
                 continue
-            hit = RAW.search(line) or (not name.endswith(".py") and SHELL.search(line))
+            hit = (RAW.search(line) or (not name.endswith(".py") and SHELL.search(line))
+                   or (name not in INDIRECT_OK and INDIRECT.search(line)))
             if hit and not SHELL_OK.search(line):
                 bad.append(f"{name}:{n}: {line.strip()[:100]}")
     assert not bad, "readers that skip pronis_env:\n" + "\n".join(bad)

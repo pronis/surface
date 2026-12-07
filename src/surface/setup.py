@@ -118,6 +118,14 @@ async def choose_companions(value: object, argv: list[str] | None = None,
     return state
 
 
+async def auto_update(value: object, argv: list[str] | None = None) -> dict:
+    """The card's "Update automatically" tick: hai-os's check writes this box's sync setting
+    (`setup_state.py auto-update on|off`, D.188) and answers with the check re-run."""
+    if not isinstance(value, bool):
+        raise SetupError("setup.auto_update needs true or false")
+    return await _json([*(argv or command()), "auto-update", "on" if value else "off"])
+
+
 async def _json(argv: list[str], *, timeout: float = TIMEOUT_S, what: str = "setup check",
                 array: bool = False) -> dict | list:
     """One subprocess, one JSON object (with `array`, one JSON array) on its stdout.

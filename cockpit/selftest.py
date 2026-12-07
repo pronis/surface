@@ -7198,8 +7198,36 @@ def main() -> int:
             ".find(r => r.querySelector('b').textContent === 'deploy-site');"
             " return r && !document.querySelector('#jobs-add form')"
             " ? r.querySelector('.job-own').textContent : null; })()"), lambda t: t is not None, 5)
-        if own != "runs./deploy.shin ~":
+        if own != "runs./deploy.shin ~EditRemove":
             return fail(f"the added job's row or the closed form is wrong: {own!r}")
+        # A job of the owner's own carries Edit and Remove besides Run now: at every width
+        # each button stays inside the row and off the switch, gates and timings (Edit ran
+        # off the right edge in WebKit, over the timings in Chrome, 2026-12-07).
+        # Measured on a shown panel: hidden, every box is 0 wide and nothing can spill.
+        cdp.evaluate("""(() => { const p = document.querySelector('[data-surface=jobs]');
+          for (const b of document.querySelectorAll('#modes button[data-mode]')) {
+            if (p.getClientRects().length) break;
+            b.click();
+          } })()""")
+        for width in (1000, 740, 660, 560):
+            spill = cdp.evaluate("""((w) => { const list = document.querySelector('#jobs-list');
+              list.style.width = w + 'px';
+              const r = [...list.querySelectorAll('.job')]
+                .find(r => r.querySelector('b').textContent === 'deploy-site');
+              if (r.getBoundingClientRect().width < 100) return ['the row is not shown'];
+              const right = r.getBoundingClientRect().right;
+              const others = [...r.querySelectorAll('.job-switch, .job-gate, .job-when input')]
+                .map(n => n.getBoundingClientRect());
+              const hit = (a, o) => a.left < o.right - 1 && a.right > o.left + 1
+                && a.top < o.bottom - 1 && a.bottom > o.top + 1;
+              return [...r.querySelectorAll('button:not(.job-gate)')].filter(b => {
+                const a = b.getBoundingClientRect();
+                return a.right > right + 1 || others.some(o => hit(a, o)); })
+                .map(b => b.textContent); })("""
+                                 + str(width) + ")")
+            if spill:
+                return fail(f"at {width}px the added job's buttons run off the row: {spill}")
+        cdp.evaluate("document.querySelector('#jobs-list').style.width = ''")
         remove = ("[...[...document.querySelectorAll('#jobs-list .job')]"
                   ".find(r => r.querySelector('b').textContent === 'deploy-site')"
                   ".querySelectorAll('button')].find(b => /Remove|remove/.test(b.textContent))")

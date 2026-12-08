@@ -112,7 +112,7 @@ export function renderSetup() {
     const chip = node("span", "chip " + (step.blocking ? "bad" : ""));
     chip.append(node("b", null, step.label), node("i", null, clip(step.detail)));
     if (step.fix) chip.title = `run: ${step.fix}`;
-    // The updates step: the newest commit titles waiting in each repository (D.190).
+    // The updates step: the newest commit titles waiting in each repository (D.192).
     else if (step.titles?.length) chip.title = step.titles.join("\n");
     else if (step.missing?.length) chip.title = `missing: ${step.missing.join(", ")}`;
     chips.append(chip);
@@ -297,7 +297,7 @@ export function renderSetup() {
   }
   const noteLine = node("p", "setup-note", model.setupNote || "");
   el.setup.append(noteLine);
-  // Code updates wait for Update unless this box takes them by itself (D.190); the tick
+  // Code updates wait for Update unless this box takes them by itself (D.192); the tick
   // shows beside them, and stays on any card drawn while it is on, so it can be turned off.
   const updates = short.find((s) => s.id === "updates");
   if (updates || state.auto_update) {
@@ -323,7 +323,7 @@ export function renderSetup() {
     model.setupNote = note;
     renderSetup();
   };
-  // Update pulls the waiting code and restarts what changed, without the installer (D.190).
+  // Update pulls the waiting code and restarts what changed, without the installer (D.192).
   if (updates) {
     const pull = node("button", "setup-run", "Update");
     pull.type = "button";

@@ -12289,7 +12289,7 @@ def main() -> int:
                 print("ok setup     the installer's tab finishing re-checks and confirms",
                       flush=True)
                 # Update: a box with only code waiting offers Update alone, which starts the `update`
-                # launcher (git_sync.py --update), never the installer, and the card follows its tab (D.190).
+                # launcher (git_sync.py --update), never the installer, and the card follows its tab (D.192).
                 upd_view = {**SETUP_VIEW, "steps": [SETUP_VIEW["steps"][0], {
                     "id": "updates", "label": "updates", "ok": False, "missing": ["surface"],
                     "detail": "2 update(s) waiting in surface; Update takes them", "blocking": False,

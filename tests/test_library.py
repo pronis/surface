@@ -155,15 +155,21 @@ def test_every_panel_with_a_heading_has_a_page_behind_its_question_mark():
     assert not orphans, f"panels with a heading and no ? page: {orphans}"
 
 
+def _manifest(addon_dir: Path) -> Path:
+    """A real checkout's manifest: checkouts rename `hai-addon.toml` to `addon.toml` at different times."""
+    return next((f for n in ("addon.toml", "hai-addon.toml") if (f := addon_dir / n).is_file()),
+                addon_dir / "addon.toml")
+
+
 def _addon_page_panels() -> set[str]:
-    """The panels the checked-out addons' own pages explain (`[[pages]]` in hai-addon.toml):
+    """The panels the checked-out addons' own pages explain (`[[pages]]` in addon.toml):
     a core panel an addon fills (Research) gets its `?` from the addon's page while it is on."""
     import tomllib
     root = Path(__file__).parents[2]
     cat = tomllib.loads((root / "machine/addons/catalogue.toml").read_text())["addons"]
     found = set()
     for e in cat.values():
-        toml = root / e["dir"] / e.get("path", "") / "hai-addon.toml"
+        toml = _manifest(root / e["dir"] / e.get("path", ""))
         if toml.is_file():
             found |= {p for page in tomllib.loads(toml.read_text()).get("pages", []) for p in page.get("panels", [])}
     return found
@@ -622,7 +628,7 @@ def test_the_blueprint_is_read_and_asked_about_but_not_listed(box):
 
 
 def test_every_blueprint_slot_names_the_addons_whose_manifest_names_it():
-    """A slot's `addons` is derived, never typed: the catalogue ids whose hai-addon.toml
+    """A slot's `addons` is derived, never typed: the catalogue ids whose addon.toml
     lists the slot, and the top-level `addons` table carries each one's name and default."""
     import tomllib
     root = Path(__file__).parents[2]
@@ -634,7 +640,7 @@ def test_every_blueprint_slot_names_the_addons_whose_manifest_names_it():
     absent = set()
     for aid, e in cat.items():
         assert bp["addons"][aid] == {"name": e["name"], "default": bool(e["default"])}, aid
-        toml = root / e["dir"] / e.get("path", "") / "hai-addon.toml"
+        toml = _manifest(root / e["dir"] / e.get("path", ""))
         if not (root / e["dir"]).is_dir():
             absent.add(aid)
             continue

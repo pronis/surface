@@ -11,7 +11,7 @@ and panels. The one exception is a tree with no `addons.py` at all (a bare
 `jobs.toml` in a test or a hand-made folder): there is no seam to ask.
 
 `load_handlers` is the one function here that is not stdlib-only in effect: it imports the
-enabled addons' hai-surface handler modules (`[surface]` in `hai-addon.toml`) and runs only
+enabled addons' hai-surface handler modules (`[surface]` in `addon.toml`) and runs only
 inside the gateway process, never in the cockpit's static server.
 """
 

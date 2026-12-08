@@ -67,7 +67,7 @@ def add_addon(tmp: Path, aid: str, *, jobs: str | None = None, override_job: str
         m += f'[surface]\nhandlers = [{names}]\n'
     if override_job:
         m += f'[[overrides]]\nkind = "job"\nid = "{override_job}"\n'
-    (d / "hai-addon.toml").write_text(m)
+    (d / "addon.toml").write_text(m)
     with open(tmp / "catalogue.toml", "a") as f:
         f.write(f'[addons.{aid}]\nrepo = "https://x/{aid}.git"\ncommit = "abc123"\n'
                 f'dir = "hai-{aid}"\ndefault = false\n')

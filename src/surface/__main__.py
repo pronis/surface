@@ -30,11 +30,11 @@ from surface import (
     setup,
     shutdown,
 )
+from surface.agui import EventType as AG
+from surface.agui import event as agui_event
 from surface.config import COCKPIT, Config, ConfigError, token_for
 from surface.dbus_daemon import own_notifications, restore_holder, takeover_notifications
 from surface.dbus_notify import dbus_notifications
-from surface.agui import EventType as AG
-from surface.agui import event as agui_event
 from surface.gateway import Gateway
 from surface.handlers import chat as chat_area
 from surface.handlers import inbox as inbox_area

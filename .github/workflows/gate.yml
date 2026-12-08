@@ -43,19 +43,41 @@ jobs:
           persist-credentials: false
       - name: Build the composition
         run: .github/ci/compose.sh
+      # On 2026-12-08 apt-get install stalled here in 3 of a run's 4 jobs, and other runs that day:
+      # the runner's Azure mirror can crawl without ever going silent, which apt's timeout misses.
+      # The packages travel in the Actions cache, so a run downloads only what changed since.
+      - name: Restore the checks' packages
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/checks-debs
+          key: checks-debs-${{ github.run_id }}
+          restore-keys: checks-debs-
       - name: Install what only these checks need
-        # On 2026-12-08 every job of a run sat silent here until the job's 30 minutes ran out. The
-        # trace names the command that stalls, and the step gives up at 10 minutes, not 30.
+        id: install
         timeout-minutes: 10
         run: |
           set -x
-          sudo apt-get install -y -qq xvfb xauth x11-utils xdotool openbox xclip strace ffmpeg \
-            python3-gi gir1.2-gtk-3.0 gir1.2-webkit2-4.1 gir1.2-gstreamer-1.0 \
-            gstreamer1.0-plugins-base gstreamer1.0-plugins-good fonts-jetbrains-mono >/dev/null
+          pkgs="xvfb xauth x11-utils xdotool openbox xclip strace ffmpeg python3-gi gir1.2-gtk-3.0
+            gir1.2-webkit2-4.1 gir1.2-gstreamer-1.0 gstreamer1.0-plugins-base
+            gstreamer1.0-plugins-good fonts-jetbrains-mono"
+          mkdir -p ~/.cache/checks-debs
+          sudo cp ~/.cache/checks-debs/*.deb /var/cache/apt/archives/ 2>/dev/null || true
+          had=$(ls /var/cache/apt/archives/*.deb 2>/dev/null | wc -l)
+          # Shown, so a slow mirror's log says what it fetched. Retrying on a new connection did not help.
+          sudo apt-get install -y -q --download-only $pkgs
+          sudo apt-get install -y -qq $pkgs >/dev/null
           engine/.venv/bin/python -m playwright install --with-deps --only-shell chromium >/dev/null
+          cp /var/cache/apt/archives/*.deb ~/.cache/checks-debs/
+          [ "$(ls ~/.cache/checks-debs/*.deb | wc -l)" = "$had" ] || echo "fetched=1" >>"$GITHUB_OUTPUT"
           # The gateway refuses to start without a token; any value will do.
           mkdir -p ~/.config/hai
           (umask 077 && openssl rand -hex 16 >~/.config/hai/token)
+      - name: Keep the checks' packages
+        if: steps.install.outputs.fetched == '1'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/checks-debs
+          key: checks-debs-${{ github.run_id }}
       - name: Run pronis's check that no code spells out the product name
         if: matrix.name == 'python'
         run: engine/.venv/bin/python -m pytest -q machine/system/test_product_name_variable.py

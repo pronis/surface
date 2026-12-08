@@ -12824,8 +12824,10 @@ def main() -> int:
                     # What the page held when it failed (CI only, 3 times by 2026-12-08, cause not found yet).
                     return fail("closing the tab left the session's bin greyed out: " + str(cdp.evaluate(
                         "({live: window.terminalSessions?.(), tabs: [...document.querySelectorAll('#terminal-tabs button')]"
-                        ".map((b) => b.textContent.trim()), rows: document.querySelectorAll('#history .session-del').length})"))
-                        + f" fake: {[s['name'] for s in TERMINAL_STATE]}, {len(TERMINAL_CLIENTS)} /terminal sockets")
+                        ".map((b) => [b.textContent.trim(), b.title]), rows: document.querySelectorAll('#history .session-del').length})"))
+                        + f" fake: {[(s['name'], s.get('session_id')) for s in TERMINAL_STATE]}, removed {resumed},"
+                        + f" launches since the ↗: {[m for m in TERMINAL_LAUNCH_MSGS if 'launch' in m]},"
+                        + f" {len(TERMINAL_CLIENTS)} /terminal sockets")
                 if not until(lambda: len(TRANSCRIPT_LIST_ASKS), bool, 5):
                     return fail("closing a session's tab did not ask for the session list again")
                 # A new session's log may appear only with its first turn: while an open session

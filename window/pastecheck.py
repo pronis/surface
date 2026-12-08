@@ -2,6 +2,7 @@
 only image/png on the clipboard, and WebKitGTK hands the page's paste event no file for it,
 so Cinny (which uploads `clipboardData.files` only) did nothing (2026-11-27). The window
 reads the image itself and re-sends the paste with the file (`messages.add_image_paste`).
+WebKitGTK 2.54 gives the file itself; the window then must not send a second one.
 
 Run by pastecheck.sh under its own X server and session bus: the clipboard is the virtual
 display's own, never the desktop's.
@@ -117,13 +118,18 @@ def main() -> int:
     got = until(lambda: [g for g in js("window.got") if g["files"]], 20) or js("window.got")
     took = (GLib.get_monotonic_time() - t0) / 1e6
     files = [f for g in got for f in g["files"]]
+    # WebKitGTK 2.54 (Omarchy, 2026-12-08) hands the page the file itself, as `image.png` on the
+    # trusted event, and the window stays out; older ones give none and the window re-sends it.
+    native = [g for g in got if g["trusted"] and g["files"]]
+    name = "image.png" if native else "pasted-image.png"
     # The owner re-encodes the PNG, as Spectacle does: the type and a screenshot's size, not the bytes.
-    check(len(files) == 1 and files[0][:2] == ["pasted-image.png", "image/png"] and files[0][2] > len(png) * 0.9,
+    check(len(files) == 1 and files[0][:2] == [name, "image/png"] and files[0][2] > len(png) * 0.9,
           f"the screenshot reaches the page as one PNG file of its size ({files}, source {len(png)} bytes)")
     # The bound catches the 30 s GTK waits on a target nobody answers (864b4d96). 1.6 s alone,
     # 2.5 to 3 s under the gate's strace, 5.3 and 6.1 s in loaded gates (2026-12-02).
     check(took < 15, f"within seconds ({took:.1f} s)")
-    check(sum(1 for g in js("window.got") if not g["trusted"]) == 1, "the paste is re-sent once, never looped")
+    check(sum(1 for g in js("window.got") if not g["trusted"]) == (0 if native else 1),
+          "the paste is re-sent once when WebKit gave no file, never when it did, never looped")
 
     set_clipboard("hello", "text")
     paste()

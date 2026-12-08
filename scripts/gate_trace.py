@@ -24,6 +24,7 @@ import shlex
 import subprocess
 import sys
 import tempfile
+import threading
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -51,6 +52,24 @@ def pathspecs(leg: str, rows: dict[str, list[str]]) -> list[str]:
     return rows.get("*", []) + rows[leg]
 
 
+#: A row starting here names a file or folder of another checkout of the composition (the pronis
+#: root this repo sits in), keyed on its content rather than through git.
+OUTSIDE = "../"
+#: What a leg reads outside this repo that is no one's input: installed packages and caches.
+NOT_INPUTS = {".venv", "node_modules", ".git", "__pycache__"}
+
+
+def inside(specs: list[str]) -> list[str]:
+    return [s for s in specs if not s.startswith(OUTSIDE)]
+
+
+def uncovered(beyond: set[str], specs: list[str], root: Path = ROOT) -> list[str]:
+    """The outside reads (`../path`, resolved) that no outside row names, as a file or a folder above it."""
+    top = root.resolve().parent
+    have = [OUTSIDE + str((root / s).resolve(strict=False).relative_to(top)) for s in specs if s.startswith(OUTSIDE)]
+    return sorted(b for b in beyond if not any(b == h or b.startswith(h + "/") for h in have))
+
+
 def files(specs: list[str] | None = None) -> set[str]:
     """Tracked files, all or those the pathspecs match: the very set the gate hashes."""
     cmd = ["git", "ls-files", "-z", "--", *(specs or [])]
@@ -58,10 +77,13 @@ def files(specs: list[str] | None = None) -> set[str]:
     return set(filter(None, out.stdout.split("\0")))
 
 
-def parse(lines, root: Path, tracked: set[str]) -> tuple[set[str], set[str]]:
-    """Tracked files a trace touched successfully, and the repo directories it listed."""
+def parse(lines, root: Path, tracked: set[str]) -> tuple[set[str], set[str], set[str]]:
+    """Tracked files a trace touched successfully, the repo directories it listed, and the files
+    it touched in the composition around this repo, as `../path`."""
     read: set[str] = set()
     listed: set[str] = set()
+    beyond: set[str] = set()
+    top = root.parent
     dirs = {str(Path(f).parent) for f in tracked}
     pending: dict[str, str] = {}
     for line in lines:
@@ -83,16 +105,20 @@ def parse(lines, root: Path, tracked: set[str]) -> tuple[set[str], set[str]]:
         if not arg.startswith("/") and not base:
             continue  # a bare relative path: its process's directory is not in the line
         path = Path(arg) if arg.startswith("/") else Path(base) / arg
+        path = path.resolve(strict=False)
         try:
-            rel = str(path.resolve(strict=False).relative_to(root))
+            rel = str(path.relative_to(root))
         except ValueError:
+            directory = "O_DIRECTORY" in rest or "S_IFDIR" in rest
+            if path.is_relative_to(top) and not directory and not NOT_INPUTS & set(path.parts):
+                beyond.add(OUTSIDE + str(path.relative_to(top)))
             continue
         if call in ("openat", "open") and "O_DIRECTORY" in rest:
             if rel in dirs:
                 listed.add(rel)
         elif rel in tracked:
             read.add(rel)
-    return read, listed
+    return read, listed, beyond
 
 
 def trace_command(leg: str, out: Path) -> list[str]:
@@ -101,29 +127,64 @@ def trace_command(leg: str, out: Path) -> list[str]:
     the traced calls, yet one strace serves every process of the leg: in the window leg it
     sat at 80-100% of a core while the checks started, and a GTK window that maps in 0.6 s
     alone took 5 to 6.6 s (2026-12-02). A check's waits poll, with deadlines that allow that."""
-    keep = f"|grep -F -e {shlex.quote(str(ROOT))} -e 'resumed>' > {shlex.quote(str(out))}"
+    keep = f"|grep -F -e {shlex.quote(str(ROOT.parent))} -e 'resumed>' > {shlex.quote(str(out))}"
     return ["strace", "-f", "--seccomp-bpf", "-qq", "-y", "-s", "400",
             "-e", f"trace={SYSCALLS}", "-o", keep, f"./{leg}/check.sh"]
 
 
+#: Seconds the leg's last stderr lines get to arrive after it exits.
+STDERR_GRACE = 5.0
+
+
+def run_traced(cmd: list[str], tries: int = 2) -> int:
+    """Run the traced leg, its stderr passed through, and once more if strace lost a process. A
+    tracee killed between its stop and strace releasing it makes the kernel answer EIO, which
+    strace treats as fatal: it ends the whole leg (surface#11 on CI, avatar/rive at 61% core wait,
+    2026-12-08). That says nothing about the code, and even a leg that still exits 0 leaves a
+    trace missing reads; a second loss fails the leg."""
+    attempt = 0
+    while True:
+        attempt += 1
+        p = subprocess.Popen(cmd, cwd=ROOT, stderr=subprocess.PIPE, text=True, errors="replace")
+        lost: list[str] = []
+        # A thread, so a child the leg left behind holding stderr open cannot hold the verdict.
+        reader = threading.Thread(target=_relay, args=(p.stderr, lost), daemon=True)
+        reader.start()
+        rc = p.wait()
+        reader.join(timeout=STDERR_GRACE)
+        if not lost:
+            return rc
+        if attempt >= tries:
+            print(f"FAIL: strace lost a process twice ({lost[0]}), so the trace is partial", flush=True)
+            return rc or 1
+        print(f"WARN: strace lost a process ({lost[0]}), so the leg ended without a verdict; running it again", flush=True)
+
+
+def _relay(stream, lost: list[str]) -> None:
+    for line in stream:
+        sys.stderr.write(line)
+        if line.startswith("strace: ptrace("):
+            lost.append(line.strip())
+
+
 def judge(leg: str, lines, rows: dict[str, list[str]], verbose: bool) -> bool:
     tracked = files()
-    read, listed = parse(lines, ROOT, tracked)
+    read, listed, beyond = parse(lines, ROOT, tracked)
     if not read:
         print(f"FAIL {leg}: the trace names no tracked file, so the leg did not run under it")
         return False
-    have = files(pathspecs(leg, rows))
-    missing = sorted(read - have)
+    have = files(inside(pathspecs(leg, rows)))
+    missing = sorted(read - have) + uncovered(beyond, pathspecs(leg, rows))
     for p in missing:
         print(f"FAIL {leg}: reads {p}, which gate-inputs does not give it — add it there")
     if verbose:
-        for spec in rows[leg]:
+        for spec in inside(rows[leg]):
             if not read & files([spec]):
                 print(f"note {leg}: gate-inputs gives it {spec}, which this run never read")
         for d in sorted(listed):
             print(f"note {leg}: listed {d}/ — would a new file there change the leg?")
     if not missing:
-        print(f"OK {leg}: the {len(read)} tracked files it read are all in gate-inputs")
+        print(f"OK {leg}: the {len(read)} tracked files and {len(beyond)} outside this repo it read are all in gate-inputs")
     return not missing
 
 
@@ -142,7 +203,8 @@ def main(argv: list[str] | None = None) -> int:
             print(f"FAIL {leg}: no such leg in gate-inputs")
             ok = False
         elif a.list:
-            print("\n".join(sorted(files(pathspecs(leg, rows)))))
+            specs = pathspecs(leg, rows)
+            print("\n".join(sorted(files(inside(specs))) + [s for s in specs if s.startswith(OUTSIDE)]))
         elif a.trace_file:
             ok &= judge(leg, a.trace_file.open(errors="replace"), rows, a.verbose)
         else:
@@ -150,7 +212,7 @@ def main(argv: list[str] | None = None) -> int:
             with tempfile.TemporaryDirectory() as tmp:
                 out = Path(tmp) / "trace"
                 sys.stdout.flush()
-                rc = subprocess.run(trace_command(leg, out), cwd=ROOT).returncode
+                rc = run_traced(trace_command(leg, out))
                 if rc:
                     # Its trace is partial, and its own rc is what the gate must see.
                     return rc

@@ -381,3 +381,33 @@ export function setupRunUpdate(value) {
   model.setupRan = "companions.sh";
   if (sendQuiet({ type: "setup" })) model.setupDone = "pending";
 }
+
+// -- where the notices float -------------------------------------------------
+/* On a page that shows the Activity panel, #notify-stack floats in that panel's column: just under
+   its heading, at its width, as tall as its cards. Anchored under the header's right edge it was
+   360px wide and covered the Stop of the terminal beside Activity. Elsewhere it keeps style.css's
+   place. Only top, left and width are set here: other code hides the stack with its own style. */
+const stack = document.getElementById("notify-stack");
+const activity = document.querySelector('.panel[data-surface="activity"]');
+function placeStack() {
+  const box = activity.getBoundingClientRect();
+  const shown = !activity.hidden && box.width > 0 && box.height > 0;
+  stack.classList.toggle("in-activity", shown);
+  if (!shown) {
+    for (const key of ["top", "left", "width"]) stack.style.removeProperty(key);
+    return;
+  }
+  const head = activity.querySelector(":scope > h2")?.getBoundingClientRect();
+  stack.style.top = `${(head ? head.bottom : box.top) + 6}px`;
+  stack.style.left = `${box.left + 6}px`;
+  stack.style.width = `${box.width - 12}px`;
+}
+if (stack && activity) {
+  new ResizeObserver(placeStack).observe(activity);
+  // A page switch, a saved edit or a scrolled page moves the panel without resizing it.
+  for (const kind of ["pronis:layout", "pronis:layout-save"]) {
+    document.addEventListener(kind, () => requestAnimationFrame(placeStack));
+  }
+  addEventListener("resize", placeStack);
+  document.querySelector("main")?.addEventListener("scroll", placeStack, { passive: true });
+}

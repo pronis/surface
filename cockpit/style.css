@@ -714,6 +714,9 @@ header:has(.strip:not(:empty)) .dock-lines {
   margin-top: 8px; pointer-events: none;
 }
 .notify-stack > * { pointer-events: auto; }
+/* In the Activity panel's column (setup.js placeStack): fixed, at the panel's width, as tall as its cards. */
+.notify-stack.in-activity { position: fixed; right: auto; margin-top: 0; align-items: stretch; }
+.notify-stack.in-activity > * { width: auto; }
 /* A maximised terminal (z-index 20) covers the page, and a parked call is most
    often its own agent waiting: the cards stay over it. */
 body:has(.panel.max) .notify-stack { z-index: 21; }

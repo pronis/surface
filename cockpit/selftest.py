@@ -4097,6 +4097,20 @@ def main() -> int:
         # An activity row's text starts beside its label, inside the panel, and
         # holds its 300-char cap; a click opens it onto the whole text, and a
         # second click closes it again.
+        # On a page with Activity the setup card floats over the top of its rows (#notify-stack);
+        # the rows are graded with the cards out of the way, as the Prospects controls are,
+        # until the model legs read the card's key field (below).
+        # The card keeps to that column, below the heading: wider, it covered the Stop of the
+        # terminal beside Activity (owner, 2026-12-08).
+        column = until(lambda: cdp.evaluate(
+            "(() => { const s = document.getElementById('setup').getBoundingClientRect();"
+            " const a = document.querySelector('[data-surface=activity]');"
+            " const p = a.getBoundingClientRect(), h = a.querySelector(':scope > h2').getBoundingClientRect();"
+            " return s.width > 0 && s.left >= p.left && s.right <= p.right && s.top >= h.bottom; })()"),
+            bool, 5)
+        if not column:
+            return fail("the setup card is not in the Activity panel's column, below its heading")
+        cdp.evaluate("document.getElementById('notify-stack').style.display = 'none'")
         row = cdp.evaluate(TOOL_ROW)
         if not row or not row["readable"] or len(row["text"]) != 301:
             return fail("the tool row's text does not start inside the narrow activity "
@@ -6699,6 +6713,8 @@ def main() -> int:
         cdp.call("Emulation.clearDeviceMetricsOverride")
         cdp.evaluate("(() => { const p = document.querySelector('[data-surface=model]');"
                      " p.style.cssText = ''; window.__home[0].insertBefore(p, window.__home[1]); })()")
+        # The setup card again, set aside since the Activity legs (above).
+        cdp.evaluate("document.getElementById('notify-stack').style.display = ''")
         key_field = until(lambda: cdp.evaluate(
             "(() => { const f = document.querySelector("
             "'#setup [data-box=tiiny] input[type=password]');"

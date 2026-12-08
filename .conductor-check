@@ -120,10 +120,11 @@ gate_specs() {
 }
 # A `../` row names a file or folder of another checkout of the composition (an addon's pages, the
 # root's NAME): keyed on its content, a missing one as missing (a CI runner has no private addon).
-# The texting rows read HAI_MESSAGES_DIR when it is set, as cockpit/selftest.py does.
+# The texting rows read PRONIS_MESSAGES_DIR, else HAI_MESSAGES_DIR, when set, as cockpit/selftest.py does.
 outside_sums() {
   for s in "$@"; do
-    case $s in ../hai-texting/*) [ -z "${HAI_MESSAGES_DIR:-}" ] || s="$HAI_MESSAGES_DIR/${s#../hai-texting/}" ;; esac
+    m=${PRONIS_MESSAGES_DIR:-${HAI_MESSAGES_DIR:-}}
+    case $s in ../hai-texting/*) [ -z "$m" ] || s="$m/${s#../hai-texting/}" ;; esac
     if [ -e "$s" ]; then find -L "$s" -type f -not -path '*/.git/*' -exec sha256sum {} + | sort -k 2
     else echo "absent $s"; fi
   done

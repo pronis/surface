@@ -18,7 +18,7 @@
 
 # `../path` rows name files of the composition around this repo (the pronis checkout it sits in):
 # the leg is keyed on their content, a missing one as missing, and the trace fails on any read
-# there these rows leave out. The texting rows follow HAI_MESSAGES_DIR when it is set; the trace
+# there these rows leave out. The texting rows follow PRONIS_MESSAGES_DIR (or HAI_MESSAGES_DIR) when set; the trace
 # does not see reads there when it points outside the composition.
 # A read can depend on the box: the window reads dream.toml only when a hai-context answers on
 # :18701, so on CI and not on a box whose live one refuses the test token.

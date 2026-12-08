@@ -128,7 +128,7 @@ body {
   font-variant-numeric: tabular-nums;
   display: flex; flex-direction: column; height: 100vh;
   /* The cockpit is an undecorated window on a transparent visual
-     (window/hai_window.py), so the page's own corners are the window's
+     (window/window.py), so the page's own corners are the window's
      corners: square ones read as a slab dropped on the desktop beside panels
      that are all rounded. overflow: hidden is what makes the clip real —
      header and main paint to the edge otherwise. */
@@ -2525,7 +2525,7 @@ body[data-edit] .edit-desc:not([hidden]) { display: block; }
    — it moves the OS window, so it has to sit at that window's own corner
    whatever the page underneath is scrolled or laid out to. Bottom-left,
    diagonal glyph pointing the way a drag from there grows the window: the
-   same corner `hai_window.py` resizes from and the opposite of the one it
+   same corner `window.py` resizes from and the opposite of the one it
    stays anchored to. `.edit-only` (edit.js) is what hides and so disarms it
    outside edit mode. */
 #edit-resize {

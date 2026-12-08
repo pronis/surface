@@ -63,7 +63,7 @@ export function renderApprovals() {
 
 /* A parked call is a question an agent is waiting on, so on a page without the
    approvals panel (coding, research, board) it floats in #notify-stack under
-   the header. The orb's own Approve/Deny card cannot stand in: hai_window.py
+   the header. The orb's own Approve/Deny card cannot stand in: window.py
    draws it only at the orb's size, and this page replaces the avatar page that
    feeds it. Newest first: an older row is usually one its agent already gave up
    waiting on (omp_hook.js's APPROVAL_WAIT_MS), still answerable for its retry.

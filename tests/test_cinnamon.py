@@ -60,9 +60,9 @@ def test_accelerator_refuses_unknown_modifier():
 
 def test_first_bind_writes_entry_and_appends_to_list():
     fake = FakeGSettings({(cinnamon.LIST_SCHEMA, "custom-list"): "['custom0']"})
-    cinnamon.bind("SUPER + F10", "/x/hai-window-toggle", "HAI", run=fake)
+    cinnamon.bind("SUPER + F10", "/x/window-toggle", "HAI", run=fake)
     assert fake.store[(ENTRY, "binding")] == "['<Super>F10']"
-    assert fake.store[(ENTRY, "command")] == "'/x/hai-window-toggle'"
+    assert fake.store[(ENTRY, "command")] == "'/x/window-toggle'"
     assert fake.sets[-1] == ("custom-list", "['custom0', 'custom-hai-window']")
 
 
@@ -87,3 +87,11 @@ def test_changed_key_takes_entry_out_of_list_and_back():
 def test_inactive_without_the_schema():
     assert cinnamon.active(run=FakeGSettings(schema=False)) is False
     assert cinnamon.active(run=FakeGSettings()) is (cinnamon.shutil.which("gsettings") is not None)
+
+
+def test_the_renamed_toggle_replaces_the_command_of_the_entry_an_older_window_wrote():
+    fake = FakeGSettings()
+    cinnamon.bind("SUPER + F10", "/x/hai-window-toggle", "Hide or show HAI OS", run=fake)
+    cinnamon.bind("SUPER + F10", "/x/window-toggle", "Hide or show the window", run=fake)
+    assert fake.store[(ENTRY, "command")] == "'/x/window-toggle'"
+    assert fake.store[(cinnamon.LIST_SCHEMA, "custom-list")].count("custom-hai-window") == 1

@@ -4575,7 +4575,7 @@ def main() -> int:
         # the three tabs show and hide their own groups, that a CLAUDE.md renders
         # rather than opening a textarea until Edit is pressed, and that Save
         # puts the typed text on the wire.
-        # hai_window.py takes Escape off the toplevel unless the page claims the
+        # window.py takes Escape off the toplevel unless the page claims the
         # keyboard, so the claim is what keeps one press inside the overlay
         # instead of collapsing the whole cockpit behind it. There is no
         # WebKitGTK here; the handler it would post to is what gets recorded.
@@ -13702,7 +13702,7 @@ def main() -> int:
                         + str(cdp.evaluate("document.getElementById('link').dataset.link")))
 
         # ?terminal=: a notification sent from inside a terminal, clicked beside
-        # the orb, opens the cockpit on that terminal (hai_window.open_terminal).
+        # the orb, opens the cockpit on that terminal (window.open_terminal).
         # From research, which carries no terminal, the page has to bring coding
         # forward and select that tab. The remembered tab is pointed at a
         # session that does not exist, so a restore alone would select nothing.
@@ -13856,7 +13856,7 @@ def main() -> int:
         if not landed or landed["mode"] == away or landed["jumped"] != "talk" \
                 or asked != [("talk.open", "jjjjjjjjjjjj")]:
             return fail(f"an @jarvis notice's double-click did not open its talk: {landed} {asked}")
-        # Its card beside the orb, clicked: the window calls this (hai_window.open_talk).
+        # Its card beside the orb, clicked: the window calls this (window.open_talk).
         del TALK_ASKS[:]
         cdp.evaluate("""(() => {
           const p = window.HaiLayout.pages.find(p => !p.items.some(it => it.surface === 'talk'));

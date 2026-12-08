@@ -3814,6 +3814,35 @@ SCRUB_TO_START = """(() => {
 })()"""
 
 
+#: Holds the first `sessions` frame of each WebSocket opened after it runs (and every frame
+#: behind it on that socket, so a socket keeps its own order) until `__releaseLists()`;
+#: `__playReads` is what the history's first ▶/↗ button read after each change to its rows.
+HOLD_FIRST_LIST = """(() => {
+  const native = Object.getOwnPropertyDescriptor(WebSocket.prototype, 'onmessage');
+  const Base = WebSocket, held = [];
+  window.__playReads = [];
+  new MutationObserver(() => window.__playReads.push(
+    document.querySelector('#history .session-play')?.textContent)).observe(
+    document.getElementById('history'), {childList: true, subtree: true});
+  window.WebSocket = class extends Base {
+    constructor(...a) {
+      super(...a);
+      let queue = null, seen = false;
+      Object.defineProperty(this, 'onmessage', {configurable: true, get: () => native.get.call(this),
+        set: (f) => native.set.call(this, f && ((ev) => {
+          if (queue) { queue.push(ev); return; }
+          if (!seen && String(ev.data).includes('"sessions"')) {
+            seen = true; queue = [ev]; held.push(() => { const q = queue; queue = null; q.reduce((p, e) => p.then(() => f.call(this, e)), Promise.resolve()); });
+            return;
+          }
+          f.call(this, ev);
+        }))});
+    }
+  };
+  window.__releaseLists = () => { window.WebSocket = Base; const n = held.length; held.splice(0).forEach((r) => r()); return n; };
+})()"""
+
+
 def until(fn, want, seconds=20.0):
     deadline = time.time() + seconds
     value, pause = None, 0.02
@@ -12574,6 +12603,11 @@ def main() -> int:
                 if not play or not play["hit"]:
                     return fail(f"the past session's resume button is missing or covered: {play}")
                 del TERMINAL_LAUNCH_MSGS[:], TRANSCRIPT_LIST_ASKS[:]
+                # Sockets are not ordered against each other: the new tab's socket can hear its
+                # connect-time list (taken before the launch) after the control socket's push that
+                # shows the launch. Hold that list back on every socket opened from here and
+                # note what the first row's button reads after each change to the list.
+                cdp.evaluate(HOLD_FIRST_LIST)
                 cdp.click(play["x"], play["y"])
                 until(lambda: [m for m in TERMINAL_LAUNCH_MSGS if "launch" in m],
                       lambda v: len(v) == 1, 5)
@@ -12593,6 +12627,12 @@ def main() -> int:
                 # The list is a scan of the logs: a session opened in a tab asks for it again.
                 if not until(lambda: len(TRANSCRIPT_LIST_ASKS), bool, 5):
                     return fail("opening a session in a tab did not ask for the session list again")
+                # Now let the held lists through, in the order each socket got them.
+                lists_held = cdp.evaluate("window.__playReads = []; window.__releaseLists()")
+                time.sleep(0.3)
+                reads = cdp.evaluate("window.__playReads")
+                if not lists_held or "\u25b6" in reads:
+                    return fail(f"an older list from the new tab's socket put the row back to ▶: {reads} (held {lists_held})")
                 with TERMINAL_LOCK:
                     resumed = next(s["name"] for s in TERMINAL_STATE
                                    if s.get("session_id") == "f8503e97")

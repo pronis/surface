@@ -1127,7 +1127,7 @@ MEMORY_ARCHIVES: list[list[str]] = []
 #: What the fake gateway answers {type:"proposals.list"} with (machine/proposals.py's shape):
 #: an applied skill whose diff is long enough to collapse, a pending repo change, an applied page,
 #: an applied skill made on another box (only Keep), a pending drafted skill (Approve and share), and a
-#: pending skill offered from hai-kit (no share: it is shared already). Markup in a title and a diff line proves
+#: pending skill offered from kit (no share: it is shared already). Markup in a title and a diff line proves
 #: they render as text. `PROPOSAL_ACTS` is what the page sent.
 SKILL_DIFF = "\n".join(
     ["--- a/skills/tea/SKILL.md", "+++ b/skills/tea/SKILL.md", "@@ -0,0 +1,50 @@"]
@@ -1151,9 +1151,9 @@ PROPOSALS_VIEW = {"host": "box", "proposals": [
      "kind": "skill", "state": "pending", "title": "html-to-md",
      "why": "drafted for: convert HTML", "diff": "+steps\n", "change": {"type": "files"}},
     {"id": "skill-20261012T200000-ffffffff", "at": "2026-10-12T20:00:00Z", "host": "box",
-     "kind": "skill", "state": "pending", "title": "pdf-tables", "source": "hai-kit",
-     "why": "shared through hai-kit", "diff": "+rows\n", "change": {"type": "files"},
-     "offered": "plugins/hai-learned/skills/pdf-tables"},
+     "kind": "skill", "state": "pending", "title": "pdf-tables", "source": "kit",
+     "why": "shared through kit", "diff": "+rows\n", "change": {"type": "files"},
+     "offered": "plugins/learned/skills/pdf-tables"},
 ]}
 PROPOSAL_ACTS: list[tuple[str | None, str]] = []
 PROPOSALS_ACTED: set[str | None] = set()

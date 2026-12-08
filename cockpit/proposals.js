@@ -12,7 +12,7 @@
    `nearest` is the memoryfield page closest to the change, found by search, not by the model.
    An applied change is already live and offers Keep (close it as it is) and Cancel; a
    pending one is not and offers Approve and Reject. A pending skill also offers "Approve and
-   share": installed here and published in hai-kit's hai-learned package for every other box.
+   share": installed here and published in kit's learned package for every other box.
    "Keep all live changes" keeps every applied one. Cancel, Reject, Approve and share and Keep all arm on a first click and run on the second:
    confirm() freezes WebKitGTK. A change from another host that is files or a branch
    offers only Keep, which writes nothing (that box alone can undo or bring it in). Title, why, review and diff are
@@ -33,7 +33,7 @@ const BUTTONS = {
   applied: [{ action: "keep", label: "Keep" }, { action: "cancel", label: "Cancel", arm: true }],
   pending: [{ action: "approve", label: "Approve" }, { action: "reject", label: "Reject", arm: true }],
 };
-// Only a skill drafted here is shared (one offered from hai-kit is shared already);
+// Only a skill drafted here is shared (one offered from kit is shared already);
 // it publishes to other people, so it asks twice.
 const SHARE = { action: "approve-share", label: "Approve and share", arm: true };
 

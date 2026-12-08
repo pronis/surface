@@ -687,6 +687,26 @@ def _next_name(key: str, live: dict[str, str]) -> str:
     return f"hai-{key}-{n}"
 
 
+#: omp profiles renamed by a box's setup run: the plain name, then the folder an older run made.
+RENAMED_PROFILES = {"door": "hai"}
+
+
+def _profile_on_disk(argv: list[str]) -> list[str]:
+    """`argv` with a renamed omp profile put back to its old name while only that folder exists, so a box
+    that took the new code before its setup run moved the folder starts the profile it holds; omp would
+    otherwise make an empty one under the new name. Read until R7, when the old names go."""
+    profiles = Path(read_env("HAI_OMP_PROFILES") or Path.home() / ".omp/profiles")
+    out = []
+    for arg in argv:
+        flag, eq, value = arg.rpartition("=") if arg.startswith("--profile=") else ("", "", arg)
+        old = RENAMED_PROFILES.get(value)
+        if old and (out[-1:] == ["--profile"] or eq) and not (profiles / value).exists() \
+                and (profiles / old).is_dir():
+            arg = f"{flag}{eq}{old}"
+        out.append(arg)
+    return out
+
+
 def _argv_for(
     key: str,
     spec: dict[str, Any],
@@ -702,7 +722,7 @@ def _argv_for(
     point of a click-to-switch dial is that the next terminal an already-open
     page starts picks it up without a reconnect.
     """
-    argv = [*spec["argv"], *(extra or [])]
+    argv = _profile_on_disk([*spec["argv"], *(extra or [])])
     if spec.get("claude_profile"):
         try:
             argv = claude_profile.apply(argv, spec["claude_profile"])

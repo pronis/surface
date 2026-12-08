@@ -442,7 +442,7 @@ SAVE_EVERY_S = 300
 #: its saved state what keeps the first pass after a restart cheap too.
 SHARED = AgentSpend(keep=True)
 
-#: omp's transcripts, the default profile's and each named profile's (`hai`).
+#: omp's transcripts, the default profile's and each named profile's (`door`, once `hai`).
 OMP_HOME = Path.home() / ".omp"
 
 
@@ -461,8 +461,10 @@ def omp_by_cwd(day: str, home: Path | None = None) -> dict[str, dict]:
     """
     home = home or OMP_HOME
     out: dict[str, dict] = {}
-    for path in [*home.glob("agent/sessions/*/*.jsonl"),
-                 *home.glob("profiles/*/agent/sessions/*/*.jsonl")]:
+    # A renamed profile keeps a link at its old name (`hai` -> `door`): one file, one count.
+    found = {p.resolve(): p for p in [*home.glob("agent/sessions/*/*.jsonl"),
+                                      *home.glob("profiles/*/agent/sessions/*/*.jsonl")]}
+    for path in found.values():
         cwd = ""
         try:
             lines = path.read_text(encoding="utf-8", errors="replace").splitlines()

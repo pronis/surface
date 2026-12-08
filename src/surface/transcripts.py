@@ -98,8 +98,14 @@ def roots(profile_launchers: dict[str, str] | None = None) -> dict[str, list[Roo
 
     profiles = Path(read_env("HAI_OMP_PROFILES") or HOME / ".omp/profiles")
     omp = [Root(Path(read_env("HAI_OMP_SESSIONS") or HOME / ".omp/agent/sessions"), "omp")]
-    omp += [Root(d / "agent/sessions", (profile_launchers or {}).get(d.name))
-            for d in sorted(profiles.glob("*"))]
+    # A profile renamed on this box keeps a link at its old name (`hai` -> `door`): the link is no second
+    # root, and its real folder answers to the launcher that names either spelling.
+    launchers = profile_launchers or {}
+    folders = sorted(profiles.glob("*"))
+    for d in (d for d in folders if not d.is_symlink()):
+        names = [d.name, *(link.name for link in folders if link.is_symlink() and link.resolve() == d.resolve()),
+                 *(new for new, old in tmux.RENAMED_PROFILES.items() if old == d.name)]
+        omp.append(Root(d / "agent/sessions", next((launchers[n] for n in names if n in launchers), None)))
     omp += [Root(d, m["key"]) for d in sorted((records.STATE_DIR / "omp").glob("*"))
             if (m := tmux.SESSION_RE.match(d.name))]
     return {

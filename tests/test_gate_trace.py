@@ -204,6 +204,14 @@ def test_an_outside_row_covers_its_file_or_its_folder():
     assert gate_trace.uncovered(beyond, ["../NAME", "../texting/cockpit"], pathlib.Path(R)) == ["../docs/blueprint.json"]
 
 
+def test_an_outside_row_linked_out_of_the_composition_is_skipped(tmp_path):
+    # A worktree beside links to a checkout's files: ../NAME resolves elsewhere, as parse's reads do.
+    (tmp_path / "composition" / "repo").mkdir(parents=True)
+    (tmp_path / "composition" / "NAME").symlink_to(tmp_path / "checkout" / "NAME")
+    root = tmp_path / "composition" / "repo"
+    assert gate_trace.uncovered({"../docs/a.md"}, ["../NAME"], root) == ["../docs/a.md"]
+
+
 def test_an_outside_row_keys_the_leg_on_its_content(tmp_path):
     # .conductor-check's outside_sums: a changed byte or a missing file changes the key.
     fn = _function(ROOT / ".conductor-check", "outside_sums")

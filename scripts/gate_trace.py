@@ -66,7 +66,10 @@ def inside(specs: list[str]) -> list[str]:
 def uncovered(beyond: set[str], specs: list[str], root: Path = ROOT) -> list[str]:
     """The outside reads (`../path`, resolved) that no outside row names, as a file or a folder above it."""
     top = root.resolve().parent
-    have = [OUTSIDE + str((root / s).resolve(strict=False).relative_to(top)) for s in specs if s.startswith(OUTSIDE)]
+    # A row linked out of the composition (a worktree beside links to a checkout) is skipped,
+    # as parse drops the reads that resolve there.
+    paths = [(root / s).resolve(strict=False) for s in specs if s.startswith(OUTSIDE)]
+    have = [OUTSIDE + str(p.relative_to(top)) for p in paths if p.is_relative_to(top)]
     return sorted(b for b in beyond if not any(b == h or b.startswith(h + "/") for h in have))
 
 

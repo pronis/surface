@@ -41,7 +41,8 @@ LOCAL = "local"
 CONSUMERS = ("header", "planner", "coder", "jobs", "morning")
 KINDS = ("subscription", "local", "cloud")
 AGENT, COMPLETION = "agent", "completion"
-_LOCAL_MODEL = re.compile(r"^(hai/)?(hai-)?local$")
+#: `own-local` is the plain name of the card's alias (plan F4b); `hai-local` stays until R7.
+_LOCAL_MODEL = re.compile(r"^(hai/)?(own-|hai-)?local$")
 #: hai-context's "whichever local model is loaded": the owner's box's when one runs there
 #: (boxes.ANY_LOCAL), else the loaded GGUF. Local too, but not the GGUF a label can name.
 _ANY_LOCAL = re.compile(r"^(hai/)?any-local$")

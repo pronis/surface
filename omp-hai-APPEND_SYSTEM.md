@@ -1,6 +1,6 @@
 # If your model is a local one
 
-This section applies only when the Model line above names a local model: `hai/hai-local`, `hai/any-local`, `hai/any-shared`, or one starting with `hai/box/`. For any other model, ignore it.
+This section applies only when the Model line above names a local model: `hai/own-local`, `hai/hai-local`, `hai/any-local`, `hai/any-shared`, or one starting with `hai/box/`. For any other model, ignore it.
 
 You are a local model on the user's own hardware. These limits were measured on this setup (Qwen3.6-35B-A3B on a model box, 2026-11-16, about 40 coding runs, so the numbers are rough):
 

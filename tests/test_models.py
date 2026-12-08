@@ -262,7 +262,7 @@ async def test_a_local_one_completion_goes_to_hai_context_as_the_surface():
     assert seen[0].url.path == "/v1/chat/completions"
     assert seen[0].headers["authorization"] == f"Bearer {SURFACE_TOKEN}"
     body = json.loads(seen[0].content)
-    assert body["model"] == "hai-local" and body["messages"] == [{"role": "user", "content": "hi"}]
+    assert body["model"] == "own-local" and body["messages"] == [{"role": "user", "content": "hi"}]
     # Thinking is hai-context's to switch on for the `chat` task, so the body names none.
     assert "chat_template_kwargs" not in body
     assert seen[0].headers["x-hai-task"] == "chat"

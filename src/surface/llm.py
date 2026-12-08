@@ -25,7 +25,7 @@ from surface.pronis_env import env as read_env
 CONTEXT_URL = "http://127.0.0.1:18701"
 JOB_ENV = "HAI_JOB_MODEL"
 ASK_TIMEOUT_S = 300.0
-LOCAL_MODEL = "hai-local"
+LOCAL_MODEL = "own-local"
 # What a call with no model picked asks for: hai-context's "whichever local model", the owner's
 # inference box first, else this box's llama-server, so a box without one answers as before and
 # one with a Tiiny never wakes the small model (the owner, 2026-11-12).
@@ -85,7 +85,7 @@ def ask(tier: str, prompt: str, *, parent: str, timeout: float = ASK_TIMEOUT_S) 
 
 def _local(tier: str) -> str:
     """The name to ask hai-context for when this tier is a local model, which keeps the direct
-    request and its tuning: `hai-local`, or `any-local` (the owner's box first); else ""."""
+    request and its tuning: `own-local`, or `any-local` (the owner's box first); else ""."""
     from surface import coding
     listed = next((t for t in coding.tiers() if t.get("name") == tier), None)
     if listed is None or choices.tier_kind(listed) != "local":

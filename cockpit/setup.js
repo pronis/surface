@@ -112,7 +112,7 @@ export function renderSetup() {
     const chip = node("span", "chip " + (step.blocking ? "bad" : ""));
     chip.append(node("b", null, step.label), node("i", null, clip(step.detail)));
     if (step.fix) chip.title = `run: ${step.fix}`;
-    // The updates step: the newest commit titles waiting in each repository (D.188).
+    // The updates step: the newest commit titles waiting in each repository (D.192).
     else if (step.titles?.length) chip.title = step.titles.join("\n");
     else if (step.missing?.length) chip.title = `missing: ${step.missing.join(", ")}`;
     chips.append(chip);
@@ -297,12 +297,12 @@ export function renderSetup() {
   }
   const noteLine = node("p", "setup-note", model.setupNote || "");
   el.setup.append(noteLine);
-  // Code updates wait for Run setup unless this box takes them by itself (D.188); the tick
+  // Code updates wait for Update unless this box takes them by itself (D.192); the tick
   // shows beside them, and stays on any card drawn while it is on, so it can be turned off.
   const updates = short.find((s) => s.id === "updates");
   if (updates || state.auto_update) {
     const row = node("label", "setup-option");
-    row.title = "the daily sync then pulls code and restarts what changed, with no one pressing Run setup";
+    row.title = "the daily sync then pulls code and restarts what changed, with no one pressing Update";
     const tick = document.createElement("input");
     tick.type = "checkbox";
     tick.checked = state.auto_update === true;
@@ -314,22 +314,32 @@ export function renderSetup() {
   }
   const buttons = node("div", "setup-buttons");
   if (add) buttons.append(add);
-  // The installer fixes tokens, units and venvs and takes the waiting updates; a config key it only prints.
-  if (updates || blocking.some((s) => s !== engine)) {
+  // Each run is the terminal panel's own allowlist entry, started the way a launcher button starts
+  // one: this page never sends a command line. Both end on restarts that print nothing for minutes,
+  // so the card says the run is still going until its tab ends (pronis:terminal-done below).
+  const start = (key, note) => {
+    window.startTerminal(key);
+    model.setupRunning = key;
+    model.setupNote = note;
+    renderSetup();
+  };
+  // Update pulls the waiting code and restarts what changed, without the installer (D.192).
+  if (updates) {
+    const pull = node("button", "setup-run", "Update");
+    pull.type = "button";
+    pull.title = "pulls the waiting code into each checkout and restarts what changed, in a terminal tab";
+    pull.onclick = () => start("update", "Update is running in its tab: this card says when it has finished");
+    pull.disabled = Boolean(model.setupRunning);
+    buttons.append(pull);
+  }
+  // The installer fixes tokens, units and venvs; a config key it only prints.
+  if (blocking.some((s) => s !== engine)) {
     const run = node("button", "setup-run", "Run setup");
     run.type = "button";
     run.title = `re-runs ${state.root}/machine/install/install.sh in a terminal tab`;
-    // The terminal panel's own allowlist entry, started the way a launcher
-    // button starts one: this page never sends a command line.
-    run.onclick = () => {
-      window.startTerminal(state.launcher || "install");
-      // Its last step restarts the services on the new code and prints nothing for minutes:
-      // the card says the run is still going until the tab ends (pronis:terminal-done below).
-      model.setupRunning = true;
-      model.setupNote = "install.sh is running in its tab: this card says when it has finished";
-      renderSetup();
-    };
-    run.disabled = model.setupRunning;
+    run.onclick = () => start(state.launcher || "install",
+      "install.sh is running in its tab: this card says when it has finished");
+    run.disabled = Boolean(model.setupRunning);
     buttons.append(run);
   }
   const again = node("button", "setup-again", "check again");
@@ -341,26 +351,30 @@ export function renderSetup() {
   renderLight();
 }
 
-// The installer's tab finishing is the moment to grade the box again — the
+// The card's two runs, by launcher key: what the card calls each, and the button that starts it again.
+const RUNS = { install: ["install.sh", "Run setup"], update: ["Update", "Update"] };
+
+// A run's tab finishing is the moment to grade the box again — the
 // owner should not have to press "check again" to learn whether it worked.
 document.addEventListener("pronis:terminal-done", (e) => {
-  if (e.detail.key !== "install") return;
+  if (!RUNS[e.detail.key]) return;
   model.setupRunning = false;
   model.setupCut = false;
   model.setupNote = "";
-  model.setupRan = "install.sh";
+  model.setupRan = RUNS[e.detail.key][0];
   if (sendQuiet({ type: "setup" })) model.setupDone = "pending";
 });
 
-// The installer's tab closed before it finished: its last steps (the restarts onto the new code,
+// A run's tab closed before it finished: its last steps (the restarts onto the new code,
 // the closing summary) never ran, and the box can look set up while services still run old code.
 document.addEventListener("pronis:terminal-gone", (e) => {
-  if (e.detail.key !== "install" || e.detail.state === "done") return;
+  const run = RUNS[e.detail.key];
+  if (!run || e.detail.state === "done") return;
   model.setupRunning = false;
   model.setupNote = "";
   model.setupCut = true;
-  model.setupDone = "install.sh was closed before it finished, so some services may still run "
-    + "the old code: Run setup again and leave its tab open until it ends";
+  model.setupDone = `${run[0]} was closed before it finished, so some services may still run `
+    + `the old code: ${run[1]} again and leave its tab open until it ends`;
   renderSetup();
 });
 

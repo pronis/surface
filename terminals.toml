@@ -238,6 +238,14 @@ title = "install.sh — finish or re-run the setup"
 argv = ["~/.local/share/hai/root/machine/install/install.sh"]
 cwd = "~/.local/share/hai/root"
 
+# The setup card's Update: the code updates the daily sync fetched and left waiting, pulled into
+# each checkout, then the restarts of what changed (pronis's git_sync.py --update, D.192). No
+# argument reaches it from the page, and it never runs the installer.
+[terminals.update]
+title = "pronis update — take the code updates waiting"
+argv = ["~/.local/share/hai/root/EvolveJarvis/.venv/bin/python", "~/.local/share/hai/root/machine/sync/git_sync.py", "--update"]
+cwd = "~/.local/share/hai/root"
+
 # Start the engine if it is down and open OpenJarvis's own web UI in the
 # browser (building that UI the first time, since a checkout ships without it).
 # Run in a terminal so the wait and a first build are visible while they happen.

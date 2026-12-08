@@ -12192,7 +12192,7 @@ def main() -> int:
                             " r = s.querySelector('.setup-run');"
                             " return {hidden: s.hidden, cls: s.className, text: s.textContent,"
                             " disabled: !r || r.disabled}; })()")
-                running = until(lambda: cdp.evaluate(card_run),
+                running = until(lambda js=card_run: cdp.evaluate(js),
                                 lambda v: v["disabled"] and "install.sh is running in its tab" in v["text"], 5)
                 if not running["disabled"] or "install.sh is running in its tab" not in running["text"]:
                     return fail(f"the setup card does not say the install is still running: {running}")
@@ -12211,7 +12211,7 @@ def main() -> int:
                 with TERMINAL_LOCK:
                     TERMINAL_STATE[:] = [t for t in TERMINAL_STATE if t["key"] != "install"]
                 _terminal_broadcast()
-                cut = until(lambda: cdp.evaluate(card_run),
+                cut = until(lambda js=card_run: cdp.evaluate(js),
                             lambda v: "closed before it finished" in v["text"] and not v["disabled"], 5)
                 if cut["hidden"] or "closed before it finished" not in cut["text"] or cut["disabled"]:
                     return fail(f"an install tab closed before its end was not named on the card: {cut}")

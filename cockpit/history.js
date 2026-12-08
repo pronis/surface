@@ -112,7 +112,16 @@ export function renderHistory() {
 }
 
 const expandedSessions = new Set();
-document.addEventListener("pronis:terminal-sessions", renderHistory);
+// The list is a scan of the logs on disk, asked for on open: a session opened, resumed or
+// closed in a tab changes it (a new row, a new order), so it is asked again then. A new
+// session's log may appear only with its first turn, so while an open one is missing,
+// each turn a tab begins or ends asks too. The saved view never lists an unsaved new one.
+document.addEventListener("pronis:terminal-sessions", () => { renderHistory(); askHistory(); });
+document.addEventListener("pronis:terminal-state", () => {
+  if (model.historyOrder === "saved") return;
+  const listed = new Set(model.history.map((s) => s.id));
+  if ((window.terminalSessions?.() || []).some((id) => !listed.has(id))) askHistory();
+});
 
 export const askHistory = () => {
   link.send({ type: "transcripts", limit: model.historyLimit, order: model.historyOrder });

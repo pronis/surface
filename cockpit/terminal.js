@@ -711,6 +711,8 @@
             detail: { name: s.name, key: s.key } }));
         }
         known.task = s.task ?? known.task;
+        // A turn begun or ended: a new session's log may exist only from its first turn on (history.js).
+        if (s.state && s.state !== known.state) document.dispatchEvent(new CustomEvent("pronis:terminal-state"));
         known.state = s.state ?? known.state;
         known.shells = !!s.shells;
         known.since = s.since ?? "";
@@ -1366,6 +1368,7 @@
     launchNew(key, opts);
   };
   window.terminalFor = (sessionId) => conversations.get(sessionId);
+  window.terminalSessions = () => [...conversations.keys()];
   window.openTerminal = (name) => {
     const tab = openTabs.find((t) => t.name === name);
     if (!tab) return false;

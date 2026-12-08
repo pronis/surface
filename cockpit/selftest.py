@@ -12531,7 +12531,7 @@ def main() -> int:
                     " return {x, y, hit: document.elementFromPoint(x, y) === b}; })()")
                 if not play or not play["hit"]:
                     return fail(f"the past session's resume button is missing or covered: {play}")
-                del TERMINAL_LAUNCH_MSGS[:]
+                del TERMINAL_LAUNCH_MSGS[:], TRANSCRIPT_LIST_ASKS[:]
                 cdp.click(play["x"], play["y"])
                 until(lambda: [m for m in TERMINAL_LAUNCH_MSGS if "launch" in m],
                       lambda v: len(v) == 1, 5)
@@ -12548,6 +12548,9 @@ def main() -> int:
                     lambda v: v == ["↗", True], 5)
                 if open_row != ["↗", True]:
                     return fail(f"an open session still offers resume and delete: {open_row}")
+                # The list is a scan of the logs: a session opened in a tab asks for it again.
+                if not until(lambda: len(TRANSCRIPT_LIST_ASKS), bool, 5):
+                    return fail("opening a session in a tab did not ask for the session list again")
                 with TERMINAL_LOCK:
                     resumed = next(s["name"] for s in TERMINAL_STATE
                                    if s.get("session_id") == "f8503e97")
@@ -12728,6 +12731,7 @@ def main() -> int:
                 if TRANSCRIPT_SAVED != ["f8503e97"] or starred["text"] != "saved":
                     return fail(f"the row's star did not save the session: "
                                 f"{TRANSCRIPT_SAVED} {starred}")
+                del TRANSCRIPT_LIST_ASKS[:]
                 with TERMINAL_LOCK:
                     TERMINAL_STATE[:] = [s for s in TERMINAL_STATE if s["name"] != resumed]
                 _terminal_broadcast()
@@ -12735,7 +12739,33 @@ def main() -> int:
                     "document.querySelector('#history .session-del')?.disabled"),
                     lambda v: v is False, 5)
                 if closed is not False:
-                    return fail("closing the tab left the session's bin greyed out")
+                    # What the page held when it failed (CI only, 3 times by 2026-12-08, cause not found yet).
+                    return fail("closing the tab left the session's bin greyed out: " + str(cdp.evaluate(
+                        "({live: window.terminalSessions?.(), tabs: [...document.querySelectorAll('#terminal-tabs button')]"
+                        ".map((b) => b.textContent.trim()), rows: document.querySelectorAll('#history .session-del').length})"))
+                        + f" fake: {[s['name'] for s in TERMINAL_STATE]}, {len(TERMINAL_CLIENTS)} /terminal sockets")
+                if not until(lambda: len(TRANSCRIPT_LIST_ASKS), bool, 5):
+                    return fail("closing a session's tab did not ask for the session list again")
+                # A new session's log may appear only with its first turn: while an open session
+                # is missing from the list, each turn a tab begins or ends asks for it again.
+                with TERMINAL_LOCK:
+                    TERMINAL_STATE.append({"name": "hai-claude-9", "key": "claude", "title": "claude",
+                                           "state": "waiting", "cwd": TERMINAL_DIRS["cwd"],
+                                           "session_id": "fresh-1"})
+                _terminal_broadcast()
+                until(lambda: cdp.evaluate("window.terminalSessions?.().includes('fresh-1')"), bool, 5)
+                until(lambda: len(TRANSCRIPT_LIST_ASKS), lambda n: n >= 2, 5)
+                del TRANSCRIPT_LIST_ASKS[:]
+                with TERMINAL_LOCK:
+                    next(s for s in TERMINAL_STATE if s["name"] == "hai-claude-9")["state"] = "working"
+                _terminal_broadcast()
+                turned = until(lambda: len(TRANSCRIPT_LIST_ASKS), bool, 5)
+                with TERMINAL_LOCK:
+                    TERMINAL_STATE[:] = [s for s in TERMINAL_STATE if s["name"] != "hai-claude-9"]
+                _terminal_broadcast()
+                until(lambda: cdp.evaluate("window.terminalSessions?.().includes('fresh-1')"), lambda v: v is False, 5)
+                if not turned:
+                    return fail("a turn in a session missing from the list did not ask for the list again")
                 # The bin deletes in two real presses at its centre: the first only arms.
                 at = cdp.evaluate(
                     "(() => { const b = document.querySelector('#history .session-del');"
@@ -12760,7 +12790,7 @@ def main() -> int:
                 print("ok history   subagents folded behind a caret, the row only reads, the "
                       f"caret folds out, each row asked for its own transcript ({history_shot}); "
                       "the ▶ launches a resume, then reads ↗ with the bin off while that tab "
-                      "is open; "
+                      "is open; the list is asked again on open, close and a missing session's turn; "
                       "the bin arms, then deletes", flush=True)
             elif b["mode"] == "morning":
                 # The news drawer: a handle beside the clock opens it, the clock's own

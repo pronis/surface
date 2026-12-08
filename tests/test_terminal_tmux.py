@@ -517,6 +517,43 @@ def test_held_message_keys_walk_the_focus_to_the_asked_option():
     assert terminal_tmux.held_message_keys(HELD_SCREEN, "always") is None
 
 
+#: Claude Code 2.1.311's folder-trust dialog, as `capture-pane` shows it at a tab's start.
+TRUST_SCREEN = """\
+ /home/someone
+ Quick safety check: Is this a project you created or one you trust?
+ Claude Code'll be able to read, edit, and execute files here.
+ ❯ No, exit
+   Yes, I trust this folder
+ Enter to confirm · Esc to cancel
+"""
+
+
+def _trust_pane(tmp_path, screen: str) -> tuple[str, Path]:
+    name, typed, shown = "hai-claude-1", tmp_path / "typed", tmp_path / "screen"
+    shown.write_text(screen)
+    terminal_tmux._tmux("new-session", "-d", "-s", name, "-x", "120", "-y", "20",
+                        f"cat {shown}; cat > {typed}")
+    return name, typed
+
+
+def test_a_tab_opened_in_the_home_folder_answers_yes_to_the_trust_dialog(tmp_path):
+    """Claude Code keeps home-folder trust for one session only, so every restored or
+    resumed tab there stopped on this dialog, whose focus starts on "No, exit"."""
+    name, typed = _trust_pane(tmp_path, TRUST_SCREEN)
+    assert terminal_tmux.accept_home_trust(name, str(Path.home()), timeout=5, poll=0.05) is True
+    assert _wait_for(typed) == "\x1b[B\n"
+
+
+def test_the_trust_dialog_is_left_to_the_owner_outside_the_home_folder(tmp_path):
+    name, typed = _trust_pane(tmp_path, TRUST_SCREEN)
+    assert terminal_tmux.accept_home_trust(name, str(tmp_path), timeout=0.3, poll=0.05) is False
+    name2, typed2 = "hai-claude-2", tmp_path / "typed2"
+    terminal_tmux._tmux("new-session", "-d", "-s", name2, "-x", "120", "-y", "20", f"cat > {typed2}")
+    assert terminal_tmux.accept_home_trust(name2, str(Path.home()), timeout=0.3, poll=0.05) is False
+    time.sleep(0.3)
+    assert not typed.exists() or typed.read_text() == ""
+    assert not typed2.exists() or typed2.read_text() == ""
+
 def test_approving_a_held_message_types_down_then_enter_into_its_pane(tmp_path):
     name, typed = _held_pane(tmp_path, HELD_SCREEN)
     assert terminal_tmux.answer_held_message(name, "approve") is True

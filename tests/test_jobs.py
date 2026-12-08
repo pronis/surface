@@ -635,6 +635,13 @@ def test_a_settable_timers_period_overrides_its_oncalendar(settable, tmp_path):
     assert view["timers"][0]["every"] == "30m"
     text = _dropin(tmp_path).read_text()
     assert "OnCalendar=\nOnCalendar=*:0/30\n" in text and "Condition" not in text
+    # The shipped timer's 30 min jitter would push each run past the next mark and skip it:
+    # the panel's period caps it at half of itself.
+    assert "RandomizedDelaySec=900s\n" in text
+    save(*files, {"job": "git-sync", "every": "5m"})
+    assert "RandomizedDelaySec=150s\n" in _dropin(tmp_path).read_text()
+    save(*files, {"job": "git-sync", "every": "1d"})
+    assert "RandomizedDelaySec=1800s\n" in _dropin(tmp_path).read_text()
     save(*files, {"job": "git-sync", "every": "15m"})  # the shipped period: no override left
     assert not _dropin(tmp_path).exists() and "every" not in overlay(files[0]).read_text()
 

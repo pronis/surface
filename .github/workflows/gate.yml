@@ -55,16 +55,10 @@ jobs:
             gir1.2-webkit2-4.1 gir1.2-gstreamer-1.0 gstreamer1.0-plugins-base
             gstreamer1.0-plugins-good fonts-jetbrains-mono"
           mkdir -p ~/.cache/checks-debs
-          # Diagnostic (2026-12-08): which mirror apt uses, and how fast each answers from this runner.
-          cat /etc/apt/apt-mirrors.txt
-          u=$(apt-get install --print-uris -qq gir1.2-webkit2-4.1 | grep -o "'[^']*libwebkit2gtk-4.1-0_[^']*'" | tr -d "'" | head -1)
-          for m in http://azure.archive.ubuntu.com/ubuntu http://archive.ubuntu.com/ubuntu http://mirrors.edge.kernel.org/ubuntu; do
-            curl -o /dev/null -s --max-time 20 -w "$m %{http_code} %{speed_download} B/s %{size_download} B %{time_total} s\n" "$m/${u#*/ubuntu/}" || true
-          done
           sudo cp ~/.cache/checks-debs/*.deb /var/cache/apt/archives/ 2>/dev/null || true
           had=$(ls /var/cache/apt/archives/*.deb 2>/dev/null | wc -l)
-          # A download that crawls is cut off and tried again on a new connection; partial files resume.
-          for try in 1 2 3; do sudo timeout 150 apt-get install -y -q --download-only $pkgs && break; done
+          # Shown, so a slow mirror's log says what it fetched. Retrying on a new connection did not help.
+          sudo apt-get install -y -q --download-only $pkgs
           sudo apt-get install -y -qq $pkgs >/dev/null
           engine/.venv/bin/python -m playwright install --with-deps --only-shell chromium >/dev/null
           cp /var/cache/apt/archives/*.deb ~/.cache/checks-debs/

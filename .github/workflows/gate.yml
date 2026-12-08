@@ -79,6 +79,8 @@ jobs:
           PYTEST_ADDOPTS="-rfEs --deselect=tests/test_library.py::test_every_relative_link_between_docs_resolves" \
             ./.conductor-check ${{ matrix.legs }}
       - name: Keep this run's passes
+        # Also after a failure: a failed leg has dropped its pass, and the next run must not get it back.
+        if: ${{ !cancelled() }}
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: surface/.git/hai-gate

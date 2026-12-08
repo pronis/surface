@@ -24,6 +24,7 @@ import shlex
 import subprocess
 import sys
 import tempfile
+import threading
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -131,25 +132,39 @@ def trace_command(leg: str, out: Path) -> list[str]:
             "-e", f"trace={SYSCALLS}", "-o", keep, f"./{leg}/check.sh"]
 
 
+#: Seconds the leg's last stderr lines get to arrive after it exits.
+STDERR_GRACE = 5.0
+
+
 def run_traced(cmd: list[str], tries: int = 2) -> int:
-    """Run the traced leg, its stderr passed through, and once more if it failed because strace
-    lost a process. A tracee killed between its stop and strace releasing it makes the kernel
-    answer EIO, which strace treats as fatal: it ends the whole leg (surface#11 on CI, avatar/rive
-    at 61% core wait, 2026-12-08). That says nothing about the code; a second loss fails the leg."""
+    """Run the traced leg, its stderr passed through, and once more if strace lost a process. A
+    tracee killed between its stop and strace releasing it makes the kernel answer EIO, which
+    strace treats as fatal: it ends the whole leg (surface#11 on CI, avatar/rive at 61% core wait,
+    2026-12-08). That says nothing about the code, and even a leg that still exits 0 leaves a
+    trace missing reads; a second loss fails the leg."""
     attempt = 0
     while True:
         attempt += 1
         p = subprocess.Popen(cmd, cwd=ROOT, stderr=subprocess.PIPE, text=True, errors="replace")
-        assert p.stderr is not None
-        lost = ""
-        for line in p.stderr:
-            sys.stderr.write(line)
-            if line.startswith("strace: ptrace("):
-                lost = line.strip()
+        lost: list[str] = []
+        # A thread, so a child the leg left behind holding stderr open cannot hold the verdict.
+        reader = threading.Thread(target=_relay, args=(p.stderr, lost), daemon=True)
+        reader.start()
         rc = p.wait()
-        if not (rc and lost) or attempt >= tries:
+        reader.join(timeout=STDERR_GRACE)
+        if not lost:
             return rc
-        print(f"WARN: strace lost a process ({lost}), so the leg ended without a verdict; running it again", flush=True)
+        if attempt >= tries:
+            print(f"FAIL: strace lost a process twice ({lost[0]}), so the trace is partial", flush=True)
+            return rc or 1
+        print(f"WARN: strace lost a process ({lost[0]}), so the leg ended without a verdict; running it again", flush=True)
+
+
+def _relay(stream, lost: list[str]) -> None:
+    for line in stream:
+        sys.stderr.write(line)
+        if line.startswith("strace: ptrace("):
+            lost.append(line.strip())
 
 
 def judge(leg: str, lines, rows: dict[str, list[str]], verbose: bool) -> bool:

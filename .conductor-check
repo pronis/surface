@@ -107,8 +107,8 @@ python_leg() {
 # worktree of the clone, so a branch's first gate skips what main already passed; CI
 # carries it between runs in its cache. Only a clean tree is keyed (an uncommitted
 # edit is not what HEAD names); the python leg, GATE_ALL=1 and named legs always run
-# (named ones skip too under GATE_SKIP_PASSED=1, as CI runs them), and a forced run
-# still stamps its pass.
+# (named ones skip too under GATE_SKIP_PASSED=1, as CI runs them), a forced run
+# still stamps its pass, and a failed leg loses its pass.
 stamps="$(git rev-parse --git-common-dir)/hai-gate/passed"
 mkdir -p "$stamps"
 keyed=""
@@ -120,9 +120,11 @@ gate_specs() {
 }
 # A `../` row names a file or folder of another checkout of the composition (an addon's pages, the
 # root's NAME): keyed on its content, a missing one as missing (a CI runner has no private addon).
+# The texting rows read HAI_MESSAGES_DIR when it is set, as cockpit/selftest.py does.
 outside_sums() {
   for s in "$@"; do
-    if [ -e "$s" ]; then find -H "$s" -type f -not -path '*/.git/*' -exec sha256sum {} + | sort -k 2
+    case $s in ../hai-texting/*) [ -z "${HAI_MESSAGES_DIR:-}" ] || s="$HAI_MESSAGES_DIR/${s#../hai-texting/}" ;; esac
+    if [ -e "$s" ]; then find -L "$s" -type f -not -path '*/.git/*' -exec sha256sum {} + | sort -k 2
     else echo "absent $s"; fi
   done
 }
@@ -204,7 +206,12 @@ for leg in $legs; do
     { grep -E '^[[:space:]]*(OK|SKIP|WARN)' "$logs/$f.log"; tail -n 1 "$logs/$f.log"; } | uniq
   else cat "$logs/$f.log"; fi
   case $rc in 124|137) echo "killed: $leg still running after ${GATE_LEG_TIMEOUT}s" ;; esac
-  if [ "$rc" != 0 ]; then echo "FAIL: $leg (rc=$rc)"; failed="$failed $leg"; continue; fi
+  if [ "$rc" != 0 ]; then
+    # A failed leg loses the pass its inputs had: a GATE_ALL run that fails on what no key
+    # covers (pronis, the engine, the runner) must not leave the next run skipping it green.
+    k=$(cat "$logs/$f.key"); [ -z "$k" ] || rm -f "$stamps/$f/$k"
+    echo "FAIL: $leg (rc=$rc)"; failed="$failed $leg"; continue
+  fi
   if [ "$leg" = python ]; then ran="$ran $(cat "$logs/python.ran")"; else ran="$ran ./$leg/check.sh"; fi
 done
 for leg in $skipped; do ran="$ran ./$leg/check.sh(unchanged)"; done
@@ -247,7 +254,8 @@ fi
 for leg in $legs; do
   f=$(echo "$leg" | tr / _)
   k=$(cat "$logs/$f.key")
-  [ -z "$k" ] || { mkdir -p "$stamps/$f" && : >"$stamps/$f/$k"; }
+  # A `../` file that changed while the leg ran (a sync, a peer) leaves the key unproven.
+  [ -z "$k" ] || [ "$(leg_key "$leg")" != "$k" ] || { mkdir -p "$stamps/$f" && : >"$stamps/$f/$k"; }
 done
 [ -n "$ran" ] || { echo "OK: nothing to gate yet"; exit 0; }
 if [ "$partial" -gt 0 ]; then echo "PARTIAL OK:$ran — not the gate, run it with no arguments"; exit 0; fi

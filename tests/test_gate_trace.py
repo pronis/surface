@@ -8,8 +8,10 @@ The lines below are copied from a real `strace -f -y` run of the window leg (202
 from __future__ import annotations
 
 import importlib.util
+import os
 import pathlib
 import subprocess
+import time
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 SPEC = importlib.util.spec_from_file_location("gate_trace", ROOT / "scripts" / "gate_trace.py")
@@ -166,6 +168,20 @@ def test_strace_losing_track_twice_fails_the_leg(tmp_path):
     assert (tmp_path / "count").read_text().strip() == "2"
 
 
+def test_a_leg_that_passed_with_a_process_lost_runs_once_more(tmp_path):
+    # Its trace is missing whatever that process read, so a pass judged on it proves nothing.
+    cmd = _leg(tmp_path, (LOST, 0), ("", 0))
+    assert gate_trace.run_traced(cmd) == 0
+    assert (tmp_path / "count").read_text().strip() == "2"
+
+
+def test_a_process_the_leg_left_behind_does_not_hold_its_verdict(monkeypatch):
+    monkeypatch.setattr(gate_trace, "STDERR_GRACE", 0.2)
+    started = time.monotonic()
+    assert gate_trace.run_traced(["sh", "-c", "sleep 3 & exit 0"]) == 0
+    assert time.monotonic() - started < 1.5
+
+
 def test_a_read_outside_this_repository_is_kept_apart():
     # The cockpit leg reads the composition's NAME, catalogue and the addons' pages (2026-12-08).
     read, _, beyond = parse(f"""
@@ -200,3 +216,21 @@ def test_an_outside_row_keys_the_leg_on_its_content(tmp_path):
     assert "page.js" in first and "absent gone" in first
     (tmp_path / "addon" / "page.js").write_text("b")
     assert key() != first
+    # A symlinked page is keyed on what it points at.
+    (tmp_path / "elsewhere.js").write_text("c")
+    (tmp_path / "addon" / "linked.js").symlink_to(tmp_path / "elsewhere.js")
+    linked = key()
+    assert "linked.js" in linked
+    (tmp_path / "elsewhere.js").write_text("d")
+    assert key() != linked
+
+
+def test_the_texting_rows_follow_hai_messages_dir(tmp_path):
+    # cockpit/selftest.py reads the texting addon there when it is set, so the key must too.
+    fn = _function(ROOT / ".conductor-check", "outside_sums")
+    (tmp_path / "moved").mkdir()
+    (tmp_path / "moved" / "addon.toml").write_text("name = 'texting'")
+    out = subprocess.run(["sh", "-c", ". /dev/stdin; outside_sums ../hai-texting/addon.toml"], cwd=tmp_path,
+                         text=True, capture_output=True, check=True, input=fn,
+                         env={**os.environ, "HAI_MESSAGES_DIR": str(tmp_path / "moved")}).stdout
+    assert str(tmp_path / "moved" / "addon.toml") in out and "absent" not in out

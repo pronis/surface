@@ -471,6 +471,23 @@ def test_a_sandboxed_launcher_runs_its_whole_argv_inside_the_tab_sandbox(monkeyp
     assert terminal_tmux._argv_for("omp-hai", spec, None) == ["omp", "--profile", "door"]
 
 
+def test_an_omp_tab_starts_the_profile_folder_this_box_holds(tmp_path, monkeypatch):
+    """The launcher names `door`, but a box moves its `hai` folder only when its person runs setup:
+    until then the tab starts `hai`, or omp would make an empty `door` beside it."""
+    profiles = tmp_path / "omp-profiles"
+    monkeypatch.setenv("HAI_OMP_PROFILES", str(profiles))
+    spec = {"argv": ["omp", "--profile", "door", "--profile=door"]}
+    (profiles / "hai").mkdir(parents=True)
+    assert terminal_tmux._argv_for("omp-hai", spec, None) == ["omp", "--profile", "hai", "--profile=hai"]
+    (profiles / "door").mkdir()
+    assert terminal_tmux._argv_for("omp-hai", spec, None) == spec["argv"]
+    (profiles / "hai").rmdir()
+    (profiles / "hai").symlink_to("door")
+    assert terminal_tmux._argv_for("omp-hai", spec, None) == spec["argv"]
+    assert terminal_tmux._argv_for("cloud", {"argv": ["omp", "--profile", "cloud"]}, None) == [
+        "omp", "--profile", "cloud"]
+
+
 def test_a_pane_left_working_by_a_hook_that_never_ran_stops_being_teal():
     """The hooks are edges: one write when a turn starts, one when it ends. An
     agent killed, or a Stop swallowed behind a background task, leaves the last

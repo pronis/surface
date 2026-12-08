@@ -103,7 +103,8 @@ def roots(profile_launchers: dict[str, str] | None = None) -> dict[str, list[Roo
     launchers = profile_launchers or {}
     folders = sorted(profiles.glob("*"))
     for d in (d for d in folders if not d.is_symlink()):
-        names = [d.name, *(link.name for link in folders if link.is_symlink() and link.resolve() == d.resolve())]
+        names = [d.name, *(link.name for link in folders if link.is_symlink() and link.resolve() == d.resolve()),
+                 *(new for new, old in tmux.RENAMED_PROFILES.items() if old == d.name)]
         omp.append(Root(d / "agent/sessions", next((launchers[n] for n in names if n in launchers), None)))
     omp += [Root(d, m["key"]) for d in sorted((records.STATE_DIR / "omp").glob("*"))
             if (m := tmux.SESSION_RE.match(d.name))]

@@ -178,6 +178,8 @@ def test_a_profile_is_read_under_either_name_it_has_on_disk(omp_sources, tmp_pat
     profiles = tmp_path / "profiles"
     (profiles / "door").rename(profiles / "hai")
     assert _launchers(transcripts.sessions(profile_launchers={"hai": "omp-hai"}))[STEM_PROFILE] == "omp-hai"
+    # The shipped table names `door` (its tab starts `hai` there, `tmux._profile_on_disk`).
+    assert _launchers(transcripts.sessions(profile_launchers={"door": "omp-hai"}))[STEM_PROFILE] == "omp-hai"
     assert STEM_PROFILE in _launchers(transcripts.sessions())
 
 

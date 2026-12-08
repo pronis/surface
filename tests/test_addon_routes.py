@@ -103,3 +103,30 @@ def test_an_image_is_served_for_an_addon_that_is_switched_off(box):
                  "/addons/money/cockpit/money.js",     # a disabled addon's panel stays unserved
                  "/addons/money/%2e%2e/shot.png"):
         assert get(root, path)[0] == 404, path
+
+
+def test_the_cockpit_server_loads_the_routes_by_path_without_this_package(box):
+    """The cockpit's static server runs the system python, with no `surface` to import,
+    and loads addon_routes.py by its path; a package import in addon_seam.py broke
+    every addon panel (2026-12-08)."""
+    import os
+    import subprocess
+    from pathlib import Path
+
+    import surface
+
+    python = Path("/usr/bin/python3")
+    if not python.is_file():
+        pytest.skip("no system python to run the cockpit server's way")
+    _, root = box
+    routes = Path(surface.__file__).with_name("addon_routes.py")
+    script = (
+        "import importlib.util, sys\n"
+        "spec = importlib.util.spec_from_file_location('addon_routes', sys.argv[1])\n"
+        "routes = importlib.util.module_from_spec(spec)\n"
+        "spec.loader.exec_module(routes)\n"
+        "print(routes.respond(__import__('pathlib').Path(sys.argv[2]), '/addons/panels.json', True)[0])\n")
+    done = subprocess.run([str(python), "-I", "-c", script, str(routes), str(root)], cwd=root,
+                          env=dict(os.environ), capture_output=True, text=True, timeout=60)
+    assert done.returncode == 0, done.stderr
+    assert done.stdout.strip() == "200"

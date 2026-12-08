@@ -18,6 +18,7 @@ inside the gateway process, never in the cockpit's static server.
 from __future__ import annotations
 
 import importlib
+import importlib.util
 import json
 import logging
 import os
@@ -26,7 +27,13 @@ import sys
 import time
 from pathlib import Path
 
-from surface.pronis_env import env as read_env
+try:
+    from surface.pronis_env import env as read_env
+except ImportError:  # loaded by path by the cockpit's static server, beside pronis_env.py
+    _spec = importlib.util.spec_from_file_location("pronis_env", Path(__file__).with_name("pronis_env.py"))
+    _pronis_env = importlib.util.module_from_spec(_spec)
+    _spec.loader.exec_module(_pronis_env)
+    read_env = _pronis_env.env
 
 #: A panel poll and a Background poll arrive together; a few seconds of reuse
 #: keeps that to one subprocess, and an enable shows within the same few seconds.

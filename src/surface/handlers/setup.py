@@ -54,6 +54,20 @@ async def on_setup_companions(
     await gw.private_async(connection, "setup.read", lambda: _companions(gw, client, message))
 
 
+@handles("setup.auto_update", principal=COCKPIT_ONLY)
+async def on_setup_auto_update(
+    gw, connection: ServerConnection, client: _Client, message: dict
+) -> None:
+    # The card's "Update automatically" tick. It lets code reach this box with no one
+    # pressing anything, so only the cockpit's own socket may turn it on.
+    await gw.private_async(connection, "setup.read",
+                             lambda: _auto_update(message.get("on")))
+
+
+async def _auto_update(value: object) -> dict:
+    return await with_boxes(await setup.auto_update(value))
+
+
 async def _companions(gw, client, message: dict) -> dict:
     state = await choose_companions(gw, client, message.get("ids"), add=message.get("add") is True)
     # The install always runs here in the background (marketplace.py), never in a terminal tab.

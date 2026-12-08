@@ -2628,10 +2628,11 @@ button.job-gate:hover .job-gate-dot { opacity: .9; }
 .jobs .job-when input:hover, .jobs .job-when input:focus { background: var(--layer-2); border-color: var(--hair); }
 .job-when input::placeholder { color: var(--dim); opacity: .6; }
 /* Run now is occasional: quiet until the row is pointed at or holds the focus. */
-.job-grid .job-actions > .chip:not(.bad) {
+.job-grid .job-actions > .chip:not(.bad), .job-own .job-actions > .chip:not(.bad) {
   opacity: .45; transition: opacity var(--t) var(--ease);
 }
-.job:hover .job-grid .chip, .job:focus-within .job-grid .chip { opacity: 1; }
+.job:hover .job-grid .chip, .job:focus-within .job-grid .chip,
+.job:hover .job-own .chip, .job:focus-within .job-own .chip { opacity: 1; }
 .job:hover .job-grid .chip:disabled, .job:focus-within .job-grid .chip:disabled { opacity: .35; }
 /* A switched-off job dims as a whole; the switch itself stays at full strength. */
 .job.off .job-gate-cells, .job.off .job-when, .job.off .job-more { opacity: .5; }
@@ -2742,6 +2743,7 @@ button.job-gate:hover .job-gate-dot { opacity: .9; }
 .job-scheduler .chip { margin-left: auto; cursor: pointer; }
 .job-section { margin: 8px 0 0; font-size: var(--fs-1); color: var(--dim); text-transform: uppercase; letter-spacing: .06em; }
 .job-own { display: flex; align-items: baseline; gap: 6px; min-width: 0; }
+.job-own .job-actions { align-self: center; }
 .job-own-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-1); }
 .job-unlisted .job-status { flex: 1; }
 /* A timer row's status is all it says (last run, next fire): it wraps rather than lose "next". */

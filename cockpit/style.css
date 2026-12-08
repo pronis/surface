@@ -761,6 +761,8 @@ body:has(.panel.max) .notify-stack { z-index: 21; }
 .notice-toast .close { position: absolute; top: 4px; right: 4px; }
 .setup-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .setup .chip-label { color: var(--warn); }
+/* At Activity's width a step's detail wraps: its name sits in the middle of the lines, not on the first. */
+.setup .chip { align-items: center; }
 /* The one exception to "draws nothing when finished": the confirmation that a
    run or an add the owner just started worked, gone on its ×. */
 .setup.ok { border-color: rgba(var(--green), .45); }

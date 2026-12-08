@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import os
 import re
 import tomllib
 from pathlib import Path
@@ -11,6 +10,7 @@ from typing import Any
 
 from surface import statefile
 from surface.config import DEFAULT_DREAM_TOML
+from surface.pronis_env import env as read_env
 from surface.sources import read_dial
 
 DEFAULT_TABLE = Path(__file__).resolve().parent.parent.parent.parent / "terminals.toml"
@@ -47,11 +47,11 @@ OPT_IN_LAUNCHERS = ("shell", "nvim")
 
 
 def shell_opted_in() -> bool:
-    if os.environ.get("HAI_TERMINAL_SHELL") == "1":
+    if read_env("HAI_TERMINAL_SHELL") == "1":
         return True
     # On the experimental dial `claude` runs with --dangerously-skip-permissions
     # (`tmux._argv_for`): a token holder already has an unasked shell there.
-    dream = os.environ.get("HAI_SURFACE_DREAM_TOML", DEFAULT_DREAM_TOML)
+    dream = read_env("HAI_SURFACE_DREAM_TOML", DEFAULT_DREAM_TOML)
     return read_dial(dream) == "experimental"
 
 
@@ -156,7 +156,7 @@ def load_table(path: Path | None = None) -> dict[str, dict[str, Any]]:
     that half-loads is a table whose contents nobody can predict from reading
     it, which is the one property it exists to have.
     """
-    path = path or Path(os.environ.get("HAI_SURFACE_TERMINALS") or DEFAULT_TABLE)
+    path = path or Path(read_env("HAI_SURFACE_TERMINALS") or DEFAULT_TABLE)
     try:
         raw = tomllib.loads(path.read_text())
     except FileNotFoundError as exc:
@@ -221,7 +221,7 @@ def add_custom_terminal(
     reopens the exact hole `terminals.toml`'s own header warns about: the
     socket choosing what runs rather than only which allowed thing does.
     """
-    default_path = default_path or Path(os.environ.get("HAI_SURFACE_TERMINALS") or DEFAULT_TABLE)
+    default_path = default_path or Path(read_env("HAI_SURFACE_TERMINALS") or DEFAULT_TABLE)
     if not CUSTOM_KEY_RE.match(key):
         raise TerminalError(f"{key!r} is not a valid terminal name")
     if not argv or not all(isinstance(a, str) and a.strip() for a in argv):
@@ -248,7 +248,7 @@ def remove_custom_terminal(
 ) -> dict[str, dict[str, Any]]:
     """Drop one entry the cockpit itself added. Never touches `terminals.toml`
     — a custom terminal is the only kind the socket may ever remove."""
-    default_path = default_path or Path(os.environ.get("HAI_SURFACE_TERMINALS") or DEFAULT_TABLE)
+    default_path = default_path or Path(read_env("HAI_SURFACE_TERMINALS") or DEFAULT_TABLE)
     user_path = _user_table_path(default_path)
     terms = _load_user_terms(user_path)
     if key not in terms:

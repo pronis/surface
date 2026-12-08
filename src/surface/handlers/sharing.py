@@ -14,7 +14,6 @@ import asyncio
 import ipaddress
 import json
 import logging
-import os
 import re
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -24,6 +23,7 @@ from websockets.asyncio.server import ServerConnection
 
 from surface import boxes, models, sources, statefile
 from surface.handlers import COCKPIT_ONLY, handles
+from surface.pronis_env import env as read_env
 
 if TYPE_CHECKING:
     from surface.gateway import _Client
@@ -65,11 +65,11 @@ _TAILNET_HOST = re.compile(r"^[a-z0-9-]+(\.[a-z0-9-]+)*\.ts\.net$")
 
 def path() -> Path:
     # Read when called, so a test aims it with HAI_SHARING_FILE.
-    return Path(os.environ.get("HAI_SHARING_FILE", DEFAULT_FILE)).expanduser()
+    return Path(read_env("HAI_SHARING_FILE", DEFAULT_FILE)).expanduser()
 
 
 def remotes_path() -> Path:
-    return Path(os.environ.get("HAI_REMOTES_FILE", DEFAULT_REMOTES_FILE)).expanduser()
+    return Path(read_env("HAI_REMOTES_FILE", DEFAULT_REMOTES_FILE)).expanduser()
 
 
 def read(file: Path | None = None) -> dict:
@@ -308,7 +308,7 @@ async def tailscale(*args: str) -> dict:
 
 
 def door_port() -> int:
-    return int(os.environ.get("HAI_GUEST_PORT") or DEFAULT_PORT)
+    return int(read_env("HAI_GUEST_PORT") or DEFAULT_PORT)
 
 
 def reach(status: dict | None) -> dict:

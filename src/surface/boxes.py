@@ -28,6 +28,7 @@ from urllib.parse import urlsplit
 import httpx
 
 from surface import statefile
+from surface.pronis_env import env as read_env
 
 DEFAULT_FILE = "~/.config/hai/boxes.json"
 DEFAULT_KEY_DIR = "~/.config/hai/credentials"
@@ -55,11 +56,11 @@ logger = logging.getLogger(__name__)
 
 def path() -> Path:
     # Read when called, so a test aims it with HAI_BOXES_FILE, as hai-context reads it.
-    return Path(os.environ.get("HAI_BOXES_FILE", DEFAULT_FILE)).expanduser()
+    return Path(read_env("HAI_BOXES_FILE", DEFAULT_FILE)).expanduser()
 
 
 def key_path(name: str) -> Path:
-    return Path(os.environ.get("HAI_BOX_KEY_DIR", DEFAULT_KEY_DIR)).expanduser() / f"box-{name}"
+    return Path(read_env("HAI_BOX_KEY_DIR", DEFAULT_KEY_DIR)).expanduser() / f"box-{name}"
 
 
 def names() -> list[str]:

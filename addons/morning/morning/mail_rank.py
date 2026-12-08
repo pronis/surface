@@ -33,7 +33,6 @@ from __future__ import annotations
 
 import hashlib
 import json
-import os
 import re
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -42,6 +41,7 @@ import httpx
 
 from surface import brief, llm, morning, prospects, sources, stages
 from surface.config import Config
+from surface.pronis_env import env as read_env
 
 #: The newest unread messages of each inbox the job grades when the Jobs panel sets no count.
 ROWS = 30
@@ -154,7 +154,7 @@ def criteria() -> str:
 
 
 def rows_setting() -> int:
-    raw = os.environ.get(ROWS_ENV, "").strip()
+    raw = read_env(ROWS_ENV, "").strip()
     try:
         return max(1, int(raw)) if raw else ROWS
     except ValueError:

@@ -39,6 +39,7 @@ from typing import NamedTuple
 from urllib.parse import quote
 
 from surface import statefile
+from surface.pronis_env import env as read_env
 
 HOME = Path.home()
 
@@ -95,14 +96,14 @@ def roots(profile_launchers: dict[str, str] | None = None) -> dict[str, list[Roo
     # Lazy: records imports this module, and STATE_DIR has one definition there.
     from surface.terminals import records, tmux
 
-    profiles = Path(os.environ.get("HAI_OMP_PROFILES") or HOME / ".omp/profiles")
-    omp = [Root(Path(os.environ.get("HAI_OMP_SESSIONS") or HOME / ".omp/agent/sessions"), "omp")]
+    profiles = Path(read_env("HAI_OMP_PROFILES") or HOME / ".omp/profiles")
+    omp = [Root(Path(read_env("HAI_OMP_SESSIONS") or HOME / ".omp/agent/sessions"), "omp")]
     omp += [Root(d / "agent/sessions", (profile_launchers or {}).get(d.name))
             for d in sorted(profiles.glob("*"))]
     omp += [Root(d, m["key"]) for d in sorted((records.STATE_DIR / "omp").glob("*"))
             if (m := tmux.SESSION_RE.match(d.name))]
     return {
-        "claude-code": [Root(Path(os.environ.get("HAI_CLAUDE_PROJECTS")
+        "claude-code": [Root(Path(read_env("HAI_CLAUDE_PROJECTS")
                                   or HOME / ".claude/projects"), "claude")],
         "oh-my-pi": omp,
     }
@@ -353,7 +354,7 @@ def saved_path() -> Path:
     """`HAI_SAVED_SESSIONS_FILE`, else `.hai-shared/saved-sessions.json` in the
     composition root: a Syncthing folder, so both boxes keep one list, as they
     already share the sessions it names. Read at call time."""
-    return Path(os.environ.get("HAI_SAVED_SESSIONS_FILE")
+    return Path(read_env("HAI_SAVED_SESSIONS_FILE")
                 or Path(__file__).resolve().parents[3] / ".hai-shared" / "saved-sessions.json")
 
 

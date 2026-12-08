@@ -36,10 +36,12 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent / "src"))
 
+from surface.pronis_env import env as read_env  # noqa: E402
+
 #: The prospecting addon's checkout (its cockpit panel is served the way the real cockpit
 #: server serves /addons/*). Without it the page has no Prospects panel, Events/News tabs or
 #: Sources link, and every assertion about them is skipped, never weakened.
-PROSPECTS = Path(os.environ.get("HAI_PROSPECTS_DIR") or HERE.parents[1] / "hai-prospects")
+PROSPECTS = Path(read_env("HAI_PROSPECTS_DIR") or HERE.parents[1] / "hai-prospects")
 HAVE_PROSPECTS = any((PROSPECTS / n).is_file() for n in ("addon.toml", "hai-addon.toml"))
 # Every theme the window menu offers (model.js THEMES), the default (the first) last, and every
 # look, each theme in each mode, the default dark last, so the shots after a loop are of the
@@ -76,7 +78,7 @@ PROSPECTS_PANEL = {"addon": "prospects", "id": "prospects", "category": "Backgro
 #: `place = "page"` panel, served like /addons/*. Without it the page has no Messages and every
 #: assertion about them is skipped, never weakened; `MESSAGES_SERVED` is the switch the last
 #: leg flips to see the page with the addon off and on.
-MESSAGES = Path(os.environ.get("HAI_MESSAGES_DIR") or HERE.parents[1] / "hai-texting")
+MESSAGES = Path(read_env("HAI_MESSAGES_DIR") or HERE.parents[1] / "hai-texting")
 HAVE_MESSAGES = any((MESSAGES / n).is_file() for n in ("addon.toml", "hai-addon.toml"))
 MESSAGES_FILES = ("messages.html", "messages.js", "messages.css")
 MESSAGES_PANEL = {"addon": "messages", "id": "messages", "category": "Messages", "place": "page",
@@ -4097,6 +4099,20 @@ def main() -> int:
         # An activity row's text starts beside its label, inside the panel, and
         # holds its 300-char cap; a click opens it onto the whole text, and a
         # second click closes it again.
+        # On a page with Activity the setup card floats over the top of its rows (#notify-stack);
+        # the rows are graded with the cards out of the way, as the Prospects controls are,
+        # until the model legs read the card's key field (below).
+        # The card keeps to that column, below the heading: wider, it covered the Stop of the
+        # terminal beside Activity (owner, 2026-12-08).
+        column = until(lambda: cdp.evaluate(
+            "(() => { const s = document.getElementById('setup').getBoundingClientRect();"
+            " const a = document.querySelector('[data-surface=activity]');"
+            " const p = a.getBoundingClientRect(), h = a.querySelector(':scope > h2').getBoundingClientRect();"
+            " return s.width > 0 && s.left >= p.left && s.right <= p.right && s.top >= h.bottom; })()"),
+            bool, 5)
+        if not column:
+            return fail("the setup card is not in the Activity panel's column, below its heading")
+        cdp.evaluate("document.getElementById('notify-stack').style.display = 'none'")
         row = cdp.evaluate(TOOL_ROW)
         if not row or not row["readable"] or len(row["text"]) != 301:
             return fail("the tool row's text does not start inside the narrow activity "
@@ -6699,6 +6715,8 @@ def main() -> int:
         cdp.call("Emulation.clearDeviceMetricsOverride")
         cdp.evaluate("(() => { const p = document.querySelector('[data-surface=model]');"
                      " p.style.cssText = ''; window.__home[0].insertBefore(p, window.__home[1]); })()")
+        # The setup card again, set aside since the Activity legs (above).
+        cdp.evaluate("document.getElementById('notify-stack').style.display = ''")
         key_field = until(lambda: cdp.evaluate(
             "(() => { const f = document.querySelector("
             "'#setup [data-box=tiiny] input[type=password]');"

@@ -21,10 +21,11 @@ Two things this module owns that a plain file write would not:
 
 from __future__ import annotations
 
-import os
 import subprocess
 import sys
 from pathlib import Path
+
+from surface.pronis_env import env as read_env
 
 from . import notes
 
@@ -55,7 +56,7 @@ class SoulError(ValueError):
 
 
 def path() -> Path:
-    return Path(os.environ.get("HAI_SOUL_MD") or DEFAULT_SOUL_MD).expanduser()
+    return Path(read_env("HAI_SOUL_MD") or DEFAULT_SOUL_MD).expanduser()
 
 
 def _section(text: str, heading: str) -> str:

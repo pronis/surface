@@ -27,6 +27,7 @@ from typing import Any
 from websockets.exceptions import ConnectionClosed
 
 from surface import desktop, favorites, transcripts
+from surface.pronis_env import env as read_env
 from surface.terminals import records, tmux
 from surface.terminals.table import (
     DEFAULT_TABLE,
@@ -421,7 +422,7 @@ async def serve(
     gateway can record it where the rest of the surface's activity is
     recorded. A refused key is logged here and never reaches that trail.
     """
-    default_path = Path(os.environ.get("HAI_SURFACE_TERMINALS") or DEFAULT_TABLE)
+    default_path = Path(read_env("HAI_SURFACE_TERMINALS") or DEFAULT_TABLE)
     try:
         table = load_table(default_path) if table is None else table
     except TerminalError as exc:

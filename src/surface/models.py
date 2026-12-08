@@ -15,13 +15,14 @@ from __future__ import annotations
 
 import asyncio
 import logging
-import os
 from pathlib import Path
+
+from surface.pronis_env import env as read_env
 
 logger = logging.getLogger(__name__)
 
 #: Where the GGUFs live. The unit's `LLAMA_MODEL` points into the same directory.
-MODELS_DIR = Path(os.environ.get("HAI_MODELS_DIR", "~/Documents/models")).expanduser()
+MODELS_DIR = Path(read_env("HAI_MODELS_DIR", "~/Documents/models")).expanduser()
 UNIT = "hai-llama-server.service"
 #: The endpoint in front of it (D.63): the socket owns :18703 and starts the proxy, which
 #: requires the server. The proxy exits after idle and the server stops with it (D.65).
@@ -33,7 +34,7 @@ EMBED_PROXY = "hai-llama-embed-proxy.service"
 #: into place by the installer, and a picker that rewrote it would put a runtime choice in
 #: a tracked file.
 DROP_IN = Path(
-    os.environ.get(
+    read_env(
         "HAI_LLAMA_DROP_IN",
         f"~/.config/systemd/user/{UNIT}.d/override.conf",
     )
@@ -54,7 +55,7 @@ NONE = "none"
 #: starts both again.
 ON_DEMAND = "on-demand"
 SLEEPING_UNITS = (UNIT, "hai-llama-embed.service")
-SLEEP_IDLE_S = int(os.environ.get("HAI_LLAMA_SLEEP_IDLE_S", "60"))
+SLEEP_IDLE_S = int(read_env("HAI_LLAMA_SLEEP_IDLE_S", "60"))
 #: llama-server's own sleep fires this much later than the proxy's exit. Its SIGTERM
 #: handler takes the task-queue mutex that the sleep path holds while it unloads the
 #: model, so a stop landing in that window deadlocks until systemd's SIGKILL 90 s later

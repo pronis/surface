@@ -714,16 +714,20 @@ header:has(.strip:not(:empty)) .dock-lines {
   margin-top: 8px; pointer-events: none;
 }
 .notify-stack > * { pointer-events: auto; }
+/* In the Activity panel's column (setup.js placeStack): fixed, at the panel's width, as tall as its cards. */
+.notify-stack.in-activity { position: fixed; right: auto; margin-top: 0; align-items: stretch; }
+.notify-stack.in-activity > * { width: auto; }
 /* A maximised terminal (z-index 20) covers the page, and a parked call is most
    often its own agent waiting: the cards stay over it. */
 body:has(.panel.max) .notify-stack { z-index: 21; }
-/* A finished box draws nothing here at all (app.js hides it): the title's dot
+/* The floating cards take --panel, opaque in every theme: --layer-1's 8% let the rows under them show through.
+   A finished box draws nothing here at all (app.js hides it): the title's dot
    already says installed, and a card repeating it is a fact nobody asked for —
    unless the owner just asked, below (.setup.ok). */
 .setup {
   display: flex; flex-direction: column; gap: 6px;
   width: min(360px, 100%); padding: 8px 10px; border-radius: var(--r);
-  background: var(--layer-1); border: 1px solid rgba(var(--amber), .45);
+  background: var(--panel); border: 1px solid rgba(var(--amber), .45);
   box-shadow: 0 6px 20px rgba(0, 0, 0, .35);
 }
 .setup[hidden] { display: none; }
@@ -732,7 +736,7 @@ body:has(.panel.max) .notify-stack { z-index: 21; }
 .approval-notices { display: flex; flex-direction: column; align-items: flex-end; gap: 8px; }
 .approval-notices:empty { display: none; }
 .approval-notices .approval {
-  width: min(360px, 100%); background: var(--layer-1);
+  width: min(360px, 100%); background: var(--panel);
   box-shadow: 0 6px 20px rgba(0, 0, 0, .35);
 }
 .approval-notices .more { margin: 0; padding: 2px 6px; font: inherit; font-size: var(--fs-2); color: var(--dim); background: none; border: 0; cursor: pointer; }
@@ -744,7 +748,7 @@ body:has(.panel.max) .notify-stack { z-index: 21; }
 .notice-toasts:empty { display: none; }
 .notice-toast {
   position: relative; width: min(360px, 100%); padding: 8px 28px 8px 10px; cursor: pointer;
-  border-radius: var(--r); background: var(--layer-1); border-left: 3px solid rgb(var(--amber));
+  border-radius: var(--r); background: var(--panel); border-left: 3px solid rgb(var(--amber));
   box-shadow: 0 6px 20px rgba(0, 0, 0, .35);
 }
 .notice-toast .app { margin: 0; color: var(--dim); font-size: var(--fs-1); text-transform: uppercase; }

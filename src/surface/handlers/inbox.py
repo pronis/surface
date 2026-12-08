@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import asyncio
 import logging
-import os
 import sqlite3
 from typing import TYPE_CHECKING
 
@@ -16,6 +15,7 @@ from surface.agui import EventType as AG
 from surface.agui import event
 from surface.config import COCKPIT, SURFACE, token_for
 from surface.handlers import ANY, COCKPIT_ONLY, handles
+from surface.pronis_env import env as read_env
 
 if TYPE_CHECKING:
     from surface.gateway import _Client
@@ -28,7 +28,7 @@ INBOX_ACTIONS = ("inbox", "inbox.prefs", "inbox.draft", "inbox.redraft", "inbox.
 # How long a conversation must stay quiet before its reply is drafted, so a burst
 # of messages is answered once rather than once per message. A draft is several model
 # calls, so one wasted on a message the next second replaced costs the owner a wait.
-INBOX_SETTLE_S = float(os.environ.get("HAI_INBOX_SETTLE_S") or 15.0)
+INBOX_SETTLE_S = float(read_env("HAI_INBOX_SETTLE_S") or 15.0)
 def _capped(value: object, limit: int) -> str:
     text = str(value or "")
     return text if len(text) <= limit else text[: limit - 1] + "…"

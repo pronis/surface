@@ -41,6 +41,7 @@ _SPEC = importlib.util.spec_from_file_location("window_selftest", HERE / "selfte
 st = importlib.util.module_from_spec(_SPEC)
 _SPEC.loader.exec_module(st)
 
+from pronis_env import env as read_env  # noqa: E402
 from shared import SWAP_BLANK_MS  # noqa: E402  (the script's own directory)
 
 DPI_SCALE = 1.5  # Xft.dpi 144, the selftest's own
@@ -128,7 +129,7 @@ def tray_leg(proc, wid):
     import gi
     gi.require_version("Gio", "2.0")
     from gi.repository import Gio, GLib
-    st.check(os.environ.get("HAI_CHECK_PRIVATE_BUS") == "1", "the tray leg runs on a private bus")
+    st.check(read_env("HAI_CHECK_PRIVATE_BUS") == "1", "the tray leg runs on a private bus")
     bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
     seen = []
     xml = Gio.DBusNodeInfo.new_for_xml(

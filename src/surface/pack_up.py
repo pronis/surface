@@ -8,10 +8,10 @@ sets it beside the daily shutdown; this module is the cockpit's only writer.
 
 from __future__ import annotations
 
-import os
 from pathlib import Path
 
 from surface import statefile
+from surface.pronis_env import env as read_env
 from surface.self_compact import profile
 from surface.shutdown import CLOCK
 
@@ -21,7 +21,7 @@ DEFAULT_HOUR = 19
 
 def path() -> Path:
     """`HAI_PACK_UP_FILE`, else `pack-up.json` in the Claude Code profile (both boxes)."""
-    return Path(os.environ.get("HAI_PACK_UP_FILE") or profile() / "pack-up.json")
+    return Path(read_env("HAI_PACK_UP_FILE") or profile() / "pack-up.json")
 
 
 def hooked() -> bool:

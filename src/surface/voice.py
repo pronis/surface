@@ -53,6 +53,8 @@ import wave
 from collections.abc import AsyncIterator
 from pathlib import Path
 
+from surface.pronis_env import env as read_env
+
 from .coding import kill_group
 
 logger = logging.getLogger(__name__)
@@ -98,7 +100,7 @@ class VoiceError(RuntimeError):
 
 
 def _resolve(env_var: str, default: str, repo_root: Path | None) -> list[str]:
-    argv = shlex.split(os.environ.get(env_var) or default)
+    argv = shlex.split(read_env(env_var) or default)
     if not argv:
         raise VoiceError(f"{env_var} is empty")
     root = repo_root or Path(__file__).resolve().parent.parent.parent

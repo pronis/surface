@@ -14,6 +14,7 @@ import shutil
 import subprocess
 from pathlib import Path
 
+from surface.pronis_env import env as read_env
 from surface.terminals.tmux import USER_BIN, _desktop_env
 
 
@@ -53,7 +54,7 @@ def editor_argv(path: Path, line: int | None) -> list[str]:
     way to be told a line.
     """
     values = {"path": str(path), "line": str(line or 1)}
-    template = os.environ.get("HAI_EDITOR", "").strip()
+    template = read_env("HAI_EDITOR", "").strip()
     if template:
         # One pass, so a `{line}` inside the path itself is never substituted.
         return [re.sub(r"\{(path|line)\}", lambda m: values[m[1]], part)

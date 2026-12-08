@@ -44,6 +44,7 @@ cockpit src/surface/__init__.py
 cockpit src/surface/agui.py
 cockpit src/surface/layout.py
 cockpit src/surface/name.py
+cockpit src/surface/pronis_env.py
 cockpit src/surface/state.py
 cockpit src/surface/translate.py
 
@@ -78,6 +79,7 @@ window src/surface/favorites.py
 window src/surface/llm.py
 window src/surface/models.py
 window src/surface/name.py
+window src/surface/pronis_env.py
 window src/surface/sources.py
 window src/surface/statefile.py
 window src/surface/subscription.py

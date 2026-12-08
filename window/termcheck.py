@@ -45,6 +45,7 @@ import websockets  # noqa: E402
 
 from surface import terminal  # noqa: E402
 from surface.name import module_source as name_module  # noqa: E402
+from surface.pronis_env import env as read_env  # noqa: E402
 from surface.terminals import records as terminal_records  # noqa: E402
 from surface.terminals import tmux as terminal_tmux  # noqa: E402
 
@@ -432,7 +433,7 @@ def main() -> int:
         copied = until(lambda: clipboard().startswith(b"history line") and clipboard(), 5)
         check(bool(copied), f"a drag in a normal pane landed on the clipboard: {clipboard()!r}")
 
-        real = os.environ.get("HAI_TERMCHECK_REAL_CLAUDE")
+        real = read_env("HAI_TERMCHECK_REAL_CLAUDE")
         if real:
             proc.terminate()
             proc.wait(10)

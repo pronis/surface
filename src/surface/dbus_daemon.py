@@ -45,6 +45,7 @@ from jeepney.io.asyncio import open_dbus_connection
 
 from surface import statefile, terminal
 from surface.dbus_notify import urgency_of
+from surface.pronis_env import env as read_env
 
 logger = logging.getLogger(__name__)
 
@@ -398,7 +399,7 @@ SILENCERS: dict[str, tuple[tuple[tuple[str, ...], ...], tuple[str, ...]]] = {
 #: Where the restore argv waits for `hai-surface --restore-notifications`, which
 #: `hai-surface.service` runs as ExecStopPost — after a crash too.
 SILENCED_FILE = Path(
-    os.environ.get("HAI_SURFACE_SILENCED_FILE") or "~/.local/state/hai-surface/silenced.json"
+    read_env("HAI_SURFACE_SILENCED_FILE") or "~/.local/state/hai-surface/silenced.json"
 ).expanduser()
 SILENCE_RETRY_DELAY = 5.0
 

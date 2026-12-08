@@ -29,6 +29,8 @@ import shlex
 import shutil
 from pathlib import Path
 
+from surface.pronis_env import env as read_env
+
 from .coding import kill_group
 
 #: hai-os's own check, beside the installer it grades. Overridden whole with
@@ -57,7 +59,7 @@ class SetupError(RuntimeError):
 def command(repo_root: Path | None = None, *, env: str = "HAI_SETUP_CLI",
             default: str = DEFAULT_COMMAND) -> list[str]:
     """The check's argv, resolved against this repo's own location."""
-    argv = shlex.split(os.environ.get(env) or default)
+    argv = shlex.split(read_env(env) or default)
     if not argv:
         raise SetupError(f"{env} is empty")
     root = repo_root or Path(__file__).resolve().parent.parent.parent

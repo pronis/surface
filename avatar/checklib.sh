@@ -6,7 +6,7 @@
 #
 # run/collect: each headless browser is its own process with its own profile,
 # so the dumps run side by side instead of one after another. `run TAG CMD...`
-# starts one, writing its stdout to $OUT/TAG<n>, at most HAI_GATE_JOBS at
+# starts one, writing its stdout to $OUT/TAG<n>, at most PRONIS_GATE_JOBS (or HAI_GATE_JOBS) at
 # once; `collect` waits for all of them. A tag's files sort in the order they
 # were run, one per call even when a dump printed nothing, so the argv a check
 # builds from them never shifts:
@@ -25,7 +25,7 @@ PROFILES=$(mktemp -d)
 # under --virtual-time-budget (2026-11-18), holding the whole leg to its 900 s cap.
 # A hung shot prints nothing, so the check's own assertion on its output fails it.
 if [ -n "${B:-}" ]; then
-  printf '#!/bin/sh\nexec timeout -k 5 %s '"'"'%s'"'"' "$@"\n' "${HAI_SHOT_TIMEOUT:-90}" "$B" >"$PROFILES/chrome"
+  printf '#!/bin/sh\nexec timeout -k 5 %s '"'"'%s'"'"' "$@"\n' "${PRONIS_SHOT_TIMEOUT:-${HAI_SHOT_TIMEOUT:-90}}" "$B" >"$PROFILES/chrome"
   chmod +x "$PROFILES/chrome"
   B="$PROFILES/chrome"
 fi
@@ -34,7 +34,7 @@ _pids=""
 # A third of the cores: swiftshader Chromes are multi-threaded, and the gate
 # runs this beside the other legs' browsers on the owner's desktop.
 _jobs=$(($(nproc) / 3))
-: "${HAI_GATE_JOBS:=$((_jobs > 0 ? _jobs : 1))}"
+_gate_jobs=${PRONIS_GATE_JOBS:-${HAI_GATE_JOBS:-$((_jobs > 0 ? _jobs : 1))}}
 
 run() {
   _n=$((_n + 1))
@@ -42,7 +42,7 @@ run() {
   "$@" >"$OUT/$_tag$(printf %03d $_n)" &
   _pids="$_pids $!"
   set -- $_pids
-  if [ $# -ge "$HAI_GATE_JOBS" ]; then wait "$1"; shift; _pids="$*"; fi
+  if [ $# -ge "$_gate_jobs" ]; then wait "$1"; shift; _pids="$*"; fi
 }
 
 collect() {

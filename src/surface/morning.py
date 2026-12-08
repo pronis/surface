@@ -30,7 +30,6 @@ read the owner's inbox.
 from __future__ import annotations
 
 import logging
-import os
 import re
 from datetime import UTC, date, datetime
 from email.parser import BytesHeaderParser, BytesParser
@@ -40,6 +39,7 @@ from html.parser import HTMLParser
 from pathlib import Path
 
 from surface import agenda, calendars, mork, prospects, suggestions, weather
+from surface.pronis_env import env as read_env
 
 log = logging.getLogger(__name__)
 
@@ -102,7 +102,7 @@ def read(engine: dict | None = None, past: date | None = None) -> dict:
     global _ENGINE
     if engine is not None:
         _ENGINE = engine
-    owner = os.environ.get(OWNER_ENV, "").strip() or None
+    owner = read_env(OWNER_ENV, "").strip() or None
     profile = find_profile(THUNDERBIRD.expanduser())
     no_mail = {"profile": False, "accounts": []}
     mail = no_mail if past or not profile else _section("mail", lambda: read_mail(profile), no_mail)
@@ -226,7 +226,7 @@ def find_profile(root: Path) -> Path | None:
     name one that has not run in months; the prefs file is rewritten on every
     exit, so its age tells which one is in use.
     """
-    configured = os.environ.get(PROFILE_ENV, "").strip()
+    configured = read_env(PROFILE_ENV, "").strip()
     if configured:
         return Path(configured).expanduser()
     prefs = [p for p in root.glob("*/prefs.js") if p.is_file()] if root.is_dir() else []

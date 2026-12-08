@@ -58,12 +58,13 @@ from contextlib import contextmanager
 from pathlib import Path
 
 from surface import stages, statefile
+from surface.pronis_env import env as read_env
 
 QUARANTINED = "QUARANTINED "
 
 
 def path() -> Path:
-    explicit = os.environ.get("HAI_FACTS_PATH")
+    explicit = read_env("HAI_FACTS_PATH")
     if explicit:
         return Path(explicit)
     home = os.environ.get("OPENJARVIS_HOME") or Path.home() / ".openjarvis"

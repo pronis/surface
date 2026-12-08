@@ -19,8 +19,9 @@ from __future__ import annotations
 
 import json
 import logging
-import os
 from pathlib import Path
+
+from surface.pronis_env import env as read_env
 
 from . import dreamfile
 
@@ -42,7 +43,7 @@ MAX_CAP_USD = 1_000.0
 
 #: Where hai-context reads the caps in force. Its own `HAI_CLOUD_CAPS_FILE`.
 CAPS_FILE = Path(
-    os.environ.get("HAI_CLOUD_CAPS_FILE") or Path.home() / ".config/hai/cloud-caps.json"
+    read_env("HAI_CLOUD_CAPS_FILE") or Path.home() / ".config/hai/cloud-caps.json"
 )
 
 

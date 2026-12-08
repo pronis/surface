@@ -50,6 +50,8 @@ _IDS = re.findall(r'id: "([\w-]+)"', _THEMES.group(1))
 THEME_IDS = _IDS[1:] + _IDS[:1]
 assert len(THEME_IDS) > 1, THEME_IDS
 LOOKS = [f"{t}-light" for t in THEME_IDS] + [f"{t}-dark" for t in THEME_IDS]
+# The Marketplace's screenshots: the themes share its layout, so one in each mode is enough.
+MARKET_LOOKS = [f"{_IDS[0]}-light", f"{_IDS[0]}-dark"]
 # Every face the window saves (window/shared.py FACE_NAMES): the menu draws a button for each.
 _FACES = re.search(r"FACE_NAMES = \((.*?)\)", (HERE.parent / "window" / "shared.py").read_text())
 assert _FACES, "window/shared.py lost its FACE_NAMES"
@@ -7660,7 +7662,7 @@ def main() -> int:
             got = until(lambda: hit_state(selector), lambda v: v["hit"], 3)
             return got if got and got["hit"] else None
 
-        def window_fold_check(step):
+        def window_fold_check(step, clicks=True):
             """The window's controls sit behind #head-win at every step, the small (folded)
             header included: hovering opens the menu, leaving closes it, a click pins it and
             a second click unpins it. The small orb and hide are shown only inside the
@@ -7675,6 +7677,8 @@ def main() -> int:
             button = reachable("#head-win")
             if not button:
                 return f"the window menu button is missing or covered at step {step}"
+            if not clicks:
+                return None
             shown = "document.getElementById('head-stop').checkVisibility()"
             def away():
                 cdp.call("Input.dispatchMouseEvent", type="mouseMoved", x=0, y=button["y"] + 300)
@@ -7718,7 +7722,7 @@ def main() -> int:
                 return "a second click on the window menu button did not close it"
             return None
 
-        def fold_check(step):
+        def fold_check(step, clicks=True):
             """Step 3+ moves three controls behind #head-more; below it they sit in the face.
             Leaves the menu open for the screenshot at step 3+; close_fold() shuts it."""
             state = cdp.evaluate(
@@ -7753,46 +7757,47 @@ def main() -> int:
             if until(lambda: cdp.evaluate("!document.getElementById('head-more-menu').hidden"),
                      lambda v: v is True, 3) is not True:
                 return "the menu button did not open the menu"
-            # A refit at the same step (a class flip in the strip) restarts the walk at step 0,
-            # which unfolds the controls: the menu must come back open, or a click's refit
-            # shut it under the pointer.
-            cdp.evaluate("document.querySelector('#modes button').classList.add('refit-probe')")
-            time.sleep(0.5)
-            cdp.evaluate("document.querySelector('#modes button').classList.remove('refit-probe')")
-            if until(lambda: cdp.evaluate("!document.getElementById('head-more-menu').hidden"),
-                     lambda v: v is True, 3) is not True:
-                return f"a refit at step {step} closed the open menu"
-            # A refit while the button is held waits for its release: it moved the pressed
-            # button out of the menu and back, and the click never came.
-            spot = reachable("#head-dnd")
-            if not spot:
-                return f"#head-dnd is not reachable in the open menu at step {step}"
-            sent = len(dnd_frames)
-            press = {"x": spot["x"], "y": spot["y"], "button": "left", "clickCount": 1}
-            cdp.call("Input.dispatchMouseEvent", type="mousePressed", **press)
-            cdp.evaluate("window.haiMoved = 0; new MutationObserver(() => window.haiMoved++)"
-                         ".observe(document.getElementById('head-more-menu'), {childList: true});"
-                         " document.querySelector('#modes button').classList.add('refit-probe')")
-            time.sleep(0.4)
-            moved = cdp.evaluate("window.haiMoved")
-            cdp.call("Input.dispatchMouseEvent", type="mouseReleased", **press)
-            cdp.evaluate("document.querySelector('#modes button').classList.remove('refit-probe')")
-            clicked = until(lambda: len(dnd_frames), lambda n: n == sent + 1, 3)
-            if moved or clicked != sent + 1:
-                return (f"a refit during a held click in the menu moved its buttons ({moved})"
-                        f" or lost the click ({clicked - sent} do-not-disturb frames)")
-            # The page flips what it last drew: pressed again before the reply lands, it asks
-            # for on twice and leaves the switch lit for every later header grade.
-            if not until(lambda: cdp.evaluate(DND_STATE)["on"], bool, 3):
-                return f"do-not-disturb never drew on after the held click at step {step}"
-            spot = reachable("#head-dnd")
-            if not spot:
-                return f"#head-dnd left the menu after a held click at step {step}"
-            cdp.click(spot["x"], spot["y"])  # and off again
-            if (until(lambda: len(dnd_frames), lambda n: n == sent + 2, 3) != sent + 2
-                    or dnd_frames[-1].get("on") is not False
-                    or until(lambda: cdp.evaluate(DND_STATE)["on"], lambda on: not on, 3)):
-                return f"do-not-disturb did not turn off again in the menu at step {step}"
+            if clicks:
+                # A refit at the same step (a class flip in the strip) restarts the walk at step 0,
+                # which unfolds the controls: the menu must come back open, or a click's refit
+                # shut it under the pointer.
+                cdp.evaluate("document.querySelector('#modes button').classList.add('refit-probe')")
+                time.sleep(0.5)
+                cdp.evaluate("document.querySelector('#modes button').classList.remove('refit-probe')")
+                if until(lambda: cdp.evaluate("!document.getElementById('head-more-menu').hidden"),
+                         lambda v: v is True, 3) is not True:
+                    return f"a refit at step {step} closed the open menu"
+                # A refit while the button is held waits for its release: it moved the pressed
+                # button out of the menu and back, and the click never came.
+                spot = reachable("#head-dnd")
+                if not spot:
+                    return f"#head-dnd is not reachable in the open menu at step {step}"
+                sent = len(dnd_frames)
+                press = {"x": spot["x"], "y": spot["y"], "button": "left", "clickCount": 1}
+                cdp.call("Input.dispatchMouseEvent", type="mousePressed", **press)
+                cdp.evaluate("window.haiMoved = 0; new MutationObserver(() => window.haiMoved++)"
+                             ".observe(document.getElementById('head-more-menu'), {childList: true});"
+                             " document.querySelector('#modes button').classList.add('refit-probe')")
+                time.sleep(0.4)
+                moved = cdp.evaluate("window.haiMoved")
+                cdp.call("Input.dispatchMouseEvent", type="mouseReleased", **press)
+                cdp.evaluate("document.querySelector('#modes button').classList.remove('refit-probe')")
+                clicked = until(lambda: len(dnd_frames), lambda n: n == sent + 1, 3)
+                if moved or clicked != sent + 1:
+                    return (f"a refit during a held click in the menu moved its buttons ({moved})"
+                            f" or lost the click ({clicked - sent} do-not-disturb frames)")
+                # The page flips what it last drew: pressed again before the reply lands, it asks
+                # for on twice and leaves the switch lit for every later header grade.
+                if not until(lambda: cdp.evaluate(DND_STATE)["on"], bool, 3):
+                    return f"do-not-disturb never drew on after the held click at step {step}"
+                spot = reachable("#head-dnd")
+                if not spot:
+                    return f"#head-dnd left the menu after a held click at step {step}"
+                cdp.click(spot["x"], spot["y"])  # and off again
+                if (until(lambda: len(dnd_frames), lambda n: n == sent + 2, 3) != sent + 2
+                        or dnd_frames[-1].get("on") is not False
+                        or until(lambda: cdp.evaluate(DND_STATE)["on"], lambda on: not on, 3)):
+                    return f"do-not-disturb did not turn off again in the menu at step {step}"
             for selector in ("#head-dnd", "#head-power", "#gpu-dot"):
                 if not reachable(selector):
                     return (f"{selector} is not reachable once the menu is open at step {step}:"
@@ -7804,6 +7809,8 @@ def main() -> int:
                 "#head-more-menu button, #head-more-menu .gpu-dot"))
             if not covered_menu or covered_menu["seen"] < 3 or covered_menu["out"]:
                 return f"a control in the open menu is covered: {covered_menu!r}"
+            if not clicks:
+                return None
             # The moved nodes keep their handlers: DND tells the gateway each time.
             sent = len(dnd_frames)
             for n in range(2):
@@ -7850,6 +7857,7 @@ def main() -> int:
                          " document.getElementById('palette').close()")
             return None
 
+        clicked_steps = set()
         for edit, narrow in sorted(FIT):
             # The pointer leaves the header first: the last width's clicks left it on the fold's
             # button, where the theme button lands once unfolded, and its hover list then hung
@@ -7902,7 +7910,12 @@ def main() -> int:
                 " others: xs.filter(x => x !== on && x.checkVisibility()).length}; })()"),
                 lambda v, tight=tight: v and v["open"] and v["others"] == (0 if tight else v["total"] - 1), 3)
             step = int(tight or 0)
-            fold_error = window_fold_check(step) or fold_check(step) or palette_check(step)
+            # The click protocols depend on the fit step, not the width: each (edit, step) gets
+            # them once, every width still gets the layout checks and its screenshot.
+            clicks = (edit, step) not in clicked_steps
+            clicked_steps.add((edit, step))
+            fold_error = (window_fold_check(step, clicks) or fold_check(step, clicks)
+                          or palette_check(step))
             # The header and its open fold, graded by eye: the checks above read layout, not pixels.
             head = cdp.evaluate(
                 "(() => { const b = [document.querySelector('header'),"
@@ -8836,7 +8849,7 @@ def main() -> int:
             time.sleep(0.5)
             if cdp.evaluate("document.documentElement.scrollWidth > innerWidth"):
                 return fail(f"the details view scrolls sideways at {tab_width} px")
-            for theme in LOOKS:
+            for theme in MARKET_LOOKS:
                 cdp.evaluate(look_js(theme))
                 time.sleep(0.3)
                 shot.with_name(f"cockpit-market-details-{theme}-{tab_width}.png").write_bytes(
@@ -9114,8 +9127,8 @@ def main() -> int:
             return fail(f"the Blueprint tab did not draw the blueprint natively: {framed}")
         if cdp.evaluate("document.getElementById('reader').open"):
             return fail("the Blueprint tab's file answer opened the reader as well")
-        # Looks: every tab at desktop and phone width in every theme and mode, plus the header with its + button.
-        for theme in LOOKS:
+        # Looks: every tab at desktop and phone width in light and dark, plus the header with its + button.
+        for theme in MARKET_LOOKS:
             cdp.evaluate(look_js(theme))
             for tab in ("addons", "companions", "blueprint"):
                 cdp.evaluate(f"document.querySelector('#market-tabs [data-tab={tab}]').click()")

@@ -15,6 +15,20 @@
 * pyproject.toml
 * uv.lock
 
+# `../path` rows name files of the composition around this repo (the pronis checkout it sits in):
+# the leg is keyed on their content, a missing one as missing, and the trace fails on any read
+# there these rows leave out. An addon checkout moved outside it (HAI_MESSAGES_DIR) is not seen.
+cockpit ../NAME
+cockpit ../docs/hai-os-blueprint.json
+cockpit ../machine/addons/catalogue.toml
+cockpit ../hai-texting/addon.toml
+cockpit ../hai-texting/hai-addon.toml
+cockpit ../hai-texting/cockpit
+cockpit ../hai-prospects/addon.toml
+cockpit ../hai-prospects/hai-addon.toml
+cockpit ../hai-prospects/cockpit
+window ../NAME
+
 # Each of its ~20 Chrome start-ups is slow under ptrace: 43 s plain, 128-154 s traced
 # (even tracing execve alone), while its rows are its whole folder.
 untraced avatar

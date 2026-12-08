@@ -118,23 +118,35 @@ gate_specs() {
   sed 's/#.*//' gate-inputs | awk -v l="$1" 'NF == 2 && $1 == l { found = 1 }
     NF == 2 && ($1 == l || $1 == "*") { out = out " " $2 } END { if (found) print out }'
 }
+# A `../` row names a file or folder of another checkout of the composition (an addon's pages, the
+# root's NAME): keyed on its content, a missing one as missing (a CI runner has no private addon).
+outside_sums() {
+  for s in "$@"; do
+    if [ -e "$s" ]; then find -H "$s" -type f -not -path '*/.git/*' -exec sha256sum {} + | sort -k 2
+    else echo "absent $s"; fi
+  done
+}
 leg_key() {
   specs=$(gate_specs "$1")
   set -f  # the pathspecs are git's to expand, not the shell's
+  outside=""
   if [ -n "$specs" ]; then
+    inside=""
+    for s in $specs; do case $s in ../*) outside="$outside $s" ;; *) inside="$inside $s" ;; esac; done
     # shellcheck disable=SC2086
-    files=$(git ls-files -s -- $specs)
+    files=$(git ls-files -s -- $inside)
   elif [ "$1" = integration ]; then
     # It drives the real gateway, which reads most of the tree.
     files=$(git ls-files -s -- . ':(exclude)tests')
   else
     set +f; return 1
   fi
+  # shellcheck disable=SC2086
+  { echo "$files"; ls "$HOME/.cache/ms-playwright"; outside_sums $outside; } | git hash-object --stdin
   set +f
-  { echo "$files"; ls "$HOME/.cache/ms-playwright"; } | git hash-object --stdin
 }
 # A leg gate-inputs names runs under strace, and fails on any tracked file it read that the
-# table does not give it (scripts/gate_trace.py), so a new read cannot slip past its key.
+# table does not give it, or any file of the composition around this repo (scripts/gate_trace.py), so a new read cannot slip past its key.
 tracer=""
 if strace -f --seccomp-bpf -qq -o /dev/null true 2>/dev/null; then tracer=1; fi
 skipped=""

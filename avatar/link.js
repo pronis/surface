@@ -71,13 +71,13 @@ function showLink() {
         : "install.sh has finished here",
   ].filter(Boolean).join(" · ");
 }
-// Called by the window each minute (hai_window.py tell_stale).
+// Called by the window each minute (window.py tell_stale).
 window.haiStale = (on) => { stale = !!on; showLink(); };
 
 /* How tall the dock's own content is, told to the window so the closed window
    can grow for a card that is taller than the strip it was sized for. The page
    is the only side that knows: the dock's height is this file's own layout.
-   Nothing but a number, and only while the window is closed — `hai_window.py`
+   Nothing but a number, and only while the window is closed — `window.py`
    ignores it at any other level, and holds the last one it acted on: a page
    that keeps reporting the same height must not resize the window again, and
    the height it needs does not change just because the window resized. */
@@ -459,7 +459,7 @@ function firstTrack() {
 
 const link = createLink({
   url: GATEWAY,
-  // In the window the token is `window.haiToken`, kept out of the URL (hai_window.token_script).
+  // In the window the token is `window.haiToken`, kept out of the URL (window.token_script).
   token: () => window.haiToken || qs.get("token") || "",
   onStatus: setLink,
   // One entry point: `attachLink` chains this file's own handler onto the

@@ -106,7 +106,7 @@ def main():
     session.start()
     win = Gtk.Window(title=TITLE)
     win.set_decorated(False)
-    win.set_resizable(True)  # as hai_window.main builds the avatar
+    win.set_resizable(True)  # as window.main builds the avatar
     win.set_focus_on_map(False)
     win.set_size_request(*SIZE)
     win.set_default_size(*SIZE)
@@ -116,7 +116,7 @@ def main():
         ui={"level": 1, "inset": INSET, "size": SIZE, "full": False, "dragged": False})
     placement = Placement(win, state, False, SIZE, session)
     folder = tempfile.mkdtemp()
-    placement.anchor()  # before the map, as hai_window.main asks
+    placement.anchor()  # before the map, as window.main asks
     win.connect("map-event", placement.anchor)
     win.show_all()
     settle(1.5)

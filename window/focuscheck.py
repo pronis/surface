@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The cockpit terminal's keyboard around a floated approval, in the real window.
 
-hai_window.py (WebKitGTK) under openbox (kwin_x11 fallback) on a virtual display, serving the real
+window.py (WebKitGTK) under openbox (kwin_x11 fallback) on a virtual display, serving the real
 cockpit page from cockpit/selftest.py's fake gateway with one probe script
 added. The probe reports where focus is, whether the page holds the keyboard
 claim, what is topmost over the Approve button, and every keystroke the page
@@ -191,7 +191,7 @@ def main():
     win = subprocess.Popen(
         [
             "python3",
-            str(REPO / "window/hai_window.py"),
+            str(REPO / "window/window.py"),
             "--url",
             f"{base}/avatar/index.html?gw={gw}",
             "--cockpit-url",

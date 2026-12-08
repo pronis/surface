@@ -20,7 +20,7 @@
   const qs = new URLSearchParams(location.search);
   const GATEWAY = (qs.get("gw") || "ws://127.0.0.1:18700").replace(/\/$/, "") + "/terminal";
   //: The terminal a clicked notification came from: the window loads this page
-  //: with `?terminal=<session>` (hai_window.py's `open_terminal`).
+  //: with `?terminal=<session>` (window.py's `open_terminal`).
   const wantedTab = qs.get("terminal");
   //: Below this the box is mid-layout, not a terminal anyone types in (see
   //: `tab.refit`). ponytail: a panel dragged this small keeps its last size.

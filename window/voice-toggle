@@ -1,0 +1,10 @@
+#!/bin/sh
+# Start or stop the cockpit's microphone from anywhere.
+#
+# The key belongs to the compositor, not to the page: a page only sees a key
+# pressed while it has focus, and the whole point of this one is the times it
+# does not. It connects to the gateway that is already running, asks it to
+# toggle recording, and exits.
+set -eu
+cd "$HOME/.local/share/hai/root/hai-surface"
+exec .venv/bin/python -m surface --voice-toggle

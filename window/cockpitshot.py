@@ -33,11 +33,11 @@ gi.require_version("Gdk", "3.0")
 from gi.repository import Gdk  # noqa: E402
 
 sys.path.insert(0, str(HERE))
-import hai_window  # noqa: E402  imports gi lazily
+import window as window_mod  # noqa: E402  imports gi lazily
 
 # The closed window and where its orb ends, as window/selftest.py sizes and clicks it.
-SIZE = (240, round(240 * hai_window.FACE_RATIO) + hai_window.DOCK_STRIP)
-ORB_BOTTOM = SIZE[1] - hai_window.DOCK_STRIP
+SIZE = (240, round(240 * window_mod.FACE_RATIO) + window_mod.DOCK_STRIP)
+ORB_BOTTOM = SIZE[1] - window_mod.DOCK_STRIP
 
 # The gate's fixtures are built to break the page (markup in every name, a failing tool, a risky
 # approval, an unfinished setup); the README shows an ordinary morning on a fresh install's layout.
@@ -83,7 +83,7 @@ scratch = pathlib.Path(tempfile.mkdtemp(prefix="cockpitshot-"))
 (scratch / "token").write_text("selftest")
 cockpit_url = f"http://127.0.0.1:{selftest.PORT}/index.html?gw={GW}&token=selftest&mode=morning"
 window = subprocess.Popen(
-    [sys.executable, str(HERE / "hai_window.py"),
+    [sys.executable, str(HERE / "window.py"),
      "--url", f"http://127.0.0.1:{avatar.server_address[1]}/avatar/index.html?gw={GW}",
      "--cockpit-url", cockpit_url, "--token-file", str(scratch / "token"),
      "--size", f"{SIZE[0]}x{SIZE[1]}", "--dashboard-size", f"{WIDTH}x{HEIGHT}", "--margin", "0",
@@ -99,7 +99,7 @@ def xdotool(*argv: str) -> str:
 
 wid = ""
 for _ in range(60):
-    wid = xdotool("search", "--onlyvisible", "--name", hai_window.TITLE).split("\n")[0]
+    wid = xdotool("search", "--onlyvisible", "--name", window_mod.TITLE).split("\n")[0]
     if wid:
         break
     time.sleep(0.5)

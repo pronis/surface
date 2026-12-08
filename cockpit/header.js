@@ -226,7 +226,7 @@ $("head-refresh").onclick = () => {
   button.disabled = true;
   sendQuiet({ type: "stack.refresh" });
 };
-// Called by the window each minute (hai_window.py tell_stale): this page is older
+// Called by the window each minute (window.py tell_stale): this page is older
 // than the checkout, and the button is what loads the new one.
 // The button forces past work a timer's restart would wait for, so it says what it would cut
 // before it is pressed: the gateway's `stack.check` (git_sync's dry run) every few seconds.

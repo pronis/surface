@@ -79,7 +79,7 @@ function readToken() {
     const rest = qs.toString();
     history.replaceState(null, "", location.pathname + (rest ? "?" + rest : ""));
   }
-  // The window hands its token as `window.haiToken`, never in the URL (hai_window.token_script).
+  // The window hands its token as `window.haiToken`, never in the URL (window.token_script).
   return window.haiToken || window.haiStore.get("pronis.token") || "";
 }
 

@@ -1,7 +1,7 @@
 """Where the window sits: anchoring it to the work area, following its size, and
 stepping aside for a fullscreen window.
 
-One class, `Placement`, built by `hai_window.main()` with the window and the shared
+One class, `Placement`, built by `window.main()` with the window and the shared
 `WindowState`. It owns the size-save debounce, the blank-across-a-swap timer and the
 fullscreen follower; everything it needs from the parts built after it is a hook
 attribute `main()` assigns before the window is shown.

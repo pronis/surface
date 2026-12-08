@@ -1,22 +1,3 @@
 #!/bin/sh
-# Hide the avatar window, or bring it back, from anywhere.
-#
-# The window is skip-taskbar and skip-pager, so once the owner has minimised it
-# (the cockpit's window menu) nothing on screen is left to click: this is the
-# handle that costs no pixels. It asks the running window to toggle itself with
-# SIGUSR1, which is the same on every desktop — no xdotool (an X11 tool that
-# cannot see a native Wayland window on Hyprland) and no compositor call.
-#
-# On Hyprland the window binds `--summon-key` (SUPER + F10) to this file itself.
-# On KDE a global shortcut is a khotkeys entry the owner installs once; without
-# one a minimised window still comes back by itself (`--minimise-minutes`), when
-# an agent waits on an answer, or on `systemctl --user restart hai-window`.
-#
-# Not running at all: start the unit, which is the honest answer to a window
-# that is not there.
-set -eu
-
-if systemctl --user is-active --quiet hai-window.service; then
-    exec systemctl --user kill --kill-whom=main --signal=USR1 hai-window.service
-fi
-exec systemctl --user start hai-window.service
+# The old name of `window-toggle`, kept until R7: a compositor binding or a .desktop file written before the rename runs this path.
+exec "$(dirname "$0")/window-toggle" "$@"

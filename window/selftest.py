@@ -34,10 +34,10 @@ import threading
 import time
 
 _SPEC = importlib.util.spec_from_file_location(
-    "hai_window", pathlib.Path(__file__).resolve().parent / "hai_window.py"
+    "window_mod", pathlib.Path(__file__).resolve().parent / "window.py"
 )
-hai_window = importlib.util.module_from_spec(_SPEC)
-_SPEC.loader.exec_module(hai_window)  # imports gi lazily, so this needs no display
+window_mod = importlib.util.module_from_spec(_SPEC)
+_SPEC.loader.exec_module(window_mod)  # imports gi lazily, so this needs no display
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "src"))
 from surface.name import module_source as name_module  # noqa: E402
@@ -46,15 +46,15 @@ TITLE = "HAI OS avatar"
 #: The closed window: an orb over its dock, which is the only size it has when
 #: it is not the cockpit. `ORB_BOTTOM` is where the canvas ends inside it — the
 #: line clicks above and below have to land on opposite sides of.
-SIZE = (240, round(240 * hai_window.FACE_RATIO) + hai_window.DOCK_STRIP)
-ORB_BOTTOM = SIZE[1] - hai_window.DOCK_STRIP
+SIZE = (240, round(240 * window_mod.FACE_RATIO) + window_mod.DOCK_STRIP)
+ORB_BOTTOM = SIZE[1] - window_mod.DOCK_STRIP
 
 
 def still_closed(g):
     """The closed window, not the cockpit: the dock may have grown it for lines
     the steps before left in it (link.js reportDock)."""
     return g["WIDTH"] == SIZE[0] and (
-        SIZE[1] <= g["HEIGHT"] <= hai_window.dock_height(SIZE[1], hai_window.DOCK_MAX))
+        SIZE[1] <= g["HEIGHT"] <= window_mod.dock_height(SIZE[1], window_mod.DOCK_MAX))
 MARGIN = 24
 # The window's token in this run, distinct enough that finding it in a URL means a leak.
 TOKEN = "selftest-token-4f1c9a"
@@ -366,7 +366,7 @@ def main():
     log = tempfile.TemporaryFile("w+")
     proc = subprocess.Popen(
         [
-            sys.executable, str(here / "hai_window.py"),
+            sys.executable, str(here / "window.py"),
             "--url", url,
             "--cockpit-url", cockpit_url,
             "--token-file", str(token_file),
@@ -437,7 +437,7 @@ def main():
             whole screen.
             """
             g = geometry(wid)
-            want = hai_window.anchored((0, 0, screen_w, screen_h), size, inset)
+            want = window_mod.anchored((0, 0, screen_w, screen_h), size, inset)
             check(
                 (g["X"], g["Y"]) == want,
                 f"{where} stayed anchored: {g['WIDTH']}x{g['HEIGHT']}+{g['X']}+{g['Y']} "
@@ -460,15 +460,15 @@ def main():
         deadline = time.time() + 5
         while time.time() < deadline and not toast_ids:
             toast_ids = run("xdotool", "search", "--onlyvisible", "--name",
-                            hai_window.TOAST_TITLE).stdout.split()
+                            window_mod.TOAST_TITLE).stdout.split()
             time.sleep(0.2)
         check(bool(toast_ids), "the notification opened a popup of its own")
 
         def beside():
             t, g = geometry(toast_ids[0]), geometry(wid)
-            ok = (t["WIDTH"] == round(hai_window.TOAST_WIDTH * 1.5)  # Xft.dpi 144 / 96
-                  and t["X"] + t["WIDTH"] + round(hai_window.TOAST_GAP * 1.5) == g["X"]
-                  and abs(t["Y"] + t["HEIGHT"] / 2 - (g["Y"] + g["WIDTH"] * hai_window.ORB_CENTRE)) <= 1)
+            ok = (t["WIDTH"] == round(window_mod.TOAST_WIDTH * 1.5)  # Xft.dpi 144 / 96
+                  and t["X"] + t["WIDTH"] + round(window_mod.TOAST_GAP * 1.5) == g["X"]
+                  and abs(t["Y"] + t["HEIGHT"] / 2 - (g["Y"] + g["WIDTH"] * window_mod.ORB_CENTRE)) <= 1)
             return ok, t, g
 
         # Visible is not yet placed: under load the popup was read mid-move (2026-12-02).
@@ -494,9 +494,9 @@ def main():
 
         def toasts_gone():
             # Polled rather than slept: a card leaves after at most TOAST_MS, often sooner.
-            deadline = time.time() + hai_window.TOAST_MS / 1000 + 1
+            deadline = time.time() + window_mod.TOAST_MS / 1000 + 1
             while time.time() < deadline and run("xdotool", "search", "--onlyvisible", "--name",
-                                                 hai_window.TOAST_TITLE).stdout.split():
+                                                 window_mod.TOAST_TITLE).stdout.split():
                 time.sleep(0.2)
 
         def wait_for(size):
@@ -549,7 +549,7 @@ def main():
         # Only the grip's drag is saved, which no headless display can drive:
         # opening the cockpit saves nothing (`test_window.py` covers the drag).
         time.sleep(1)  # past the save debounce, which must not have fired
-        saved = hai_window.read_window_size(state_file)
+        saved = window_mod.read_window_size(state_file)
         check(saved is None, f"opening the cockpit saved no size: {saved}")
 
         # F11 fills the screen with the cockpit and F11 gives the window back,
@@ -562,7 +562,7 @@ def main():
             f"F11 filled the screen with the cockpit: {g['WIDTH']}x{g['HEIGHT']}",
         )
         time.sleep(1)  # past the save debounce, which must not have fired
-        saved = hai_window.read_window_size(state_file)
+        saved = window_mod.read_window_size(state_file)
         check(saved is None, f"fullscreen was not saved as the cockpit size: {saved}")
         run("xdotool", "key", "--clearmodifiers", "F11")
         g = wait_for(DASHBOARD_SIZE)
@@ -603,7 +603,7 @@ def main():
             gateway.send(from_terminal)
             time.sleep(1)
             toast_ids = run("xdotool", "search", "--onlyvisible", "--name",
-                            hai_window.TOAST_TITLE).stdout.split()
+                            window_mod.TOAST_TITLE).stdout.split()
         check(bool(toast_ids), "a notification from a terminal opened a card")
         # The same notice sent again is one card, not a pile of copies.
         one = geometry(toast_ids[0])
@@ -619,9 +619,9 @@ def main():
             "click", "3")
         deadline = time.time() + 3
         while time.time() < deadline and run("xdotool", "search", "--onlyvisible", "--name",
-                                             hai_window.TOAST_TITLE).stdout.split():
+                                             window_mod.TOAST_TITLE).stdout.split():
             time.sleep(0.2)
-        left = run("xdotool", "search", "--onlyvisible", "--name", hai_window.TOAST_TITLE).stdout
+        left = run("xdotool", "search", "--onlyvisible", "--name", window_mod.TOAST_TITLE).stdout
         g = geometry(wid)
         check(not left.split() and (g["WIDTH"], g["HEIGHT"]) == SIZE,
               f"a right click dismissed the card and left the orb closed: "
@@ -635,7 +635,7 @@ def main():
             gateway.send(from_terminal)
             time.sleep(1)
             toast_ids = run("xdotool", "search", "--onlyvisible", "--name",
-                            hai_window.TOAST_TITLE).stdout.split()
+                            window_mod.TOAST_TITLE).stdout.split()
         check(bool(toast_ids), "the notification sent again opened a card again")
         t = geometry(toast_ids[0])
         # Both pages signed in with the token file's token, and no URL the
@@ -670,7 +670,7 @@ def main():
         # The drag below is a press-move-release on the orb and cannot start
         # while that card is still beside it. Slept, not polled: with the toast
         # gone at once the drag still failed (2026-12-07), cause not found.
-        time.sleep(hai_window.TOAST_MS / 1000 + 1)
+        time.sleep(window_mod.TOAST_MS / 1000 + 1)
 
         # Dropped somewhere else, it comes back to *there*, not to the corner:
         # the orb is a drag handle, and the anchor is wherever it was let go.
@@ -731,12 +731,12 @@ def main():
             gateway.send(question)
             time.sleep(1)
             ask_ids = run("xdotool", "search", "--onlyvisible", "--name",
-                          hai_window.ASK_TITLE).stdout.split()
+                          window_mod.ASK_TITLE).stdout.split()
         check(bool(ask_ids), "the question raised a card beside the orb")
         # That toast is in the stack under the question right now: they pile up rather
         # than replacing each other, and the toast is the one that leaves on its own.
         piled = geometry(ask_ids[0])
-        deadline = time.time() + hai_window.TOAST_MS / 1000 + 1
+        deadline = time.time() + window_mod.TOAST_MS / 1000 + 1
         while time.time() < deadline and geometry(ask_ids[0])["HEIGHT"] >= piled["HEIGHT"]:
             time.sleep(0.2)
         a, g = geometry(ask_ids[0]), geometry(wid)
@@ -766,7 +766,7 @@ def main():
         a, g = geometry(ask_ids[0]), geometry(wid)
         check(
             (a["X"], a["Y"]) != moved_from
-            and a["X"] + a["WIDTH"] + round(hai_window.TOAST_GAP * 1.5) == g["X"],
+            and a["X"] + a["WIDTH"] + round(window_mod.TOAST_GAP * 1.5) == g["X"],
             f"the question followed the orb it is beside: {a['X']}+{a['Y']} "
             f"(was {moved_from[0]}+{moved_from[1]}) beside +{g['X']}+{g['Y']}",
         )

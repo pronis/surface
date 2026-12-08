@@ -3,7 +3,7 @@
 
 Wayland has no `_NET_WM_STATE_ABOVE` and no client-side positioning: a window
 cannot put itself in the top-right corner or ask to stay above its neighbours.
-Everything `hai_window.py` does with X11 hints is asked of the compositor here
+Everything `window.py` does with X11 hints is asked of the compositor here
 instead, over `hyprctl`. `float` + `pin` is the pair that matches the X11
 behaviour — a pinned floating window sits above the tiled ones and follows
 every workspace — and the position is a dispatch rather than a window rule, so

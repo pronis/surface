@@ -316,3 +316,49 @@ def test_the_update_tick_passes_on_or_off_and_answers_with_the_check(tmp_path):
 def test_the_update_tick_takes_only_a_boolean():
     with pytest.raises(setup.SetupError):
         asyncio.run(setup.auto_update("on", STORES_IDS))
+
+
+def test_each_finished_install_is_heard_whoever_started_it(tmp_path):
+    """install.sh's last step rewrites the stamp; the card then grades the box again. A run from a
+    terminal, or one whose tab was closed, left the card stale until it heard this (2026-12-08)."""
+    stamp = tmp_path / "setup-head"
+
+    async def run() -> list[str]:
+        heard: list[str] = []
+        runs = setup.finished_runs(stamp, interval=0.01)
+
+        async def listen() -> None:
+            async for _ in runs:
+                heard.append(stamp.read_text())
+
+        task = asyncio.create_task(listen())
+        await asyncio.sleep(0.05)  # no stamp yet: nothing finished
+        stamp.write_text("aaa\n")  # a box's first run
+        await asyncio.sleep(0.05)
+        stamp.write_text("bbbb\n")  # a later run on a newer commit
+        await asyncio.sleep(0.05)
+        task.cancel()
+        return heard
+
+    assert asyncio.run(run()) == ["aaa\n", "bbbb\n"]
+
+
+def test_a_stamp_already_there_at_start_is_not_a_finished_run(tmp_path):
+    """The gateway restarting must not tell every open page that setup just finished."""
+    stamp = tmp_path / "setup-head"
+    stamp.write_text("aaa\n")
+
+    async def run() -> int:
+        count = 0
+
+        async def listen() -> None:
+            nonlocal count
+            async for _ in setup.finished_runs(stamp, interval=0.01):
+                count += 1
+
+        task = asyncio.create_task(listen())
+        await asyncio.sleep(0.05)
+        task.cancel()
+        return count
+
+    assert asyncio.run(run()) == 0

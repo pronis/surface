@@ -27,11 +27,14 @@ from surface import (
     mailwatch,
     models,
     reminders,
+    setup,
     shutdown,
 )
 from surface.config import COCKPIT, Config, ConfigError, token_for
 from surface.dbus_daemon import own_notifications, restore_holder, takeover_notifications
 from surface.dbus_notify import dbus_notifications
+from surface.agui import EventType as AG
+from surface.agui import event as agui_event
 from surface.gateway import Gateway
 from surface.handlers import chat as chat_area
 from surface.handlers import inbox as inbox_area
@@ -119,6 +122,12 @@ async def run(config: Config) -> None:
         async for payload in poll_runs():
             await gateway.ingest_bus(payload)
 
+    async def watch_setup() -> None:
+        # Not replayed (state.REPLAYED_CUSTOM): a page that connects later asks for the card itself.
+        async for _ in setup.finished_runs():
+            await gateway.emit([agui_event(AG.CUSTOM, gateway.translator.session_id,
+                                           name="setup.finished", value={})])
+
     async def watch_shutdown() -> None:
         await shutdown.run(gateway.shutdown, on_poweroff=lambda: gateway._announce(
             "Shutting down", "Every terminal has been quiet; powering off."))
@@ -169,7 +178,7 @@ async def run(config: Config) -> None:
         pumps = [pump_bus, pump_reasoning, pump_notifications, pump_budget, pump_terminal, pump_runs,
                  watch_shutdown, watch_inbox,
                  gateway.watch_gpu, watch_reminders, watch_mail, watch_away, watch_fresh,
-                 watch_answering]
+                 watch_answering, watch_setup]
         if config.approvals_source == "poll":
             pumps.append(pump_approvals)
         pumps += addon_seam.pumps(gateway)  # the enabled addons' own loops (Messages' feed watchers)

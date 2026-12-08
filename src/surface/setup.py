@@ -27,6 +27,7 @@ import os
 import re
 import shlex
 import shutil
+from collections.abc import AsyncIterator
 from pathlib import Path
 
 from surface.pronis_env import env as read_env
@@ -50,6 +51,11 @@ KEY_ID = re.compile(r"[a-z][a-z_]{0,40}")
 #: Nothing here waits on the network or a model; a check that has not answered
 #: in this long is a hung process, not a slow one.
 TIMEOUT_S = 20.0
+#: The root commit install.sh writes as its last step (hai-os git_sync.SETUP_HEAD): it moves when a run
+#: finishes, whoever started it — a cockpit tab, a terminal, or the sync's own setup run.
+SETUP_HEAD = Path("~/.local/state/hai/setup-head")
+#: A run takes minutes; the card learning of its end a few seconds late costs nothing.
+STAMP_POLL_S = 5.0
 
 
 class SetupError(RuntimeError):
@@ -68,6 +74,25 @@ def command(repo_root: Path | None = None, *, env: str = "HAI_SETUP_CLI",
         argv[0] = (str(Path(os.path.normpath(root / first))) if os.sep in argv[0]
                    else (shutil.which(argv[0]) or argv[0]))
     return argv
+
+
+async def finished_runs(path: Path = SETUP_HEAD, *, interval: float = STAMP_POLL_S) -> AsyncIterator[None]:
+    """Yields once each time install.sh finishes on this box. The card heard only of runs in its own tabs,
+    so a run from a terminal, or one whose tab was closed, left it stale (2026-12-08)."""
+    def stamp() -> tuple[int, int] | None:
+        try:
+            st = path.expanduser().stat()
+        except OSError:
+            return None
+        return st.st_mtime_ns, st.st_size
+    seen = stamp()
+    while True:
+        await asyncio.sleep(interval)
+        now = stamp()
+        if now != seen:
+            seen = now
+            if now is not None:
+                yield
 
 
 async def read(argv: list[str] | None = None) -> dict:

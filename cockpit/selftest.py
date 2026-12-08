@@ -4112,6 +4112,8 @@ def main() -> int:
             bool, 5)
         if not column:
             return fail("the setup card is not in the Activity panel's column, below its heading")
+        shot.with_name("cockpit-setup-activity.png").write_bytes(
+            base64.b64decode(cdp.call("Page.captureScreenshot", format="png")["data"]))
         cdp.evaluate("document.getElementById('notify-stack').style.display = 'none'")
         row = cdp.evaluate(TOOL_ROW)
         if not row or not row["readable"] or len(row["text"]) != 301:

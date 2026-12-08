@@ -57,7 +57,8 @@ const asked = new Set();     // companion ids pressed here whose install has not
 const ran = new Set();       // every companion this run named `current`: the ones to show Finishing at its end
 const settling = new Set();  // installed by a run that just ended, until the re-read setup check says so (or SETTLE_MS)
 const SETTLE_MS = 8000;
-const POLL_MS = 1500;
+// `poll-ms` in the URL is for cockpit/selftest.py, whose fake run advances one step per poll; the window never sets it.
+const POLL_MS = Number(new URLSearchParams(location.search).get("poll-ms")) || 1500;
 const ARM_MS = 6000;
 
 const $ = (id) => document.getElementById(id);

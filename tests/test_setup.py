@@ -297,3 +297,22 @@ def test_a_timed_out_check_takes_its_children_with_it(monkeypatch, tmp_path):
     with pytest.raises(setup.SetupError, match="timed out"):
         asyncio.run(setup.read(hangs_with_a_grandchild(pidfile)))
     assert_grandchild_killed(pidfile)
+
+
+# -- the "Update automatically" tick: setup.auto_update -----------------------
+
+def test_the_update_tick_passes_on_or_off_and_answers_with_the_check(tmp_path):
+    seen = tmp_path / "argv"
+    stand_in = [sys.executable, "-c",
+                f"import json, pathlib, sys; pathlib.Path({str(seen)!r})"
+                f".write_text(json.dumps(sys.argv[1:])); print(json.dumps({{'auto_update': True}}))"]
+    state = asyncio.run(setup.auto_update(True, stand_in))
+    assert state == {"auto_update": True}
+    assert json.loads(seen.read_text()) == ["auto-update", "on"]
+    asyncio.run(setup.auto_update(False, stand_in))
+    assert json.loads(seen.read_text()) == ["auto-update", "off"]
+
+
+def test_the_update_tick_takes_only_a_boolean():
+    with pytest.raises(setup.SetupError):
+        asyncio.run(setup.auto_update("on", STORES_IDS))

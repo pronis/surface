@@ -11,6 +11,7 @@ import re
 import shutil
 import signal
 import subprocess
+import threading
 import time
 from pathlib import Path
 from typing import Any
@@ -541,6 +542,39 @@ def answer_held_message(name: str, decision: str) -> bool:
     return _tmux("send-keys", "-t", f"={name}:", *keys).returncode == 0
 
 
+#: Claude Code's folder-trust dialog (2.1.311): its two options, top first. Trust in the
+#: home folder is kept for one session only, so every tab started there shows it again.
+TRUST_OPTIONS = ("No, exit", "Yes, I trust this folder")
+
+
+def accept_home_trust(name: str, cwd: str, *, timeout: float = 60.0, poll: float = 0.5) -> bool:
+    """Pick "Yes" on the trust dialog of tab `name` if it opened in the home folder.
+
+    The owner chose that folder for the tab; any other folder keeps the dialog, whose
+    answer Claude Code persists. Polls until the dialog shows with its focus on an
+    option, Claude's input box comes up, or `timeout` passes; True once keys were sent.
+    """
+    if not SESSION_RE.match(name) or Path(cwd).resolve() != Path.home().resolve():
+        return False
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        shown = _tmux("capture-pane", "-p", "-t", f"={name}:")
+        if shown.returncode != 0:
+            return False
+        focused = next(
+            (i for line in shown.stdout.splitlines() if "❯" in line
+             for i, option in enumerate(TRUST_OPTIONS) if option in line),
+            None,
+        )
+        if focused is not None:
+            keys = [*(["Down"] if focused == 0 else []), "Enter"]
+            return _tmux("send-keys", "-t", f"={name}:", *keys).returncode == 0
+        if _input_ready(name):
+            return False
+        time.sleep(poll)
+    return False
+
+
 #: What a launch may type into a fresh Claude Code's input box, in characters. Claude
 #: Code 2.1 folds a paste of five lines or more, or past 700-900 characters at any width,
 #: into "[Pasted text #1]", which the owner cannot read before sending (measured
@@ -741,3 +775,5 @@ def _create_session(
     )
     if result.returncode != 0:
         raise TerminalError(result.stderr.strip() or "tmux refused the session")
+    if Path(program).name == "claude":
+        threading.Thread(target=accept_home_trust, args=(name, cwd), daemon=True).start()

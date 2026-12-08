@@ -120,10 +120,19 @@ async def choose_companions(value: object, argv: list[str] | None = None,
     return state
 
 
-async def _json(argv: list[str], *, timeout: float = TIMEOUT_S, what: str = "setup check",
+async def auto_update(value: object, argv: list[str] | None = None) -> dict:
+    """The card's "Update automatically" tick: hai-os's check writes this box's sync setting
+    (`setup_state.py auto-update on|off`, D.188) and answers with the check re-run."""
+    if not isinstance(value, bool):
+        raise SetupError("setup.auto_update needs true or false")
+    return await _json([*(argv or command()), "auto-update", "on" if value else "off"])
+
+
+async def _json(argv: list[str], *, timeout: float | None = None, what: str = "setup check",
                 array: bool = False) -> dict | list:
     """One subprocess, one JSON object (with `array`, one JSON array) on its stdout.
     `what` names the tool in the errors: clearance.py runs hai-os's model tools through this too."""
+    timeout = TIMEOUT_S if timeout is None else timeout  # read now, so a test can shorten it
     try:
         proc = await asyncio.create_subprocess_exec(
             *argv, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,

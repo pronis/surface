@@ -127,3 +127,36 @@ def _function(script: pathlib.Path, name: str) -> str:
     start = lines.index(f"{name}() {{")
     end = lines.index("}", start)
     return "\n".join(lines[start:end + 1])
+
+
+# strace's own line when a traced process dies between its stop and strace releasing it: the
+# kernel answers EIO, strace takes it as fatal and the whole leg ends (surface#11, CI, 2026-12-08).
+LOST = "strace: ptrace(PTRACE_LISTEN,pid:6416,sig:0): Input/output error"
+
+
+def _leg(tmp_path, *runs: tuple[str, int]) -> list[str]:
+    """A stand-in for the traced leg: run n prints runs[n]'s stderr line and exits with its code."""
+    count = tmp_path / "count"
+    count.write_text("0")
+    cases = "".join(f'{i}) echo "{err}" >&2; exit {rc};; ' for i, (err, rc) in enumerate(runs))
+    script = f'n=$(cat {count}); echo $((n + 1)) >{count}; case $n in {cases}esac; exit 99'
+    return ["sh", "-c", script]
+
+
+def test_a_leg_strace_lost_track_of_runs_once_more(tmp_path, capsys):
+    cmd = _leg(tmp_path, (LOST, 1), ("", 0))
+    assert gate_trace.run_traced(cmd) == 0
+    assert (tmp_path / "count").read_text().strip() == "2"
+    assert "WARN" in capsys.readouterr().out
+
+
+def test_a_leg_that_fails_on_its_own_is_not_run_again(tmp_path):
+    cmd = _leg(tmp_path, ("FAIL: the page did not load", 1), ("", 0))
+    assert gate_trace.run_traced(cmd) == 1
+    assert (tmp_path / "count").read_text().strip() == "1"
+
+
+def test_strace_losing_track_twice_fails_the_leg(tmp_path):
+    cmd = _leg(tmp_path, (LOST, 1), (LOST, 1), ("", 0))
+    assert gate_trace.run_traced(cmd) == 1
+    assert (tmp_path / "count").read_text().strip() == "2"

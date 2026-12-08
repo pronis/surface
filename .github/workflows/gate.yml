@@ -38,7 +38,11 @@ jobs:
       - name: Build the composition
         run: .github/ci/compose.sh
       - name: Install what only these checks need
+        # On 2026-12-08 every job of a run sat silent here until the job's 30 minutes ran out. The
+        # trace names the command that stalls, and the step gives up at 10 minutes, not 30.
+        timeout-minutes: 10
         run: |
+          set -x
           sudo apt-get install -y -qq xvfb xauth x11-utils xdotool openbox xclip strace ffmpeg \
             python3-gi gir1.2-gtk-3.0 gir1.2-webkit2-4.1 gir1.2-gstreamer-1.0 \
             gstreamer1.0-plugins-base gstreamer1.0-plugins-good fonts-jetbrains-mono >/dev/null

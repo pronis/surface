@@ -109,6 +109,8 @@ export function renderSetup() {
     const chip = node("span", "chip " + (step.blocking ? "bad" : ""));
     chip.append(node("b", null, step.label), node("i", null, clip(step.detail)));
     if (step.fix) chip.title = `run: ${step.fix}`;
+    // The updates step: the newest commit titles waiting in each repository (D.188).
+    else if (step.titles?.length) chip.title = step.titles.join("\n");
     else if (step.missing?.length) chip.title = `missing: ${step.missing.join(", ")}`;
     chips.append(chip);
   }
@@ -292,10 +294,25 @@ export function renderSetup() {
   }
   const noteLine = node("p", "setup-note", model.setupNote || "");
   el.setup.append(noteLine);
+  // Code updates wait for Run setup unless this box takes them by itself (D.188); the tick
+  // shows beside them, and stays on any card drawn while it is on, so it can be turned off.
+  const updates = short.find((s) => s.id === "updates");
+  if (updates || state.auto_update) {
+    const row = node("label", "setup-option");
+    row.title = "the daily sync then pulls code and restarts what changed, with no one pressing Run setup";
+    const tick = document.createElement("input");
+    tick.type = "checkbox";
+    tick.checked = state.auto_update === true;
+    tick.onchange = () => {
+      if (!sendQuiet({ type: "setup.auto_update", on: tick.checked })) tick.checked = !tick.checked;
+    };
+    row.append(tick, node("span", null, "Update automatically from now on"));
+    el.setup.append(row);
+  }
   const buttons = node("div", "setup-buttons");
   if (add) buttons.append(add);
-  // The installer fixes tokens, units and venvs; a config key it only prints.
-  if (blocking.some((s) => s !== engine)) {
+  // The installer fixes tokens, units and venvs and takes the waiting updates; a config key it only prints.
+  if (updates || blocking.some((s) => s !== engine)) {
     const run = node("button", "setup-run", "Run setup");
     run.type = "button";
     run.title = `re-runs ${state.root}/machine/install/install.sh in a terminal tab`;

@@ -492,6 +492,13 @@ def main():
             run("xdotool", "mousemove", "--sync",
                 str(g["X"] + g["WIDTH"] // 2), str(g["Y"] + offset), "click", "1")
 
+        def toasts_gone():
+            # Polled rather than slept: a card leaves after at most TOAST_MS, often sooner.
+            deadline = time.time() + hai_window.TOAST_MS / 1000 + 1
+            while time.time() < deadline and run("xdotool", "search", "--onlyvisible", "--name",
+                                                 hai_window.TOAST_TITLE).stdout.split():
+                time.sleep(0.2)
+
         def wait_for(size):
             deadline = time.time() + 60
             while time.time() < deadline and proc.poll() is None:
@@ -589,7 +596,7 @@ def main():
         }
         # The page's own `?toast=` card may still be on screen and carries no
         # terminal: wait it out, so the card this clicks can only be this one.
-        time.sleep(hai_window.TOAST_MS / 1000 + 1)
+        toasts_gone()
         toast_ids = []
         deadline = time.time() + 20
         while time.time() < deadline and not toast_ids:
@@ -661,7 +668,8 @@ def main():
         check((g["WIDTH"], g["HEIGHT"]) == SIZE,
               f"Escape closed the terminal's cockpit again: {g['WIDTH']}x{g['HEIGHT']}")
         # The drag below is a press-move-release on the orb and cannot start
-        # while that card is still beside it.
+        # while that card is still beside it. Slept, not polled: with the toast
+        # gone at once the drag still failed (2026-12-07), cause not found.
         time.sleep(hai_window.TOAST_MS / 1000 + 1)
 
         # Dropped somewhere else, it comes back to *there*, not to the corner:
@@ -728,7 +736,9 @@ def main():
         # That toast is in the stack under the question right now: they pile up rather
         # than replacing each other, and the toast is the one that leaves on its own.
         piled = geometry(ask_ids[0])
-        time.sleep(hai_window.TOAST_MS / 1000 + 1)
+        deadline = time.time() + hai_window.TOAST_MS / 1000 + 1
+        while time.time() < deadline and geometry(ask_ids[0])["HEIGHT"] >= piled["HEIGHT"]:
+            time.sleep(0.2)
         a, g = geometry(ask_ids[0]), geometry(wid)
         check(
             a["HEIGHT"] < piled["HEIGHT"],

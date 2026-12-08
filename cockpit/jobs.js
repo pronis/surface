@@ -179,7 +179,6 @@ function jobRow(job, gates, tiers) {
   state.append(status);
   const end = node("span", "job-actions");
   end.append(runNow(job));
-  if (job.own) end.append(editButton(job), removeButton(job.id));
   head.classList.add("job-grid");
   head.append(label, cells, timing, state, end);
   row.append(head);
@@ -227,8 +226,12 @@ function ownLine(job) {
   what.title = text;
   const where = kind === "command" ? `in ${workdir || "~"}`
     : `${edits ? "may change files" : "reads only"} in ${workdir || "~"}`;
+  // Edit and Remove end this line, not the one above: there, beside Run now, they ran
+  // past the fixed columns at the panel's usual widths.
+  const act = node("span", "job-actions");
+  act.append(editButton(job), removeButton(job.id));
   line.append(node("span", "job-floor", kind === "command" ? "runs" : "asks"), what,
-    node("span", "job-floor", where));
+    node("span", "job-floor", where), act);
   return line;
 }
 

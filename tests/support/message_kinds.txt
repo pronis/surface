@@ -71,6 +71,7 @@ research.stop
 sessions
 setup
 setup.apply
+setup.auto_update
 setup.box_key
 setup.companions
 sharing

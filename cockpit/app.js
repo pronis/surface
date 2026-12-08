@@ -49,7 +49,7 @@ import { ledgerRow, renderLedger, ingestActivity } from "./ledger.js";
 import { renderTrust, dialSaved, subscriptionSaved, capSaved } from "./trust.js";
 import { renderReplaySessions, loadReplay } from "./replay.js";
 import { renderStrip, loadDoctor } from "./health.js";
-import { followCompanions, renderSetup, setupRunUpdate } from "./setup.js";
+import { followCompanions, renderSetup, setupFinished, setupRunUpdate } from "./setup.js";
 import { renderHistory, askHistory, transcriptList, transcriptSaved, transcriptDeleted, transcriptRead } from "./history.js";
 import { memoryOpened, libraryIndexRead, libraryFile, librarySaved, libraryAsked, noteRead } from "./library.js";
 import { revealed, shared } from "./share.js";
@@ -467,6 +467,8 @@ function custom(ev) {
     sharingState(value);
   } else if (ev.name === "tailnet.read") {
     renderTailnet(value);
+  } else if (ev.name === "setup.finished") {
+    setupFinished();
   } else if (ev.name === "setup.read") {
     model.setup = value;
     renderSetup();

@@ -365,6 +365,17 @@ document.addEventListener("pronis:terminal-done", (e) => {
   if (sendQuiet({ type: "setup" })) model.setupDone = "pending";
 });
 
+// install.sh finished, whoever started it (a tab, a terminal, the sync's own run): its last step stamps
+// the box and the gateway says so (setup.finished_runs). A tab closed earlier no longer reads as cut short.
+export function setupFinished() {
+  model.setupRunning = false;
+  model.setupCut = false;
+  model.setupNote = "";
+  model.setupRan = "install.sh";
+  if (sendQuiet({ type: "setup" })) model.setupDone = "pending";
+  renderSetup();
+}
+
 // A run's tab closed before it finished: its last steps (the restarts onto the new code,
 // the closing summary) never ran, and the box can look set up while services still run old code.
 document.addEventListener("pronis:terminal-gone", (e) => {

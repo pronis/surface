@@ -24,10 +24,13 @@ F10 = 0x01000039
 
 
 class FakeAccel:
-    """kglobalaccel as {key: [(component, action)]}, answering through `gdbus call`."""
+    """kglobalaccel as {key: [(component, action)]}, answering through `gdbus call`. Like the real one, it
+    ignores `setForeignShortcutKeys` for an action it does not know: one it loaded (a holder here) or one
+    `doRegister` named; `unregister` forgets it (2026-12-08: F9/F10 ended bound to nothing)."""
 
     def __init__(self, held=None):
         self.held = {k: list(v) for k, v in (held or {}).items()}
+        self.known = {h for v in self.held.values() for h in v}
         self.calls = []
 
     def __call__(self, argv, **kwargs):
@@ -45,9 +48,14 @@ class FakeAccel:
         elif method == "unregister":
             for k, v in self.held.items():
                 self.held[k] = [h for h in v if h != (args[0], args[1])]
+            self.known.discard((args[0], args[1]))
             out = "(true,)"
+        elif method == "doRegister":
+            self.known.add(tuple(eval(args[0])[:2]))  # noqa: S307 - the module's own repr of a list
         elif method == "setForeignShortcutKeys":
             component = eval(args[0])[0]  # noqa: S307 - the module's own repr of a list
+            if (component, "_launch") not in self.known:
+                return subprocess.CompletedProcess(argv, 0, "()\n", "")
             self.held.setdefault(int(args[1].split("[")[2].split(",")[0]), []).append(
                 (component, "_launch"))
         return subprocess.CompletedProcess(argv, 0, out + "\n", "")

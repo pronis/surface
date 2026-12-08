@@ -186,6 +186,9 @@ def _drop_retired_file(apps: pathlib.Path, old: Retired) -> None:
 
 
 def _take_key(run, qt: int, desktop_id: str, name: str) -> None:
+    # kglobalaccel silently ignores keys for an action it does not know: a .desktop file written after it
+    # started, or one `unregister` just dropped. Registering first is a no-op for one it knows.
+    _call(run, "doRegister", str([desktop_id, "_launch", name, name]))
     _call(run, "setForeignShortcutKeys", str([desktop_id, "_launch", name, name]), f"[([{qt}, 0, 0, 0],)]")
 
 

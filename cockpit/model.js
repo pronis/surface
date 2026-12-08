@@ -71,6 +71,8 @@ export const model = {
   // any more — the card otherwise hides itself at the very moment it worked.
   // "pending" while the re-check the install tab's end triggered is in flight.
   setupDone: null,
+  setupRunning: false, // Run setup pressed, its tab not yet ended (setup.js)
+  setupCut: false,     // that tab closed before it ended: the card says so in amber
   setupRan: null,      // which tab's end the pending re-check answers: "install.sh" or "companions.sh" (the gateway's background run)
   dialNote: "",       // a dial click the box refused or only half made
   // The three facts the title's dot is: what the socket is, what is impaired,

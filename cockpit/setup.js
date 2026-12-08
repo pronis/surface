@@ -66,12 +66,13 @@ export function renderSetup() {
   if (!short.length && done) {
     // Nothing left to fix: the card says so once, and goes when dismissed.
     el.setup.hidden = false;
-    el.setup.className = "setup ok";
+    // Green for a run that finished; amber for one closed before its end.
+    el.setup.className = "setup " + (model.setupCut ? "warn" : "ok");
     const head = node("div", "setup-head");
     head.append(node("span", "chip-label", "setup"));
     const close = node("button", "setup-dismiss", "×");
     close.type = "button";
-    close.onclick = () => { model.setupDone = null; renderSetup(); };
+    close.onclick = () => { model.setupDone = null; model.setupCut = false; renderSetup(); };
     head.append(close);
     el.setup.append(head, node("p", "setup-note", done));
     renderLight();
@@ -89,7 +90,9 @@ export function renderSetup() {
   // card exists for the box that is short, which is the box that needs it —
   // and stays gone for a short box the owner already dismissed, until the
   // steps that are short actually change (see model.setupDismissed above).
-  el.setup.hidden = (!short.length && !unkeyed.length) || signature === model.setupDismissed;
+  // A run still going keeps it up, its note saying so, even once the steps it fixed check out.
+  el.setup.hidden = !model.setupRunning
+    && ((!short.length && !unkeyed.length) || signature === model.setupDismissed);
   if (el.setup.hidden) { renderLight(); return; }
   const blocking = short.filter((s) => s.blocking);
   el.setup.className = "setup " + (blocking.length ? "bad" : "warn");
@@ -318,7 +321,15 @@ export function renderSetup() {
     run.title = `re-runs ${state.root}/machine/install/install.sh in a terminal tab`;
     // The terminal panel's own allowlist entry, started the way a launcher
     // button starts one: this page never sends a command line.
-    run.onclick = () => window.startTerminal(state.launcher || "install");
+    run.onclick = () => {
+      window.startTerminal(state.launcher || "install");
+      // Its last step restarts the services on the new code and prints nothing for minutes:
+      // the card says the run is still going until the tab ends (pronis:terminal-done below).
+      model.setupRunning = true;
+      model.setupNote = "install.sh is running in its tab: this card says when it has finished";
+      renderSetup();
+    };
+    run.disabled = model.setupRunning;
     buttons.append(run);
   }
   const again = node("button", "setup-again", "check again");
@@ -334,8 +345,23 @@ export function renderSetup() {
 // owner should not have to press "check again" to learn whether it worked.
 document.addEventListener("pronis:terminal-done", (e) => {
   if (e.detail.key !== "install") return;
+  model.setupRunning = false;
+  model.setupCut = false;
+  model.setupNote = "";
   model.setupRan = "install.sh";
   if (sendQuiet({ type: "setup" })) model.setupDone = "pending";
+});
+
+// The installer's tab closed before it finished: its last steps (the restarts onto the new code,
+// the closing summary) never ran, and the box can look set up while services still run old code.
+document.addEventListener("pronis:terminal-gone", (e) => {
+  if (e.detail.key !== "install" || e.detail.state === "done") return;
+  model.setupRunning = false;
+  model.setupNote = "";
+  model.setupCut = true;
+  model.setupDone = "install.sh was closed before it finished, so some services may still run "
+    + "the old code: Run setup again and leave its tab open until it ends";
+  renderSetup();
 });
 
 // -- the companions run ------------------------------------------------------

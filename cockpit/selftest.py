@@ -12187,6 +12187,46 @@ def main() -> int:
                     return fail(f"Run setup did not start the installer tab: {started}")
                 print("ok setup     banner raised, Run setup started the install "
                       "launcher", flush=True)
+                # While the run goes, the card says so and Run setup cannot start a second one.
+                card_run = ("(() => { const s = document.getElementById('setup'),"
+                            " r = s.querySelector('.setup-run');"
+                            " return {hidden: s.hidden, cls: s.className, text: s.textContent,"
+                            " disabled: !r || r.disabled}; })()")
+                running = until(lambda: cdp.evaluate(card_run),
+                                lambda v: v["disabled"] and "install.sh is running in its tab" in v["text"], 5)
+                if not running["disabled"] or "install.sh is running in its tab" not in running["text"]:
+                    return fail(f"the setup card does not say the install is still running: {running}")
+                # Closed before its end, the tab never reads `done`: the card says the run was cut
+                # short and offers Run setup again (owner, 2026-12-08: an update looked finished
+                # while its silent last step still restarted the services).
+                if not until(lambda: any(t["key"] == "install" for t in TERMINAL_STATE),
+                             bool, 5):
+                    return fail("the fake never recorded the installer's session")
+                _terminal_broadcast()
+                if not until(lambda: cdp.evaluate(
+                        "[...document.querySelectorAll('#terminal-tabs button')]"
+                        ".some(b => b.textContent === 'install' && b.dataset.state)"),
+                        bool, 10):
+                    return fail("the page never learned the installer's session")
+                with TERMINAL_LOCK:
+                    TERMINAL_STATE[:] = [t for t in TERMINAL_STATE if t["key"] != "install"]
+                _terminal_broadcast()
+                cut = until(lambda: cdp.evaluate(card_run),
+                            lambda v: "closed before it finished" in v["text"] and not v["disabled"], 5)
+                if cut["hidden"] or "closed before it finished" not in cut["text"] or cut["disabled"]:
+                    return fail(f"an install tab closed before its end was not named on the card: {cut}")
+                shot.with_name("cockpit-setup-cut.png").write_bytes(
+                    base64.b64decode(cdp.call("Page.captureScreenshot", format="png")["data"]))
+                cdp.evaluate("document.querySelector('#setup .setup-run').click()")
+                started = until(
+                    lambda: cdp.evaluate(
+                        "[...document.querySelectorAll('#terminal-tabs button')]"
+                        ".map(b => b.textContent)"
+                    ), lambda v: isinstance(v, list) and "install" in v, 5)
+                if not isinstance(started, list) or "install" not in started:
+                    return fail(f"Run setup did not start the installer tab again: {started}")
+                print("ok setup     the card says the run is going, and names one closed "
+                      "before its end", flush=True)
                 # That tab finishing re-grades the box by itself, and a box with
                 # nothing short left says so rather than hiding the card silently.
                 # The page draws the tab before the fake has recorded the session.

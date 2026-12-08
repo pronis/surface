@@ -698,7 +698,11 @@
       window.haiStore.set(SEEN, JSON.stringify(map));
     }
     for (const tab of [...openTabs]) {
-      if (tab.name && !names.has(tab.name)) removeTab(tab);
+      if (!tab.name || names.has(tab.name)) continue;
+      // A launcher closed before it finished never flips to `done`: setup.js says so on its card.
+      document.dispatchEvent(new CustomEvent("pronis:terminal-gone", {
+        detail: { name: tab.name, key: tab.key, state: tab.state } }));
+      removeTab(tab);
     }
     for (const s of sessions) {
       const known = openTabs.find((t) => t.name === s.name);

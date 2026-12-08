@@ -6,6 +6,10 @@ import { sendQuiet } from "./wire.js";
 import { NAME } from "./name.js";
 import { companionPicker } from "./companions.js";
 
+// The card moves by its head (see "moving the card out of the way" below).
+const MOVE_HINT = "Drag to move · double-click to put it back";
+const PLACE_KEY = "pronis.setup.place";
+
 // -- the setup notice --------------------------------------------------------
 /* The strip above says what is impaired right now; this says whether the box
    was ever finished being installed — a condition, not an event, so it draws
@@ -70,6 +74,7 @@ export function renderSetup() {
     el.setup.className = "setup " + (model.setupCut ? "warn" : "ok");
     const head = node("div", "setup-head");
     head.append(node("span", "chip-label", "setup"));
+    head.title = MOVE_HINT;
     const close = node("button", "setup-dismiss", "×");
     close.type = "button";
     close.onclick = () => { model.setupDone = null; model.setupCut = false; renderSetup(); };
@@ -98,6 +103,7 @@ export function renderSetup() {
   el.setup.className = "setup " + (blocking.length ? "bad" : "warn");
   const head = node("div", "setup-head");
   head.append(node("span", "chip-label", "setup"));
+  head.title = MOVE_HINT;
   const dismiss = node("button", "setup-dismiss", "×");
   dismiss.type = "button";
   dismiss.title = "Dismiss until the setup steps that are short change";
@@ -437,3 +443,60 @@ if (stack && activity) {
   addEventListener("resize", placeStack);
   document.querySelector("main")?.addEventListener("scroll", placeStack, { passive: true });
 }
+
+// -- moving the card out of the way ------------------------------------------
+/* The owner drags the card by its head to anywhere on the screen, and it stays there across reloads
+   (localStorage), pulled back on screen when the window shrinks. A double-click on the head puts it
+   back in the stack. #setup listens, not the head: renderSetup rebuilds the head on every update. */
+function placeSetup() {
+  let place = null;
+  try { place = JSON.parse(localStorage.getItem(PLACE_KEY)); } catch { localStorage.removeItem(PLACE_KEY); }
+  const moved = Number.isFinite(place?.left) && Number.isFinite(place?.top) && Number.isFinite(place?.width);
+  el.setup.toggleAttribute("data-moved", moved); // not a class: renderSetup resets className
+  if (!moved) {
+    for (const key of ["left", "top", "width"]) el.setup.style.removeProperty(key);
+    return;
+  }
+  const width = Math.min(place.width, innerWidth - 16);
+  el.setup.style.width = `${width}px`;
+  el.setup.style.left = `${Math.max(8, Math.min(place.left, innerWidth - width - 8))}px`;
+  el.setup.style.top = `${Math.max(8, Math.min(place.top, innerHeight - 40))}px`;
+}
+let grab = null;
+const onHead = (e) => e.target.closest(".setup-head") && !e.target.closest("button");
+el.setup.addEventListener("pointerdown", (e) => {
+  if (e.button !== 0 || !onHead(e)) return;
+  const box = el.setup.getBoundingClientRect();
+  grab = { id: e.pointerId, x: e.clientX, y: e.clientY, left: box.left, top: box.top, width: box.width, moved: false };
+});
+el.setup.addEventListener("pointermove", (e) => {
+  if (grab?.id !== e.pointerId) return;
+  const dx = e.clientX - grab.x, dy = e.clientY - grab.y;
+  // A few pixels of wobble is a click or a double-click, not a move.
+  if (!grab.moved && Math.hypot(dx, dy) < 4) return;
+  // Captured only once it is a drag: a capture retargets the click and dblclick to #setup.
+  if (!grab.moved) el.setup.setPointerCapture(e.pointerId);
+  grab.moved = true;
+  el.setup.toggleAttribute("data-moved", true);
+  el.setup.style.width = `${grab.width}px`;
+  el.setup.style.left = `${grab.left + dx}px`;
+  el.setup.style.top = `${grab.top + dy}px`;
+});
+const drop = (e) => {
+  if (grab?.id !== e.pointerId) return;
+  if (grab.moved) {
+    const box = el.setup.getBoundingClientRect();
+    localStorage.setItem(PLACE_KEY, JSON.stringify({ left: box.left, top: box.top, width: box.width }));
+    placeSetup();
+  }
+  grab = null;
+};
+el.setup.addEventListener("pointerup", drop);
+el.setup.addEventListener("pointercancel", drop);
+el.setup.addEventListener("dblclick", (e) => {
+  if (!onHead(e)) return;
+  localStorage.removeItem(PLACE_KEY);
+  placeSetup();
+});
+addEventListener("resize", placeSetup);
+placeSetup();

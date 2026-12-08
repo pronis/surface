@@ -14,6 +14,13 @@ The gate (`.conductor-check`) took about 12.5 minutes on GitHub (main, run 47890
 - With these, the leg went from 419 s to 275 s on the Galaxy Book, traced line by line.
 - Two of the window leg's three 13 s toast waits poll instead. The one before the orb drag stays a sleep: polled, the drag failed locally with the toast already gone, cause not found.
 
+## Done (skipping legs that already passed)
+
+- A browser leg's pass is recorded per input key in the clone's shared git directory (`.git/hai-gate/passed/<leg>/<key>`), not one key per worktree, so a branch worktree's first gate skips every leg whose files main already passed. Before, each new worktree ran every leg once.
+- CI keeps the same record in the Actions cache and runs its named legs with `GATE_SKIP_PASSED=1`. Over the 80 commits before this change, the cockpit leg's inputs changed in 44, the window's in 45, the avatar's in 6 and avatar/rive's in 3, so about half of pull requests skip the cockpit job's 4-minute leg.
+- What the keys leave out (the pronis checkout, the engine venv, the runner image, apt packages) is caught by a nightly run of every leg (`GATE_ALL=1`, 03:23 UTC), also runnable by hand from the Actions tab.
+- Rejected: choosing legs from `git diff` against the pull request's base. It is a second mechanism beside the stamps, and it trusts a diff where the stamps trust a pass on the exact bytes.
+
 ## Next
 
 1. **The cockpit leg.** It is one `main()` of about 10,400 lines that drives a single page through every check in turn, each one starting from the state the last one left. Splitting it into parallel processes would mean giving each group its own server, browser and starting state, so the cheaper wins came first (see Done). What is left from the line trace:

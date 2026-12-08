@@ -101,12 +101,15 @@ python_leg() {
   echo "ruff pytest" >"$logs/python.ran"
 }
 
-# A leg is not run again over inputs byte-for-byte the ones it last passed on
-# this box: its key hashes the files gate-inputs gives it (the gate's own files
-# among them) and the browser build, and a pass stamps that key under .git. Only
-# a clean tree is keyed (an uncommitted edit is not what HEAD names); the python
-# leg, named legs and GATE_ALL=1 always run, and a forced run still stamps its pass.
-stamps=$(git rev-parse --git-path hai-gate)
+# A leg is not run again over inputs byte-for-byte ones it has passed on: its key
+# hashes the files gate-inputs gives it (the gate's own files among them) and the
+# browser build, and a pass leaves a file named by that key. One record serves every
+# worktree of the clone, so a branch's first gate skips what main already passed; CI
+# carries it between runs in its cache. Only a clean tree is keyed (an uncommitted
+# edit is not what HEAD names); the python leg, GATE_ALL=1 and named legs always run
+# (named ones skip too under GATE_SKIP_PASSED=1, as CI runs them), and a forced run
+# still stamps its pass.
+stamps="$(git rev-parse --git-common-dir)/hai-gate/passed"
 mkdir -p "$stamps"
 keyed=""
 [ -n "$(git status --porcelain)" ] || keyed=1
@@ -144,7 +147,7 @@ for leg in $legs; do
   k=""
   [ -z "$keyed" ] || k=$(leg_key "$leg") || k=""
   echo "$k" >"$logs/$f.key"
-  if [ -n "$k" ] && [ "$partial" = 0 ] && [ -z "${GATE_ALL:-}" ] && [ "$(cat "$stamps/$f" 2>/dev/null)" = "$k" ]; then
+  if [ -n "$k" ] && { [ "$partial" = 0 ] || [ -n "${GATE_SKIP_PASSED:-}" ]; } && [ -z "${GATE_ALL:-}" ] && [ -f "$stamps/$f/$k" ]; then
     skipped="$skipped $leg"
   else
     torun="$torun $leg"
@@ -232,7 +235,7 @@ fi
 for leg in $legs; do
   f=$(echo "$leg" | tr / _)
   k=$(cat "$logs/$f.key")
-  [ -z "$k" ] || echo "$k" >"$stamps/$f"
+  [ -z "$k" ] || { mkdir -p "$stamps/$f" && : >"$stamps/$f/$k"; }
 done
 [ -n "$ran" ] || { echo "OK: nothing to gate yet"; exit 0; }
 if [ "$partial" -gt 0 ]; then echo "PARTIAL OK:$ran — not the gate, run it with no arguments"; exit 0; fi

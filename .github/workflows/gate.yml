@@ -1,11 +1,17 @@
 # The gate (./.conductor-check) on every pull request and on main, with this repository inside a
-# pronis checkout, as a box has it. pronis's .github/ci/compose.sh sets the runner up. No secrets
+# pronis checkout, as a box has it. A browser leg whose files are byte-for-byte ones it already
+# passed on is skipped: the passes travel in the Actions cache, where a pull request reads main's
+# and its own, and main reads only its own. Every night, and on a manual run, every leg runs
+# (GATE_ALL), for what the keys leave out: pronis, the engine, the runner image. pronis's .github/ci/compose.sh sets the runner up. No secrets
 # and a read-only token, so a fork's pull request runs the same way.
 name: Gate
 on:
   pull_request:
   push:
     branches: [main]
+  schedule:
+    - cron: "23 3 * * *"
+  workflow_dispatch:
 permissions:
   contents: read
 concurrency:
@@ -53,14 +59,27 @@ jobs:
       - name: Run pronis's check that no code spells out the product name
         if: matrix.name == 'python'
         run: engine/.venv/bin/python -m pytest -q machine/system/test_product_name_variable.py
+      - name: Restore the legs' earlier passes
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: surface/.git/hai-gate
+          key: gate-passed-${{ matrix.name }}-${{ github.run_id }}
+          restore-keys: gate-passed-${{ matrix.name }}-
       - name: Run the gate's ${{ matrix.name }} legs
         working-directory: surface
         # The avatar checks start a third of the cores' worth of Chromes at a time, sized for a
         # desktop sharing them with the other legs; alone on a runner, one per core.
         env:
           HAI_GATE_JOBS: ${{ matrix.name == 'avatar' && '4' || '' }}
+          GATE_SKIP_PASSED: 1
+          GATE_ALL: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && '1' || '' }}
         # Deselected: it follows a link into texting, which is private. The legs come from this
         # file, never from a pull request's input.
         run: |
           PYTEST_ADDOPTS="-rfEs --deselect=tests/test_library.py::test_every_relative_link_between_docs_resolves" \
             ./.conductor-check ${{ matrix.legs }}
+      - name: Keep this run's passes
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: surface/.git/hai-gate
+          key: gate-passed-${{ matrix.name }}-${{ github.run_id }}-${{ github.run_attempt }}

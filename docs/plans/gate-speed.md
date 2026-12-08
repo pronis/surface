@@ -29,4 +29,6 @@ The gate (`.conductor-check`) took about 12.5 minutes on GitHub (main, run 47890
 3. **Screenshots.** The cockpit leg takes 89, some of them the same view in light and dark. Keep one per view that a check reads.
 4. **The avatar face × state loop** may repeat what `state.check.mjs` already covers (suspected, unverified). Compare the two before cutting either.
 5. **The window leg passes when its tools are missing.** With no xvfb, xdotool or typelibs it prints SKIP and exits 0, so a runner without them is green with nothing run. On CI, a missing tool should fail the leg.
-6. **Hand-run scripts.** `window/fullcheck`, `focuscheck` and the probes are not gate legs. Say so at the top of each, so nobody counts them as coverage.
+6. **A CI job whose legs all skip still pays its setup** (about 2 minutes: the composition, apt, Playwright). Deciding before setup needs the leg key first, and the key lists the installed browser build, which exists only after setup; the build follows from `uv.lock`, so CI could key on that instead.
+7. **strace can fail a traced leg on a loaded runner.** On surface#11's first run, avatar/rive died at 7 s with `strace: ptrace(PTRACE_LISTEN,...): Input/output error` while the avatar job's four Chromes held the runner (61% core wait); the gate called it BUSY and the rerun passed.
+8. **Hand-run scripts.** `window/fullcheck`, `focuscheck` and the probes are not gate legs. Say so at the top of each, so nobody counts them as coverage.

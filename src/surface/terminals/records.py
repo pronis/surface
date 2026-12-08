@@ -17,6 +17,7 @@ from pathlib import Path
 from typing import Any
 
 from surface import transcripts
+from surface.pronis_env import env as read_env
 from surface.terminals import tmux
 from surface.terminals.table import (
     OPT_IN_LAUNCHERS,
@@ -38,7 +39,7 @@ logger = logging.getLogger(__name__)
 #: read there. Claude Code needs
 #: nothing here: `~/.claude/projects` already syncs.
 STATE_DIR = Path(
-    os.environ.get("HAI_TERMINAL_STATE")
+    read_env("HAI_TERMINAL_STATE")
     or Path(__file__).resolve().parents[4] / ".hai-shared" / "terminals"
 )
 

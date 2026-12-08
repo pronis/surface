@@ -11,6 +11,7 @@ import os
 from pathlib import Path
 
 from surface import statefile
+from surface.pronis_env import env as read_env
 
 #: The hook's own default, used while no file exists.
 DEFAULT_TOKENS = 170_000
@@ -27,7 +28,7 @@ def profile() -> Path:
 
 def path() -> Path:
     """`HAI_SELF_COMPACT_FILE`, else `self-compact.json` in the profile."""
-    return Path(os.environ.get("HAI_SELF_COMPACT_FILE") or profile() / "self-compact.json")
+    return Path(read_env("HAI_SELF_COMPACT_FILE") or profile() / "self-compact.json")
 
 
 def read() -> dict:

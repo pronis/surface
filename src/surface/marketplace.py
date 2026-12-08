@@ -15,6 +15,8 @@ import os
 import re
 from pathlib import Path
 
+from surface.pronis_env import env as read_env
+
 from .setup import COMPANION_ID, COMPANIONS_COMMAND, SetupError, _json, command, kill_group
 
 #: hai-os's addon CLI, beside this repo. `HAI_ADDONS_CLI` replaces it whole (a test's stand-in).
@@ -49,7 +51,7 @@ def lock_path() -> Path:
     """companions.sh's lock, the same file git_sync's heal and every hand-run script take
     (`HAI_COMPANIONS_LOCK`, else `companions.lock` under the state dir)."""
     state = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state")
-    return Path(os.environ.get("HAI_COMPANIONS_LOCK") or state / "hai/companions.lock")
+    return Path(read_env("HAI_COMPANIONS_LOCK") or state / "hai/companions.lock")
 
 
 async def _hold_lock():
@@ -79,7 +81,7 @@ async def _hold_lock():
 
 def log_path(kind: str = "addons") -> Path:
     """`HAI_MARKETPLACE_LOG_DIR`, else `~/.cache/hai`, then `marketplace-<kind>.log`: that run's last output."""
-    return Path(os.environ.get("HAI_MARKETPLACE_LOG_DIR") or Path.home() / ".cache/hai") / f"marketplace-{kind}.log"
+    return Path(read_env("HAI_MARKETPLACE_LOG_DIR") or Path.home() / ".cache/hai") / f"marketplace-{kind}.log"
 
 
 def run_state(kind: str, *, log: bool = False) -> dict:

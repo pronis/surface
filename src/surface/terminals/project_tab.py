@@ -31,6 +31,7 @@ from surface.config import (
     read_tokens,
     token_for,
 )
+from surface.pronis_env import env as read_env
 from surface.terminals import tmux
 
 #: How long the socket may take to answer each step before this gives up.
@@ -38,14 +39,14 @@ STEP_S = 15.0
 
 
 def _url() -> str:
-    host = os.environ.get("HAI_SURFACE_HOST", "127.0.0.1")
-    return f"ws://{host}:{os.environ.get('HAI_SURFACE_PORT', DEFAULT_PORT)}/terminal"
+    host = read_env("HAI_SURFACE_HOST", "127.0.0.1")
+    return f"ws://{host}:{read_env('HAI_SURFACE_PORT', DEFAULT_PORT)}/terminal"
 
 
 def _token() -> str:
     tokens = read_tokens(
-        Path(os.environ.get("HAI_TOKEN_DIR", DEFAULT_TOKEN_DIR)).expanduser(),
-        Path(os.environ.get("HAI_TOKEN_FILE", DEFAULT_TOKEN_FILE)).expanduser(),
+        Path(read_env("HAI_TOKEN_DIR", DEFAULT_TOKEN_DIR)).expanduser(),
+        Path(read_env("HAI_TOKEN_FILE", DEFAULT_TOKEN_FILE)).expanduser(),
     )
     return token_for(tokens, COCKPIT)
 

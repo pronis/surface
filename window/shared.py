@@ -9,7 +9,6 @@ could not do from `hai_window.py` itself, as it imports them.
 from __future__ import annotations
 
 import json
-import os
 import pathlib
 import shutil
 import signal
@@ -19,6 +18,8 @@ import traceback
 import urllib.parse
 from dataclasses import dataclass, field
 from typing import Any
+
+from pronis_env import env as read_env
 
 TITLE = "HAI OS avatar"
 # The longest focused-terminal label the title takes (`window_title`).
@@ -41,7 +42,7 @@ DEFAULT_TOKEN_FILE = "~/.config/hai/token"
 # beside the token and the layout document under `config`.
 # The env override exists for the checks: they open a real cockpit under Xvfb,
 # which saves a size, and a check must never write into the owner's own state.
-WINDOW_STATE_FILE = os.environ.get("HAI_WINDOW_STATE") or "~/.local/state/hai/window.json"
+WINDOW_STATE_FILE = read_env("HAI_WINDOW_STATE") or "~/.local/state/hai/window.json"
 # The per-box window options the cockpit header's small-orb button sets, off until the
 # owner turns one on: "mini" draws the closed orb as small as the face in the
 # cockpit's header. They live in `window.json` under "options", beside the saved

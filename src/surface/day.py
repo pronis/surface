@@ -44,6 +44,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from surface import agent_spend, runs
+from surface.pronis_env import env as read_env
 
 MAX_ENTRY = 20_000
 AW_URL = "http://127.0.0.1:5600/api/0"
@@ -71,12 +72,12 @@ STAMP = re.compile(r" · ((?:\d{1,2} \S+ )?\d{1,2}:\d{2})$")
 
 def code_root() -> Path:
     """`HAI_CODE_ROOT`, else the directory hai-os is checked out in."""
-    env = os.environ.get("HAI_CODE_ROOT")
+    env = read_env("HAI_CODE_ROOT")
     return Path(env).expanduser() if env else Path(__file__).resolve().parents[4]
 
 
 def journal_dir() -> Path | None:
-    env = os.environ.get("HAI_JOURNAL_DIR")
+    env = read_env("HAI_JOURNAL_DIR")
     return Path(env).expanduser() if env else None
 
 
@@ -240,7 +241,7 @@ def commits(root: Path, since: datetime, until: datetime | None = None) -> list[
     `HAI_GIT_AUTHORS` (comma-separated emails) replaces that checkout's own email
     when the owner commits under more than one, as from each of two boxes."""
     repos = repositories(root)
-    authors = [a.strip() for a in os.environ.get("HAI_GIT_AUTHORS", "").split(",") if a.strip()]
+    authors = [a.strip() for a in read_env("HAI_GIT_AUTHORS", "").split(",") if a.strip()]
     with ThreadPoolExecutor(max_workers=8) as pool:
         found = list(pool.map(lambda repo: _repo_commits(root, repo, since, until, authors), repos))
     out = [r for r in found if r]
@@ -356,7 +357,7 @@ def _tabs(start: datetime, end: datetime | None = None) -> list[list]:
 def _history(start: datetime, end: datetime | None = None) -> dict | None:
     """Brave's History since `start`. Brave holds the file locked, so a copy
     (with its -wal) is read and dropped. None when there is no such file."""
-    source = Path(os.environ.get("HAI_BRAVE_HISTORY") or BRAVE_HISTORY).expanduser()
+    source = Path(read_env("HAI_BRAVE_HISTORY") or BRAVE_HISTORY).expanduser()
     if not source.is_file():
         return None
     since = int((start.timestamp() + CHROME_EPOCH_S) * 1_000_000)

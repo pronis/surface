@@ -25,6 +25,8 @@ import urllib.request
 from datetime import datetime
 from pathlib import Path
 
+from surface.pronis_env import env as read_env
+
 from . import statefile
 
 logger = logging.getLogger(__name__)
@@ -57,11 +59,11 @@ _warned: set[str] = set()
 
 
 def enabled() -> bool:
-    return os.environ.get(ENV, "").strip().lower() in ("on", "1", "true", "yes")
+    return read_env(ENV, "").strip().lower() in ("on", "1", "true", "yes")
 
 
 def mode() -> str:
-    value = os.environ.get(MODE_ENV, "").strip().lower() or "transit"
+    value = read_env(MODE_ENV, "").strip().lower() or "transit"
     if value not in MODES:
         _warn(f"{MODE_ENV}={value!r} is not one of {', '.join(MODES)}; using transit")
         return "transit"
@@ -70,7 +72,7 @@ def mode() -> str:
 
 def home() -> Point | None:
     """The weather's coordinates, or None when either is unset or not a number."""
-    raw = [os.environ.get(k, "").strip() for k in HOME_ENV]
+    raw = [read_env(k, "").strip() for k in HOME_ENV]
     try:
         point = (float(raw[0]), float(raw[1]))
     except ValueError:

@@ -15,10 +15,11 @@ short line, and descriptions are never printed.
 
 from __future__ import annotations
 
-import os
 import sys
 from datetime import date, timedelta
 from pathlib import Path
+
+from surface.pronis_env import env as read_env
 
 from . import agenda, brief, calendars, morning, suggestions
 from .name import NAME
@@ -75,7 +76,7 @@ def render(days: int = 1, today: date | None = None, profile: Path | None = ...)
 
     try:
         tasks = agenda.tasks(wanted[-1])
-        file = os.environ.get(agenda.TASKS_ENV, "").strip()
+        file = read_env(agenda.TASKS_ENV, "").strip()
         if not file or not Path(file).expanduser().is_file():
             unread.append("tasks: no task file on this box" if not file else "tasks: the task file is missing")
         out += ["", "Tasks due:",

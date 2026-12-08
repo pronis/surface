@@ -25,6 +25,7 @@ from surface.agui import EventType as AG
 from surface.agui import event
 from surface.handlers import COCKPIT_ONLY, OWNER, handles
 from surface.handlers.chat import ask_in_talk, say_in_talk
+from surface.pronis_env import env as read_env
 
 if TYPE_CHECKING:
     from surface.gateway import _Client
@@ -90,7 +91,7 @@ async def on_tour_say(
 def tour_marker() -> Path:
     """`HAI_TOUR_FILE`, else `~/.config/hai/tour-done`: its existence means the welcome tour
     was taken or dismissed on this box, in any browser."""
-    return Path(os.environ.get("HAI_TOUR_FILE") or Path.home() / ".config/hai/tour-done")
+    return Path(read_env("HAI_TOUR_FILE") or Path.home() / ".config/hai/tour-done")
 
 
 @handles("tour.state", principal=COCKPIT_ONLY)

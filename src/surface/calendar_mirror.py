@@ -48,6 +48,8 @@ from urllib.parse import urljoin
 
 import httpx
 
+from surface.pronis_env import env as read_env
+
 from . import agenda, caldav, calendars
 
 PREFIX = "hai-mirror-"
@@ -86,7 +88,7 @@ def _read_json(path: Path, what: str):
 
 def _setup() -> dict[str, str] | None:
     """The job's settings from the environment, or None when none of the required are set."""
-    got = {k: os.environ.get(ENV + k, "").strip() for k in (*REQUIRED, "CALENDAR", "OWNER")}
+    got = {k: read_env(ENV + k, "").strip() for k in (*REQUIRED, "CALENDAR", "OWNER")}
     missing = [ENV + k for k in REQUIRED if not got[k]]
     if len(missing) == len(REQUIRED):
         return None
@@ -442,7 +444,7 @@ def _clear(pair: dict, transport: httpx.BaseTransport | None) -> int:
 def run(transport: httpx.BaseTransport | None = None, now: datetime | None = None) -> str | None:
     """One pass over every pairing; the summary line, or None when nothing is or was paired."""
     try:
-        past = int(os.environ.get(PAST_ENV) or DEFAULT_PAST_DAYS)
+        past = int(read_env(PAST_ENV) or DEFAULT_PAST_DAYS)
     except ValueError:
         raise MirrorError(f"{PAST_ENV} is not a number") from None
     raw = _load_state()

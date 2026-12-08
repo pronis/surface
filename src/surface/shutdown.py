@@ -72,11 +72,15 @@ def idle_minutes(path: Path | None = None, key: str = ENV_KEY, default: float = 
         lines = (path or ENV_FILE).read_text(encoding="utf-8").splitlines()
     except OSError:
         return default
+    found = {}
     for line in lines:
         name, _, value = line.strip().removeprefix("export ").partition("=")
-        if name.strip() == key:
+        found[name.strip()] = value
+    # The new spelling wins, as `pronis_env.env` reads it.
+    for name in ("PRONIS_" + key.removeprefix("HAI_"), key):
+        if name in found:
             try:
-                minutes = float(value.strip().strip("'\""))
+                minutes = float(found[name].strip().strip("'\""))
             except ValueError:
                 return default
             return minutes if minutes > 0 else default

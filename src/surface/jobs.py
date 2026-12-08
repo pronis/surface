@@ -46,6 +46,8 @@ import tomllib
 from datetime import UTC, datetime
 from pathlib import Path
 
+from surface.pronis_env import env as read_env
+
 from . import dreamfile, library
 from .dreamfile import set_key
 from .name import NAME
@@ -187,9 +189,9 @@ def start(job_id: object, jobs_toml: str, runs: str | Path | None = None) -> Non
     if job_id in running(runs):
         raise JobsError(f"{job_id} is already running")
     base = manifest.parent.parent
-    argv = shlex.split(os.environ.get("HAI_RUNNER_CLI", "")) or [
+    argv = shlex.split(read_env("HAI_RUNNER_CLI", "")) or [
         str(base / "EvolveJarvis" / ".venv" / "bin" / "python"), str(manifest.parent / "runner.py")]
-    if "HAI_RUNNER_CLI" not in os.environ and shutil.which("systemd-run"):
+    if read_env("HAI_RUNNER_CLI") is None and shutil.which("systemd-run"):
         # Its own unit, as hai-scheduler's runs are: a child of this process would
         # die with hai-surface.service's cgroup, which git_sync restarts on every commit.
         argv = ["systemd-run", "--user", "--collect", "--quiet", f"--unit=hai-job-{job_id}", *argv]
@@ -853,7 +855,7 @@ def main(argv: list[str] | None = None) -> int:
 
     parser = argparse.ArgumentParser(prog="python -m surface.jobs",
                                      description="Add, remove or list this machine's background jobs.")
-    parser.add_argument("--jobs-toml", default=os.environ.get("HAI_SURFACE_JOBS_TOML", DEFAULT_JOBS_TOML))
+    parser.add_argument("--jobs-toml", default=read_env("HAI_SURFACE_JOBS_TOML", DEFAULT_JOBS_TOML))
     verbs = parser.add_subparsers(dest="verb", required=True)
     for verb in ("add", "edit"):
         one = verbs.add_parser(verb, help=f"{verb} a job that runs on this machine only")

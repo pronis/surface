@@ -36,10 +36,12 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent / "src"))
 
+from surface.pronis_env import env as read_env  # noqa: E402
+
 #: The prospecting addon's checkout (its cockpit panel is served the way the real cockpit
 #: server serves /addons/*). Without it the page has no Prospects panel, Events/News tabs or
 #: Sources link, and every assertion about them is skipped, never weakened.
-PROSPECTS = Path(os.environ.get("HAI_PROSPECTS_DIR") or HERE.parents[1] / "hai-prospects")
+PROSPECTS = Path(read_env("HAI_PROSPECTS_DIR") or HERE.parents[1] / "hai-prospects")
 HAVE_PROSPECTS = (PROSPECTS / "hai-addon.toml").is_file()
 # Every theme the window menu offers (model.js THEMES), the default (the first) last, and every
 # look, each theme in each mode, the default dark last, so the shots after a loop are of the
@@ -76,7 +78,7 @@ PROSPECTS_PANEL = {"addon": "prospects", "id": "prospects", "category": "Backgro
 #: `place = "page"` panel, served like /addons/*. Without it the page has no Messages and every
 #: assertion about them is skipped, never weakened; `MESSAGES_SERVED` is the switch the last
 #: leg flips to see the page with the addon off and on.
-MESSAGES = Path(os.environ.get("HAI_MESSAGES_DIR") or HERE.parents[1] / "hai-texting")
+MESSAGES = Path(read_env("HAI_MESSAGES_DIR") or HERE.parents[1] / "hai-texting")
 HAVE_MESSAGES = (MESSAGES / "hai-addon.toml").is_file()
 MESSAGES_FILES = ("messages.html", "messages.js", "messages.css")
 MESSAGES_PANEL = {"addon": "messages", "id": "messages", "category": "Messages", "place": "page",

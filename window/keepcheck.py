@@ -34,6 +34,8 @@ import tempfile
 import threading
 import time
 
+from pronis_env import env as read_env
+
 HERE = pathlib.Path(__file__).resolve().parent
 _SPEC = importlib.util.spec_from_file_location("window_selftest", HERE / "selftest.py")
 st = importlib.util.module_from_spec(_SPEC)
@@ -146,7 +148,7 @@ def main():
     subprocess.run(["git", "init", "-q"], cwd=copy, check=True)
     subprocess.run(["git", "add", "."], cwd=copy, check=True)
     subprocess.run([*git, "commit", "-q", "-m", "one"], cwd=copy, check=True)
-    script = os.environ.get("HAI_WINDOW_PY") or str(copy / "hai_window.py")
+    script = read_env("HAI_WINDOW_PY") or str(copy / "hai_window.py")
     proc = subprocess.Popen(
         [sys.executable, script, "--url", url,
          "--cockpit-url", f"http://127.0.0.1:{httpd.server_address[1]}/index.html"

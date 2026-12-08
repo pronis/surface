@@ -21,7 +21,6 @@ open on a thread does not get a second `RUN_STARTED` when both feeds report it.
 
 from __future__ import annotations
 
-import os
 import re
 import uuid
 from collections import defaultdict, deque
@@ -29,6 +28,7 @@ from typing import Any
 
 from surface.agui import EventType as AG
 from surface.agui import event
+from surface.pronis_env import env as read_env
 
 # R10: the surface gets a preview of a tool result, never the payload.
 TOOL_RESULT_PREVIEW = 4000
@@ -111,7 +111,7 @@ def importance(app: str, summary: str, body: str, urgency: int) -> int:
 
 
 def _apps(env: str, default: tuple[str, ...]) -> list[str] | tuple[str, ...]:
-    names = os.environ.get(env)
+    names = read_env(env)
     return [a.strip().lower() for a in names.split(",") if a.strip()] if names else default
 
 

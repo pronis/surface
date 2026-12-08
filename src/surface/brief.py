@@ -68,6 +68,7 @@ from surface import (
     prospects,
     stages,
 )
+from surface.pronis_env import env as read_env
 
 logger = logging.getLogger(__name__)
 
@@ -339,7 +340,7 @@ def quote(now: datetime | None = None) -> dict:
 def load_files() -> tuple[list[dict], list[str]]:
     """The owner's listed files as [{name, text}], and the names that were missing."""
     found, missing = [], []
-    for raw in os.environ.get(FILES_ENV, "").split(os.pathsep):
+    for raw in read_env(FILES_ENV, "").split(os.pathsep):
         if not raw.strip():
             continue
         path = Path(raw.strip()).expanduser()
@@ -444,7 +445,7 @@ def _tasks(now: datetime) -> dict[str, str]:
     """Every other section of the listed files, one model call each and never the
     whole file, beside the owner's WHY.md, which says what comes first; skipped headings
     (`HAI_BRIEF_SKIP_SECTIONS`) are never read."""
-    skip = {h.strip().lower() for h in os.environ.get(SKIP_ENV, DEFAULT_SKIP).split(",")}
+    skip = {h.strip().lower() for h in read_env(SKIP_ENV, DEFAULT_SKIP).split(",")}
     # WHY.md, not a sentence under the task file's Priority heading: that sentence was
     # the ranking until WHY.md took the job (2026-11-19). Never the priorities' tasks:
     # given those, the 4B model named them back for every section.
@@ -743,7 +744,7 @@ MONTHS = ("January", "February", "March", "April", "May", "June", "July", "Augus
 
 
 def weekend_days() -> set[int]:
-    raw = os.environ.get(WEEKEND_ENV) or DEFAULT_WEEKEND
+    raw = read_env(WEEKEND_ENV) or DEFAULT_WEEKEND
     return {int(d) for d in re.findall(r"[1-7]", raw)}
 
 
@@ -966,7 +967,7 @@ def _signature(subjects: list[str]) -> str:
 def work_dir() -> Path:
     """`HAI_WORK_DIR`, else `.hai-shared/work` in the composition root: a Syncthing
     folder, so each box's summaries reach the other."""
-    return Path(os.environ.get("HAI_WORK_DIR")
+    return Path(read_env("HAI_WORK_DIR")
                 or Path(__file__).resolve().parents[3] / ".hai-shared" / "work")
 
 

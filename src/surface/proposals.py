@@ -26,6 +26,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 from surface import stages, statefile
+from surface.pronis_env import env as read_env
 
 #: Resolved against the composition root (the directory above `hai-surface/`);
 #: `HAI_PROPOSALS_CLI` replaces the whole argv, which is how a test points this at a stand-in.
@@ -63,7 +64,7 @@ def _root() -> Path:
 
 
 def command(root: Path | None = None) -> list[str]:
-    override = os.environ.get("HAI_PROPOSALS_CLI")
+    override = read_env("HAI_PROPOSALS_CLI")
     if override:
         return shlex.split(override)
     base = root or _root()
@@ -72,7 +73,7 @@ def command(root: Path | None = None) -> list[str]:
 
 def memory_cli() -> list[str]:
     """`hai-memory`, as hai-os `machine/proposals.py` finds it; `HAI_MEMORY_CLI` replaces it."""
-    override = os.environ.get("HAI_MEMORY_CLI")
+    override = read_env("HAI_MEMORY_CLI")
     return shlex.split(override) if override else [str(_root() / "hai-context/.venv/bin/hai-memory")]
 
 

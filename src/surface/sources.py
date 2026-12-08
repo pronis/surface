@@ -9,7 +9,6 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
-import os
 import time
 from collections.abc import AsyncIterator, Callable
 from datetime import UTC, datetime
@@ -24,6 +23,7 @@ from surface import caps, choices, dreamfile, llm, subscription, wire
 from surface.agent_spend import run_totals
 from surface.config import COCKPIT, GATEWAY, SURFACE, Config, token_for
 from surface.models import CLOUD_PREFIX
+from surface.pronis_env import env as read_env
 
 logger = logging.getLogger(__name__)
 
@@ -167,7 +167,7 @@ def unsafe_unlocked() -> bool:
 
     The path restates `background/trust.py`'s `unsafe_flag` (this venv has no hai-os package).
     """
-    return Path(os.environ.get("HAI_UNSAFE_UNLOCK_FILE", "~/.config/hai/unsafe-unlocked")).expanduser().exists()
+    return Path(read_env("HAI_UNSAFE_UNLOCK_FILE", "~/.config/hai/unsafe-unlocked")).expanduser().exists()
 
 
 def read_dial(path: str) -> str | None:

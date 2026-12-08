@@ -22,15 +22,16 @@ from __future__ import annotations
 
 import json
 import logging
-import os
 from pathlib import Path
+
+from surface.pronis_env import env as read_env
 
 logger = logging.getLogger(__name__)
 
 
 def path() -> Path:
     """`HAI_FAVORITES_FILE`, else `~/.config/hai/favorites.json`."""
-    return Path(os.environ.get("HAI_FAVORITES_FILE")
+    return Path(read_env("HAI_FAVORITES_FILE")
                 or Path.home() / ".config/hai/favorites.json")
 
 

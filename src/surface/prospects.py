@@ -16,11 +16,12 @@ and the drawer's Calendar tab (`calendar`).
 from __future__ import annotations
 
 import contextlib
-import os
 import re
 from datetime import date
 from pathlib import Path
 from urllib.parse import quote
+
+from surface.pronis_env import env as read_env
 
 from . import agenda, notes, statefile
 
@@ -127,7 +128,7 @@ def apply_calendar(pending: list[dict], profile: Path | None) -> list[dict]:
 
 def folder() -> Path:
     """The vault folder the prospecting jobs write and are steered from."""
-    return notes.root() / os.environ.get("HAI_PROSPECTS_FOLDER", "Prospects")
+    return notes.root() / read_env("HAI_PROSPECTS_FOLDER", "Prospects")
 
 
 def _uri(vault: Path, relative: str) -> str:
@@ -141,7 +142,7 @@ DEFAULT_WHY = "~/.claude/WHY.md"
 
 
 def why_path() -> Path:
-    return Path(os.environ.get(WHY_ENV) or DEFAULT_WHY).expanduser()
+    return Path(read_env(WHY_ENV) or DEFAULT_WHY).expanduser()
 
 
 def links() -> list[dict]:
@@ -166,13 +167,13 @@ def links() -> list[dict]:
         out.append({"label": "WHY.md", "doc": "why", "title": (
             "What your work is for, in order. The morning direction and the week review rank "
             "by it, and each section of your task list is read beside it")})
-    tasks = Path(os.environ.get("HAI_TASKS_FILE", "")).expanduser()
+    tasks = Path(read_env("HAI_TASKS_FILE", "")).expanduser()
     if (tasks.suffix == ".md" and tasks.is_file()
             and tasks.resolve().is_relative_to(vault.resolve())):
         rel = tasks.resolve().relative_to(vault.resolve()).as_posix()
         # Named for what it holds, whatever the note itself is called.
         out.append({"label": "Tasks", "href": _uri(vault, rel)})
-    for pair in os.environ.get(LINKS_ENV, "").split(";"):
+    for pair in read_env(LINKS_ENV, "").split(";"):
         label, _, href = pair.partition("|")
         if label.strip() and SAFE_LINK.match(href.strip()):
             out.append({"label": label.strip()[:40], "href": href.strip()})

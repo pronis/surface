@@ -7,6 +7,8 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
+from surface.pronis_env import env_in
+
 DEFAULT_PORT = 18700
 DEFAULT_TOKEN_FILE = "~/.config/hai/token"
 # One file per principal: `tokens/gateway`, `tokens/surface`, ... The single file above is
@@ -106,10 +108,10 @@ class Config:
     @classmethod
     def from_env(cls, env: dict[str, str] | None = None) -> Config:
         env = os.environ if env is None else env
-        token_file = Path(env.get("HAI_TOKEN_FILE", DEFAULT_TOKEN_FILE)).expanduser()
-        token_dir = Path(env.get("HAI_TOKEN_DIR", DEFAULT_TOKEN_DIR)).expanduser()
+        token_file = Path(env_in(env, "HAI_TOKEN_FILE", DEFAULT_TOKEN_FILE)).expanduser()
+        token_dir = Path(env_in(env, "HAI_TOKEN_DIR", DEFAULT_TOKEN_DIR)).expanduser()
         approvals_source = (
-            env.get("HAI_SURFACE_APPROVALS_SOURCE", DEFAULT_APPROVALS_SOURCE).strip().lower()
+            env_in(env, "HAI_SURFACE_APPROVALS_SOURCE", DEFAULT_APPROVALS_SOURCE).strip().lower()
         )
         if approvals_source not in APPROVALS_SOURCES:
             raise ConfigError(
@@ -117,7 +119,7 @@ class Config:
                 f"{APPROVALS_SOURCES}, got {approvals_source!r}"
             )
         notifications_route = (
-            env.get("HAI_SURFACE_NOTIFICATIONS_ROUTE", DEFAULT_NOTIFICATIONS_ROUTE)
+            env_in(env, "HAI_SURFACE_NOTIFICATIONS_ROUTE", DEFAULT_NOTIFICATIONS_ROUTE)
             .strip()
             .lower()
         )
@@ -128,25 +130,25 @@ class Config:
             )
         return cls(
             tokens=read_tokens(token_dir, token_file),
-            openjarvis=env.get("HAI_SURFACE_UPSTREAM", DEFAULT_OPENJARVIS).rstrip("/"),
-            openjarvis_key=env.get("HAI_SURFACE_UPSTREAM_KEY", ""),
-            host=env.get("HAI_SURFACE_HOST", "127.0.0.1"),
-            port=int(env.get("HAI_SURFACE_PORT", DEFAULT_PORT)),
-            agent_id=env.get("HAI_SURFACE_AGENT_ID") or None,
+            openjarvis=env_in(env, "HAI_SURFACE_UPSTREAM", DEFAULT_OPENJARVIS).rstrip("/"),
+            openjarvis_key=env_in(env, "HAI_SURFACE_UPSTREAM_KEY", ""),
+            host=env_in(env, "HAI_SURFACE_HOST", "127.0.0.1"),
+            port=int(env_in(env, "HAI_SURFACE_PORT", DEFAULT_PORT)),
+            agent_id=env_in(env, "HAI_SURFACE_AGENT_ID") or None,
             raw=flag(env, "HAI_SURFACE_RAW"),
             approvals_source=approvals_source,
             notifications_route=notifications_route,
-            budget_poll_s=float(env.get("HAI_SURFACE_BUDGET_POLL_S", DEFAULT_BUDGET_POLL_S)),
-            dream_toml=env.get("HAI_SURFACE_DREAM_TOML", DEFAULT_DREAM_TOML),
-            caps_file=env.get("HAI_CLOUD_CAPS_FILE", DEFAULT_CAPS_FILE),
-            jobs_toml=env.get("HAI_SURFACE_JOBS_TOML", DEFAULT_JOBS_TOML),
+            budget_poll_s=float(env_in(env, "HAI_SURFACE_BUDGET_POLL_S", DEFAULT_BUDGET_POLL_S)),
+            dream_toml=env_in(env, "HAI_SURFACE_DREAM_TOML", DEFAULT_DREAM_TOML),
+            caps_file=env_in(env, "HAI_CLOUD_CAPS_FILE", DEFAULT_CAPS_FILE),
+            jobs_toml=env_in(env, "HAI_SURFACE_JOBS_TOML", DEFAULT_JOBS_TOML),
             voice_double_shot=flag(env, "HAI_VOICE_DOUBLE_SHOT"),
             voice_prewarm=flag(env, "HAI_VOICE_PREWARM"),
             speak=on_flag(env, "HAI_SURFACE_SPEAK", DEFAULT_SPEAK),
             open_mic=flag(env, "HAI_SURFACE_OPEN_MIC"),
-            session_log=env.get("HAI_SURFACE_SESSION_LOG", DEFAULT_SESSION_LOG),
+            session_log=env_in(env, "HAI_SURFACE_SESSION_LOG", DEFAULT_SESSION_LOG),
             session_log_max_bytes=int(
-                env.get("HAI_SURFACE_SESSION_LOG_MAX_BYTES", DEFAULT_SESSION_LOG_MAX_BYTES)
+                env_in(env, "HAI_SURFACE_SESSION_LOG_MAX_BYTES", DEFAULT_SESSION_LOG_MAX_BYTES)
             ),
         )
 
@@ -159,12 +161,12 @@ class Config:
 
 def flag(env: Mapping[str, str], name: str) -> bool:
     """An off-by-default switch. Absent, empty and anything unrecognised are all off."""
-    return env.get(name, "").strip().lower() in ("1", "true", "yes", "on")
+    return env_in(env, name, "").strip().lower() in ("1", "true", "yes", "on")
 
 
 def on_flag(env: Mapping[str, str], name: str, default: bool) -> bool:
     """A switch that has a default either way: unset keeps it, anything else decides."""
-    raw = env.get(name, "").strip().lower()
+    raw = env_in(env, name, "").strip().lower()
     if not raw:
         return default
     return raw in ("1", "true", "yes", "on")

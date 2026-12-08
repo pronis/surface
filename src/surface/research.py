@@ -28,6 +28,8 @@ import signal
 from collections.abc import Awaitable, Callable, Sequence
 from pathlib import Path
 
+from surface.pronis_env import env as read_env
+
 logger = logging.getLogger(__name__)
 
 #: hai-research lives in its own venv and is deliberately not imported (see
@@ -83,7 +85,7 @@ class ResearchError(RuntimeError):
 
 
 def _resolve(env_var: str, default: str, repo_root: Path | None) -> list[str]:
-    argv = shlex.split(os.environ.get(env_var) or default)
+    argv = shlex.split(read_env(env_var) or default)
     if not argv:
         raise ResearchError(f"{env_var} is empty")
     root = repo_root or Path(__file__).resolve().parent.parent.parent
@@ -213,8 +215,8 @@ async def run(
     if depth == "extended":
         passes += MAX_ANGLES - 1
     try:
-        per = float(os.environ[MODEL_TIMEOUT_ENV])
-    except (KeyError, ValueError):  # unset, or text the CLI itself will refuse
+        per = float(read_env(MODEL_TIMEOUT_ENV))
+    except (TypeError, ValueError):  # unset, or text the CLI itself will refuse
         per = PER_SOURCE_S
     bound = timeout if timeout is not None else max(
         TIMEOUT_S, per * sources * passes + per * (2 if depth == "extended" else 1)

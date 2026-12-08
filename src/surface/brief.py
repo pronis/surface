@@ -12,7 +12,7 @@ tasks due).
 The model is reached only through hai-context (:18701) as the `surface`
 principal, with no `x-hai-escalate` header: the proxy escalates to a paid model
 only on that header, so a request without it can only reach the local
-llama-server (`hai-local`). Nothing here can spend.
+llama-server (`own-local`). Nothing here can spend.
 
 Files and mail are the owner's private text and, for mail, strangers'. They go
 to the model as delimited data in the user message, never in the system
@@ -80,7 +80,7 @@ WHY_ENV = prospects.WHY_ENV
 #: Headings of the listed files' sections the morning never reads, comma-separated.
 SKIP_ENV = "HAI_BRIEF_SKIP_SECTIONS"
 DEFAULT_SKIP = "Backlog"
-#: Each completion is llm.py's: `hai-local` unless the Morning picker names a tier.
+#: Each completion is llm.py's: `own-local` unless the Morning picker names a tier.
 #: Read whole, then capped per section (`MAX_STAGE_CHARS`): a 6000-character cap on the
 #: file cut every section past it out of the morning (2026-11-13).
 MAX_FILE_CHARS = 60000

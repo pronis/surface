@@ -28,6 +28,7 @@ tools:
 # A key matches any model whose name contains it; a cloud model keeps omp's own pick.
 edit:
   modelVariants:
+    hai/own-local: replace
     hai/hai-local: replace
     hai/any-local: replace
     hai/any-shared: replace

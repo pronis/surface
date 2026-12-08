@@ -447,9 +447,9 @@ OMP_HOME = Path.home() / ".omp"
 
 
 def _omp_local(model: str, provider: str) -> bool:
-    # `hai-local` is the llama unit's alias; before it existed omp named the gguf path.
+    # `own-local` is the card's alias (`hai-local` its name until R7, and the llama unit's); before it existed omp named the gguf path.
     # `any-local` is hai-context's name for a model on one of the owner's own boxes.
-    return model in ("hai-local", "any-local") or model.endswith(".gguf") or provider == "ollama"
+    return model in ("own-local", "hai-local", "any-local") or model.endswith(".gguf") or provider == "ollama"
 
 
 def omp_by_cwd(day: str, home: Path | None = None) -> dict[str, dict]:

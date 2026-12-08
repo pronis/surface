@@ -2395,7 +2395,10 @@ class Handler(BaseHTTPRequestHandler):
                 continue
             if message.get("type") == "transcripts":
                 TRANSCRIPT_LIST_ASKS.append(message)
-                reply = {"type": "CUSTOM", "name": "transcript.list", "value": TRANSCRIPT_LIST}
+                # As the gateway: a deleted session is gone from every list asked for after it.
+                gone = {(a.get("agent"), a.get("id")) for a in TRANSCRIPT_DELETE_ASKS}
+                reply = {"type": "CUSTOM", "name": "transcript.list", "value": {**TRANSCRIPT_LIST, "sessions": [
+                    s for s in TRANSCRIPT_LIST["sessions"] if (s["agent"], s["id"]) not in gone]}}
                 send_frame(self.connection, json.dumps(reply).encode(), mask=False)
                 continue
             if message.get("type") == "transcript":
@@ -10554,7 +10557,8 @@ def main() -> int:
         reflected = until(lambda: cdp.evaluate(
             "[document.getElementById('reflection-text').textContent,"
             " document.querySelectorAll('#reflection .brief-edit, #reflection b').length]"),
-            lambda st: st[0] == mine, 5)
+            # The page shows the text as it sends; the fake's thread records it a moment later.
+            lambda st: st[0] == mine and bool(BRIEF_EDITS), 5)
         if [(e["part"], e["text"]) for e in BRIEF_EDITS] != [("dusk", mine)] \
                 or reflected != [mine, 0]:
             return fail(f"the edited reflection did not reach the gateway or the page as text: "

@@ -140,7 +140,7 @@ def omp_sources(tmp_path, monkeypatch, stores):
     monkeypatch.setenv("HAI_OMP_PROFILES", str(profiles))
     monkeypatch.setattr(records, "STATE_DIR", state)
     monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "xdg"))
-    hai, spare = profiles / "hai/agent/sessions/-proj", profiles / "spare/agent/sessions/-proj"
+    hai, spare = profiles / "door/agent/sessions/-proj", profiles / "spare/agent/sessions/-proj"
     omp_file(default / "-proj" / f"{STEM_DEFAULT}.jsonl", STEM_DEFAULT, title="Default one")
     omp_file(hai / f"{STEM_PROFILE}.jsonl", STEM_PROFILE, title="Profile one")
     omp_file(spare / f"{STEM_SPARE}.jsonl", STEM_SPARE, title="Spare one")
@@ -157,7 +157,7 @@ def omp_sources(tmp_path, monkeypatch, stores):
 
 
 def test_every_omp_source_is_listed_once_with_the_launcher_that_resumes_it(omp_sources):
-    listed = transcripts.sessions(profile_launchers={"hai": "omp-hai"})
+    listed = transcripts.sessions(profile_launchers={"door": "omp-hai"})
     assert listed, "fixtures were not seen"
     assert {s["id"]: s["launcher"] for s in listed} == {
         STEM_DEFAULT: "omp", STEM_PROFILE: "omp-hai",
@@ -166,6 +166,30 @@ def test_every_omp_source_is_listed_once_with_the_launcher_that_resumes_it(omp_s
     }
     assert [s["title"] for s in listed if s["id"] == STEM_TAB] == ["Tab one"]
     assert not any(s["id"].startswith(("0-", "1-")) for s in listed), "a subagent became a row"
+
+
+def _launchers(listed):
+    return {s["id"]: s["launcher"] for s in listed}
+
+
+def test_a_profile_is_read_under_either_name_it_has_on_disk(omp_sources, tmp_path):
+    assert _launchers(transcripts.sessions(profile_launchers={"door": "omp-hai"}))[STEM_PROFILE] == "omp-hai"
+    # Only the old name on disk, as on a box the setup step has not reached: still read, still resumable.
+    profiles = tmp_path / "profiles"
+    (profiles / "door").rename(profiles / "hai")
+    assert _launchers(transcripts.sessions(profile_launchers={"hai": "omp-hai"}))[STEM_PROFILE] == "omp-hai"
+    assert STEM_PROFILE in _launchers(transcripts.sessions())
+
+
+@pytest.mark.parametrize("table_name", ["door", "hai"])
+def test_the_old_name_kept_as_a_link_lists_each_session_once_under_the_real_launcher(
+        omp_sources, tmp_path, table_name):
+    (tmp_path / "profiles" / "hai").symlink_to("door")
+    listed = transcripts.sessions(profile_launchers={table_name: "omp-hai"})
+    assert [s["id"] for s in listed].count(STEM_PROFILE) == 1
+    assert _launchers(listed)[STEM_PROFILE] == "omp-hai"
+    paths = [r.path for r in transcripts.roots()["oh-my-pi"]]
+    assert any(p.parts[-3] == "door" for p in paths) and not any(p.parts[-3] == "hai" for p in paths)
 
 
 def test_a_tab_directory_names_its_launcher(omp_sources):

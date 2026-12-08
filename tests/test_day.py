@@ -487,7 +487,7 @@ def test_each_repository_is_priced_by_where_its_agents_ran(tmp_path):
         "message": {"id": f"m{i}", "model": "claude-opus-5", "usage": {"output_tokens": 100_000}},
     }) + "\n" for i, cwd in enumerate([f"{root}/hai-os", f"{root}/hai-os/hai-surface/src",
                                          f"{root}/hai-os/hai-context"])))
-    sessions = tmp_path / "omp" / "profiles" / "hai" / "agent" / "sessions" / "x"
+    sessions = tmp_path / "omp" / "profiles" / "door" / "agent" / "sessions" / "x"
     sessions.mkdir(parents=True)
     usage = lambda total, cost: {"totalTokens": total, "cost": {"total": cost}}  # noqa: E731
     (sessions / "a.jsonl").write_text("\n".join(json.dumps(r) for r in (
@@ -499,6 +499,7 @@ def test_each_repository_is_priced_by_where_its_agents_ran(tmp_path):
         {"type": "message", "timestamp": when,
          "message": {"provider": "openrouter", "model": "x/y", "usage": usage(10, 0.25)}},
     )) + "\n")
+    (tmp_path / "omp" / "profiles" / "hai").symlink_to("door")  # the old name kept as a link: one file, one count
     today = f"{NOW:%Y-%m-%d}"
     priced = day.priced(rows, root, today,
                         agent_spend.AgentSpend(tmp_path / "claude").by_place(today),

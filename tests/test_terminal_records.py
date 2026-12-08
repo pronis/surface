@@ -170,7 +170,7 @@ def test_an_omp_tab_resumes_the_file_its_pane_reported_not_the_newest_in_its_dir
     session_dir.mkdir(parents=True)
     newest = session_dir / "2026-09-02T00-00-00-000Z_newest00.jsonl"
     newest.write_text("{}\n")
-    reported = profiles / "hai" / "agent" / "sessions" / "-proj" / "2026-09-01T00-00-00-000Z_reported1.jsonl"
+    reported = profiles / "door" / "agent" / "sessions" / "-proj" / "2026-09-01T00-00-00-000Z_reported1.jsonl"
     reported.parent.mkdir(parents=True)
     reported.write_text("{}\n")
     fresh = ["--session-dir", str(session_dir)]

@@ -57,7 +57,7 @@ def test_a_launcher_missing_on_this_box_is_refused_with_its_name(table):
     """tmux exec's a multi-word argv itself and keeps the dead pane blank, so a
     program not installed here opened as an empty tab with no message (omp-hai
     on a second box, 2026-11-11). The launch is refused, naming the program."""
-    spec = {**table["cat"], "argv": ["omp-not-installed-here", "--profile", "hai"]}
+    spec = {**table["cat"], "argv": ["omp-not-installed-here", "--profile", "door"]}
     with pytest.raises(terminal_table.TerminalError, match="omp-not-installed-here is not installed") as err:
         terminal_tmux._create_session("hai-cat-1", spec, "token", "/tmp", 80, 24, key="cat")
     assert err.value.install is None
@@ -69,7 +69,7 @@ async def test_a_missing_omp_tab_offers_its_companion_install(table, tmp_path, m
     Install button; the program is looked for in every USER_BIN directory."""
     monkeypatch.setattr(terminal_tmux, "USER_BIN", (tmp_path / "nothing-here",))
     monkeypatch.setenv("PATH", "/usr/bin:/bin")
-    table["omp"] = {**table["cat"], "argv": ["omp", "--profile", "hai"]}
+    table["omp"] = {**table["cat"], "argv": ["omp", "--profile", "door"]}
     conn = FakeConnection({"launch": "omp", "cols": 80, "rows": 24})
     served = asyncio.ensure_future(terminal_serve.serve(conn, "token", table))
     refused = await conn.wait_for("error")
@@ -462,13 +462,13 @@ def test_a_sandboxed_launcher_runs_its_whole_argv_inside_the_tab_sandbox(monkeyp
     message all go after `--`. `HAI_TAB_SANDBOX=0` in the cockpit's own environment
     turns it off: a pane never sees that environment, so the script cannot read it."""
     monkeypatch.delenv("HAI_TAB_SANDBOX", raising=False)
-    spec = {"argv": ["omp", "--profile", "hai"], "sandbox": "/root/machine/policy/tab_sandbox.py"}
+    spec = {"argv": ["omp", "--profile", "door"], "sandbox": "/root/machine/policy/tab_sandbox.py"}
     assert terminal_tmux._argv_for("omp-hai", spec, None, ["--resume", "x"], "fix it") == [
-        "python3", "/root/machine/policy/tab_sandbox.py", "--", "omp", "--profile", "hai", "--resume", "x", "fix it",
+        "python3", "/root/machine/policy/tab_sandbox.py", "--", "omp", "--profile", "door", "--resume", "x", "fix it",
     ]
     assert terminal_tmux._argv_for("omp-hai", {"argv": ["omp"]}, None) == ["omp"]
     monkeypatch.setenv("HAI_TAB_SANDBOX", "0")
-    assert terminal_tmux._argv_for("omp-hai", spec, None) == ["omp", "--profile", "hai"]
+    assert terminal_tmux._argv_for("omp-hai", spec, None) == ["omp", "--profile", "door"]
 
 
 def test_a_pane_left_working_by_a_hook_that_never_ran_stops_being_teal():

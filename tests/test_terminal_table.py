@@ -297,7 +297,7 @@ def test_the_shipped_table_names_the_launcher_of_each_omp_profile():
     """Past sessions resume under the launcher that passes the session's profile."""
     found = terminal_table.profile_launchers(terminal_table.load_table(
         Path(terminal_table.DEFAULT_TABLE)))
-    assert found["hai"] == "omp-hai"
+    assert found["door"] == "omp-hai"
     assert found["cloud"] == "omp-cloud"
     spaced = {"a": {"argv": ["omp", "--profile", "p1"]}, "b": {"argv": ["omp", "--profile=p2"]},
               "c": {"argv": ["omp", "--profile", "p1"]}, "d": {"argv": ["omp", "--profile"]}}

@@ -226,6 +226,13 @@ $("head-refresh").onclick = () => {
   button.disabled = true;
   sendQuiet({ type: "stack.refresh" });
 };
+// The setup card's Restart now (setup.js): the same restart, armed on the card itself, since this
+// button's armed note sits in a closed window menu.
+export const stackCuts = () => cuts;
+export function refreshStack() {
+  $("head-refresh").disabled = true;
+  sendQuiet({ type: "stack.refresh" });
+}
 // Called by the window each minute (window.py tell_stale): this page is older
 // than the checkout, and the button is what loads the new one.
 // The button forces past work a timer's restart would wait for, so it says what it would cut

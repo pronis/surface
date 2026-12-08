@@ -5,6 +5,7 @@ import { renderLight } from "./health.js";
 import { sendQuiet } from "./wire.js";
 import { NAME } from "./name.js";
 import { companionPicker } from "./companions.js";
+import { refreshStack, stackCuts } from "./header.js";
 
 // -- the setup notice --------------------------------------------------------
 /* The strip above says what is impaired right now; this says whether the box
@@ -35,6 +36,9 @@ export function renderSetup() {
   // A box found on the USB link whose API key was never pasted: the card offers the field.
   const unkeyed = state && !state.error ? (state.boxes || []).filter((b) => !b.keyed) : [];
   const signature = setupSignature(short, unkeyed);
+  // Only services still on the old code: the run is over and the sync restarts them by itself,
+  // so the card says it is finished rather than short (owner, 2026-12-08: "is it done or what").
+  const settling = short.length > 0 && !unkeyed.length && short.every((s) => s.id === "restarts");
   // The *Messages* answer just stored (setup.messages). Own is installed by
   // install.sh, which reads the stored answer: start it the way "Run setup"
   // does. Deleted once acted on, so a repaint never starts a second tab.
@@ -56,7 +60,8 @@ export function renderSetup() {
   // An error answer has no steps at all, which must not read as "all fine".
   if (model.setupDone === "pending" && state && !state.error) {
     const ran = model.setupRan || "install.sh";
-    model.setupDone = short.length ? `${ran} finished — the steps above are still short`
+    model.setupDone = settling ? `${ran} finished`
+      : short.length ? `${ran} finished — the steps above are still short`
       : `${ran} finished — every step checks out`;
   } else if (state?.applied && !short.length) {
     model.setupDone = `added ${state.applied.applied.join(", ")} · gateway ${state.applied.gateway} — every step checks out`;
@@ -95,7 +100,7 @@ export function renderSetup() {
     && ((!short.length && !unkeyed.length) || signature === model.setupDismissed);
   if (el.setup.hidden) { renderLight(); return; }
   const blocking = short.filter((s) => s.blocking);
-  el.setup.className = "setup " + (blocking.length ? "bad" : "warn");
+  el.setup.className = "setup " + (blocking.length ? "bad" : settling && !model.setupRunning ? "ok" : "warn");
   const head = node("div", "setup-head");
   head.append(node("span", "chip-label", "setup"));
   const dismiss = node("button", "setup-dismiss", "×");
@@ -311,6 +316,39 @@ export function renderSetup() {
     };
     row.append(tick, node("span", null, "Update automatically from now on"));
     el.setup.append(row);
+  }
+  if (settling && !model.setupRunning) {
+    const units = short[0].missing.join(", ");
+    el.setup.append(node("p", "setup-note",
+      `Nothing to do now: ${units} switch${short[0].missing.length > 1 ? "" : "es"} to the new code by `
+      + "itself at the next daily sync. You can close this card."));
+    const row = node("div", "setup-buttons");
+    const now = node("button", "setup-run", "Restart now");
+    now.type = "button";
+    now.title = "restarts what changed and reloads this page";
+    let armed = 0;
+    now.onclick = () => {
+      // Work it would cut off: the first press only says what, like the window menu's button.
+      const cuts = stackCuts();
+      if (cuts.length && Date.now() > armed) {
+        armed = Date.now() + 6000;
+        now.textContent = "Restart anyway";
+        noteLine.textContent = `Press again to restart and cut off: ${cuts.join("; ")}`;
+        setTimeout(() => { if (Date.now() >= armed) { now.textContent = "Restart now"; noteLine.textContent = model.setupNote || ""; } }, 6000);
+        return;
+      }
+      now.disabled = true;
+      noteLine.textContent = "restarting…";
+      refreshStack();
+    };
+    const later = node("button", "setup-again", "Later");
+    later.type = "button";
+    later.title = "Closes this card; the sync restarts them by itself";
+    later.onclick = () => { model.setupNote = ""; model.setupDismissed = signature; renderSetup(); };
+    row.append(now, later);
+    el.setup.append(row);
+    renderLight();
+    return;
   }
   const buttons = node("div", "setup-buttons");
   if (add) buttons.append(add);

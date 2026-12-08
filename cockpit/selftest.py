@@ -12344,6 +12344,31 @@ def main() -> int:
                                 + cdp.evaluate("document.getElementById('setup').textContent"))
                 print("ok setup     code waiting offers Update alone; it starts the update tab and the "
                       "card follows it to its end", flush=True)
+                # Only a service still on the old code: the run is over, the sync restarts it by
+                # itself, so the card reads finished and says so, with Restart now and Later.
+                settle_view = {**SETUP_VIEW, "steps": [SETUP_VIEW["steps"][0], {
+                    "id": "restarts", "label": "restarts", "ok": False, "missing": ["hai-surface"],
+                    "detail": "hai-surface restarts on the next sync; the restart button restarts them now",
+                    "blocking": False, "fix": None}]}
+                send_frame(PAGE_SOCKET[0], json.dumps({"type": "CUSTOM", "name": "setup.read",
+                           "value": settle_view}).encode(), mask=False)
+                settle = until(lambda: cdp.evaluate(
+                    "(() => { const s = document.getElementById('setup');"
+                    " return {hidden: s.hidden, cls: s.className, text: s.textContent,"
+                    " buttons: [...s.querySelectorAll('.setup-buttons button')].map(b => b.textContent)}; })()"),
+                    lambda v: v and "Nothing to do now" in v["text"], 5)
+                shot.with_name("cockpit-setup-settling.png").write_bytes(
+                    base64.b64decode(cdp.call("Page.captureScreenshot", format="png")["data"]))
+                if not settle or settle["hidden"] or settle["cls"] != "setup ok" \
+                        or settle["buttons"] != ["Restart now", "Later"] \
+                        or "hai-surface switches to the new code by itself" not in settle["text"]:
+                    return fail(f"a box with only restarts left does not read finished: {settle}")
+                cdp.evaluate("[...document.querySelectorAll('#setup .setup-buttons button')]"
+                             ".find(b => b.textContent === 'Later').click()")
+                if not until(lambda: cdp.evaluate("document.getElementById('setup').hidden"), bool, 5):
+                    return fail("Later did not close the card")
+                print("ok setup     only restarts left reads finished: Restart now or Later, Later closes it",
+                      flush=True)
                 # "Save and install" on the card runs in the background: no terminal tab opens, the card's
                 # note follows the gateway's run, and the box is re-checked when it ends.
                 picker_view = {**SETUP_VIEW, "steps": [*SETUP_VIEW["steps"], {

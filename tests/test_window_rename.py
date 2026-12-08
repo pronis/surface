@@ -81,7 +81,7 @@ def test_an_old_toggle_runs_the_new_one_beside_it_with_its_arguments(tmp_path, o
 
 @pytest.mark.parametrize("old", ["hai-voice-toggle", "hai-window-toggle"])
 def test_an_old_toggle_is_a_one_line_shim(old):
-    lines = [l for l in (WINDOW / old).read_text().splitlines() if l.strip() and not l.startswith("#")]
+    lines = [line for line in (WINDOW / old).read_text().splitlines() if line.strip() and not line.startswith("#")]
     assert len(lines) <= 2 and lines[-1].startswith("exec "), lines
 
 

@@ -3980,7 +3980,7 @@ def main() -> int:
         # the test's to ask for rather than the page's default to supply.
         cdp.call("Page.navigate",
                  url=f"http://127.0.0.1:{PORT}/?gw=ws://127.0.0.1:{PORT}/ws"
-                     "&token=selftest&mode=cockpit&answer-timeout=10000")
+                     "&token=selftest&mode=cockpit&answer-timeout=10000&poll-ms=300")
         before = until(lambda: cdp.evaluate(SUMMARY),
                        lambda s: len(s["approvals"]) == 2 and len(s["rows"]) >= 8
                        and len(s["senses"]) >= 1 and len(s["panels"]) >= 1
@@ -9095,7 +9095,8 @@ def main() -> int:
         # card in view and focused, drawn as focused until the focus moves elsewhere.
         APP_ROWS[:] = [
             {"id": "obsidian", "label": "Obsidian", "version": "1.9.10", "why": "The vault editor", "chosen": False,
-             "installed": False, "outdated": False, "needs_sudo": False, "image": "/companion-images/obsidian.png"},
+             "installed": False, "outdated": False, "needs_sudo": False, "image": "/companion-images/obsidian.png",
+             "docs": "https://example.invalid/obsidian/docs"},
             {"id": "actual", "label": "Actual Budget", "version": "26.11.0", "why": "Budget app", "chosen": False,
              "installed": False, "outdated": False, "needs_sudo": False, "image": None, "addon": "beta"}]
         send_frame(PAGE_SOCKET[0], json.dumps({"type": "CUSTOM", "name": "setup.read",
@@ -9109,7 +9110,12 @@ def main() -> int:
             lambda v: bool(v) and v["card"] == "actual", 5)
         if landed != {"tab": "shown", "card": "actual", "control": "market-install", "found": True, "seen": True}:
             return fail(f"a companion named on an addon did not lead to its card on the Companions tab: {landed}")
-        cdp.evaluate("document.querySelector('#market-companions [data-card=obsidian] .market-install').focus()")
+        # Another card's docs link: its action may be none, as Obsidian's own install, seconds old, still
+        # shows Finishing (SETTLE_MS) once the polls are quick.
+        moved = cdp.evaluate("(() => { const b = document.querySelector('#market-companions [data-card=obsidian] .market-docs');"
+                             " b?.focus(); return b !== null && document.activeElement === b; })()")
+        if moved is not True:
+            return fail("no control on the Obsidian card took the focus, so the found card's release was not graded")
         if cdp.evaluate("document.querySelectorAll('#market-companions .found').length") != 0:
             return fail("the card a companion link led to stayed drawn as focused after the focus moved on")
         APP_ROWS[:] = []

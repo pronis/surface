@@ -67,11 +67,21 @@ KEPT_HOME_NOTE = ("This talk read your notes or calendar, so it stays on this co
                   "would have sent them off it, and the local model answers instead.")
 
 
-async def _leaves_box(model: str) -> bool:
+async def _leaves_box(model: str, config: Config) -> bool:
     """Whether a turn under this pick is computed off the owner's machines: a cloud route,
-    a friend's model, or a tier that is not local. A tier no longer listed counts as leaving."""
-    if model.startswith((models.CLOUD_PREFIX, choices.SHARED)):
+    a friend's model, another of the owner's boxes unless `own_boxes_home` is on, or a tier
+    that is not local. A tier no longer listed, or a shared model hai-context cannot place on
+    one of the owner's own boxes, counts as leaving."""
+    if model.startswith(models.CLOUD_PREFIX):
         return True
+    if model.startswith(choices.SHARED):
+        if not config.own_boxes_home:
+            return True
+        try:
+            listed = {m["id"]: m.get("hai_shared") or {} for m in await sources.shared_models(config)}
+        except (httpx.HTTPError, ValueError):
+            return True
+        return not listed.get(model, {}).get("own")
     if not model.startswith(choices.TIER):
         return False
     from surface import coding  # coding -> terminal -> sources: a cycle at import time
@@ -1155,7 +1165,7 @@ class Gateway:
         # A talk that read the owner's notes stays on this computer: a pick that would carry
         # them off the box is dropped for the engine's own model (hai-os D.129).
         kept_home = bool(self._talk_meta.get("secret")) and await _leaves_box(
-            str(request.get("model") or ""))
+            str(request.get("model") or ""), self.config)
         if kept_home:
             request = {k: v for k, v in request.items() if k != "model"}
         request = {**request, "talk": self._talk_id,

@@ -77,10 +77,23 @@ TIERS = [{"name": "opus", "runner": "claude"}, {"name": "home", "model": "hai-lo
          {"name": "gpt", "model": "openai/gpt-5"}]
 
 
-@pytest.mark.parametrize("pick", ["cloud:chat", "shared/friend/qwen", "tier:opus", "tier:gpt",
-                                  "tier:gone"])
+#: What hai-context lists: one model on a friend's box, one on another of the owner's own.
+SHARED_ROWS = [
+    {"id": "shared/friend/qwen", "hai_shared": {"remote": "friend", "available": True}},
+    {"id": "shared/hai/local", "hai_shared": {"remote": "hai", "own": True, "available": True,
+                                              "loaded": True}},
+]
+
+
+async def _listed(config, **_):
+    return SHARED_ROWS
+
+
+@pytest.mark.parametrize("pick", ["cloud:chat", "shared/friend/qwen", "shared/gone/qwen",
+                                  "tier:opus", "tier:gpt", "tier:gone"])
 async def test_a_pick_that_leaves_the_box_answers_here_in_a_secret_talk(monkeypatch, pick):
     monkeypatch.setattr(coding, "tiers", lambda: TIERS)
+    monkeypatch.setattr(sources, "shared_models", _listed)
     chat = Chat()
     gateway = Gateway(CONFIG, chat=chat)
     gateway._pick = pick
@@ -95,6 +108,7 @@ async def test_a_pick_that_leaves_the_box_answers_here_in_a_secret_talk(monkeypa
                                          ("tier:home", True), ("box/tiiny/qwen", True)])
 async def test_a_pick_stays_when_the_talk_is_clean_or_the_model_is_home(monkeypatch, pick, secret):
     monkeypatch.setattr(coding, "tiers", lambda: TIERS)
+    monkeypatch.setattr(sources, "shared_models", _listed)
     chat = Chat()
     gateway = Gateway(CONFIG, chat=chat)
     gateway._pick = pick
@@ -102,6 +116,41 @@ async def test_a_pick_stays_when_the_talk_is_clean_or_the_model_is_home(monkeypa
     await gateway.run_chat({"messages": ASKED})
     assert chat.requests[-1]["model"] == pick
     assert not [m for m in talks.load(gateway._talk_id)["messages"] if m["role"] == "note"]
+
+
+@pytest.mark.parametrize("pick,home,kept", [
+    ("shared/hai/local", True, True),
+    ("shared/hai/local", False, False),  # the default: another box, even his own, is off it
+    ("shared/friend/qwen", True, False),
+    ("shared/gone/qwen", True, False),
+])
+async def test_an_own_box_counts_as_this_computer_only_where_the_owner_says_so(
+        monkeypatch, pick, home, kept):
+    monkeypatch.setattr(sources, "shared_models", _listed)
+    chat = Chat()
+    gateway = Gateway(Config(tokens=CONFIG.tokens, own_boxes_home=home), chat=chat)
+    gateway._pick = pick
+    gateway._talk_meta = {"secret": True}
+    await gateway.run_chat({"messages": ASKED})
+    assert chat.requests[-1].get("model") == (pick if kept else None)
+
+
+def test_own_boxes_count_as_home_only_when_the_box_turns_it_on():
+    assert Config.from_env({}).own_boxes_home is False
+    assert Config.from_env({"HAI_SURFACE_OWN_BOXES_HOME": "1"}).own_boxes_home is True
+
+
+async def test_an_own_box_pick_leaves_when_hai_context_cannot_say_whose_it_is(monkeypatch):
+    async def down(config, **_):
+        raise httpx.ConnectError("refused")
+
+    monkeypatch.setattr(sources, "shared_models", down)
+    chat = Chat()
+    gateway = Gateway(Config(tokens=CONFIG.tokens, own_boxes_home=True), chat=chat)
+    gateway._pick = "shared/hai/local"
+    gateway._talk_meta = {"secret": True}
+    await gateway.run_chat({"messages": ASKED})
+    assert "model" not in chat.requests[-1]
 
 
 def test_only_the_note_and_day_readers_mark_a_talk():

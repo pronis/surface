@@ -72,6 +72,18 @@ html[data-theme="pronis"] {
   --teal: 127, 216, 200; --amber: 255, 140, 30;
   --frame: rgba(212, 175, 95, .50); --head: rgba(212, 175, 95, .10); --shade: rgba(0, 0, 0, .6);
 }
+/* AIPS, to go with the ape face (avatar/body.js apeFace): the logo's red heart is the structure
+   colour (frames, hairlines, heading bands) on an oxblood black, with ivory ink, so it reads apart
+   from Default's grey and teal. Idle (teal) becomes ivory, the logo's other colour; a warning moves
+   to a raspberry (hue 330) so it reads apart from the red frames (hue 5). */
+html[data-theme="aips"] {
+  --bg: #110909; --panel: #1e1213; --line: #4d2426; --ink: #f4f0e8; --dim: #bba9a3;
+  --layer-1: rgba(30, 18, 19, .92); --layer-2: rgba(232, 64, 50, .06);
+  --layer-3: rgba(232, 64, 50, .12); --hair: rgba(232, 64, 50, .30);
+  --teal: 244, 240, 232; --red: 255, 77, 166; --st-absent: #ff4da6;
+  --accent: #ff5a4a; --glow: rgba(244, 240, 232, .22); --edge: rgba(244, 240, 232, .14);
+  --frame: rgba(232, 64, 50, .50); --head: rgba(232, 64, 50, .11); --shade: rgba(0, 0, 0, .65);
+}
 /* Light mode (the window menu's Light/Dark switch, header.js): each theme's hues on a bright
    ground. After the theme blocks so it wins at the same specificity. The state hues stay put —
    they're the avatar ring's own vocabulary too (avatar/body.js's RING/CUE_RING) — except where a
@@ -110,6 +122,15 @@ html[data-mode="light"][data-theme="pronis"] {
   --layer-2: rgba(140, 105, 30, .05); --layer-3: rgba(140, 105, 30, .10); --hair: rgba(140, 105, 30, .26);
   --accent: #1f3f8f;
   --frame: rgba(150, 115, 40, .38); --head: rgba(150, 115, 40, .08); --shade: rgba(60, 45, 15, .14);
+}
+/* AIPS in light: the logo as printed, black ink on ivory paper, red for structure and the heart
+   deepened to 5.4:1 for links. */
+html[data-mode="light"][data-theme="aips"] {
+  --bg: #f6f0e4; --line: #e3cdc4; --ink: #141416; --dim: #5a4f4a;
+  --layer-2: rgba(200, 38, 27, .05); --layer-3: rgba(200, 38, 27, .10); --hair: rgba(200, 38, 27, .26);
+  --teal: 20, 20, 22; --accent: #c8261b; --red: 190, 24, 93; --st-absent: #be185d;
+  --glow: rgba(20, 20, 22, .18); --edge: rgba(20, 20, 22, .12);
+  --frame: rgba(200, 38, 27, .38); --head: rgba(200, 38, 27, .07); --shade: rgba(60, 20, 15, .14);
 }
 * { box-sizing: border-box; }
 /* Every text box wraps its lines, so it never scrolls sideways: at a fractional zoom (1.2, 1.5)
@@ -403,6 +424,13 @@ header:has(.dock-say.notice) .deck-read { display: flex; }
 /* The page's tools hang from the right, refresh last: it sits under the menu's button. */
 #head-win-menu .menu-line:first-child { justify-content: flex-end; }
 #head-win-menu > :is(.menu-row, .menu-break) { flex: none; margin-right: 0; contain: none; flex-wrap: nowrap; }
+/* The look's rows scroll sideways rather than widen the menu: it stays five buttons wide however
+   many themes and faces there are (header.js turns the wheel sideways over them). */
+#head-win-menu { min-width: calc(5 * 28px + 4 * 6px + 14px); }
+#head-win-menu > .menu-row { contain: inline-size; overflow-x: auto; scrollbar-width: thin; scrollbar-color: var(--hair) transparent; }
+#head-win-menu > .menu-row > * { flex: none; }
+#head-win-menu > .menu-row::-webkit-scrollbar { height: 4px; }
+#head-win-menu > .menu-row::-webkit-scrollbar-thumb { background: var(--hair); border-radius: 2px; }
 /* A theme's own colours whatever theme is on (model.js THEMES swatch): ground, half, dot. */
 .theme-swatch circle:first-child { fill: var(--sw-0); stroke: var(--sw-1); stroke-width: 1; }
 .theme-swatch path { fill: var(--sw-1); }

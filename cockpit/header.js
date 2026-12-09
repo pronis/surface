@@ -84,6 +84,28 @@ for (const theme of THEMES) {
   themeRow.append(b);
 }
 paintTheme();
+// The theme and face rows scroll sideways (style.css): the wheel turns them, and opening the menu
+// brings the picked one into view.
+const lookRows = [themeRow, $("head-faces")];
+for (const row of lookRows) {
+  row.addEventListener("wheel", (e) => {
+    if (row.scrollWidth <= row.clientWidth || Math.abs(e.deltaX) > Math.abs(e.deltaY)) return;
+    row.scrollLeft += e.deltaY;
+    e.preventDefault();
+  }, { passive: false });
+}
+function showPicked() {
+  requestAnimationFrame(() => {
+    for (const row of lookRows) {
+      const b = row.querySelector('[aria-pressed="true"]');
+      if (!b) continue;
+      const left = b.offsetLeft - row.offsetLeft;
+      if (left < row.scrollLeft || left + b.offsetWidth > row.scrollLeft + row.clientWidth) {
+        row.scrollLeft = left + b.offsetWidth - row.clientWidth;
+      }
+    }
+  });
+}
 
 // "Shut down after last activity" (index.html #head-power). The gateway keeps
 // the watch; the page only arms it, cancels it and draws what it answers.
@@ -430,6 +452,7 @@ const winWrap = menus[1].wrap;
 let winLeave = 0;
 winWrap.onpointerenter = () => {
   clearTimeout(winLeave);
+  if (!winWrap.classList.contains("hover")) showPicked();
   winWrap.classList.add("hover");
   setMenu(folds[0], false);
 };
@@ -440,6 +463,7 @@ for (const f of menus) {
   f.btn.onclick = () => {
     const open = f.menu.hidden;
     for (const g of menus) setMenu(g, g === f && open);
+    if (open) showPicked();
   };
 }
 // A menu a click pinned open closes on a press anywhere outside it and its button. The tour's

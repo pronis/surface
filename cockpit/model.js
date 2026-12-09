@@ -117,6 +117,7 @@ export const THEMES = [
   { id: "synthwave", name: "Synthwave", swatch: ["#1a0f2b", "#ff2ec4", "#00f0ff"], light: ["#f6eefb", "#d6109a", "#0a6f85"] },
   { id: "cyberpunk", name: "Cyberpunk", swatch: ["#0b1618", "#00f0a0", "#8cff3c"], light: ["#e9f5ef", "#00a070", "#16a34a"] },
   { id: "pronis", name: NAME, swatch: ["#121a30", "#d4af5f", "#7fd8c8"], light: ["#f4f0e6", "#a8842f", "#1f3f8f"] },
+  { id: "aips", name: "AIPS", swatch: ["#1e1213", "#e84032", "#f4f0e8"], light: ["#f6f0e4", "#c8261b", "#141416"] },
 ];
 
 export const clock = (ts) => new Date((ts || Date.now() / 1000) * 1000)

@@ -304,6 +304,7 @@ async def test_the_menu_marks_the_loaded_model_although_the_engine_answers_an_al
     loaded = models_dir / "Qwen3-0.6B-Q8_0.gguf"
     monkeypatch.setattr(sources, "engine_model", _engine_model)
     monkeypatch.setattr(models, "loaded_model", lambda: _loaded(str(loaded)))
+    monkeypatch.setattr(models, "server_running", lambda: _loaded(True))
     monkeypatch.setattr(sources, "cloud_options", _options)
 
     menu = await models_area.model_menu(Gateway(config()))
@@ -325,6 +326,7 @@ async def test_no_model_stops_the_backend_and_the_menu_says_so(models_dir, monke
     monkeypatch.setattr(sources, "engine_model", _engine_model)
     monkeypatch.setattr(sources, "cloud_options", _options)
     monkeypatch.setattr(models, "loaded_model", lambda: _loaded(models.NONE))
+    monkeypatch.setattr(models, "server_running", lambda: _loaded(False))
     gateway = Gateway(config())
     gateway._pick = "cloud:reason"
 
@@ -352,6 +354,7 @@ async def test_load_when_needed_toggles_idle_sleep_on_both_backends(
     monkeypatch.setattr(models, "DROP_IN", units / f"{models.UNIT}.d" / "override.conf")
     monkeypatch.setattr(models, "_systemctl", lambda *args: _noop(ran, args))
     monkeypatch.setattr(models, "loaded_model", lambda: _loaded("/m/a.gguf"))
+    monkeypatch.setattr(models, "server_running", lambda: _loaded(True))
     monkeypatch.setattr(sources, "engine_model", _engine_model)
     monkeypatch.setattr(sources, "cloud_options", _options)
     gateway = Gateway(config())
@@ -468,6 +471,7 @@ async def _boxed_gateway(models_dir, monkeypatch, state: str | None):
     monkeypatch.setattr(sources, "engine_model", _engine_model)
     monkeypatch.setattr(sources, "cloud_options", _options)
     monkeypatch.setattr(models, "loaded_model", lambda: _loaded(str(loaded)))
+    monkeypatch.setattr(models, "server_running", lambda: _loaded(True))
     gateway = Gateway(config())
     gateway._keep_pick(BOX_PICK)
     gateway._box_rows = _down(state) if state else []
@@ -607,3 +611,11 @@ async def test_the_poll_pushes_a_fresh_menu_when_the_picked_box_flips(models_dir
 
 def _m(model, **hai_box):
     return {"id": f"box/tiiny/{model}", "hai_box": {"box": "tiiny", **hai_box}}
+
+
+@pytest.mark.parametrize(("server", "up"), [("active", True), ("activating", True),
+                                            ("inactive", False), ("failed", False)])
+async def test_the_model_is_resident_only_while_its_server_runs(monkeypatch, server, up):
+    monkeypatch.setattr(models, "_systemctl", _show(server, "active"))
+
+    assert await models.server_running() is up

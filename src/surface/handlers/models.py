@@ -174,7 +174,8 @@ async def model_menu(gw) -> dict:
     # What is loaded is the unit's `LLAMA_MODEL`, not `active`: the engine names itself
     # by llama-server's alias, which matches no path on disk and would mark nothing.
     loaded = await models.loaded_model()
-    local = [{**m, "label": choices.short_model(m["name"])}
+    up = await models.server_running()
+    local = [{**m, "label": choices.short_model(m["name"]), "resident": m["active"] and up}
              for m in models.local_models(loaded or active)]
     gguf = next((m["id"] for m in local if m["active"]), "")
     tiers = await asyncio.to_thread(coding.tiers)

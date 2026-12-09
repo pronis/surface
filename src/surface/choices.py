@@ -263,6 +263,17 @@ def _run_state(running: bool) -> dict:
             else {"state": "idle", "meta": "loads on pick"})
 
 
+def _local_state(m: dict) -> dict:
+    """A GGUF row in the header: loaded only while llama-server runs (`resident`); the pick
+    with the server stopped for idle says so (owner, 2026-12-09: "loaded" read as on the GPU)."""
+    if m.get("resident"):
+        return {**_run_state(True), "hint": "loaded on this computer: it answers right away"}
+    if m.get("active"):
+        return {"state": "idle", "meta": "selected · loads on use",
+                "hint": "selected, not loaded now: the next request loads it on this computer"}
+    return {**_run_state(False), "hint": "not loaded; picking it loads it on this computer"}
+
+
 def _busiest(into: dict, word: dict) -> None:
     """Fold one model's load word into its box's: the most waiting, the latest busy-until."""
     if "waiting" in word:
@@ -414,9 +425,7 @@ def model_options(consumer: str, *, local: list[dict], cloud: dict, tiers: list[
                         "transcribes when the box is away"})
         options += [{"id": m["id"], "label": m.get("label") or short_model(m["name"]),
                      "kind": "local", "modes": list(chat_modes("")),
-                     "hint": "loaded on this computer: it answers right away" if m.get("active")
-                     else "not loaded; picking it loads it on this computer",
-                     **_run_state(bool(m.get("active")))}
+                     **_local_state(m)}
                     for m in local if not is_embedder(m["name"])]
     elif consumer == "morning":
         options.append({"id": local_tier(tiers) or LOCAL, "label": loaded or "local model",

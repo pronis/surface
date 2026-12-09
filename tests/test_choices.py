@@ -601,3 +601,18 @@ def test_a_resting_box_tells_its_rows_when_the_rest_ends_and_how_many_wait():
                                                           "gap_waiting": 1}
     over = {"boxes": {"tiiny": {"held_until": 900.0, "gap_waiting": 0}}}  # a hold that lapsed
     assert choices.box_rest(rows, over, now=1000.0) == rows
+
+
+def test_a_picked_model_whose_server_idled_out_says_selected_not_loaded():
+    """The owner, 2026-12-09: Nemotron read "loaded" while llama-server was stopped for idle
+    and nothing sat on the GPU. Picked is not loaded; only a running server is."""
+    picked = {"id": "local:/m/N.gguf", "name": "N.gguf", "active": True}
+
+    def row(**state):
+        return next(o for o in choices.model_options("header", local=[{**picked, **state}],
+                                                     cloud=CLOUD, tiers=TIERS)
+                    if o["id"] == picked["id"])
+
+    asleep, up = row(resident=False), row(resident=True)
+    assert (asleep["state"], asleep["meta"]) == ("idle", "selected · loads on use")
+    assert (up["state"], up["meta"]) == ("running", "loaded")

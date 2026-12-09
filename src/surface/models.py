@@ -189,6 +189,17 @@ async def select_local(choice: str) -> None:
     await _systemctl("try-restart", UNIT)
 
 
+async def server_running() -> bool:
+    """Whether llama-server holds a model now. `loaded_model` names the pick, which stays
+    marked while the server is stopped for idle; this says whether it is on the GPU."""
+    try:
+        shown = await _systemctl("show", "-p", "ActiveState", UNIT)
+    except Exception as exc:  # noqa: BLE001 - unreadable reads as not loaded, never as loaded
+        logger.info("server state unreadable (%s); marking nothing loaded", exc)
+        return False
+    return any(f"ActiveState={s}" in shown for s in ("active", "activating", "reloading"))
+
+
 def model_in_environment(shown: str) -> str | None:
     """The GGUF in a `systemctl show -p Environment` line, or None.
 

@@ -1174,6 +1174,8 @@ button[disabled] { cursor: default; opacity: .5; }
 .msg-tool[open] summary::before { content: "▾"; }
 .msg-tool-name { font-family: var(--mono); color: var(--ink); }
 .msg-tool-args { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; flex: 1; }
+/* Opened, the row shows the whole call, not only its result. */
+.msg-tool[open] .msg-tool-args { white-space: pre-wrap; word-break: break-word; }
 .msg-tool-result { padding: 4px 0 0 12px; white-space: pre-wrap; word-break: break-word; }
 /* A reply is rendered Markdown (compose.js): its blocks space it, not the source's newlines. */
 /* What the model said before a tool call (compose.js): heard aloud, kept out of the history. */

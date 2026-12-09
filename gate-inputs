@@ -33,6 +33,8 @@ cockpit ../hai-prospects/hai-addon.toml
 cockpit ../hai-prospects/cockpit
 window ../NAME
 window ../background/dream.toml
+# the Health panel reads hai-doctor's last run through cockpit/data/doctor.json, a link into the root
+window ../machine/doctor/last.json
 
 # Each of its ~20 Chrome start-ups is slow under ptrace: 43 s plain, 128-154 s traced
 # (even tracing execve alone), while its rows are its whole folder.

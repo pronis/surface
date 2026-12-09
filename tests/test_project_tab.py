@@ -59,7 +59,7 @@ async def test_new_starts_the_tab_in_the_project_and_it_outlives_the_client(home
     finally:
         server.close()
         await server.wait_closed()
-    assert name.startswith("hai-pwd-")
+    assert name.startswith("pwd-")
     # The socket is gone; the session goes on, in the project, for the cockpit and Zed alike.
     assert name in terminal_tmux._list_sessions()
     assert project_tab.tabs_in(root / "repo") == [(name, str(root / "repo"))]

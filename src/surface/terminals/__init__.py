@@ -33,10 +33,10 @@ what routes a turn — the environment variable only steers `/v1/models`.
 
 A terminal used to be a PTY bound to its WebSocket: the socket closing killed
 the child outright. That rule is reversed here. A terminal is now a `tmux`
-session of our own (socket `hai`, config `terminal.tmux.conf`), and a socket
+session of our own (socket `cockpit`, config `terminal.tmux.conf`), and a socket
 closing only detaches from it — the session keeps running until an explicit
 `stop`, or the program inside it exits on its own. Several sessions run at
-once, named `hai-<key>-<n>`; a socket attaches to at most one at a time. There
+once, named `<key>-<n>` (`hai-<key>-<n>` from an older surface, read until R7); a socket attaches to at most one at a time. There
 is no server-side registry of what is live: `tmux list-sessions` already is
 one, and asking it is cheaper than a second source of truth that could drift
 from it.

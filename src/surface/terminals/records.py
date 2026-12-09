@@ -326,6 +326,10 @@ def restore_sessions(
     with nobody attached to notice, and bringing that back would be resurrecting
     a terminal the owner watched finish. A server with nothing in it is the only
     unambiguous "this box was restarted".
+
+    A name an older surface minted (`hai-claude-1`) comes back under its plain
+    name (`claude-1`), its record and omp session folder moved with it; that is
+    how setup's switch to the new tmux server renames the open tabs (plan F5).
     """
     records = _records()
     try:
@@ -343,6 +347,9 @@ def restore_sessions(
         if not tmux.SESSION_RE.match(name) or key not in table:
             _forget(name)
             continue
+        if (plain := tmux.plain_name(name)) != name and plain not in records:
+            name = _rename(name, plain, record)
+            records[name] = record
         cwd = str(record.get("cwd") or table[key]["cwd"])
         try:
             tmux._create_session(
@@ -355,6 +362,24 @@ def restore_sessions(
             continue
         restored.append(name)
     return restored
+
+
+def _rename(old: str, new: str, record: dict[str, Any]) -> str:
+    """Move `old`'s record and its omp session folder to `new`; `old` if the
+    record could not be written, so the tab still comes back under that name."""
+    records = _records()
+    if isinstance(records, _Unreadable):
+        return old
+    records.pop(old, None)
+    records[new] = record
+    _write_records(records)
+    folder = STATE_DIR / "omp"
+    if (folder / old).is_dir() and not (folder / new).exists():
+        with contextlib.suppress(OSError):
+            os.rename(folder / old, folder / new)
+    with contextlib.suppress(OSError):
+        shutil.rmtree(STATE_DIR / PASTE_DIR / old)
+    return new
 
 
 #: omp is a bun script, and its `--version` took 3-6 s cold on the owner's laptop (2026-11-12).

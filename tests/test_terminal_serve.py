@@ -85,7 +85,7 @@ async def test_a_named_launcher_runs_and_its_output_comes_back(table):
     assert name in terminal_tmux._list_sessions(), "the session died with its program"
     assert "hello-from-the-pty" in terminal_tmux._tmux("capture-pane", "-p", "-t", name).stdout
     assert started["title"] == "echo"
-    assert started["session"].startswith("hai-echo-")
+    assert started["session"].startswith("echo-")
     conn.hang_up()
     await served
 
@@ -636,7 +636,7 @@ async def _launch_with(tmp_path, key, **extra):
 async def test_a_claude_launch_with_a_prefill_types_it_unsent(tmp_path):
     conn, served = await _launch_with(tmp_path, "claude", prefill="the notice\nits body")
     await conn.wait_for("started")
-    screen = lambda: terminal_tmux._tmux("capture-pane", "-p", "-t", "=hai-claude-1:").stdout  # noqa: E731
+    screen = lambda: terminal_tmux._tmux("capture-pane", "-p", "-t", "=claude-1:").stdout  # noqa: E731
     await _until(lambda: "its body^[[201~" in screen())
     assert "^[[200~the notice its body^[[201~" in screen() and "^M" not in screen()
     conn.hang_up()
@@ -648,7 +648,7 @@ async def test_a_prefill_that_is_not_a_string_types_nothing(tmp_path, prefill):
     conn, served = await _launch_with(tmp_path, "claude", prefill=prefill)
     await conn.wait_for("started")
     await asyncio.sleep(1.5)
-    assert "200~" not in terminal_tmux._tmux("capture-pane", "-p", "-t", "=hai-claude-1:").stdout
+    assert "200~" not in terminal_tmux._tmux("capture-pane", "-p", "-t", "=claude-1:").stdout
     conn.hang_up()
     await served
 

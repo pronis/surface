@@ -101,7 +101,7 @@ def tabs_in(folder: Path) -> list[tuple[str, str]]:
 
 def attach_argv(name: str) -> list[str]:
     """The same server, socket and config the cockpit's own attachments use."""
-    return ["tmux", "-L", tmux.TMUX_SOCKET, "-f", str(tmux.TMUX_CONF), "attach-session", "-t", f"={name}"]
+    return ["tmux", "-L", tmux.socket_name(), "-f", str(tmux.TMUX_CONF), "attach-session", "-t", f"={name}"]
 
 
 def _pick(tabs: list[tuple[str, str]], folder: Path) -> str | None:

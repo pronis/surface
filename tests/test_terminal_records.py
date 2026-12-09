@@ -240,7 +240,7 @@ async def test_a_resumed_or_restored_omp_tab_is_never_handed_an_ask(tmp_path, mo
     assert not any(kw.get("prefill") for kw in spawned[:-1]), "only the fresh launch carries it"
     terminal_records._remember("hai-omp-9", {"key": "omp", "cwd": "/tmp", "prefill": "text"})
     del spawned[:]
-    assert "hai-omp-9" in terminal_records.restore_sessions(table, "token")
+    assert "omp-9" in terminal_records.restore_sessions(table, "token")
     assert spawned and all(not kw.get("prefill") for kw in spawned)
 
 

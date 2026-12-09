@@ -4493,6 +4493,19 @@ def main() -> int:
         if (links != [["https://meet.google.com/abc-defg-hij", "_blank", "noopener"]]
                 or any("id" in m for m in notice_opens[sent:])):
             return fail(f"double-clicking a calendar reminder did not open its link: {links}")
+        # An update's "done" sent under its "started" notice's ref replaces that row: one row per update
+        # (machine/sync/setup_run.py; owner, 2026-12-09). Quiet, so neither touches the toast checks below.
+        for summary in ("Pronis update started", "Pronis update done"):
+            send_frame(PAGE_SOCKET[0], json.dumps(
+                {"type": "CUSTOM", "name": "notification", "timestamp": time.time(),
+                 "value": {"app": "Pronis", "summary": summary, "body": "setup", "quiet": True,
+                           "ref": "sync/setup-by-itself"}}).encode(), mask=False)
+        update_rows = ("[...document.querySelectorAll('#stream .kind-notice')]"
+                       ".filter((r) => r._ref === 'sync/setup-by-itself').map((r) => r._line)")
+        rows = until(lambda: cdp.evaluate(update_rows), lambda v: v and "done" in v[0], 5)
+        if rows != ["Pronis: Pronis update done — setup"]:
+            return fail(f"an update's done did not replace its started row: {rows}")
+        print("ok activity  an update's done replaces its started row", flush=True)
         # A quiet notice (a group, mail, do not disturb) is the Activity row and
         # nothing more: no toast through the avatar's bridge, no orange line at
         # the top. A loud one sent first proves both would have shown.
@@ -12391,6 +12404,20 @@ def main() -> int:
                     return fail("Later did not close the card")
                 print("ok setup     only restarts left reads finished: Restart now or Later, Later closes it",
                       flush=True)
+                # A box that updates itself: code waiting and restarts pending are the sync's job, so the
+                # card shuts on them (setup_state marks both quiet; owner, 2026-12-09). Opened first by the
+                # same steps unmarked, so the shut is this frame's doing.
+                send_frame(PAGE_SOCKET[0], json.dumps({"type": "CUSTOM", "name": "setup.read",
+                           "value": upd_view}).encode(), mask=False)
+                if until(lambda: cdp.evaluate("document.getElementById('setup').hidden"), lambda v: v is False, 5):
+                    return fail("code waiting without quiet did not open the card")
+                quiet_view = {**SETUP_VIEW, "steps": [SETUP_VIEW["steps"][0],
+                              {**upd_view["steps"][1], "quiet": True}, {**settle_view["steps"][1], "quiet": True}]}
+                send_frame(PAGE_SOCKET[0], json.dumps({"type": "CUSTOM", "name": "setup.read",
+                           "value": quiet_view}).encode(), mask=False)
+                if not until(lambda: cdp.evaluate("document.getElementById('setup').hidden"), bool, 5):
+                    return fail("quiet updates and restarts kept the setup card open on a box that updates itself")
+                print("ok setup     quiet updates and restarts never open the card", flush=True)
                 # "Save and install" on the card runs in the background: no terminal tab opens, the card's
                 # note follows the gateway's run, and the box is re-checked when it ends.
                 picker_view = {**SETUP_VIEW, "steps": [*SETUP_VIEW["steps"], {

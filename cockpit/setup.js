@@ -101,8 +101,10 @@ export function renderSetup() {
   // and stays gone for a short box the owner already dismissed, until the
   // steps that are short actually change (see model.setupDismissed above).
   // A run still going keeps it up, its note saying so, even once the steps it fixed check out.
+  // A quiet step (updates and restarts on a box that updates itself) is listed, never a reason to open the card:
+  // "Update automatically means no card on my face" (owner, 2026-12-09).
   el.setup.hidden = !model.setupRunning
-    && ((!short.length && !unkeyed.length) || signature === model.setupDismissed);
+    && ((!short.some((s) => !s.quiet) && !unkeyed.length) || signature === model.setupDismissed);
   if (el.setup.hidden) { renderLight(); return; }
   const blocking = short.filter((s) => s.blocking);
   el.setup.className = "setup " + (blocking.length ? "bad" : settling && !model.setupRunning ? "ok" : "warn");

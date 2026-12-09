@@ -420,7 +420,11 @@ export function notificationRead(value, ev) {
   const bodies = run ? (run._bodies[0] === value.body ? run._bodies : [value.body, ...run._bodies]) : [value.body];
   const keys = run ? [...run._keys, ev.timestamp] : [ev.timestamp];
   run?.remove();
-  for (const li of el.stream.querySelectorAll(".kind-notice")) if (li._same === same) li.remove();
+  // A notice its sender named (`ref`) replaces the row it sent under that name before: one row
+  // per update, its "started" turned into its "done" (owner, 2026-12-09).
+  for (const li of el.stream.querySelectorAll(".kind-notice")) {
+    if (li._same === same || (value.ref && li._ref === value.ref)) li.remove();
+  }
   const shown = bodies.length > 1
     ? [summary && `${summary} ×${bodies.length}`, bodies.join("\n")].filter(Boolean).join(" — ") : said;
   const row = pushRow("notice", value.app || "hai", shown, ev.timestamp, undefined, rank);
@@ -439,7 +443,7 @@ export function notificationRead(value, ev) {
   Object.assign(row, { _key: ev.timestamp, _keys: keys, _group: group, _bodies: bodies,
     _nid: value.id, _thread: ev.threadId, _same: bodies.length > 1 ? null : same,
     _at: ev.timestamp ? ev.timestamp * 1000 : Date.now(), _line: `${value.app || "hai"}: ${said}`,
-    _quiet: !!value.quiet });
+    _quiet: !!value.quiet, _ref: value.ref });
   fromTerminal(row, value.terminal, ev.timestamp);
   // An answer that lands while its talk is on screen was read as it was written: no toast, no line.
   if (value.open?.talk && !ev.replay && talkWatched(value.open.talk)) {

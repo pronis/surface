@@ -320,6 +320,10 @@ class Translator:
             # the job to the Claude a row with nowhere else to lead opens (stream.js).
             if isinstance(data.get("key"), str) and data["key"]:
                 value["key"] = data["key"]
+            # A sender's own name for it (gateway `_announce`, "principal/name"): its next notice
+            # under that name replaces this row, as an update's "done" replaces its "started" (stream.js).
+            if isinstance(data.get("ref"), str) and data["ref"]:
+                value["ref"] = data["ref"]
             # A web link a click opens (a calendar reminder's meeting or map, reminders.py),
             # only from inside this process like `open`, and only http(s).
             url = data.get("url")

@@ -1049,6 +1049,8 @@ class Gateway:
             data["open"] = opens
         if mail:
             data["mail"] = True
+        if ref:
+            data["ref"] = "/".join(ref)  # a later notice with the same ref replaces this one's row
         if not ref:
             await self.ingest_bus({"type": "notification", "data": data})
             return

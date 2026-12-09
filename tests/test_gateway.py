@@ -1157,6 +1157,8 @@ async def test_a_notify_its_sender_calls_done_is_seen(monkeypatch):
                                      "body": "Which one?", "ref": "question-s1"})
             asked = (await read_until(watcher, AG.CUSTOM))[-1]
             assert asked["name"] == "notification"
+            # Named per principal, so the cockpit replaces only this sender's earlier row.
+            assert asked["value"]["ref"] == "claude-code/question-s1"
             await send("evals-secret", {"type": "notify.done", "ref": "question-s1"})
             await send("evals-secret", {"type": "notify", "summary": "marker", "body": ""})
             after = (await read_until(watcher, AG.CUSTOM))[-1]

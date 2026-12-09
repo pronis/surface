@@ -291,16 +291,26 @@ def _subagents(path: Path) -> list[dict]:
 
 
 def recent_cwds(limit: int = 200) -> list[str]:
-    """The directory each of the newest sessions ran in, newest first.
+    """The directory each of the newest sessions a person started ran in, newest first.
+
+    A script's runs are not where the owner works: the PBR lanes' folders filled the
+    cockpit's pins (owner, 2026-12-09). Claude Code marks `claude -p` and the SDK
+    with an `entrypoint` of `sdk-…` on the record carrying `cwd`; oh-my-pi marks
+    nothing, so only the cockpit tabs' own session directories count, as a bench or
+    lane run writes to its profile's directory like a hand-run `omp` would.
 
     Only the head is read: the first `cwd` sits in it in every log measured here
     (40 of the newest 40, 2026-10-23), so a log that lacks one is skipped rather
     than scanned.
     """
+    from surface.terminals import records  # lazy, as in roots()
+
+    tabs = records.STATE_DIR / "omp"
     found: list[tuple[float, Path]] = []
-    for root in (r for rs in roots().values() for r in rs):
-        if root.path.is_dir():
-            found += _mtimes(p for p in root.path.rglob("*.jsonl") if not _is_subagent(p))
+    for agent, rs in roots().items():
+        for root in rs:
+            if root.path.is_dir() and (agent != "oh-my-pi" or root.path.parent == tabs):
+                found += _mtimes(p for p in root.path.rglob("*.jsonl") if not _is_subagent(p))
     found.sort(key=lambda row: row[0], reverse=True)
     out = []
     for _, path in found[:limit]:
@@ -315,7 +325,8 @@ def recent_cwds(limit: int = 200) -> list[str]:
             except (ValueError, UnicodeDecodeError):
                 continue
             if isinstance(record, dict) and isinstance(record.get("cwd"), str):
-                out.append(record["cwd"])
+                if not str(record.get("entrypoint", "")).startswith("sdk"):
+                    out.append(record["cwd"])
                 break
     return out
 

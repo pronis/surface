@@ -701,7 +701,33 @@ def test_a_log_that_vanishes_mid_listing_is_skipped_not_fatal(stores):
     rows = {r["id"]: r for r in transcripts.sessions()}
     assert sorted(rows) == ["keep", "keep-omp", "parent"]
     assert [a["id"] for a in rows["parent"]["subagents"]] == ["agent-a"]
-    assert transcripts.recent_cwds() == ["/home/someone/code"]
+    # The omp log sits in the default profile's directory, not a cockpit tab's: no folder of the owner's.
+    assert transcripts.recent_cwds() == []
+
+
+def test_recent_cwds_counts_only_sessions_a_person_started(stores, tmp_path):
+    """A script's runs (`claude -p`, omp from the bench or a lane) are not where the
+    owner works: their folders were pinned in the cockpit's row (owner, 2026-12-09)."""
+    from surface.terminals import records
+
+    claude, omp = stores
+
+    def claude_log(name, cwd, entrypoint, at):
+        log = claude / "-proj" / f"{name}.jsonl"
+        write_jsonl(log, [{"type": "user", "cwd": cwd, "entrypoint": entrypoint,
+                           "message": {"role": "user", "content": "hi"}}])
+        os.utime(log, (at, at))
+
+    def omp_log(root, cwd, at):
+        log = root / "-proj" / f"{cwd.strip('/').replace('/', '-')}.jsonl"
+        write_jsonl(log, [{"type": "session", "id": "x", "cwd": cwd}])
+        os.utime(log, (at, at))
+
+    claude_log("typed", "/home/someone/typed", "cli", 1_000_000)
+    claude_log("headless", "/home/someone/headless", "sdk-cli", 2_000_000)
+    omp_log(omp, "/home/someone/bench", 3_000_000)
+    omp_log(records.STATE_DIR / "omp" / "hai-omp-1", "/home/someone/tab", 4_000_000)
+    assert transcripts.recent_cwds() == ["/home/someone/tab", "/home/someone/typed"]
 
 
 # -- saving a session for later -----------------------------------------------

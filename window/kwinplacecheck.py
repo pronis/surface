@@ -8,7 +8,8 @@ placement was asked before it mapped; KWin keeps it above, borderless and out of
 taskbar, and leaves the focus with the window that had it; pinned, KWin reads it as
 not resizable, so a drag to a screen edge never tiles it, and unpinned for the grip
 it is; a window moved by KWin (a drag) becomes the anchor at the next resize; a hide
-and show comes back at the anchor; the notification stack lands beside the orb.
+and show comes back at the anchor, and so does the orb closed from a fullscreen cockpit;
+the notification stack lands beside the orb.
 """
 
 from __future__ import annotations
@@ -175,6 +176,25 @@ def main():
     want = [*anchored(placement.workarea(), ORB, state.ui["inset"]), *ORB]
     mine = probe_until(folder, lambda s: (s.get(win.get_title()) or {}).get("frame") == want)[win.get_title()]
     grade("shrunk to the orb, it stays at the anchor", mine["frame"] == want, (want, mine["frame"]))
+
+    # Closed from a fullscreen cockpit, as the owner's saved F11 opens it: KWin put back
+    # the frame it saved before the fullscreen, the cockpit's, after the orb's
+    # placement, and the orb kept the cockpit's left edge (2026-12-09).
+    placement.zoom = lambda _width: None  # no web views here
+    placement.dashboard_target = lambda: GROWN
+    state.ui["level"] = 1
+    placement.resize_to(GROWN)
+    settle(1.0)
+    placement.set_full(True)
+    settle(1.0)
+    placement.set_full(False)
+    state.ui["level"] = 0
+    placement.resize_to(ORB)
+    settle(1.5)
+    want = [*anchored(placement.workarea(), ORB, state.ui["inset"]), *ORB]
+    mine = probe_until(folder, lambda s: (s.get(win.get_title()) or {}).get("frame") == want)[win.get_title()]
+    grade("closed from fullscreen, the orb stays at the anchor", mine["frame"] == want,
+          (want, mine["frame"]))
 
     stack = Gtk.Window(title=TOAST_TITLE)
     stack.set_decorated(False)

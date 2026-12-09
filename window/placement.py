@@ -477,8 +477,27 @@ class Placement:
             self.zoom(self.dashboard_target()[0])
             self.win.unfullscreen()
             self.pin(self.ui["size"])
-            if self.compositor() is not None:
+            if self.kwin is not None:
+                self.anchor_after_unfullscreen()
+            elif self.compositor() is not None:
                 self.anchor_compositor(self.ui["size"])  # Hyprland floats and pins it again
+
+    def anchor_after_unfullscreen(self):
+        """KWin puts back the frame it saved before the fullscreen once it answers the
+        unfullscreen, after any placement asked before that: the orb closed from a
+        fullscreen cockpit kept the cockpit's left edge (2026-12-09). So anchor again
+        when GTK reports the fullscreen gone, at whatever size the window means to be then."""
+        handler = []
+
+        def changed(_win, event):
+            if not event.changed_mask & Gdk.WindowState.FULLSCREEN:
+                return False
+            self.win.disconnect(handler[0])
+            if not event.new_window_state & Gdk.WindowState.FULLSCREEN and not self.ui["full"]:
+                self.anchor()
+            return False
+
+        handler.append(self.win.connect("window-state-event", changed))
 
     def closed_size(self):
         """The closed window's size for the screen as it is now, read at every close: a

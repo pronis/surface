@@ -4495,15 +4495,15 @@ def main() -> int:
             return fail(f"double-clicking a calendar reminder did not open its link: {links}")
         # An update's "done" sent under its "started" notice's ref replaces that row: one row per update
         # (machine/sync/setup_run.py; owner, 2026-12-09). Quiet, so neither touches the toast checks below.
-        for summary in ("Pronis update started", "Pronis update done"):
+        for summary in (f"{NAME} update started", f"{NAME} update done"):
             send_frame(PAGE_SOCKET[0], json.dumps(
                 {"type": "CUSTOM", "name": "notification", "timestamp": time.time(),
-                 "value": {"app": "Pronis", "summary": summary, "body": "setup", "quiet": True,
+                 "value": {"app": NAME, "summary": summary, "body": "setup", "quiet": True,
                            "ref": "sync/setup-by-itself"}}).encode(), mask=False)
         update_rows = ("[...document.querySelectorAll('#stream .kind-notice')]"
                        ".filter((r) => r._ref === 'sync/setup-by-itself').map((r) => r._line)")
         rows = until(lambda: cdp.evaluate(update_rows), lambda v: v and "done" in v[0], 5)
-        if rows != ["Pronis: Pronis update done — setup"]:
+        if rows != [f"{NAME}: {NAME} update done — setup"]:
             return fail(f"an update's done did not replace its started row: {rows}")
         print("ok activity  an update's done replaces its started row", flush=True)
         # A quiet notice (a group, mail, do not disturb) is the Activity row and

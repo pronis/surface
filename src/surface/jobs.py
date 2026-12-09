@@ -435,19 +435,22 @@ def _save_timer(jobs_toml: str, dream_toml: str, job: str, change: dict,
     spec = _manifest(jobs_path)[job]
     every = spec.get("every")
     _apply_timer(spec["timer"], spec.get("enabled", True) is not False,
-                 TIMER_EVERY.get(every) if every != shipped["every"] else None)
+                 every if every != shipped["every"] else None)
     return read(jobs_toml, dream_toml, runs)
 
 
-def _apply_timer(timer: str, on: bool, calendar: str | None) -> None:
+def _apply_timer(timer: str, on: bool, every: str | None) -> None:
     """Write (or remove) the panel's drop-in for `timer`, then have systemd act on it."""
     folder = USER_UNITS / f"{timer}.d"
     path = folder / PANEL_DROPIN
     lines = []
     if not on:
         lines += ["[Unit]", f"ConditionPathExists={OFF_CONDITION}"]
-    if calendar:
-        lines += ["[Timer]", "OnCalendar=", f"OnCalendar={calendar}"]
+    if every in TIMER_EVERY:
+        # The shipped timer's jitter (30 min) longer than the period would push each run past the
+        # next mark and skip it; half the period still spreads boxes apart.
+        jitter = min(int(every[:-1]) * {"m": 60, "h": 3600, "d": 86400}[every[-1]] // 2, 1800)
+        lines += ["[Timer]", "OnCalendar=", f"OnCalendar={TIMER_EVERY[every]}", f"RandomizedDelaySec={jitter}s"]
     if lines:
         folder.mkdir(parents=True, exist_ok=True)
         tmp = path.with_suffix(".tmp")

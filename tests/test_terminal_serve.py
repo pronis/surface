@@ -286,9 +286,9 @@ def test_the_composition_root_row_opens_with_favourite_places_then_the_most_used
 
     pins = terminal_serve._listing(root)["pins"]
     assert pins == [str(tmp_path / "Documents/notes"), str(tmp_path / "Music"), str(tmp_path)]
-    # Anywhere else the row pins only the way back to the composition root, unless a hop has it.
-    assert terminal_serve._listing(tmp_path)["pins"] == [str(root)]
-    assert terminal_serve._listing(root / "child")["pins"] == [str(root)]
+    # Anywhere else the row pins nothing.
+    assert terminal_serve._listing(tmp_path)["pins"] == []
+    assert terminal_serve._listing(root / "child")["pins"] == []
     assert terminal_serve._listing(tmp_path / "Documents/GitHub")["pins"] == []
 
 

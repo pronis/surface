@@ -161,7 +161,7 @@ def test_the_shipped_table_starts_nothing_that_takes_a_command(monkeypatch):
     # asked for omp-cloud's right after omp-hai's.
     assert list(table) == [
         "claude", "claude-hai", "omp", "omp-hai", "omp-cloud", "doctor", "status", "smoke",
-        "install", "openjarvis",
+        "install", "update", "openjarvis",
     ]
     for key, spec in table.items():
         assert not spec["argv"][0].startswith("~"), f"{key} kept an unexpanded path"
@@ -226,6 +226,11 @@ def test_the_shipped_table_starts_nothing_that_takes_a_command(monkeypatch):
     # would set the autonomy preset from a click.
     assert table["install"]["argv"] == [
         os.path.expanduser("~/.local/share/hai/root/machine/install/install.sh")
+    ]
+    # The card's Update button starts this one: the pull and restarts alone, never the installer.
+    assert table["update"]["argv"] == [
+        os.path.expanduser("~/.local/share/hai/root/EvolveJarvis/.venv/bin/python"),
+        os.path.expanduser("~/.local/share/hai/root/machine/sync/git_sync.py"), "--update",
     ]
 
 
@@ -297,7 +302,7 @@ def test_the_shipped_table_names_the_launcher_of_each_omp_profile():
     """Past sessions resume under the launcher that passes the session's profile."""
     found = terminal_table.profile_launchers(terminal_table.load_table(
         Path(terminal_table.DEFAULT_TABLE)))
-    assert found["hai"] == "omp-hai"
+    assert found["door"] == "omp-hai"
     assert found["cloud"] == "omp-cloud"
     spaced = {"a": {"argv": ["omp", "--profile", "p1"]}, "b": {"argv": ["omp", "--profile=p2"]},
               "c": {"argv": ["omp", "--profile", "p1"]}, "d": {"argv": ["omp", "--profile"]}}

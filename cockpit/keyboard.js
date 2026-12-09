@@ -1,6 +1,6 @@
 /* Who owns Escape.
 
-   `hai_window.py` reads Escape as "shrink to the orb" and decides it on the
+   `window.py` reads Escape as "shrink to the orb" and decides it on the
    toplevel, before the key is propagated to the page at all — so
    preventDefault() in this document is downstream of that decision and never
    reaches it. The window stands down only while the page has *claimed* the

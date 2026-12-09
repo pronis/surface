@@ -1,7 +1,7 @@
 """The notification window: a stack of cards beside the orb, holding toasts and the
 question that waits on him.
 
-One class, `Cards`, built by `hai_window.main()` with the window, the shared
+One class, `Cards`, built by `window.main()` with the window, the shared
 `WindowState`, the orb view and the screen's visual. It owns the card window, the
 style provider, the stack and the waiting question; what it needs from the parts built
 after it, or from `main()`, is a hook attribute `main()` assigns before a card shows.

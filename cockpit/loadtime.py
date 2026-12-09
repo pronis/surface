@@ -4,7 +4,7 @@ Loads the served cockpit (hai-cockpit.service, :18704) in a headless browser
 with a throwaway profile, the same URL the window builds, and prints when each
 stage landed: the page's scripts, the socket going live, the stored layout
 arriving, the panels being placed, and the page's {placed} post the window
-waits on before it shows itself (window/hai_window.py's `unblank`), then what
+waits on before it shows itself (window/window.py's `unblank`), then what
 entering and leaving edit mode costs. `--doc handbook` (or `blueprint`) then
 times opening that library page in the reader instead: from the request to
 the page painted, the frame's load included when the page is framed. One cold load, then warm reloads in the
@@ -15,7 +15,7 @@ Share button sits (never pressing it) and saves a screenshot of the reader;
 
     python3 cockpit/loadtime.py [--runs 3] [--url http://127.0.0.1:18704/index.html]
 
-Reads the cockpit's token file itself (window/hai_window.py's default) and
+Reads the cockpit's token file itself (window/window.py's default) and
 hands it to the page as `window.haiToken` over devtools, the way the window's
 user script does (window/shared.py `token_script`), so the token never reaches
 a command line or a URL.
@@ -33,7 +33,7 @@ import urllib.request
 
 HERE = pathlib.Path(__file__).resolve().parent
 # window/ carries its own selftest.py, so cockpit/'s is imported before
-# window/ is on the path at all: hai_window puts it back at the front.
+# window/ is on the path at all: window puts it back at the front.
 sys.path.insert(0, str(HERE))
 from selftest import CDP, chrome_binary, free_port  # noqa: E402
 

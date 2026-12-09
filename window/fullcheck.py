@@ -76,7 +76,7 @@ def launch(state_file, port, gw_port):
                XDG_DATA_HOME=str(state_file.parent / "data"),
                XDG_CACHE_HOME=str(state_file.parent / "cache"))
     proc = subprocess.Popen(
-        [sys.executable, str(HERE / "hai_window.py"),
+        [sys.executable, str(HERE / "window.py"),
          "--url", f"http://127.0.0.1:{port}/avatar/index.html?gw=ws://127.0.0.1:{gw_port}&token=x",
          "--cockpit-url", f"http://127.0.0.1:{port}/index.html?gw=ws://127.0.0.1:{gw_port}",
          "--dashboard-size", "1000x700", "--exit-after", "120", "--mute",

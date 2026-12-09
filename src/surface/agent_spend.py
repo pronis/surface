@@ -442,14 +442,14 @@ SAVE_EVERY_S = 300
 #: its saved state what keeps the first pass after a restart cheap too.
 SHARED = AgentSpend(keep=True)
 
-#: omp's transcripts, the default profile's and each named profile's (`hai`).
+#: omp's transcripts, the default profile's and each named profile's (`door`, once `hai`).
 OMP_HOME = Path.home() / ".omp"
 
 
 def _omp_local(model: str, provider: str) -> bool:
-    # `hai-local` is the llama unit's alias; before it existed omp named the gguf path.
+    # `own-local` is the card's alias (`hai-local` its name until R7, and the llama unit's); before it existed omp named the gguf path.
     # `any-local` is hai-context's name for a model on one of the owner's own boxes.
-    return model in ("hai-local", "any-local") or model.endswith(".gguf") or provider == "ollama"
+    return model in ("own-local", "hai-local", "any-local") or model.endswith(".gguf") or provider == "ollama"
 
 
 def omp_by_cwd(day: str, home: Path | None = None) -> dict[str, dict]:
@@ -461,8 +461,10 @@ def omp_by_cwd(day: str, home: Path | None = None) -> dict[str, dict]:
     """
     home = home or OMP_HOME
     out: dict[str, dict] = {}
-    for path in [*home.glob("agent/sessions/*/*.jsonl"),
-                 *home.glob("profiles/*/agent/sessions/*/*.jsonl")]:
+    # A renamed profile keeps a link at its old name (`hai` -> `door`): one file, one count.
+    found = {p.resolve(): p for p in [*home.glob("agent/sessions/*/*.jsonl"),
+                                      *home.glob("profiles/*/agent/sessions/*/*.jsonl")]}
+    for path in found.values():
         cwd = ""
         try:
             lines = path.read_text(encoding="utf-8", errors="replace").splitlines()

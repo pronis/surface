@@ -1,6 +1,6 @@
 """The window's anchoring math, the one part of it that runs without a display.
 
-`window/hai_window.py` is a script, not a package module, and it imports gi
+`window/window.py` is a script, not a package module, and it imports gi
 lazily so this test works on a box with no GTK at all.
 """
 
@@ -15,28 +15,28 @@ import sys
 import pytest
 
 SPEC = importlib.util.spec_from_file_location(
-    "hai_window", pathlib.Path(__file__).resolve().parents[1] / "window" / "hai_window.py"
+    "window_mod", pathlib.Path(__file__).resolve().parents[1] / "window" / "window.py"
 )
-hai_window = importlib.util.module_from_spec(SPEC)
-SPEC.loader.exec_module(hai_window)
-import shared  # noqa: E402  (window/ is on sys.path once hai_window is loaded)
+window_mod = importlib.util.module_from_spec(SPEC)
+SPEC.loader.exec_module(window_mod)
+import shared  # noqa: E402  (window/ is on sys.path once window_mod is loaded)
 
 
 def test_top_right_of_a_single_screen():
-    assert hai_window.top_right((0, 0, 1280, 900), (320, 320), 24) == (936, 24)
+    assert window_mod.top_right((0, 0, 1280, 900), (320, 320), 24) == (936, 24)
 
 
 def test_anchors_inside_the_work_area_not_the_monitor():
     # A panel at the top of the screen shrinks the work area; the window follows.
-    assert hai_window.top_right((0, 40, 1920, 1040), (320, 320), 16) == (1584, 56)
+    assert window_mod.top_right((0, 40, 1920, 1040), (320, 320), 16) == (1584, 56)
 
 
 def test_follows_a_monitor_to_the_right_of_the_primary():
-    assert hai_window.top_right((1920, 0, 2560, 1440), (400, 400), 20) == (4060, 20)
+    assert window_mod.top_right((1920, 0, 2560, 1440), (400, 400), 20) == (4060, 20)
 
 
 def test_oversized_window_still_lands_on_the_monitor():
-    assert hai_window.top_right((0, 0, 300, 200), (320, 320), 24) == (0, 0)
+    assert window_mod.top_right((0, 0, 300, 200), (320, 320), 24) == (0, 0)
 
 
 def test_a_dragged_window_keeps_the_corner_it_was_dropped_at():
@@ -46,40 +46,40 @@ def test_a_dragged_window_keeps_the_corner_it_was_dropped_at():
     walked the window across the screen on every resize (2026-09-09).
     """
     dropped = (200, 300)  # 200px in from the right, 300px down from the top
-    assert hai_window.anchored((0, 0, 1920, 1200), (150, 150), dropped) == (1570, 300)
+    assert window_mod.anchored((0, 0, 1920, 1200), (150, 150), dropped) == (1570, 300)
     # Grown into the cockpit at the same anchor: the right edge has not moved.
-    assert hai_window.anchored((0, 0, 1920, 1200), (340, 360), dropped) == (1380, 300)
+    assert window_mod.anchored((0, 0, 1920, 1200), (340, 360), dropped) == (1380, 300)
     assert 1380 + 340 == 1570 + 150
 
 
 def test_a_window_dragged_off_an_edge_still_lands_on_the_monitor():
     # Dropped past the right edge, so the inset is negative; and past the
     # bottom, so the top offset is larger than the area can hold.
-    assert hai_window.anchored((0, 0, 1280, 900), (320, 320), (-90, 40)) == (960, 40)
-    assert hai_window.anchored((0, 0, 1280, 900), (320, 320), (24, 4000)) == (936, 580)
+    assert window_mod.anchored((0, 0, 1280, 900), (320, 320), (-90, 40)) == (960, 40)
+    assert window_mod.anchored((0, 0, 1280, 900), (320, 320), (24, 4000)) == (936, 580)
 
 
 def test_the_dashboard_is_wider_than_the_area_it_is_anchored_in():
     # 1280 window, 1280 work area: the margin cannot be honoured, and the
     # window goes to the origin rather than off the left edge.
-    assert hai_window.anchored((0, 0, 1280, 900), (1280, 800), (24, 24)) == (0, 24)
+    assert window_mod.anchored((0, 0, 1280, 900), (1280, 800), (24, 24)) == (0, 24)
 
 
 def test_a_toast_beside_the_top_right_orb_goes_on_its_left():
-    assert hai_window.beside((0, 0, 1920, 1200), (1576, 24, 320, 280), 300, 12) == 1264
+    assert window_mod.beside((0, 0, 1920, 1200), (1576, 24, 320, 280), 300, 12) == 1264
 
 
 def test_a_toast_beside_an_orb_dragged_left_goes_on_its_right():
-    assert hai_window.beside((0, 0, 1920, 1200), (24, 24, 320, 280), 300, 12) == 356
+    assert window_mod.beside((0, 0, 1920, 1200), (24, 24, 320, 280), 300, 12) == 356
 
 
 def test_a_toast_follows_the_room_on_a_second_monitor():
     # 400px of room on the left, 1200 on the right: the right has more.
-    assert hai_window.beside((1920, 0, 1920, 1200), (2320, 0, 320, 280), 300, 12) == 2652
+    assert window_mod.beside((1920, 0, 1920, 1200), (2320, 0, 320, 280), 300, 12) == 2652
 
 
 def test_a_toast_with_no_room_either_side_stays_on_the_area():
-    assert hai_window.beside((0, 0, 500, 400), (100, 0, 320, 280), 300, 12) == 0
+    assert window_mod.beside((0, 0, 500, 400), (100, 0, 320, 280), 300, 12) == 0
 
 
 def test_a_toast_is_level_with_the_ring_where_it_fits():
@@ -96,11 +96,11 @@ def test_a_toast_beside_a_low_orb_stays_above_the_bottom_edge():
 
 
 def test_parse_size():
-    assert hai_window.parse_size("320x240") == (320, 240)
-    assert hai_window.parse_size("300X300") == (300, 300)
+    assert window_mod.parse_size("320x240") == (320, 240)
+    assert window_mod.parse_size("300X300") == (300, 300)
     # "auto" is not a size yet: it is resolved once there is a monitor to
     # measure, which argparse has no way of knowing about.
-    assert hai_window.parse_size("auto") is None
+    assert window_mod.parse_size("auto") is None
 
 
 def test_the_idle_orb_is_the_same_share_of_every_screen():
@@ -110,23 +110,23 @@ def test_the_idle_orb_is_the_same_share_of_every_screen():
     The window is exactly the orb's width; the height is the face at its own
     ratio plus the dock, a fixed strip: type does not get bigger with the panel.
     """
-    strip = hai_window.DOCK_STRIP
+    strip = window_mod.DOCK_STRIP
     def closed(orb):
-        return orb, round(orb * hai_window.FACE_RATIO) + strip
+        return orb, round(orb * window_mod.FACE_RATIO) + strip
 
     # 1920x1080 at Hyprland's 1.25 is a 1536 desktop: 120, not the 180 that
     # GTK's rounded-up scale of 2 made of it.
-    assert hai_window.idle_size(1536) == closed(120)
-    assert hai_window.idle_size(1920) == closed(150) == (150, 109 + strip)
-    assert hai_window.idle_size(3840) == closed(300)
+    assert window_mod.idle_size(1536) == closed(120)
+    assert window_mod.idle_size(1920) == closed(150) == (150, 109 + strip)
+    assert window_mod.idle_size(3840) == closed(300)
     # Clamped at both ends; a width of 0 is a display that has not answered.
-    assert hai_window.idle_size(800) == closed(100)
-    assert hai_window.idle_size(7680) == closed(300)
-    assert hai_window.idle_size(0) == closed(100)
+    assert window_mod.idle_size(800) == closed(100)
+    assert window_mod.idle_size(7680) == closed(300)
+    assert window_mod.idle_size(0) == closed(100)
 
 
 def test_defaults_survive_argparse():
-    args = hai_window.parse_args([])
+    args = window_mod.parse_args([])
     assert args.size is None, "the default idle size is the panel's, not a constant"
     assert args.margin == 24
     assert args.url.endswith("/avatar/index.html")
@@ -138,42 +138,42 @@ def test_the_cockpit_is_the_server_root_beside_the_avatar():
     # from the avatar is the cockpit. Deriving `/cockpit/index.html` instead
     # 404s against every server this project actually starts.
     assert (
-        hai_window.derive_cockpit_url("http://127.0.0.1:18704/avatar/index.html")
+        window_mod.derive_cockpit_url("http://127.0.0.1:18704/avatar/index.html")
         == "http://127.0.0.1:18704/index.html"
     )
     assert (
-        hai_window.derive_cockpit_url("http://127.0.0.1:18704/avatar/rive/index.html")
+        window_mod.derive_cockpit_url("http://127.0.0.1:18704/avatar/rive/index.html")
         == "http://127.0.0.1:18704/index.html"
     )
     # A query string on the avatar page is not carried over to the cockpit.
     assert (
-        hai_window.derive_cockpit_url("http://h/avatar/index.html?state=speaking")
+        window_mod.derive_cockpit_url("http://h/avatar/index.html?state=speaking")
         == "http://h/index.html"
     )
 
 
 def test_a_url_that_is_not_an_avatar_page_derives_nothing():
-    assert hai_window.derive_cockpit_url("http://127.0.0.1:18704/") is None
+    assert window_mod.derive_cockpit_url("http://127.0.0.1:18704/") is None
 
 
 def test_the_token_reaches_the_page_as_a_script_not_in_the_url():
     # WebKit names the URL a page loaded with as the source of each console
     # line the window writes to the journal, so `?token=` put the token there.
-    script = hai_window.token_script('ab"c', ["http://127.0.0.1:18704"])
+    script = window_mod.token_script('ab"c', ["http://127.0.0.1:18704"])
     assert script == ('if (["http://127.0.0.1:18704"].includes(location.origin)) '
                       'window.haiToken = "ab\\"c";')
 
 
 def test_no_token_hands_the_page_nothing():
     # An empty token would sign the socket in as nobody over a good stored one.
-    assert hai_window.token_script("", ["http://127.0.0.1:18704"]) is None
+    assert window_mod.token_script("", ["http://127.0.0.1:18704"]) is None
 
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="node not installed")
 def test_the_token_script_assigns_only_on_an_exact_origin():
     # The URL pattern ignores ports, so the script is what keeps another loopback
     # port (a page the cockpit navigated to, a dev server) from reading the token.
-    script = hai_window.token_script("t0k", ["http://127.0.0.1:18704"])
+    script = window_mod.token_script("t0k", ["http://127.0.0.1:18704"])
 
     def haiToken(origin):
         js = (f"var location = {{origin: {origin!r}}}, window = {{}}; {script}; "
@@ -190,15 +190,15 @@ def test_a_raising_main_loop_callback_is_logged_and_its_source_kept(capsys):
     def boom():
         raise RuntimeError("summon failed")
 
-    assert hai_window.guarded(boom, True)() is True  # SIGUSR1's source stays installed
-    assert hai_window.guarded(boom, False)() is False  # a timer still fires once only
+    assert window_mod.guarded(boom, True)() is True  # SIGUSR1's source stays installed
+    assert window_mod.guarded(boom, False)() is False  # a timer still fires once only
     assert "summon failed" in capsys.readouterr().err
-    assert hai_window.guarded(lambda: None, True)() is True
+    assert window_mod.guarded(lambda: None, True)() is True
 
 
 def test_a_burst_of_events_queues_one_main_loop_call():
     queued, ran = [], []
-    request = hai_window.coalesced(queued.append, lambda: ran.append(1) or False)
+    request = window_mod.coalesced(queued.append, lambda: ran.append(1) or False)
     for _ in range(50):  # a workspace switch
         request()
     assert len(queued) == 1
@@ -208,23 +208,23 @@ def test_a_burst_of_events_queues_one_main_loop_call():
 
 
 def test_a_git_failure_is_not_a_moved_head():
-    assert hai_window.head_moved("b" * 40, "a" * 40)
-    assert not hai_window.head_moved("a" * 40, "a" * 40)
-    assert not hai_window.head_moved("", "a" * 40)  # a timeout must not reload the cockpit
+    assert window_mod.head_moved("b" * 40, "a" * 40)
+    assert not window_mod.head_moved("a" * 40, "a" * 40)
+    assert not window_mod.head_moved("", "a" * 40)  # a timeout must not reload the cockpit
 
 
 def test_an_origin_is_spelled_as_a_page_s_location_origin():
-    assert hai_window.own_origin("http://127.0.0.1:18704/avatar/index.html?x=1") == "http://127.0.0.1:18704"
-    assert hai_window.own_origin("http://Example.org:80/") == "http://example.org"
-    assert hai_window.own_origin("https://x.org:443/") == "https://x.org"
-    assert hai_window.own_origin("http://[::1]:8000/") == "http://[::1]:8000"
+    assert window_mod.own_origin("http://127.0.0.1:18704/avatar/index.html?x=1") == "http://127.0.0.1:18704"
+    assert window_mod.own_origin("http://Example.org:80/") == "http://example.org"
+    assert window_mod.own_origin("https://x.org:443/") == "https://x.org"
+    assert window_mod.own_origin("http://[::1]:8000/") == "http://[::1]:8000"
     for uri in ("about:blank", "", None, "file:///etc/passwd", "http://x:notaport/"):
-        assert hai_window.own_origin(uri) is None, uri
+        assert window_mod.own_origin(uri) is None, uri
 
 
 def test_the_orb_and_cockpit_views_stay_on_the_window_s_own_origins():
     own = {"http://127.0.0.1:18704"}
-    verdict = lambda uri: hai_window.navigation_verdict(uri, own)  # noqa: E731
+    verdict = lambda uri: window_mod.navigation_verdict(uri, own)  # noqa: E731
     # the cockpit reloaded onto a terminal or Messages, its docs reader's srcdoc, an error page
     for uri in ("http://127.0.0.1:18704/index.html?terminal=t1", "http://127.0.0.1:18704/",
                 "about:blank", "about:srcdoc", "blob:http://127.0.0.1:18704/abc"):
@@ -239,20 +239,20 @@ def test_the_orb_and_cockpit_views_stay_on_the_window_s_own_origins():
 
 
 def test_the_token_goes_only_to_the_window_s_own_hosts():
-    assert hai_window.own_pages(
+    assert window_mod.own_pages(
         "http://127.0.0.1:18704/avatar/index.html", "http://127.0.0.1:18704/index.html", None,
     ) == ["http://127.0.0.1/*"]
 
 
 def test_an_unreadable_token_file_reads_as_no_token(tmp_path, capsys):
-    assert hai_window.read_token(str(tmp_path / "nope")) == ""
+    assert window_mod.read_token(str(tmp_path / "nope")) == ""
     assert "will not connect" in capsys.readouterr().err
 
 
 def test_the_token_is_read_off_the_file_it_is_written_to(tmp_path):
     path = tmp_path / "token"
     path.write_text("shared-local-token\n", encoding="utf-8")
-    assert hai_window.read_token(str(path)) == "shared-local-token"
+    assert window_mod.read_token(str(path)) == "shared-local-token"
 
 
 def test_the_window_presents_the_cockpit_token_not_the_gateway_s(tmp_path):
@@ -266,9 +266,9 @@ def test_the_window_presents_the_cockpit_token_not_the_gateway_s(tmp_path):
     legacy = tmp_path / "token"
     legacy.write_text("gateway-secret\n", encoding="utf-8")
 
-    chosen = hai_window.default_token_file(str(tmp_path / "tokens"), str(legacy))
+    chosen = window_mod.default_token_file(str(tmp_path / "tokens"), str(legacy))
 
-    assert hai_window.read_token(chosen) == "cockpit-secret"
+    assert window_mod.read_token(chosen) == "cockpit-secret"
 
 
 def test_a_box_with_no_token_store_still_gets_the_shared_file(tmp_path):
@@ -278,10 +278,10 @@ def test_a_box_with_no_token_store_still_gets_the_shared_file(tmp_path):
     legacy = tmp_path / "token"
     legacy.write_text("shared-local-token\n", encoding="utf-8")
 
-    chosen = hai_window.default_token_file(str(tmp_path / "tokens"), str(legacy))
+    chosen = window_mod.default_token_file(str(tmp_path / "tokens"), str(legacy))
 
     assert chosen == str(legacy)
-    assert hai_window.read_token(chosen) == "shared-local-token"
+    assert window_mod.read_token(chosen) == "shared-local-token"
 
 
 # -- Phase 5: the resize grip's saved size -----------------------------------
@@ -290,31 +290,31 @@ def test_a_box_with_no_token_store_still_gets_the_shared_file(tmp_path):
 def test_a_saved_size_reads_back_what_was_written(tmp_path):
     path = tmp_path / "state" / "window.json"  # a directory that does not exist yet
 
-    hai_window.write_window_size((1400, 900), path=str(path))
+    window_mod.write_window_size((1400, 900), path=str(path))
 
-    assert hai_window.read_window_size(path=str(path)) == (1400, 900)
+    assert window_mod.read_window_size(path=str(path)) == (1400, 900)
 
 
 def test_a_size_dragged_on_the_laptop_fits_the_tv(tmp_path):
     # 2026-11-15: dragged at 2880x1661 on the 1.875 panel, the cockpit opened past a
     # 1920x1080 TV at 1.35 (XWayland window pixels are device pixels).
     path = tmp_path / "window.json"
-    hai_window.write_window_size((2880, 1661), path=str(path), scale=1.875)
-    saved = hai_window.read_window_size(path=str(path))
-    scale = hai_window.read_window_scale(path=str(path))
+    window_mod.write_window_size((2880, 1661), path=str(path), scale=1.875)
+    saved = window_mod.read_window_size(path=str(path))
+    scale = window_mod.read_window_scale(path=str(path))
 
     assert scale == 1.875
-    assert hai_window.fitted_size(saved, scale, 1.125, (1920, 1080)) == (1728, 997)
-    assert hai_window.fitted_size(saved, scale, 1.35, (1920, 1036)) == (1920, 1036)
-    assert hai_window.fitted_size(saved, scale, 1.875, (2880, 1800)) == (2880, 1661)
+    assert window_mod.fitted_size(saved, scale, 1.125, (1920, 1080)) == (1728, 997)
+    assert window_mod.fitted_size(saved, scale, 1.35, (1920, 1036)) == (1920, 1036)
+    assert window_mod.fitted_size(saved, scale, 1.875, (2880, 1800)) == (2880, 1661)
 
 
 def test_a_size_saved_without_its_scale_is_taken_as_it_stands(tmp_path):
     path = tmp_path / "window.json"
     path.write_text('{"width": 1400, "height": 900, "scale": true}', encoding="utf-8")
 
-    assert hai_window.read_window_scale(path=str(path)) is None
-    assert hai_window.fitted_size((1400, 900), None, 1.35, (1920, 1080)) == (1400, 900)
+    assert window_mod.read_window_scale(path=str(path)) is None
+    assert window_mod.fitted_size((1400, 900), None, 1.35, (1920, 1080)) == (1400, 900)
 
 
 def test_a_missing_state_file_reads_as_no_saved_size(tmp_path, capsys):
@@ -322,7 +322,7 @@ def test_a_missing_state_file_reads_as_no_saved_size(tmp_path, capsys):
     # must not stop the window opening, so it comes back as None rather than
     # raising. Silent, unlike a corrupt file below — a box's very first run
     # is not a warning.
-    assert hai_window.read_window_size(path=str(tmp_path / "nope.json")) is None
+    assert window_mod.read_window_size(path=str(tmp_path / "nope.json")) is None
     assert capsys.readouterr().err == ""
 
 
@@ -330,7 +330,7 @@ def test_a_corrupt_state_file_reads_as_no_saved_size(tmp_path, capsys):
     path = tmp_path / "window.json"
     path.write_text("{not json", encoding="utf-8")
 
-    assert hai_window.read_window_size(path=str(path)) is None
+    assert window_mod.read_window_size(path=str(path)) is None
     assert "not a saved window size" in capsys.readouterr().err
 
 
@@ -338,7 +338,7 @@ def test_a_state_file_missing_a_dimension_reads_as_no_saved_size(tmp_path, capsy
     path = tmp_path / "window.json"
     path.write_text('{"width": 1400}', encoding="utf-8")
 
-    assert hai_window.read_window_size(path=str(path)) is None
+    assert window_mod.read_window_size(path=str(path)) is None
     assert "not a saved window size" in capsys.readouterr().err
 
 
@@ -348,30 +348,30 @@ def test_a_non_positive_saved_size_is_rejected(tmp_path, capsys):
     path = tmp_path / "window.json"
     path.write_text('{"width": 0, "height": 800}', encoding="utf-8")
 
-    assert hai_window.read_window_size(path=str(path)) is None
+    assert window_mod.read_window_size(path=str(path)) is None
     assert "non-positive size" in capsys.readouterr().err
 
 
 def test_default_dashboard_size_prefers_the_env_over_the_saved_size(tmp_path):
     path = tmp_path / "window.json"
-    hai_window.write_window_size((1400, 900), path=str(path))
+    window_mod.write_window_size((1400, 900), path=str(path))
 
-    assert hai_window.default_dashboard_size(
+    assert window_mod.default_dashboard_size(
         lambda k: "1600x1000" if k == "HAI_WINDOW_DASHBOARD_SIZE" else None, path=str(path)
     ) == "1600x1000"
 
 
 def test_default_dashboard_size_falls_back_to_the_saved_size(tmp_path):
     path = tmp_path / "window.json"
-    hai_window.write_window_size((1400, 900), path=str(path))
+    window_mod.write_window_size((1400, 900), path=str(path))
 
-    assert hai_window.default_dashboard_size(lambda _k: None, path=str(path)) == "1400x900"
+    assert window_mod.default_dashboard_size(lambda _k: None, path=str(path)) == "1400x900"
 
 
 def test_default_dashboard_size_falls_back_to_the_shipped_constant(tmp_path):
     # Neither an env override nor a save yet — the box's very first run.
     assert (
-        hai_window.default_dashboard_size(lambda _k: None, path=str(tmp_path / "nope.json"))
+        window_mod.default_dashboard_size(lambda _k: None, path=str(tmp_path / "nope.json"))
         == "1280x800"
     )
 
@@ -379,27 +379,27 @@ def test_default_dashboard_size_falls_back_to_the_shipped_constant(tmp_path):
 def test_a_dock_that_fits_its_strip_leaves_the_closed_window_alone():
     # 280 closed = a 180 face plus the 100 strip; a card needing less than the
     # strip must not shrink the window under the layout it was drawn for.
-    assert hai_window.dock_height(280, 60) == 280
+    assert window_mod.dock_height(280, 60) == 280
 
 
 def test_a_card_taller_than_the_strip_grows_the_closed_window():
-    assert hai_window.dock_height(280, 240) == 180 + 240
+    assert window_mod.dock_height(280, 240) == 180 + 240
 
 
 def test_a_dock_asking_for_the_screen_is_capped():
-    assert hai_window.dock_height(280, 4000) == 180 + hai_window.DOCK_MAX
+    assert window_mod.dock_height(280, 4000) == 180 + window_mod.DOCK_MAX
 
 
 def test_comfortable_zoom_holds_the_target_width():
-    w = hai_window.DASHBOARD_TARGET_WIDTH
-    assert hai_window.comfortable_zoom(w, 1.0) == 1.0
-    assert hai_window.comfortable_zoom(int(w * 1.5), 1.0) == 1.5
+    w = window_mod.DASHBOARD_TARGET_WIDTH
+    assert window_mod.comfortable_zoom(w, 1.0) == 1.0
+    assert window_mod.comfortable_zoom(int(w * 1.5), 1.0) == 1.5
 
 
 def test_comfortable_zoom_never_shrinks_overzooms_or_divides_by_zero():
-    assert hai_window.comfortable_zoom(480, 1.0) == 1.0
-    assert hai_window.comfortable_zoom(10_000, 1.0) == hai_window.DASHBOARD_MAX_ZOOM
-    assert hai_window.comfortable_zoom(0, 1.0) == 1.0
+    assert window_mod.comfortable_zoom(480, 1.0) == 1.0
+    assert window_mod.comfortable_zoom(10_000, 1.0) == window_mod.DASHBOARD_MAX_ZOOM
+    assert window_mod.comfortable_zoom(0, 1.0) == 1.0
 
 
 def test_zoom_reads_the_window_width_in_css_pixels(monkeypatch):
@@ -538,10 +538,10 @@ def test_zoom_steps_like_a_browser_and_stops_at_the_ends():
 def test_the_set_zoom_is_saved_per_box_and_ctrl_0_drops_it(tmp_path):
     path = str(tmp_path / "window.json")
     assert shared.read_window_zoom(path) is None
-    hai_window.write_window_size((1400, 900), path=path)
+    window_mod.write_window_size((1400, 900), path=path)
     shared.write_window_zoom(1.25, path)
     assert shared.read_window_zoom(path) == 1.25
-    assert hai_window.read_window_size(path=path) == (1400, 900)
+    assert window_mod.read_window_size(path=path) == (1400, 900)
     shared.write_window_zoom(None, path)
     assert shared.read_window_zoom(path) is None
     assert "zoom" not in __import__("json").loads((tmp_path / "window.json").read_text())
@@ -560,20 +560,20 @@ def test_a_wayland_session_neither_hyprland_nor_kde_goes_through_xwayland(monkey
     Reported 2026-09-30, after the Plasma 6 upgrade took the X11 session away:
     other windows covered the orb and the cockpit opened off the right edge.
     """
-    monkeypatch.setattr(hai_window.kwin.shutil, "which", lambda _name: "/usr/bin/gdbus")
+    monkeypatch.setattr(window_mod.kwin.shutil, "which", lambda _name: "/usr/bin/gdbus")
     gnome = {"WAYLAND_DISPLAY": "wayland-0", "DISPLAY": ":0", "XDG_CURRENT_DESKTOP": "GNOME"}
-    assert hai_window.gdk_backend(gnome) == "x11,wayland"
+    assert window_mod.gdk_backend(gnome) == "x11,wayland"
     # An X11 session and an explicit choice are both left alone.
-    assert hai_window.gdk_backend({"DISPLAY": ":0"}) is None
-    assert hai_window.gdk_backend({**gnome, "GDK_BACKEND": "wayland"}) is None
+    assert window_mod.gdk_backend({"DISPLAY": ":0"}) is None
+    assert window_mod.gdk_backend({**gnome, "GDK_BACKEND": "wayland"}) is None
 
 
 def test_kde_keeps_a_native_wayland_window(monkeypatch):
     """KWin scripts place it (`kwin.Session`); through XWayland every frame was a CPU
     copy at the desktop's fractional scale (2026-11-25)."""
-    monkeypatch.setattr(hai_window.kwin.shutil, "which", lambda _name: "/usr/bin/gdbus")
+    monkeypatch.setattr(window_mod.kwin.shutil, "which", lambda _name: "/usr/bin/gdbus")
     kde = {"WAYLAND_DISPLAY": "wayland-0", "DISPLAY": ":0", "XDG_CURRENT_DESKTOP": "KDE"}
-    assert hai_window.gdk_backend(kde) is None
+    assert window_mod.gdk_backend(kde) is None
 
 
 def test_a_wayland_session_without_display_yet_waits_for_xwayland():
@@ -583,49 +583,49 @@ def test_a_wayland_session_without_display_yet_waits_for_xwayland():
     Wayland window: no keep-above, no placement (reported 2026-10-08). Asking for
     x11 alone makes the start fail, and systemd retries with the full environment.
     """
-    assert hai_window.gdk_backend({"XDG_SESSION_TYPE": "wayland"}) == "x11"
-    assert hai_window.gdk_backend({"WAYLAND_DISPLAY": "wayland-0"}) == "x11"
+    assert window_mod.gdk_backend({"XDG_SESSION_TYPE": "wayland"}) == "x11"
+    assert window_mod.gdk_backend({"WAYLAND_DISPLAY": "wayland-0"}) == "x11"
 
 
 def test_hyprland_keeps_its_native_wayland_window(monkeypatch):
-    monkeypatch.setattr(hai_window.hypr, "active", lambda env=None: True)
-    assert hai_window.gdk_backend({"WAYLAND_DISPLAY": "wayland-1"}) is None
+    monkeypatch.setattr(window_mod.hypr, "active", lambda env=None: True)
+    assert window_mod.gdk_backend({"WAYLAND_DISPLAY": "wayland-1"}) is None
 
 
 def test_only_http_links_leave_the_window_for_the_browser():
-    assert hai_window.external_url("https://slack.com/terms") == "https://slack.com/terms"
-    assert hai_window.external_url("HTTP://x.org/") == "HTTP://x.org/"
-    assert hai_window.external_url("obsidian://open?vault=v&file=Prospects") == (
+    assert window_mod.external_url("https://slack.com/terms") == "https://slack.com/terms"
+    assert window_mod.external_url("HTTP://x.org/") == "HTTP://x.org/"
+    assert window_mod.external_url("obsidian://open?vault=v&file=Prospects") == (
         "obsidian://open?vault=v&file=Prospects")
     for uri in ("file:///etc/passwd", "javascript:alert(1)", "about:blank", "", None,
                 "data:text/html,x", "smb://host/share"):
-        assert hai_window.external_url(uri) is None, uri
+        assert window_mod.external_url(uri) is None, uri
 
 
 def test_a_cinny_view_loads_only_a_loopback_http_origin():
-    assert hai_window.loopback_base("http://127.0.0.1:18708") == "http://127.0.0.1:18708"
-    assert hai_window.loopback_base("http://localhost:18709/x?y=1") == "http://localhost:18709"
-    assert hai_window.loopback_base("http://127.0.0.1") == "http://127.0.0.1"
+    assert window_mod.loopback_base("http://127.0.0.1:18708") == "http://127.0.0.1:18708"
+    assert window_mod.loopback_base("http://localhost:18709/x?y=1") == "http://localhost:18709"
+    assert window_mod.loopback_base("http://127.0.0.1") == "http://127.0.0.1"
     for refused in ("https://127.0.0.1:18708", "http://example.org:18709", "http://127.0.0.1.evil.test",
                     "file:///etc/passwd", "", None, 18709):
-        assert hai_window.loopback_base(refused) is None
+        assert window_mod.loopback_base(refused) is None
 
 
 def test_cinny_bases_follow_the_cockpit_url_as_chat_js_does(tmp_path):
     """The other account's view is made at start on the same base chat.js will ask for."""
-    assert hai_window.cinny_bases(None) == ("http://127.0.0.1:18708", "http://127.0.0.1:18709")
-    assert hai_window.cinny_bases("http://localhost:1/?cinny=http://localhost:5") == (
+    assert window_mod.cinny_bases(None) == ("http://127.0.0.1:18708", "http://127.0.0.1:18709")
+    assert window_mod.cinny_bases("http://localhost:1/?cinny=http://localhost:5") == (
         "http://localhost:5", "http://localhost:18709")
-    assert hai_window.cinny_bases(
+    assert window_mod.cinny_bases(
         "http://x/?cinny=http://127.0.0.1:5&cinny_other=http://127.0.0.1:6") == (
         "http://127.0.0.1:5", "http://127.0.0.1:6")
-    assert hai_window.cinny_bases("http://x/?cinny=http://evil.example") == (None, None)
+    assert window_mod.cinny_bases("http://x/?cinny=http://evil.example") == (None, None)
     answer = tmp_path / "matrix_other"
-    assert hai_window.has_other_account(answer) is False  # unanswered
+    assert window_mod.has_other_account(answer) is False  # unanswered
     answer.write_text("yes\n")
-    assert hai_window.has_other_account(answer) is True
+    assert window_mod.has_other_account(answer) is True
     answer.write_text("no\n")
-    assert hai_window.has_other_account(answer) is False
+    assert window_mod.has_other_account(answer) is False
 
 
 def _drm(root, cards):
@@ -649,11 +649,11 @@ def test_mesa_egl_only_when_nvidia_is_beside_another_display_gpu(tmp_path):
     _drm(hybrid, [("i915", 1), ("nvidia", 0)])
     _drm(nvidia_only, [("nvidia", 1)])
     _drm(intel_only, [("i915", 1)])
-    found = hai_window.mesa_egl_vendor(hybrid, [tmp_path / "none", glvnd])
+    found = window_mod.mesa_egl_vendor(hybrid, [tmp_path / "none", glvnd])
     assert found == str(glvnd / "50_mesa.json")
-    assert hai_window.mesa_egl_vendor(nvidia_only, [glvnd]) is None
-    assert hai_window.mesa_egl_vendor(intel_only, [glvnd]) is None
-    assert hai_window.mesa_egl_vendor(hybrid, [tmp_path / "none"]) is None
+    assert window_mod.mesa_egl_vendor(nvidia_only, [glvnd]) is None
+    assert window_mod.mesa_egl_vendor(intel_only, [glvnd]) is None
+    assert window_mod.mesa_egl_vendor(hybrid, [tmp_path / "none"]) is None
 
 
 # Run on the system interpreter: the window runs there, and this venv has no gi.
@@ -702,7 +702,7 @@ def test_toast_text_keeps_its_own_colour_when_the_popup_is_unfocused():
     if not xvfb:
         pytest.skip("no xvfb-run: a style context needs a display, never the desktop's")
     python = shutil.which("python3", path="/usr/bin") or sys.executable
-    window = pathlib.Path(hai_window.__file__)
+    window = pathlib.Path(window_mod.__file__)
     run = subprocess.run([xvfb, "-a", python, "-c", TOAST_COLOURS, str(window)],
                          capture_output=True, text=True,
                          env={"PATH": "/usr/bin:/bin", "GDK_BACKEND": "x11", **GPU_QUIET})
@@ -723,14 +723,14 @@ def test_toast_text_keeps_its_own_colour_when_the_popup_is_unfocused():
 
 def test_window_options_default_off_and_keep_the_saved_size(tmp_path):
     path = str(tmp_path / "window.json")
-    assert hai_window.read_window_options(path) == {"mini": False, "full": False}
-    hai_window.write_window_size((1400, 900), path=path)
-    hai_window.write_window_options({"mini": True}, path)
+    assert window_mod.read_window_options(path) == {"mini": False, "full": False}
+    window_mod.write_window_size((1400, 900), path=path)
+    window_mod.write_window_options({"mini": True}, path)
 
-    assert hai_window.read_window_options(path) == {"mini": True, "full": False}
-    assert hai_window.read_window_size(path=path) == (1400, 900)
-    hai_window.write_window_size((1300, 800), path=path)
-    assert hai_window.read_window_options(path)["mini"] is True
+    assert window_mod.read_window_options(path) == {"mini": True, "full": False}
+    assert window_mod.read_window_size(path=path) == (1400, 900)
+    window_mod.write_window_size((1300, 800), path=path)
+    assert window_mod.read_window_options(path)["mini"] is True
 
 
 def test_only_a_true_option_is_on(tmp_path):
@@ -738,43 +738,43 @@ def test_only_a_true_option_is_on(tmp_path):
     path.write_text('{"options": {"mini": "yes", "still": true}}', encoding="utf-8")
 
     # "still" is the retired option: a saved one loads fine and is dropped
-    assert hai_window.read_window_options(str(path)) == {"mini": False, "full": False}
+    assert window_mod.read_window_options(str(path)) == {"mini": False, "full": False}
 
 
 def test_f11_fullscreen_is_saved_beside_the_size(tmp_path):
     path = str(tmp_path / "window.json")
-    hai_window.write_window_size((1400, 900), path=path)
-    hai_window.write_window_options({"mini": False, "full": True}, path)
+    window_mod.write_window_size((1400, 900), path=path)
+    window_mod.write_window_options({"mini": False, "full": True}, path)
 
-    assert hai_window.read_window_options(path)["full"] is True
-    assert hai_window.read_window_size(path=path) == (1400, 900)
+    assert window_mod.read_window_options(path)["full"] is True
+    assert window_mod.read_window_size(path=path) == (1400, 900)
 
 
 def test_the_saved_face_reaches_the_page_and_survives_an_options_write(tmp_path):
     path = str(tmp_path / "window.json")
-    assert hai_window.face_script(path) is None  # never chosen: the classic face
+    assert window_mod.face_script(path) is None  # never chosen: the classic face
     (tmp_path / "window.json").write_text('{"face": "axela"}', encoding="utf-8")
-    assert hai_window.face_script(path) == 'window.haiFace = "axela";'
-    hai_window.write_window_options({"mini": True}, path)
-    hai_window.write_window_size((1400, 900), path=path)
-    assert hai_window.face_script(path) == 'window.haiFace = "axela";'
+    assert window_mod.face_script(path) == 'window.haiFace = "axela";'
+    window_mod.write_window_options({"mini": True}, path)
+    window_mod.write_window_size((1400, 900), path=path)
+    assert window_mod.face_script(path) == 'window.haiFace = "axela";'
 
 
 def test_an_unknown_face_hands_the_page_nothing(tmp_path):
     path = tmp_path / "window.json"
     for face in ('"</script>"', '"Axela"', "true", "null"):
         path.write_text(f'{{"face": {face}}}', encoding="utf-8")
-        assert hai_window.face_script(str(path)) is None, face
+        assert window_mod.face_script(str(path)) is None, face
 
 
 def test_a_picked_face_is_saved_beside_the_rest_and_an_unknown_one_refused(tmp_path):
     path = tmp_path / "window.json"
-    hai_window.write_window_size((1400, 900), path=str(path))
-    hai_window.write_window_options({"mini": True}, str(path))
+    window_mod.write_window_size((1400, 900), path=str(path))
+    window_mod.write_window_options({"mini": True}, str(path))
     shared.write_face("lantern", str(path))
     assert shared.read_face(str(path)) == "lantern"
-    assert hai_window.read_window_options(str(path))["mini"] is True
-    assert hai_window.read_window_size(path=str(path)) == (1400, 900)
+    assert window_mod.read_window_options(str(path))["mini"] is True
+    assert window_mod.read_window_size(path=str(path)) == (1400, 900)
     saved = path.read_text(encoding="utf-8")
     for face in ("Axela", "</script>", None, ["axela"]):
         with pytest.raises(ValueError):
@@ -839,8 +839,8 @@ def test_picking_a_face_redraws_both_pages_and_their_next_load(tmp_path, monkeyp
 
 
 def test_the_mini_orb_is_the_headers_face_at_the_screens_scale():
-    assert hai_window.mini_size(1.0) == (51, 41)
-    assert hai_window.mini_size(1.5) == (76, 61)
+    assert window_mod.mini_size(1.0) == (51, 41)
+    assert window_mod.mini_size(1.5) == (76, 61)
 
 
 def test_the_tray_item_names_every_property_it_exports():
@@ -888,7 +888,7 @@ def test_the_watchdog_pings_systemd_from_the_main_loop_at_half_its_interval(tmp_
     listener.settimeout(2)
     glib = _Glib()
     env = {"NOTIFY_SOCKET": path, "WATCHDOG_USEC": "30000000"}
-    assert hai_window.feed_watchdog(glib, env) == 7
+    assert window_mod.feed_watchdog(glib, env) == 7
     assert listener.recv(64) == b"WATCHDOG=1"  # one at once, before the loop starts
     [(ms, ping)] = glib.timers
     assert ms == 15000
@@ -899,8 +899,8 @@ def test_the_watchdog_pings_systemd_from_the_main_loop_at_half_its_interval(tmp_
 
 def test_no_watchdog_without_the_units_environment():
     glib = _Glib()
-    assert hai_window.feed_watchdog(glib, {}) is None
-    assert hai_window.feed_watchdog(glib, {"NOTIFY_SOCKET": "/x"}) is None
+    assert window_mod.feed_watchdog(glib, {}) is None
+    assert window_mod.feed_watchdog(glib, {"NOTIFY_SOCKET": "/x"}) is None
     assert glib.timers == []
 
 
@@ -952,32 +952,32 @@ def test_the_toggle_signal_steals_javascriptcores_gc_signal_by_default():
     # The 2026-10-22 freezes: the GC's thread pause reached the toggle and was
     # never acknowledged. Pins the mechanism the variable below moves away from.
     env = {k: v for k, v in os.environ.items() if k != "JSC_SIGNAL_FOR_GC"}
-    env["JSC_SIGNAL_FOR_GC"] = str(int(hai_window.signal.SIGUSR1))
-    owners = _signal_owners(env, hai_window.signal.SIGUSR1)
+    env["JSC_SIGNAL_FOR_GC"] = str(int(window_mod.signal.SIGUSR1))
+    owners = _signal_owners(env, window_mod.signal.SIGUSR1)
     assert "libglib" in owners["gc"]  # JavaScriptCore's handler is gone
 
 
 def test_javascriptcore_keeps_its_gc_signal_beside_the_toggle():
     env = {k: v for k, v in os.environ.items() if k != "JSC_SIGNAL_FOR_GC"}
-    env["JSC_SIGNAL_FOR_GC"] = str(int(hai_window.JSC_GC_SIGNAL))
-    owners = _signal_owners(env, hai_window.JSC_GC_SIGNAL)
-    assert hai_window.JSC_GC_SIGNAL != hai_window.signal.SIGUSR1
+    env["JSC_SIGNAL_FOR_GC"] = str(int(window_mod.JSC_GC_SIGNAL))
+    owners = _signal_owners(env, window_mod.JSC_GC_SIGNAL)
+    assert window_mod.JSC_GC_SIGNAL != window_mod.signal.SIGUSR1
     assert "libglib" in owners["toggle"]
     assert "libjavascriptcoregtk" in owners["gc"]
 
 
 def test_main_moves_the_gc_signal_before_webkit_loads():
-    source = (pathlib.Path(hai_window.__file__)).read_text()
+    source = (pathlib.Path(window_mod.__file__)).read_text()
     body = source[source.index("def main("):]
     assert body.index('"JSC_SIGNAL_FOR_GC"') < body.index("import gi")
 
 
 def test_the_title_names_the_focused_terminal_for_activitywatch():
-    assert hai_window.window_title("hai-os : claude") == "hai-os : claude — HAI OS avatar"
-    assert hai_window.window_title("") == "HAI OS avatar"
+    assert window_mod.window_title("hai-os : claude") == "hai-os : claude — HAI OS avatar"
+    assert window_mod.window_title("") == "HAI OS avatar"
     # The page's words reach the compositor: no control characters, capped length.
-    assert hai_window.window_title("a\x1b]0;x\x07 : b\n") == "a]0;x : b — HAI OS avatar"
-    assert hai_window.window_title("x" * 500) == "x" * hai_window.PROJECT_MAX + " — HAI OS avatar"
+    assert window_mod.window_title("a\x1b]0;x\x07 : b\n") == "a]0;x : b — HAI OS avatar"
+    assert window_mod.window_title("x" * 500) == "x" * window_mod.PROJECT_MAX + " — HAI OS avatar"
 
 
 def test_a_missing_gstreamer_element_is_a_value_error_the_window_survives():
@@ -1011,12 +1011,12 @@ except ValueError as exc:
 def test_a_launched_program_gets_a_scope_of_its_own(monkeypatch):
     """A browser in hai-window.service's cgroup dies with every restart of the unit."""
     monkeypatch.setattr("shutil.which", lambda name: "/usr/bin/systemd-run")
-    assert hai_window.own_scope(["gio", "open", "https://x.org/"]) == [
+    assert window_mod.own_scope(["gio", "open", "https://x.org/"]) == [
         "/usr/bin/systemd-run", "--user", "--scope", "--quiet", "--collect", "--",
         "gio", "open", "https://x.org/",
     ]
     monkeypatch.setattr("shutil.which", lambda name: None)
-    assert hai_window.own_scope(["gio", "open", "https://x.org/"]) == ["gio", "open", "https://x.org/"]
+    assert window_mod.own_scope(["gio", "open", "https://x.org/"]) == ["gio", "open", "https://x.org/"]
 
 
 def _import_pages(monkeypatch):
@@ -1070,9 +1070,9 @@ def test_a_talk_id_a_page_hands_the_cockpit_is_one_the_gateway_mints():
     """`open_talk` puts the id in the cockpit's JS: only `talks.py`'s own shape passes."""
     from surface import talks
 
-    assert hai_window.TALK_ID.pattern == talks._ID.pattern
-    assert hai_window.TALK_ID.fullmatch("843532e1710b")
-    assert not hai_window.TALK_ID.fullmatch('a"); alert(1); ("')
+    assert window_mod.TALK_ID.pattern == talks._ID.pattern
+    assert window_mod.TALK_ID.fullmatch("843532e1710b")
+    assert not window_mod.TALK_ID.fullmatch('a"); alert(1); ("')
 
 
 def test_a_toast_is_drawn_light_by_the_key_the_orb_page_sends():

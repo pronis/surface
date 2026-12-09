@@ -296,7 +296,7 @@
   // window is anchored to the work area's top-right corner and that corner
   // must not move under a resize. It posts through the same seam app.js's
   // own header drag already uses (`hai.postMessage`) — the window is what
-  // turns the flag into a native resize (hai_window.py's on_page_message +
+  // turns the flag into a native resize (window.py's on_page_message +
   // begin_resize_drag), the same way it turns {drag:true} into a move.
   // `.edit-only` is what keeps it invisible, and so inert, outside edit mode
   // — the same gate `#edit-rows`/`#edit-restore` already use, so there is no

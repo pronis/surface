@@ -14,6 +14,25 @@
 * scripts/gate_trace.py
 * pyproject.toml
 * uv.lock
+* .github/workflows/gate.yml  # the environment CI runs each leg in
+
+# `../path` rows name files of the composition around this repo (the pronis checkout it sits in):
+# the leg is keyed on their content, a missing one as missing, and the trace fails on any read
+# there these rows leave out. The texting rows follow PRONIS_MESSAGES_DIR (or HAI_MESSAGES_DIR) when set; the trace
+# does not see reads there when it points outside the composition.
+# A read can depend on the box: the window reads dream.toml only when a hai-context answers on
+# :18701, so on CI and not on a box whose live one refuses the test token.
+cockpit ../NAME
+cockpit ../docs/hai-os-blueprint.json
+cockpit ../machine/addons/catalogue.toml
+cockpit ../hai-texting/addon.toml
+cockpit ../hai-texting/hai-addon.toml
+cockpit ../hai-texting/cockpit
+cockpit ../hai-prospects/addon.toml
+cockpit ../hai-prospects/hai-addon.toml
+cockpit ../hai-prospects/cockpit
+window ../NAME
+window ../background/dream.toml
 
 # Each of its ~20 Chrome start-ups is slow under ptrace: 43 s plain, 128-154 s traced
 # (even tracing execve alone), while its rows are its whole folder.

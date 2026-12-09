@@ -1127,7 +1127,7 @@ MEMORY_ARCHIVES: list[list[str]] = []
 #: What the fake gateway answers {type:"proposals.list"} with (machine/proposals.py's shape):
 #: an applied skill whose diff is long enough to collapse, a pending repo change, an applied page,
 #: an applied skill made on another box (only Keep), a pending drafted skill (Approve and share), and a
-#: pending skill offered from hai-kit (no share: it is shared already). Markup in a title and a diff line proves
+#: pending skill offered from kit (no share: it is shared already). Markup in a title and a diff line proves
 #: they render as text. `PROPOSAL_ACTS` is what the page sent.
 SKILL_DIFF = "\n".join(
     ["--- a/skills/tea/SKILL.md", "+++ b/skills/tea/SKILL.md", "@@ -0,0 +1,50 @@"]
@@ -1151,9 +1151,9 @@ PROPOSALS_VIEW = {"host": "box", "proposals": [
      "kind": "skill", "state": "pending", "title": "html-to-md",
      "why": "drafted for: convert HTML", "diff": "+steps\n", "change": {"type": "files"}},
     {"id": "skill-20261012T200000-ffffffff", "at": "2026-10-12T20:00:00Z", "host": "box",
-     "kind": "skill", "state": "pending", "title": "pdf-tables", "source": "hai-kit",
-     "why": "shared through hai-kit", "diff": "+rows\n", "change": {"type": "files"},
-     "offered": "plugins/hai-learned/skills/pdf-tables"},
+     "kind": "skill", "state": "pending", "title": "pdf-tables", "source": "kit",
+     "why": "shared through kit", "diff": "+rows\n", "change": {"type": "files"},
+     "offered": "plugins/learned/skills/pdf-tables"},
 ]}
 PROPOSAL_ACTS: list[tuple[str | None, str]] = []
 PROPOSALS_ACTED: set[str | None] = set()
@@ -2395,7 +2395,10 @@ class Handler(BaseHTTPRequestHandler):
                 continue
             if message.get("type") == "transcripts":
                 TRANSCRIPT_LIST_ASKS.append(message)
-                reply = {"type": "CUSTOM", "name": "transcript.list", "value": TRANSCRIPT_LIST}
+                # As the gateway: a deleted session is gone from every list asked for after it.
+                gone = {(a.get("agent"), a.get("id")) for a in TRANSCRIPT_DELETE_ASKS}
+                reply = {"type": "CUSTOM", "name": "transcript.list", "value": {**TRANSCRIPT_LIST, "sessions": [
+                    s for s in TRANSCRIPT_LIST["sessions"] if (s["agent"], s["id"]) not in gone]}}
                 send_frame(self.connection, json.dumps(reply).encode(), mask=False)
                 continue
             if message.get("type") == "transcript":
@@ -3814,6 +3817,35 @@ SCRUB_TO_START = """(() => {
 })()"""
 
 
+#: Holds the first `sessions` frame of each WebSocket opened after it runs (and every frame
+#: behind it on that socket, so a socket keeps its own order) until `__releaseLists()`;
+#: `__playReads` is what the history's first ▶/↗ button read after each change to its rows.
+HOLD_FIRST_LIST = """(() => {
+  const native = Object.getOwnPropertyDescriptor(WebSocket.prototype, 'onmessage');
+  const Base = WebSocket, held = [];
+  window.__playReads = [];
+  new MutationObserver(() => window.__playReads.push(
+    document.querySelector('#history .session-play')?.textContent)).observe(
+    document.getElementById('history'), {childList: true, subtree: true});
+  window.WebSocket = class extends Base {
+    constructor(...a) {
+      super(...a);
+      let queue = null, seen = false;
+      Object.defineProperty(this, 'onmessage', {configurable: true, get: () => native.get.call(this),
+        set: (f) => native.set.call(this, f && ((ev) => {
+          if (queue) { queue.push(ev); return; }
+          if (!seen && String(ev.data).includes('"sessions"')) {
+            seen = true; queue = [ev]; held.push(() => { const q = queue; queue = null; q.reduce((p, e) => p.then(() => f.call(this, e)), Promise.resolve()); });
+            return;
+          }
+          f.call(this, ev);
+        }))});
+    }
+  };
+  window.__releaseLists = () => { window.WebSocket = Base; const n = held.length; held.splice(0).forEach((r) => r()); return n; };
+})()"""
+
+
 def until(fn, want, seconds=20.0):
     deadline = time.time() + seconds
     value, pause = None, 0.02
@@ -4568,7 +4600,7 @@ def main() -> int:
         # the three tabs show and hide their own groups, that a CLAUDE.md renders
         # rather than opening a textarea until Edit is pressed, and that Save
         # puts the typed text on the wire.
-        # hai_window.py takes Escape off the toplevel unless the page claims the
+        # window.py takes Escape off the toplevel unless the page claims the
         # keyboard, so the claim is what keeps one press inside the overlay
         # instead of collapsing the whole cockpit behind it. There is no
         # WebKitGTK here; the handler it would post to is what gets recorded.
@@ -10547,7 +10579,8 @@ def main() -> int:
         reflected = until(lambda: cdp.evaluate(
             "[document.getElementById('reflection-text').textContent,"
             " document.querySelectorAll('#reflection .brief-edit, #reflection b').length]"),
-            lambda st: st[0] == mine, 5)
+            # The page shows the text as it sends; the fake's thread records it a moment later.
+            lambda st: st[0] == mine and bool(BRIEF_EDITS), 5)
         if [(e["part"], e["text"]) for e in BRIEF_EDITS] != [("dusk", mine)] \
                 or reflected != [mine, 0]:
             return fail(f"the edited reflection did not reach the gateway or the page as text: "
@@ -12281,6 +12314,83 @@ def main() -> int:
                     return fail(f"a finished install run was not confirmed on the card: {card}")
                 print("ok setup     the installer's tab finishing re-checks and confirms",
                       flush=True)
+                # Update: a box with only code waiting offers Update alone, which starts the `update`
+                # launcher (git_sync.py --update), never the installer, and the card follows its tab (D.192).
+                upd_view = {**SETUP_VIEW, "steps": [SETUP_VIEW["steps"][0], {
+                    "id": "updates", "label": "updates", "ok": False, "missing": ["surface"],
+                    "detail": "2 update(s) waiting in surface; Update takes them", "blocking": False,
+                    "fix": None, "titles": ["surface: the first title", "surface: the second title"]}]}
+                send_frame(PAGE_SOCKET[0], json.dumps({"type": "CUSTOM", "name": "setup.read",
+                           "value": upd_view}).encode(), mask=False)
+                upd_buttons = ("[...document.querySelectorAll('#setup .setup-buttons button')]"
+                               ".map(b => b.textContent + (b.disabled ? ' (off)' : ''))")
+                upd_offered = until(lambda js=upd_buttons: cdp.evaluate(js),
+                                    lambda v: isinstance(v, list) and "Update" in v, 5)
+                shot.with_name("cockpit-setup-update.png").write_bytes(
+                    base64.b64decode(cdp.call("Page.captureScreenshot", format="png")["data"]))
+                if upd_offered != ["Update", "check again"]:
+                    return fail(f"a box with only code waiting must offer Update alone: {upd_offered}")
+                cdp.evaluate("[...document.querySelectorAll('#setup .setup-run')]"
+                             ".find(b => b.textContent === 'Update').click()")
+                upd_started = until(
+                    lambda: cdp.evaluate(
+                        "[...document.querySelectorAll('#terminal-tabs button')]"
+                        ".map(b => b.textContent)"
+                    ), lambda v: isinstance(v, list) and "update" in v, 5)
+                if not isinstance(upd_started, list) or "update" not in upd_started \
+                        or upd_started.count("install") != started.count("install"):
+                    return fail(f"Update did not start the update tab alone: {upd_started}")
+                upd_running = until(lambda js=upd_buttons: cdp.evaluate(js), lambda v: v == ["Update (off)", "check again"], 5)
+                upd_note = cdp.evaluate("document.getElementById('setup').textContent")
+                if upd_running != ["Update (off)", "check again"] or "Update is running in its tab" not in upd_note:
+                    return fail(f"the card does not say Update is still running: {upd_running} {upd_note!r}")
+                if not until(lambda: any(t["key"] == "update" for t in TERMINAL_STATE), bool, 5):
+                    return fail("the fake never recorded the update session")
+                _terminal_broadcast()
+                if not until(lambda: cdp.evaluate(
+                        "[...document.querySelectorAll('#terminal-tabs button')]"
+                        ".some(b => b.textContent === 'update' && b.dataset.state)"),
+                        bool, 10):
+                    return fail("the page never learned the update session")
+                SETUP_FINISHED.set()
+                with TERMINAL_LOCK:
+                    for sess in TERMINAL_STATE:
+                        if sess["key"] == "update":
+                            sess["state"] = "done"
+                _terminal_broadcast()
+                upd_card = until(lambda: cdp.evaluate("document.getElementById('setup').textContent"),
+                                 lambda v: v and "Update finished — every step checks out" in v, 5)
+                SETUP_FINISHED.clear()
+                if not upd_card:
+                    return fail("a finished Update was not confirmed on the card: "
+                                + cdp.evaluate("document.getElementById('setup').textContent"))
+                print("ok setup     code waiting offers Update alone; it starts the update tab and the "
+                      "card follows it to its end", flush=True)
+                # Only a service still on the old code: the run is over, the sync restarts it by
+                # itself, so the card reads finished and says so, with Restart now and Later.
+                settle_view = {**SETUP_VIEW, "steps": [SETUP_VIEW["steps"][0], {
+                    "id": "restarts", "label": "restarts", "ok": False, "missing": ["hai-surface"],
+                    "detail": "hai-surface restarts on the next sync; the restart button restarts them now",
+                    "blocking": False, "fix": None}]}
+                send_frame(PAGE_SOCKET[0], json.dumps({"type": "CUSTOM", "name": "setup.read",
+                           "value": settle_view}).encode(), mask=False)
+                settle = until(lambda: cdp.evaluate(
+                    "(() => { const s = document.getElementById('setup');"
+                    " return {hidden: s.hidden, cls: s.className, text: s.textContent,"
+                    " buttons: [...s.querySelectorAll('.setup-buttons button')].map(b => b.textContent)}; })()"),
+                    lambda v: v and "Nothing to do now" in v["text"], 5)
+                shot.with_name("cockpit-setup-settling.png").write_bytes(
+                    base64.b64decode(cdp.call("Page.captureScreenshot", format="png")["data"]))
+                if not settle or settle["hidden"] or settle["cls"] != "setup ok" \
+                        or settle["buttons"] != ["Restart now", "Later"] \
+                        or "hai-surface switches to the new code by itself" not in settle["text"]:
+                    return fail(f"a box with only restarts left does not read finished: {settle}")
+                cdp.evaluate("[...document.querySelectorAll('#setup .setup-buttons button')]"
+                             ".find(b => b.textContent === 'Later').click()")
+                if not until(lambda: cdp.evaluate("document.getElementById('setup').hidden"), bool, 5):
+                    return fail("Later did not close the card")
+                print("ok setup     only restarts left reads finished: Restart now or Later, Later closes it",
+                      flush=True)
                 # "Save and install" on the card runs in the background: no terminal tab opens, the card's
                 # note follows the gateway's run, and the box is re-checked when it ends.
                 picker_view = {**SETUP_VIEW, "steps": [*SETUP_VIEW["steps"], {
@@ -12596,6 +12706,11 @@ def main() -> int:
                 if not play or not play["hit"]:
                     return fail(f"the past session's resume button is missing or covered: {play}")
                 del TERMINAL_LAUNCH_MSGS[:], TRANSCRIPT_LIST_ASKS[:]
+                # Sockets are not ordered against each other: the new tab's socket can hear its
+                # connect-time list (taken before the launch) after the control socket's push that
+                # shows the launch. Hold that list back on every socket opened from here and
+                # note what the first row's button reads after each change to the list.
+                cdp.evaluate(HOLD_FIRST_LIST)
                 cdp.click(play["x"], play["y"])
                 until(lambda: [m for m in TERMINAL_LAUNCH_MSGS if "launch" in m],
                       lambda v: len(v) == 1, 5)
@@ -12615,6 +12730,12 @@ def main() -> int:
                 # The list is a scan of the logs: a session opened in a tab asks for it again.
                 if not until(lambda: len(TRANSCRIPT_LIST_ASKS), bool, 5):
                     return fail("opening a session in a tab did not ask for the session list again")
+                # Now let the held lists through, in the order each socket got them.
+                lists_held = cdp.evaluate("window.__playReads = []; window.__releaseLists()")
+                time.sleep(0.3)
+                reads = cdp.evaluate("window.__playReads")
+                if not lists_held or "\u25b6" in reads:
+                    return fail(f"an older list from the new tab's socket put the row back to ▶: {reads} (held {lists_held})")
                 with TERMINAL_LOCK:
                     resumed = next(s["name"] for s in TERMINAL_STATE
                                    if s.get("session_id") == "f8503e97")
@@ -12806,8 +12927,10 @@ def main() -> int:
                     # What the page held when it failed (CI only, 3 times by 2026-12-08, cause not found yet).
                     return fail("closing the tab left the session's bin greyed out: " + str(cdp.evaluate(
                         "({live: window.terminalSessions?.(), tabs: [...document.querySelectorAll('#terminal-tabs button')]"
-                        ".map((b) => b.textContent.trim()), rows: document.querySelectorAll('#history .session-del').length})"))
-                        + f" fake: {[s['name'] for s in TERMINAL_STATE]}, {len(TERMINAL_CLIENTS)} /terminal sockets")
+                        ".map((b) => [b.textContent.trim(), b.title]), rows: document.querySelectorAll('#history .session-del').length})"))
+                        + f" fake: {[(s['name'], s.get('session_id')) for s in TERMINAL_STATE]}, removed {resumed},"
+                        + f" launches since the ↗: {[m for m in TERMINAL_LAUNCH_MSGS if 'launch' in m]},"
+                        + f" {len(TERMINAL_CLIENTS)} /terminal sockets")
                 if not until(lambda: len(TRANSCRIPT_LIST_ASKS), bool, 5):
                     return fail("closing a session's tab did not ask for the session list again")
                 # A new session's log may appear only with its first turn: while an open session
@@ -13630,7 +13753,7 @@ def main() -> int:
                         + str(cdp.evaluate("document.getElementById('link').dataset.link")))
 
         # ?terminal=: a notification sent from inside a terminal, clicked beside
-        # the orb, opens the cockpit on that terminal (hai_window.open_terminal).
+        # the orb, opens the cockpit on that terminal (window.open_terminal).
         # From research, which carries no terminal, the page has to bring coding
         # forward and select that tab. The remembered tab is pointed at a
         # session that does not exist, so a restore alone would select nothing.
@@ -13784,7 +13907,7 @@ def main() -> int:
         if not landed or landed["mode"] == away or landed["jumped"] != "talk" \
                 or asked != [("talk.open", "jjjjjjjjjjjj")]:
             return fail(f"an @jarvis notice's double-click did not open its talk: {landed} {asked}")
-        # Its card beside the orb, clicked: the window calls this (hai_window.open_talk).
+        # Its card beside the orb, clicked: the window calls this (window.open_talk).
         del TALK_ASKS[:]
         cdp.evaluate("""(() => {
           const p = window.HaiLayout.pages.find(p => !p.items.some(it => it.surface === 'talk'));

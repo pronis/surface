@@ -1,6 +1,6 @@
 """Messages: Cinny in views of its own, stacked over the cockpit view.
 
-One class, `Messages`, built by `hai_window.main()` with the window, the shared
+One class, `Messages`, built by `window.main()` with the window, the shared
 `WindowState`, the WebKit context and the overlay the views sit in. It owns the
 views' loading, retrying and placement; what it needs from parts built after it is a
 hook attribute `main()` assigns before the first view is made.

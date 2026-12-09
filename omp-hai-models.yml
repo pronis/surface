@@ -12,14 +12,20 @@ providers:
     apiKey: HAI_TOKEN
     authHeader: true
     models:
-      # `hai-local` is hai-llama-server.service's LLAMA_ARG_ALIAS, not a path:
-      # the model's own path differs on every box, this name does not.
-      - id: hai-local
+      # `own-local` is this box's own model, by a name and not a path: the model's own path
+      # differs on every box, this name does not. hai-context answers it for whatever the card
+      # holds. `hai-local` (hai-llama-server.service's LLAMA_ARG_ALIAS) is its name until R7: a
+      # box whose tiers still say `hai/hai-local` must find it in this list too (plan F4b).
+      - id: own-local
         name: local through hai-context
         contextWindow: 32768
         maxTokens: 4096
+      - id: hai-local
+        name: local through hai-context (old name)
+        contextWindow: 32768
+        maxTokens: 4096
       # hai-context's own name for "whichever local model is loaded": the model a model box
-      # runs (the Tiiny), on this box or another of the owner's, else `hai-local`. 32768 is
+      # runs (the Tiiny), on this box or another of the owner's, else `own-local`. 32768 is
       # only the start value: machine/policy/omp_window_hook.js replaces it with hai-context's
       # /v1/window for the model running, at launch and before each prompt. `qwen-chat-template` sends omp's thinking
       # level as `chat_template_kwargs.enable_thinking`, the one field llama.cpp reads, so

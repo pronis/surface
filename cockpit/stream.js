@@ -309,7 +309,7 @@ function openRow(li) {
 }
 
 /* An answer's card beside the orb, clicked: the window opens the cockpit and calls this
-   (hai_window.open_talk), the same as its Activity row's double-click. */
+   (window.open_talk), the same as its Activity row's double-click. */
 window.openTalk = (id) => {
   document.dispatchEvent(new CustomEvent("pronis:jump", { detail: { surface: "talk" } }));
   sendQuiet({ type: "talk.open", id });

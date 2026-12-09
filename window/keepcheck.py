@@ -148,7 +148,7 @@ def main():
     subprocess.run(["git", "init", "-q"], cwd=copy, check=True)
     subprocess.run(["git", "add", "."], cwd=copy, check=True)
     subprocess.run([*git, "commit", "-q", "-m", "one"], cwd=copy, check=True)
-    script = read_env("HAI_WINDOW_PY") or str(copy / "hai_window.py")
+    script = read_env("HAI_WINDOW_PY") or str(copy / "window.py")
     proc = subprocess.Popen(
         [sys.executable, script, "--url", url,
          "--cockpit-url", f"http://127.0.0.1:{httpd.server_address[1]}/index.html"
@@ -271,7 +271,7 @@ def main():
             gateway.send(note)
             time.sleep(1)
             return st.run("xdotool", "search", "--onlyvisible", "--name",
-                          st.hai_window.TOAST_TITLE).stdout.split()
+                          st.window_mod.TOAST_TITLE).stdout.split()
 
         ids = until(toast, 30)
         st.check(bool(ids), "a terminal's notification drew a card beside the orb")

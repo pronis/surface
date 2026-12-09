@@ -2,7 +2,7 @@
 """The cockpit terminal, end to end, as the owner uses it: wheel, copy, paste.
 
 Every layer here is the real one except the program in the pane. The window is
-hai_window.py (WebKitGTK), opened from its orb into the cockpit state exactly as
+window.py (WebKitGTK), opened from its orb into the cockpit state exactly as
 a click does; the page runs cockpit/terminal.js on the vendored xterm; the
 socket is `terminal.serve`; the session is tmux with the shipped
 terminal.tmux.conf. The program is tests/tui_fixture.py, in the two shapes the
@@ -176,7 +176,7 @@ def open_window(http_port: int, ws_port: int, session: str, state: pathlib.Path)
     base = f"http://127.0.0.1:{http_port}"
     log = open(state / f"window-{session}.log", "w")  # noqa: SIM115 - outlives this call
     proc = subprocess.Popen(
-        ["python3", str(HERE / "hai_window.py"),
+        ["python3", str(HERE / "window.py"),
          "--url", f"{base}/avatar/index.html?gw={gw}",
          "--cockpit-url", f"{base}/termcheck.html?gw={gw}&terminal={session}",
          "--token-file", str(token_file),
@@ -380,7 +380,7 @@ def main() -> int:
         # clipboard there, not X's primary selection (measured 2026-09-21:
         # primary held other text and the clipboard's arrived). A right click
         # never pastes: the clipboard used to land in the prompt box on one
-        # (hai_window.py swallows button 3). Middle first, because a right
+        # (window.py swallows button 3). Middle first, because a right
         # click also sends the window back to its orb.
         subprocess.run(["xclip", "-selection", "primary", "-i"],
                        input=b"from-primary", timeout=5, check=True)

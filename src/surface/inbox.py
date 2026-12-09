@@ -62,7 +62,7 @@ from surface.terminal import _desktop_env
 
 DIR_ENV = "HAI_INBOX_DIR"
 OWNER_ENV = "HAI_OWNER_NAME"
-#: `hai-local` is the name every local caller routes by (RULES.md).
+#: `own-local` is the name every local caller routes by (RULES.md).
 #: A sleeping llama-server loads its model on the first request.
 TIMEOUT_S = 300.0
 #: Room for a reply that answers several points, and for a point's note.

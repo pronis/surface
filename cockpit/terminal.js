@@ -20,7 +20,7 @@
   const qs = new URLSearchParams(location.search);
   const GATEWAY = (qs.get("gw") || "ws://127.0.0.1:18700").replace(/\/$/, "") + "/terminal";
   //: The terminal a clicked notification came from: the window loads this page
-  //: with `?terminal=<session>` (hai_window.py's `open_terminal`).
+  //: with `?terminal=<session>` (window.py's `open_terminal`).
   const wantedTab = qs.get("terminal");
   //: Below this the box is mid-layout, not a terminal anyone types in (see
   //: `tab.refit`). ponytail: a panel dragged this small keeps its last size.
@@ -1142,6 +1142,11 @@
       if (tab.socket !== s) return;
       let msg;
       try { msg = JSON.parse(ev.data); } catch { return; }
+      // A tab socket's first list is the snapshot the gateway took when it connected: older than
+      // whatever the control socket has pushed since, and no socket orders its frames against
+      // another's, so applying it could put the row back to a state already left. The control
+      // socket carries the list; a tab socket's later pushes are changes, and still apply.
+      if (msg.sessions && !s.heardList) { s.heardList = true; return; }
       if (handleCommon(msg)) return;
       if (msg.started) {
         tab.name = msg.session;

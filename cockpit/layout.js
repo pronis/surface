@@ -242,7 +242,7 @@ window.HaiLayout = { doc: null, pages: [], showPage: () => {}, save: () => {} };
       el.hidden = true;
     }
     fitPage(page);
-    // hai_window.py's own gotcha (see its win.get_size() comment): a resize
+    // window.py's own gotcha (see its win.get_size() comment): a resize
     // is asked for before the page loads, but the compositor settles it
     // asynchronously, so this fitPage can measure main at its old, smaller
     // size the moment the cockpit reappears — cellHeight comes out too
@@ -266,7 +266,7 @@ window.HaiLayout = { doc: null, pages: [], showPage: () => {}, save: () => {} };
     // panel invisible until it is there.
     gridEl.classList.add("grid-stack");
     // The window keeps its view hidden across the swap to this page until now
-    // (hai_window.py's `on_page_message`): a finished load is still an empty
+    // (window.py's `on_page_message`): a finished load is still an empty
     // grid, and this is the first moment there is something worth showing.
     if (!current) window.webkit?.messageHandlers?.hai?.postMessage({ placed: true });
     current = page;

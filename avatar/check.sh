@@ -110,7 +110,7 @@ shoot() {
     --screenshot="$PWD/shots/$1.png" "http://127.0.0.1:$PORT/avatar/index.html?$2" 2>/dev/null
 }
 
-# At the height the window grows to for a card (hai_window.py's `grow_dock`),
+# At the height the window grows to for a card (window.py's `grow_dock`),
 # so the shot shows what the owner sees: a question with its buttons under it,
 # not the top of one cut off by the closed window's own strip.
 shoot_tall() {

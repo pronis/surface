@@ -1,6 +1,6 @@
 """The Hyprland placement backend, against a fake hyprctl.
 
-`window/hypr.py` is a script-directory module like `hai_window.py`, loaded by
+`window/hypr.py` is a script-directory module like `window.py`, loaded by
 path for the same reason (see test_window.py). Nothing here starts a
 compositor: what is graded is the Lua the module builds, how it reads an
 answer back, and that a window Hyprland has not mapped yet reports as pending
@@ -211,9 +211,9 @@ def test_the_voice_key_is_bound_in_the_compositor_and_only_once():
     # focus. On Hyprland nothing else ever bound it, so the key did nothing
     # from anywhere else — which is where it is wanted.
     run = FakeRun(stdout="ok")
-    hypr.bind("F10", "/opt/hai/window/hai-voice-toggle", "HAI voice", run=run)
+    hypr.bind("F10", "/opt/hai/window/voice-toggle", "HAI voice", run=run)
     code = run.calls[0][-1]
-    assert "hl.bind('F10', hl.dsp.exec_cmd('/opt/hai/window/hai-voice-toggle')" in code
+    assert "hl.bind('F10', hl.dsp.exec_cmd('/opt/hai/window/voice-toggle')" in code
     assert "description = 'HAI voice'" in code
     # Unbound first: the window binds on every start, and a key bound twice
     # runs the toggle twice — a recording that starts and stops on one press.
@@ -221,9 +221,9 @@ def test_the_voice_key_is_bound_in_the_compositor_and_only_once():
 
 
 @pytest.mark.parametrize("keys, command", [
-    ("F10') os.execute('x", "/opt/hai/window/hai-voice-toggle"),
+    ("F10') os.execute('x", "/opt/hai/window/voice-toggle"),
     ("F10", "true') os.execute('x"),
-    ("", "/opt/hai/window/hai-voice-toggle"),
+    ("", "/opt/hai/window/voice-toggle"),
 ])
 def test_a_binding_that_could_carry_lua_or_names_no_key_is_refused(keys, command):
     run = FakeRun(stdout="ok")
@@ -332,3 +332,14 @@ def test_focus_nearest_refuses_a_pid_that_is_not_one():
     for bad in ("1] = 0} os.exit() --", True, 1, 0):
         with pytest.raises(hypr.HyprError):
             hypr._focus_lua([900, bad])
+
+
+def test_the_renamed_toggle_replaces_the_binding_an_older_window_made():
+    # The compositor still holds the old script's binding until the new window starts; its first bind unbinds
+    # the key, so the key runs one script, the new one, never both (F4e).
+    run = FakeRun(stdout="ok")
+    hypr.bind("SUPER + F10", "/opt/window/hai-window-toggle", "Hide or show HAI OS", run=run)
+    hypr.bind("SUPER + F10", "/opt/window/window-toggle", "Hide or show the window", run=run)
+    new = run.calls[-1][-1]
+    assert new.startswith("hl.unbind('SUPER + F10') hl.bind('SUPER + F10', hl.dsp.exec_cmd('/opt/window/window-toggle')")
+    assert "hai-window-toggle" not in new

@@ -94,7 +94,7 @@ argv = [
 cwd = "~/.local/share/hai/root"
 
 # The same agent with its model traffic inside the composition: an isolated omp
-# profile (~/.omp/profiles/hai/agent/models.yml) whose only provider is
+# profile (~/.omp/profiles/door/agent/models.yml) whose only provider is
 # hai-context, so every coding turn is metered, redacted and logged like any
 # other model call. That profile names HAI_TOKEN as its key rather than holding
 # one, which is why the token is handed over as an environment variable here.
@@ -122,7 +122,7 @@ argv = [
   # Follows hai-context's real window for the model now running, at launch and before
   # each prompt; the models file carries only a start value (machine/policy/omp_window_hook.js).
   "--hook=~/.local/share/hai/root/machine/policy/omp_window_hook.js",
-  "--profile", "hai",
+  "--profile", "door",
   # Laid over the profile's own config.yml: the theme that sets the owner's messages apart.
   "--config=~/.local/share/hai/root/hai-surface/omp-hai-config.yml",
   # `any-local`: a model a model box (the Tiiny) runs, on this box or another of the
@@ -236,6 +236,14 @@ cwd = "~"
 [terminals.install]
 title = "install.sh — finish or re-run the setup"
 argv = ["~/.local/share/hai/root/machine/install/install.sh"]
+cwd = "~/.local/share/hai/root"
+
+# The setup card's Update: the code updates the daily sync fetched and left waiting, pulled into
+# each checkout, then the restarts of what changed (pronis's git_sync.py --update, D.192). No
+# argument reaches it from the page, and it never runs the installer.
+[terminals.update]
+title = "pronis update — take the code updates waiting"
+argv = ["~/.local/share/hai/root/EvolveJarvis/.venv/bin/python", "~/.local/share/hai/root/machine/sync/git_sync.py", "--update"]
 cwd = "~/.local/share/hai/root"
 
 # Start the engine if it is down and open OpenJarvis's own web UI in the

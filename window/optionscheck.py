@@ -181,7 +181,7 @@ def launch(state_file, port, gw_port, extra=()):
     token.write_text("selftest")
     log = tempfile.TemporaryFile("w+")
     proc = subprocess.Popen(
-        [sys.executable, str(HERE / "hai_window.py"),
+        [sys.executable, str(HERE / "window.py"),
          "--url", f"http://127.0.0.1:{port}/avatar/index.html?gw=ws://127.0.0.1:{gw_port}&token=x",
          "--cockpit-url", f"http://127.0.0.1:{port}/index.html?gw=ws://127.0.0.1:{gw_port}",
          "--size", f"{st.SIZE[0]}x{st.SIZE[1]}", "--margin", str(st.MARGIN),
@@ -215,7 +215,7 @@ def main():
     gateway = st.StubGateway()
     st.run("xprop", "-root", "-f", "RESOURCE_MANAGER", "8s",
            "-set", "RESOURCE_MANAGER", "Xft.dpi:\t144\n")
-    mini = st.hai_window.mini_size(DPI_SCALE)
+    mini = st.window_mod.mini_size(DPI_SCALE)
     running, logs = [], []
 
     def start(options, extra=()):
@@ -253,7 +253,7 @@ def main():
 
     def drag_until_moved(wid):
         # A press drags only once the page has reported the orb (`on_orb` in
-        # hai_window.py); a mapped window of the right size can still be loading
+        # window.py); a mapped window of the right size can still be loading
         # its page under the gate's load, and that press does nothing.
         last = []
 

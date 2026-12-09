@@ -6,7 +6,7 @@
 #     PROBE=base,ring,ring-flat sh window/kwinprobe.sh dmabuf shm
 #
 # Each argument is a run: dmabuf (WebKit's GPU compositing) or shm
-# (WEBKIT_DISABLE_DMABUF_RENDERER=1, what hai_window.py sets under XWayland). The web
+# (WEBKIT_DISABLE_DMABUF_RENDERER=1, what window.py sets under XWayland). The web
 # process uses the real GPU here (it lists its render-node fds and driver), unlike Xvfb.
 # Found on 2026-10-22: the ring cost ~11 ms of main thread a frame composited, ~255 shm.
 set -u

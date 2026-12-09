@@ -19,12 +19,12 @@ body{position:relative;display:flex;flex-direction:column}
    instead of below a band of empty falloff. A percentage margin, because it
    resolves against the width — the same width the canvas scales off — so the
    overlap stays exactly that glow at any window size. 22.5/320 = 7.031%. */
-/* The window's whole width: hai_window.py sizes the closed window to the orb
+/* The window's whole width: window.py sizes the closed window to the orb
    (idle_size), so the compose row under the face is no longer than
    the face itself. A window wider than the face left the ring in a band of
    empty width, and a notification beside the window far from the ring. */
 #face{position:relative;flex:none;margin:0 0 -7.031%}
-/* The mini orb (the window's option, hai_window.py `haiMini`): the face alone at the
+/* The mini orb (the window's option, window.py `haiMini`): the face alone at the
    size the cockpit's header draws it. No dock under it, so no pull-up over the canvas,
    and nothing that lived on the dock or over the ring's corners. */
 html.mini #face{margin:0}
@@ -64,7 +64,7 @@ html.mini #dock,html.mini #hush,html.mini #dnd,html.mini #toast{display:none}
 /* Out of the compose row and onto the label's line: in the row it took width
    the sentence needed. Still inside the dock and not over the canvas, because
    the window treats every click above the orb's bottom edge as "open the
-   cockpit" (hai_window.py's `on_orb`) — a mic up there never gets its own. */
+   cockpit" (window.py's `on_orb`) — a mic up there never gets its own. */
 #mic{position:absolute;right:0;top:50%;transform:translateY(-50%);z-index:1;
   display:flex;align-items:center;
   padding:5px 8px;border-radius:6px;font:inherit;color:#d9e1e8;
@@ -115,7 +115,7 @@ body:hover #dnd,#dnd.on{opacity:1}
 /* Healthy, but running code older than the checkout: live's green, darker. */
 #link.stale{background:#15803d;box-shadow:0 0 6px rgba(21,128,61,.55)}
 @keyframes link-breathe{50%{opacity:.35}}
-/* Level with the ring's centre, as hai_window.py's popup is: the canvas is as
+/* Level with the ring's centre, as window.py's popup is: the canvas is as
    wide as the page and 256/320 of that tall, so its middle is 40vw down. */
 #toast{position:absolute;left:8px;right:8px;top:40vw;transform:translateY(-50%);z-index:2;
   padding:8px 12px;background:rgba(15,20,26,0.94);border:1px solid rgba(255,255,255,0.14);
@@ -149,7 +149,7 @@ html[data-mode="light"] #toast{background:rgba(255,255,255,.96);
 html[data-mode="light"] #toast .app{color:#0f766e}
 </style>
 <script>
-// Same origin as the cockpit (hai_window.py loads one webview at either URL),
+// Same origin as the cockpit (window.py loads one webview at either URL),
 // so this reads the choice the cockpit's theme swatches wrote.
 try {
   // Before the light/dark switch, "light-blue" was the default theme's light look and "dark"
@@ -214,7 +214,7 @@ try {
 <script>
 // A notification arrives as a CUSTOM event (state.js) and shows as a toast
 // until it auto-dismisses. Inside hai-window it is handed to the window, which
-// draws it in a popup beside the orb (hai_window.py's `show_toast`) — only the
+// draws it in a popup beside the orb (window.py's `show_toast`) — only the
 // window knows where the orb is on screen. Anywhere else it is drawn over the
 // page itself.
 (function () {

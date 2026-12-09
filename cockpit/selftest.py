@@ -5308,6 +5308,17 @@ def main() -> int:
         cdp.evaluate("document.querySelector('#head-win-menu button').dispatchEvent(new PointerEvent('pointerdown', {bubbles: true}))")
         if not cdp.evaluate(menu_open):
             return fail("the window menu did not stay pinned open through a press inside it")
+        # The header is the window's title bar (dock.js dragRegion), but the menu inside it is not: a
+        # press on a look row's slider or a gap between buttons moved the whole window (2026-12-09).
+        drags = cdp.evaluate(
+            "(() => { const was = window.webkit, sent = [];"
+            " window.webkit = {messageHandlers: {hai: {postMessage: (m) => sent.push(m)}}};"
+            " const press = (el) => el.dispatchEvent(new MouseEvent('mousedown', {bubbles: true, button: 0}));"
+            " press(document.getElementById('head-faces')); press(document.getElementById('head-win-menu'));"
+            " const menu = sent.length; press(document.querySelector('header'));"
+            " window.webkit = was; return {menu, header: sent.length - menu}; })()")
+        if drags != {"menu": 0, "header": 1}:
+            return fail(f"a press inside the window menu drags the window, or the header no longer does: {drags}")
         cdp.evaluate("document.body.dispatchEvent(new PointerEvent('pointerdown', {bubbles: true}))")
         if not until(lambda: not cdp.evaluate(menu_open), bool, 5):
             return fail("a press outside the pinned window menu did not close it")
@@ -5344,6 +5355,8 @@ def main() -> int:
         unlit = until(dnd_state, lambda d: not d["on"], 5)
         if [f.get("on") for f in dnd_frames] != [True, False] or unlit["on"]:
             return fail(f"pressing do-not-disturb again did not turn it off: {dnd_frames} {unlit}")
+        # The row scrolls (style.css): each swatch is scrolled into view to be judged clear, then the
+        # row is put back so the clicks below land where it was.
         # Hovering the window menu's button shows every theme as a swatch of its own colours,
         # the one in use pressed; a swatch is that theme. A browser tab has no faces row: the
         # face is the window's (window/pages.py set_face), saved per box.
@@ -5352,10 +5365,13 @@ def main() -> int:
                 "(() => { const m = document.getElementById('head-themes');"
                 " return {shown: m.getBoundingClientRect().height > 0,"
                 " faces: document.getElementById('head-faces').getBoundingClientRect().height,"
-                " items: [...m.querySelectorAll('.theme-swatch')].map(b => { const r = b.getBoundingClientRect();"
+                " items: [...m.querySelectorAll('.theme-swatch')].map(b => { const was = m.scrollLeft;"
+                " b.scrollIntoView({block: 'nearest', inline: 'nearest'}); const r = b.getBoundingClientRect();"
+                " const clear = b.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));"
+                " m.scrollLeft = was;"
                 " return [b.dataset.theme, b.getAttribute('aria-pressed'), r.x + r.width / 2, r.y + r.height / 2,"
                 " getComputedStyle(b.querySelector('circle')).fill, getComputedStyle(b.querySelector('path')).fill,"
-                " b.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2))]; }),"
+                " clear]; }),"
                 " modes: [...document.querySelectorAll('#head-win-menu [data-mode]')].map(b => { const r = b.getBoundingClientRect();"
                 " return [b.dataset.mode, b.getAttribute('aria-pressed'), r.x + r.width / 2, r.y + r.height / 2,"
                 " b.textContent.trim(), b.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)),"
@@ -5366,7 +5382,7 @@ def main() -> int:
                 " slack: (() => { const w = document.getElementById('head-win-menu'), shown = (n) => n.getBoundingClientRect().width > 0,"
                 " lines = [...w.children].filter((c) => !c.classList.contains('menu-break') && shown(c)),"
                 " widest = Math.max(...lines.map((l) => Math.max(...[...l.children].filter(shown)"
-                ".map((b) => b.getBoundingClientRect().right)) - l.getBoundingClientRect().left));"
+                ".map((b) => Math.min(b.getBoundingClientRect().right, l.getBoundingClientRect().right))) - l.getBoundingClientRect().left));"
                 " return Math.round(w.clientWidth - 12 - widest); })(),"
                 " ground: getComputedStyle(document.documentElement).getPropertyValue('--bg').trim()}; })()")
         spot = cdp.evaluate("(() => { const b = document.getElementById('head-win'), r = b.getBoundingClientRect();"
@@ -5376,7 +5392,8 @@ def main() -> int:
             return fail("the window menu's button is covered at the full width")
         cdp.call("Input.dispatchMouseEvent", type="mouseMoved", x=spot["x"], y=spot["y"])
         listed = until(theme_menu, lambda m: m["shown"], 3)
-        # As wide as its widest line, no wider: the menu has no empty space at its right.
+        # As wide as its widest line, no wider: the menu has no empty space at its right. A look row
+        # that scrolls counts only what it shows, not the buttons past its slider.
         if listed["slack"] != 0:
             return fail(f"the window menu is {listed['slack']} px wider than its widest line")
         if (not listed["shown"] or listed["faces"] or listed["theme"] != THEME_IDS[-1]

@@ -113,11 +113,11 @@ export const clip = (v, cap = PREVIEW) => { const s = text(v); return s.length >
 // shortcut: the orb (avatar/body.js, avatar/index.html) and the window's notice cards
 // (window/cards.py) have one light tone for every theme, so a light theme far from it needs its own there.
 export const THEMES = [
-  { id: "default", name: "Default", swatch: ["#161c24", "#00e5cc", "#94a1ad"], light: ["#eaf3fb", "#60a5fa", "#16324a"] },
-  { id: "synthwave", name: "Synthwave", swatch: ["#1a0f2b", "#ff2ec4", "#00f0ff"], light: ["#f6eefb", "#d6109a", "#0a6f85"] },
-  { id: "cyberpunk", name: "Cyberpunk", swatch: ["#0b1618", "#00f0a0", "#8cff3c"], light: ["#e9f5ef", "#00a070", "#16a34a"] },
-  { id: "pronis", name: NAME, swatch: ["#121a30", "#d4af5f", "#7fd8c8"], light: ["#f4f0e6", "#a8842f", "#1f3f8f"] },
-  { id: "aips", name: "AIPS", swatch: ["#1f160f", "#c48c5a", "#ff5a4a"], light: ["#f3ebe0", "#8a5a2f", "#b42318"] },
+  { id: "default", name: "Default", swatch: ["#161c24", "#00e5cc", "#94a1ad"], light: ["#dbe8f5", "#60a5fa", "#16324a"] },
+  { id: "synthwave", name: "Synthwave", swatch: ["#1a0f2b", "#ff2ec4", "#00f0ff"], light: ["#ecdcf6", "#d6109a", "#0a6f85"] },
+  { id: "cyberpunk", name: "Cyberpunk", swatch: ["#0b1618", "#00f0a0", "#8cff3c"], light: ["#d8ede3", "#00a070", "#16a34a"] },
+  { id: "pronis", name: NAME, swatch: ["#121a30", "#d4af5f", "#7fd8c8"], light: ["#dfe3ee", "#a8842f", "#1f3f8f"] },
+  { id: "aips", name: "AIPS", swatch: ["#1f160f", "#c48c5a", "#ff5a4a"], light: ["#e9dcc8", "#8a5a2f", "#b42318"] },
 ];
 
 export const clock = (ts) => new Date((ts || Date.now() / 1000) * 1000)

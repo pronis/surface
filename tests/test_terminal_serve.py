@@ -273,13 +273,15 @@ def test_the_composition_root_row_opens_with_favourite_places_then_the_most_used
     root = tmp_path / "Documents/GitHub/hai-os"
     (root / "child").mkdir(parents=True)
     (tmp_path / "Documents/notes").mkdir()
+    (tmp_path / ".local/state/pronis").mkdir(parents=True)
     monkeypatch.setattr(terminal_serve, "HAI_OS_ROOT", root)
     monkeypatch.setattr(terminal_serve, "PINNED_USED", 2)
     (tmp_path / "favorites.json").write_text(json.dumps(
         {"places": [str(tmp_path / "Documents/notes"), str(tmp_path / "gone"), "/etc"]}))
     logs = tmp_path / ".claude-projects" / "p"
     logs.mkdir(parents=True)
-    ran = [root, root, root / "child", *[tmp_path / "Music"] * 3,
+    # Background agents run most in a hidden state folder: never the owner's place to open.
+    ran = [*[tmp_path / ".local/state/pronis"] * 4, root, root, root / "child", *[tmp_path / "Music"] * 3,
            tmp_path / "Documents/notes", tmp_path, tmp_path, tmp_path / "Documents"]
     for n, cwd in enumerate(ran):
         (logs / f"s{n}.jsonl").write_text(json.dumps({"cwd": str(cwd)}) + "\n")

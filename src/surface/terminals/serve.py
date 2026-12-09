@@ -190,7 +190,8 @@ def _pins(here: Path) -> list[str]:
     places (`favorites.places`), then the folders agents ran in most. Elsewhere none: a
     lone pin back to the composition root read as a confusing favourite (owner, 2026-12-08).
 
-    A folder already one hop away, outside `BROWSE_ROOT` or gone is left out.
+    A folder already one hop away, outside `BROWSE_ROOT` or gone is left out, and so is a
+    used one inside a hidden folder.
     """
     if here != HAI_OS_ROOT:
         return []
@@ -202,6 +203,9 @@ def _pins(here: Path) -> list[str]:
             break
         found = _inside(Path(place).expanduser())
         if found is None or found in (here, *(Path(p) for p in pins)) or found.parent == here:
+            continue
+        # Background agents run in hidden state folders (~/.local/state/pronis): not a place the owner works.
+        if not mine and any(part[0] == "." for part in found.relative_to(BROWSE_ROOT).parts):
             continue
         pins.append(str(found))
         used += not mine

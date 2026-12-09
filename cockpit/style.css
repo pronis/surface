@@ -763,6 +763,9 @@ body:has(.panel.max) .notify-stack { z-index: 21; }
 .setup .chip-label { color: var(--warn); }
 /* At Activity's width a step's detail wraps: its name sits in the middle of the lines, not on the first. */
 .setup .chip { align-items: center; }
+/* Dragged out of the stack by its head (setup.js): it stays where the owner dropped it. */
+.setup[data-moved] { position: fixed; z-index: 4; }
+.setup-head { cursor: grab; touch-action: none; user-select: none; }
 /* The one exception to "draws nothing when finished": the confirmation that a
    run or an add the owner just started worked, gone on its ×. */
 .setup.ok { border-color: rgba(var(--green), .45); }

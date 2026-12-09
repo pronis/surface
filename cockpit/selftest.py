@@ -4136,16 +4136,38 @@ def main() -> int:
         # until the model legs read the card's key field (below).
         # The card keeps to that column, below the heading: wider, it covered the Stop of the
         # terminal beside Activity (owner, 2026-12-08).
-        column = until(lambda: cdp.evaluate(
-            "(() => { const s = document.getElementById('setup').getBoundingClientRect();"
-            " const a = document.querySelector('[data-surface=activity]');"
-            " const p = a.getBoundingClientRect(), h = a.querySelector(':scope > h2').getBoundingClientRect();"
-            " return s.width > 0 && s.left >= p.left && s.right <= p.right && s.top >= h.bottom; })()"),
-            bool, 5)
+        in_column = ("(() => { const s = document.getElementById('setup').getBoundingClientRect();"
+                     " const a = document.querySelector('[data-surface=activity]');"
+                     " const p = a.getBoundingClientRect(), h = a.querySelector(':scope > h2').getBoundingClientRect();"
+                     " return s.width > 0 && s.left >= p.left && s.right <= p.right && s.top >= h.bottom; })()")
+        column = until(lambda: cdp.evaluate(in_column), bool, 5)
         if not column:
             return fail("the setup card is not in the Activity panel's column, below its heading")
         shot.with_name("cockpit-setup-activity.png").write_bytes(
             base64.b64decode(cdp.call("Page.captureScreenshot", format="png")["data"]))
+        # Dragged by its head, the card goes where it is dropped and the place is saved; a
+        # double-click on the head puts it back in the column (owner, 2026-12-08).
+        card = ("(() => { const r = document.getElementById('setup').getBoundingClientRect(),"
+                " l = document.querySelector('#setup .setup-head .chip-label').getBoundingClientRect();"
+                " return {left: r.left, top: r.top, x: l.left + l.width / 2, y: l.top + l.height / 2,"
+                " saved: localStorage.getItem('pronis.setup.place')}; })()")
+        start = cdp.evaluate(card)
+        dx, dy = (-200 if start["left"] > 300 else 200), 150
+        cdp.drag(start["x"], start["y"], dx, dy)
+        moved = until(lambda: cdp.evaluate(card), lambda c: c["saved"], 5)
+        if (not moved["saved"] or abs(moved["left"] - start["left"] - dx) > 2
+                or abs(moved["top"] - start["top"] - dy) > 2):
+            return fail(f"dragging the setup card by its head did not move it {dx},{dy} and save "
+                        f"the place: {start} -> {moved}")
+        shot.with_name("cockpit-setup-moved.png").write_bytes(
+            base64.b64decode(cdp.call("Page.captureScreenshot", format="png")["data"]))
+        cdp.double_click(moved["x"], moved["y"])
+        back = until(lambda: cdp.evaluate(in_column), bool, 5)
+        if not back or cdp.evaluate(card)["saved"]:
+            hit = cdp.evaluate(f"(() => {{ const e = document.elementFromPoint({moved['x']}, {moved['y']});"
+                               " return e && e.closest('#setup .setup-head') ? 'head' : e && e.outerHTML.slice(0, 80); })()")
+            return fail("a double-click on the moved setup card's head did not put it back in "
+                        f"the Activity panel's column and forget its place: {cdp.evaluate(card)}, hit {hit}")
         cdp.evaluate("document.getElementById('notify-stack').style.display = 'none'")
         row = cdp.evaluate(TOOL_ROW)
         if not row or not row["readable"] or len(row["text"]) != 301:

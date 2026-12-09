@@ -427,10 +427,14 @@ header:has(.dock-say.notice) .deck-read { display: flex; }
 /* The look's rows scroll sideways rather than widen the menu: it keeps the width of its other rows
    however many themes and faces there are, and a slider under a row shows there is more (header.js
    turns the wheel sideways over them). */
-#head-win-menu > .menu-row { contain: inline-size; overflow-x: auto; scrollbar-width: thin; scrollbar-color: var(--hair) transparent; }
+/* WebKitGTK lays its scrollbar over the row's bottom edge, so the padding keeps it under the
+   buttons, not across them. */
+#head-win-menu > .menu-row { contain: inline-size; overflow-x: auto; padding-bottom: 7px; scrollbar-width: thin; scrollbar-color: var(--layer-3) transparent; }
 #head-win-menu > .menu-row > * { flex: none; }
-#head-win-menu > .menu-row::-webkit-scrollbar { height: 4px; }
-#head-win-menu > .menu-row::-webkit-scrollbar-thumb { background: var(--hair); border-radius: 2px; }
+#head-win-menu > .menu-row::-webkit-scrollbar { height: 3px; background: transparent; }
+#head-win-menu > .menu-row::-webkit-scrollbar-button { display: none; }
+#head-win-menu > .menu-row::-webkit-scrollbar-track { background: transparent; }
+#head-win-menu > .menu-row::-webkit-scrollbar-thumb { background: var(--layer-3); border-radius: 2px; }
 /* A theme's own colours whatever theme is on (model.js THEMES swatch): ground, half, dot. */
 .theme-swatch circle:first-child { fill: var(--sw-0); stroke: var(--sw-1); stroke-width: 1; }
 .theme-swatch path { fill: var(--sw-1); }

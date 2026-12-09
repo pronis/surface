@@ -424,9 +424,9 @@ header:has(.dock-say.notice) .deck-read { display: flex; }
 /* The page's tools hang from the right, refresh last: it sits under the menu's button. */
 #head-win-menu .menu-line:first-child { justify-content: flex-end; }
 #head-win-menu > :is(.menu-row, .menu-break) { flex: none; margin-right: 0; contain: none; flex-wrap: nowrap; }
-/* The look's rows scroll sideways rather than widen the menu: it stays five buttons wide however
-   many themes and faces there are (header.js turns the wheel sideways over them). */
-#head-win-menu { min-width: calc(5 * 28px + 4 * 6px + 14px); }
+/* The look's rows scroll sideways rather than widen the menu: it keeps the width of its other rows
+   however many themes and faces there are, and a slider under a row shows there is more (header.js
+   turns the wheel sideways over them). */
 #head-win-menu > .menu-row { contain: inline-size; overflow-x: auto; scrollbar-width: thin; scrollbar-color: var(--hair) transparent; }
 #head-win-menu > .menu-row > * { flex: none; }
 #head-win-menu > .menu-row::-webkit-scrollbar { height: 4px; }

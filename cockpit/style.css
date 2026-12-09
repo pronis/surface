@@ -2247,7 +2247,7 @@ body[data-mode="board"] .hero { box-shadow: inset 1px 0 0 var(--accent), inset 0
 .term-ask > select {
   font: inherit; color: var(--ink); background: transparent;
   text-transform: none; letter-spacing: 0; border: 1px solid var(--hair); border-radius: 3px;
-  padding: 0 2px; max-width: 12ch; cursor: pointer;
+  padding: 0 2px; max-width: 18ch; cursor: pointer;
 }
 .term-ask option { color: initial; }
 /* The self-compact threshold, right of .term-here and left of .term-ask (same order: the DOM keeps it between). */

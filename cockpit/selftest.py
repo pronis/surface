@@ -5308,17 +5308,18 @@ def main() -> int:
         cdp.evaluate("document.querySelector('#head-win-menu button').dispatchEvent(new PointerEvent('pointerdown', {bubbles: true}))")
         if not cdp.evaluate(menu_open):
             return fail("the window menu did not stay pinned open through a press inside it")
-        # The header is the window's title bar (dock.js dragRegion), but the menu inside it is not: a
-        # press on a look row's slider or a gap between buttons moved the whole window (2026-12-09).
+        # The header is the window's title bar (dock.js dragRegion), but the menu and the setup card inside
+        # it are not: a press on a look row's slider, a gap between buttons or the card moved the whole window
+        # (2026-12-09).
         drags = cdp.evaluate(
             "(() => { const was = window.webkit, sent = [];"
             " window.webkit = {messageHandlers: {hai: {postMessage: (m) => sent.push(m)}}};"
             " const press = (el) => el.dispatchEvent(new MouseEvent('mousedown', {bubbles: true, button: 0}));"
-            " press(document.getElementById('head-faces')); press(document.getElementById('head-win-menu'));"
+            " press(document.getElementById('head-faces')); press(document.getElementById('head-win-menu')); press(document.getElementById('setup'));"
             " const menu = sent.length; press(document.querySelector('header'));"
             " window.webkit = was; return {menu, header: sent.length - menu}; })()")
         if drags != {"menu": 0, "header": 1}:
-            return fail(f"a press inside the window menu drags the window, or the header no longer does: {drags}")
+            return fail(f"a press inside the window menu or the setup card drags the window, or the header no longer does: {drags}")
         cdp.evaluate("document.body.dispatchEvent(new PointerEvent('pointerdown', {bubbles: true}))")
         if not until(lambda: not cdp.evaluate(menu_open), bool, 5):
             return fail("a press outside the pinned window menu did not close it")

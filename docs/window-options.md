@@ -30,12 +30,13 @@ Small orb is saved per box in `~/.local/state/hai/window.json` under `options`, 
 
 ## The orb's face
 
-The orb can wear one of four faces. Whichever is chosen, the ring keeps its colour for each state, so you can still tell at a glance what it is doing:
+The orb can wear one of five faces. Whichever is chosen, the ring keeps its colour for each state, so you can still tell at a glance what it is doing:
 
 - **classic**, the default: two glowing lamp eyes and a mouth that changes shape with each state.
 - **axela**: almond eyes with a cat-eye flick. At rest they close into smiling crescents, and while it thinks the ring stays whole and a band of light circles round it.
 - **lantern**: the look the local model asked for when it was shown the classic face. It is a glass orb shading from indigo to a sunset glow, rippling at the edge. The eyes shimmer under arched brows, the mouth moves as a soft wave, and starlight dots replace the ring. While it listens, neon ivy grows up its left edge, and a small keyhole glows low on the left.
 - **owl**: Athena's owl, made to go with the Pronis theme (the name comes from _pronoia_, forethought, and Athena Pronoia was worshipped at Delphi). A lapis orb, marble white in light mode, with round eyes in a gold rim under a gold brow ridge, and a gold beak that opens as it speaks. The pupils widen while it listens and narrow while it thinks. A Greek key runs round it in place of the ring, in the state's colour, and in the thinking and working states a bright stretch of it sweeps round.
+- **ape**: the ape of the AIPS logo. A shaggy black head of fur round a pale face, with big round eyes in dark sockets, a broad nose and a wide grin. The eyes take the state's colour; they open wide while it listens and narrow while it thinks. The grin opens as it speaks, and three dots bounce under a closed mouth while it thinks or works.
 
 The face is picked in the window menu's last line, where each face is a small drawing of itself; the one in use is outlined. It changes at once, on the orb and in the cockpit's header, with no restart. The pick is saved for each computer separately, as `"face"` in `~/.local/state/hai/window.json`, so every computer keeps the classic face until someone picks another there. A name the window does not recognise falls back to the classic face. The faces only show in the menu inside the window: a cockpit opened in a plain browser tab has no window to save the pick to, and always shows the classic face.
 

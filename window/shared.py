@@ -543,7 +543,7 @@ def write_window_options(options, path=WINDOW_STATE_FILE):
 # The orb's look on this box: `face` in window.json, picked in the cockpit's window menu.
 # avatar/body.js draws each one; anything else draws the classic face, so a box that
 # never chose keeps the look it had.
-FACE_NAMES = ("classic", "axela", "lantern", "owl")
+FACE_NAMES = ("classic", "axela", "lantern", "owl", "ape")
 
 
 def read_face(path=WINDOW_STATE_FILE):

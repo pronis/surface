@@ -108,7 +108,7 @@ def test_an_empty_task_is_refused(table, home, task):
 @pytest.mark.parametrize("key", ["claude", "omp"])
 def test_the_argv_ends_with_the_lead_in_and_the_cleaned_task(table, home, tmp_path, key):
     reply = ask(table, key, cwd=str(home / "project"))
-    assert reply == {"spawned": f"hai-{key}-1", "title": f"{key} title"}
+    assert reply == {"spawned": f"{key}-1", "title": f"{key} title"}
     last = argv_of(tmp_path, key)[-1]
     cleaned = terminal_tmux.clean_prefill(TASK, terminal_spawn.SPAWN_TASK_MAX)
     assert last == terminal_spawn.SPAWN_LEAD_IN + cleaned
@@ -126,7 +126,7 @@ def test_the_argv_is_the_clicks_plus_the_task_the_dial_included(table, home, tmp
     dial = dream_toml(tmp_path / "dream.toml", "experimental")
     ask(table, "claude", cwd=str(home / "project"), task="go", dream_toml=dial)
     argv = argv_of(tmp_path, "claude")
-    assert argv[:2] == ["--session-id", terminal_records._records()["hai-claude-1"]["session_id"]]
+    assert argv[:2] == ["--session-id", terminal_records._records()["claude-1"]["session_id"]]
     assert argv[2:] == [terminal_tmux.SKIP_PERMISSIONS_FLAG, terminal_spawn.SPAWN_LEAD_IN + "go"]
 
 
@@ -135,7 +135,7 @@ def test_the_stored_record_never_holds_the_task(table, home, tmp_path):
     ask(table, "omp", cwd=str(home / "project"), task="a secret errand")
     argv_of(tmp_path, "claude")
     stored = terminal_records._records()
-    assert sorted(stored) == ["hai-claude-1", "hai-omp-1"]
+    assert sorted(stored) == ["claude-1", "omp-1"]
     assert all(set(r) <= {"key", "cwd", "session_id"} for r in stored.values())
     assert "secret errand" not in terminal_records._host_records_file().read_text()
 
@@ -179,8 +179,8 @@ async def test_the_engine_and_the_cockpit_get_a_bare_reply_and_the_tab_row_updat
         frames = await send_as(tmp_path, principal, cwd=str(home / "project"), **ASK)
     finally:
         terminal_serve._CONNECTIONS.discard(page)
-    assert frames == [{"spawned": "hai-omp-1", "title": "omp title"}]
-    assert [s["name"] for s in page.of_type("sessions")[0]["sessions"]] == ["hai-omp-1"]
+    assert frames == [{"spawned": "omp-1", "title": "omp title"}]
+    assert [s["name"] for s in page.of_type("sessions")[0]["sessions"]] == ["omp-1"]
     assert send_as.launched.count("terminal.launched") == 1, "the launch left no trail"
 
 

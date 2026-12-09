@@ -50,7 +50,7 @@ def test_a_list_that_failed_for_any_other_reason_restores_nothing(monkeypatch, t
 
 def test_no_server_on_the_socket_still_restores_the_records(monkeypatch, table):
     _fake_list(monkeypatch, 1, "no server running on /tmp/tmux-1000/hai\n")
-    assert _started_by_restore(monkeypatch, table) == ["hai-cat-1"]
+    assert _started_by_restore(monkeypatch, table) == ["cat-1"]
 
 
 def _socket_path() -> Path:

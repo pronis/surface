@@ -10,6 +10,7 @@ import os
 import re
 import shutil
 import signal
+import socket
 import subprocess
 import threading
 import time
@@ -40,13 +41,20 @@ COMPANION_PROGRAMS = {"omp", "claude"}
 # module creates lives behind this socket name, under this config, so a
 # `kill-server` in a test's teardown can never reach a real session. Tests
 # monkeypatch TMUX_SOCKET; nothing here needs its own copy of the config.
-TMUX_SOCKET = "hai"
+TMUX_SOCKET = "cockpit"
+#: The socket an older surface started its server on (plan F5, D.196): while that
+#: server is up and ours is not, every call goes to it, so a box that took this
+#: code before its setup run keeps its open tabs. Setup ends it; read until R7.
+#: Keyed by TMUX_SOCKET, so a test that renames the socket never reaches an old one.
+OLD_SOCKETS = {"cockpit": "hai"}
 TMUX_CONF = Path(__file__).resolve().parent.parent.parent.parent / "terminal.tmux.conf"
 
 # `<key>` is whatever terminals.toml allows, which may itself contain hyphens
 # (`omp-hai`); the trailing `-<n>` is what a launch or attach is checked
 # against, so the group is greedy and lets the final `-\d+` claim the digits.
-SESSION_RE = re.compile(r"^hai-(?P<key>[a-z0-9_-]+)-(?P<n>\d+)\Z")
+# A name an older surface minted carries a `hai-` prefix (`hai-claude-1`); both
+# spellings are ours until R7 (plan F5), and `plain_name` drops it.
+SESSION_RE = re.compile(r"^(?:hai-)?(?P<key>[a-z0-9_-]+)-(?P<n>\d+)\Z")
 
 #: What every terminal this module opens calls itself. Never inherited: a
 #: systemd user service has no TERM at all, and `tmux attach` under one fails
@@ -173,7 +181,7 @@ def _tmux(
     plainly, because a terminal that starts in the wrong cgroup is still better
     than no terminal.
     """
-    argv = ["tmux", "-L", TMUX_SOCKET, "-f", str(TMUX_CONF), *args]
+    argv = ["tmux", "-L", socket_name(), "-f", str(TMUX_CONF), *args]
     if scope:
         with contextlib.suppress(OSError, subprocess.SubprocessError):
             scoped = subprocess.run(  # noqa: S603 - argv is built entirely from literals and validated names
@@ -227,8 +235,50 @@ def _no_server(result: subprocess.CompletedProcess[str]) -> bool:
     return result.returncode == 127 or bool(_NO_SERVER.search(result.stderr))
 
 
+def _socket_dir() -> Path:
+    return Path(os.environ.get("TMUX_TMPDIR") or "/tmp") / f"tmux-{os.getuid()}"
+
+
+def _answers(path: Path) -> bool:
+    """Whether a server listens at `path`: a connect, never the file, which tmux leaves behind when it exits."""
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as probe:
+        probe.settimeout(1.0)
+        try:
+            probe.connect(str(path))
+        except OSError:
+            return False
+    return True
+
+
+def _listeners(path: Path) -> set[str]:
+    """The inodes listening on `path`, found even after its file was removed or replaced."""
+    # Num RefCount Protocol Flags Type St Inode Path; flags 00010000 is a listener.
+    rows = (line.split(None, 7) for line in Path("/proc/net/unix").read_text().splitlines()[1:])
+    return {r[6] for r in rows if len(r) == 8 and r[3] == "00010000" and r[7] == str(path)}
+
+
+def socket_name() -> str:
+    """The socket every call goes to: `TMUX_SOCKET`, or the old one while a server
+    an older surface started still listens there (its file present or orphaned) and
+    none listens on ours. Asked at every call, never cached: setup's switch ends
+    the old server under a running gateway."""
+    old, folder = OLD_SOCKETS.get(TMUX_SOCKET), _socket_dir()
+    if not old or _answers(folder / TMUX_SOCKET):
+        return TMUX_SOCKET
+    with contextlib.suppress(OSError):
+        if _answers(folder / old) or _listeners(folder / old):
+            return old
+    return TMUX_SOCKET
+
+
+def plain_name(name: str) -> str:
+    """A session name without the `hai-` an older surface gave it: `hai-claude-1` is `claude-1`."""
+    m = SESSION_RE.match(name)
+    return f"{m['key']}-{m['n']}" if m else name
+
+
 def _socket_path() -> Path:
-    return Path(os.environ.get("TMUX_TMPDIR") or "/tmp") / f"tmux-{os.getuid()}" / TMUX_SOCKET
+    return _socket_dir() / socket_name()
 
 
 def _revive_orphan() -> bool:
@@ -243,9 +293,7 @@ def _revive_orphan() -> bool:
     """
     path = _socket_path()
     try:
-        # Num RefCount Protocol Flags Type St Inode Path; flags 00010000 is a listener.
-        rows = (line.split(None, 7) for line in Path("/proc/net/unix").read_text().splitlines()[1:])
-        inodes = {r[6] for r in rows if len(r) == 8 and r[3] == "00010000" and r[7] == str(path)}
+        inodes = _listeners(path)
         if not inodes:
             return False
         uid = os.getuid()
@@ -534,7 +582,7 @@ def answer_held_message(name: str, decision: str) -> bool:
     """Answer the held-message dialog in cockpit terminal `name`; False if it is not up."""
     if not SESSION_RE.match(name):
         return False
-    # `=name:` is tmux's exact session match: bare `hai-claude-1` also finds `hai-claude-10`.
+    # `=name:` is tmux's exact session match: bare `claude-1` also finds `claude-10`.
     shown = _tmux("capture-pane", "-p", "-t", f"={name}:")
     keys = held_message_keys(shown.stdout, decision) if shown.returncode == 0 else None
     if keys is None:
@@ -673,9 +721,10 @@ async def submit_claude(name: str, text: str) -> bool:
 
 
 def _next_name(key: str, live: dict[str, str]) -> str:
-    """`hai-<key>-<n>`, `<n>` the smallest positive integer not already in use
-    for this key, so a launcher's sessions stay numbered from 1 even after an
-    older one in the middle of that run has been stopped."""
+    """`<key>-<n>`, `<n>` the smallest positive integer not already in use
+    for this key under either spelling, so a launcher's sessions stay numbered
+    from 1 even after an older one in the middle of that run has been stopped,
+    and a restored `hai-<key>-<n>` always finds its plain name free."""
     used = {
         int(m.group("n"))
         for name in live
@@ -684,7 +733,7 @@ def _next_name(key: str, live: dict[str, str]) -> str:
     n = 1
     while n in used:
         n += 1
-    return f"hai-{key}-{n}"
+    return f"{key}-{n}"
 
 
 #: omp profiles renamed by a box's setup run: the plain name, then the folder an older run made.

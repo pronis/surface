@@ -651,7 +651,8 @@ def main(argv=None):
         through the page's own `window.openTerminal`, which switches to the
         mode carrying the terminal panel and selects the tab.
         """
-        if not (isinstance(name, str) and name.startswith("hai-") and cockpit_url):
+        # A cockpit session name, either spelling (`claude-1`, an older `hai-claude-1`; surface's SESSION_RE).
+        if not (isinstance(name, str) and re.fullmatch(r"[a-z0-9_-]+-\d+", name) and cockpit_url):
             return
         if pages.cockpit_stale():
             show(1, terminal=name)

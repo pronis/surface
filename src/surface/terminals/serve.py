@@ -312,7 +312,7 @@ class Attachment:
             _set_size(self.master, cols, rows)
             self.proc = subprocess.Popen(  # noqa: S603 - argv is fixed; name is validated before this runs
                 [
-                    "tmux", "-L", tmux.TMUX_SOCKET, "-f", str(tmux.TMUX_CONF),
+                    "tmux", "-L", tmux.socket_name(), "-f", str(tmux.TMUX_CONF),
                     "attach", "-t", f"={name}",
                 ],
                 stdin=slave,

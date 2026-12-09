@@ -187,14 +187,15 @@ def _listing(here: Path) -> dict[str, Any]:
 
 def _pins(here: Path) -> list[str]:
     """What the composition root's row opens with, wherever each one is: the owner's
-    places (`favorites.places`), then the folders agents ran in most. Elsewhere none: a
-    lone pin back to the composition root read as a confusing favourite (owner, 2026-12-08).
+    places (`favorites.places`), then the folders agents ran in most. Elsewhere only the
+    composition root itself, one click from anywhere (owner, 2026-12-09, reversing 12-08:
+    the pin read as confusing while the root was a folder under ~/.local, not GitHub/pronis).
 
     A folder already one hop away, outside `BROWSE_ROOT` or gone is left out, and so is a
     used one inside a hidden folder.
     """
     if here != HAI_OS_ROOT:
-        return []
+        return [] if HAI_OS_ROOT.parent == here or _inside(HAI_OS_ROOT) is None else [str(HAI_OS_ROOT)]
     pins: list[str] = []
     used = 0
     for place, mine in [*((p, True) for p in favorites.places()),

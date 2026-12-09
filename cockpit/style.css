@@ -72,17 +72,17 @@ html[data-theme="pronis"] {
   --teal: 127, 216, 200; --amber: 255, 140, 30;
   --frame: rgba(212, 175, 95, .50); --head: rgba(212, 175, 95, .10); --shade: rgba(0, 0, 0, .6);
 }
-/* AIPS, to go with the ape face (avatar/body.js apeFace): the logo's red heart is the structure
-   colour (frames, hairlines, heading bands) on an oxblood black, with ivory ink, so it reads apart
-   from Default's grey and teal. Idle (teal) becomes ivory, the logo's other colour; a warning moves
-   to a raspberry (hue 330) so it reads apart from the red frames (hue 5). */
+/* AIPS, to go with the ape face (avatar/body.js apeFace): the ape's brown fur for structure
+   (frames, hairlines, heading bands) on a dark chocolate ground, cream ink, and the logo's red
+   heart for links. Idle (teal) becomes cream; a warning moves to a raspberry (hue 330) so it reads
+   apart from the heart red (hue 5). */
 html[data-theme="aips"] {
-  --bg: #110909; --panel: #1e1213; --line: #4d2426; --ink: #f4f0e8; --dim: #bba9a3;
-  --layer-1: rgba(30, 18, 19, .92); --layer-2: rgba(232, 64, 50, .06);
-  --layer-3: rgba(232, 64, 50, .12); --hair: rgba(232, 64, 50, .30);
-  --teal: 244, 240, 232; --red: 255, 77, 166; --st-absent: #ff4da6;
-  --accent: #ff5a4a; --glow: rgba(244, 240, 232, .22); --edge: rgba(244, 240, 232, .14);
-  --frame: rgba(232, 64, 50, .50); --head: rgba(232, 64, 50, .11); --shade: rgba(0, 0, 0, .65);
+  --bg: #120c08; --panel: #1f160f; --line: #4a3524; --ink: #f2e8da; --dim: #b5a48e;
+  --layer-1: rgba(31, 22, 15, .92); --layer-2: rgba(196, 140, 90, .06);
+  --layer-3: rgba(196, 140, 90, .12); --hair: rgba(196, 140, 90, .28);
+  --teal: 242, 232, 218; --red: 255, 77, 166; --st-absent: #ff4da6;
+  --accent: #ff5a4a; --glow: rgba(242, 232, 218, .22); --edge: rgba(242, 232, 218, .14);
+  --frame: rgba(196, 140, 90, .48); --head: rgba(196, 140, 90, .10); --shade: rgba(0, 0, 0, .65);
 }
 /* Light mode (the window menu's Light/Dark switch, header.js): each theme's hues on a bright
    ground. After the theme blocks so it wins at the same specificity. The state hues stay put —
@@ -123,14 +123,14 @@ html[data-mode="light"][data-theme="pronis"] {
   --accent: #1f3f8f;
   --frame: rgba(150, 115, 40, .38); --head: rgba(150, 115, 40, .08); --shade: rgba(60, 45, 15, .14);
 }
-/* AIPS in light: the logo as printed, black ink on ivory paper, red for structure and the heart
-   deepened to 5.4:1 for links. */
+/* AIPS in light: dark brown ink and brown lines on a latte paper, the heart deepened to 5.6:1 for
+   links. */
 html[data-mode="light"][data-theme="aips"] {
-  --bg: #f6f0e4; --line: #e3cdc4; --ink: #141416; --dim: #5a4f4a;
-  --layer-2: rgba(200, 38, 27, .05); --layer-3: rgba(200, 38, 27, .10); --hair: rgba(200, 38, 27, .26);
-  --teal: 20, 20, 22; --accent: #c8261b; --red: 190, 24, 93; --st-absent: #be185d;
-  --glow: rgba(20, 20, 22, .18); --edge: rgba(20, 20, 22, .12);
-  --frame: rgba(200, 38, 27, .38); --head: rgba(200, 38, 27, .07); --shade: rgba(60, 20, 15, .14);
+  --bg: #f3ebe0; --line: #dcc9b2; --ink: #2a1d14; --dim: #66574a;
+  --layer-2: rgba(120, 80, 45, .05); --layer-3: rgba(120, 80, 45, .10); --hair: rgba(120, 80, 45, .26);
+  --teal: 42, 29, 20; --accent: #b42318; --red: 190, 24, 93; --st-absent: #be185d;
+  --glow: rgba(42, 29, 20, .18); --edge: rgba(42, 29, 20, .12);
+  --frame: rgba(120, 80, 45, .38); --head: rgba(120, 80, 45, .08); --shade: rgba(60, 35, 15, .14);
 }
 * { box-sizing: border-box; }
 /* Every text box wraps its lines, so it never scrolls sideways: at a fractional zoom (1.2, 1.5)

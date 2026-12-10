@@ -5277,7 +5277,8 @@ def main() -> int:
         explain = """(() => { const e = document.getElementById('time-explain'); return {hidden: e.hidden, text: e.textContent,
                      checked: document.querySelector('.time-switch[data-for=time-at]').getAttribute('aria-checked')}; })()"""
         cdp.evaluate("document.querySelector('.time-switch[data-for=time-at]').click()")
-        said = until(lambda: cdp.evaluate(explain), lambda e: not e["hidden"], 5)
+        # The page sends the schedule after it shows the note: wait for both, or a busy box reads it unsent.
+        said = until(lambda: cdp.evaluate(explain), lambda e: not e["hidden"] and shutdown_schedule.get("at") == "20:00", 5)
         if said["hidden"] or said["checked"] != "true" or "quiet for 5 min" not in said["text"] \
                 or shutdown_schedule.get("at") != "20:00":
             problems.append(f"switching Auto shut down on did not say it waits for quiet: {said} {shutdown_schedule}")

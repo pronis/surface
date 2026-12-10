@@ -40,6 +40,9 @@ PRIORITIES = ("strict", "turns")
 #: Whom the owner's scheduled jobs give way to (hai-context gate.py): everyone, only the owner's
 #: own requests, or nobody.
 BACKGROUND_YIELDS = ("everyone", "owner", "nobody")
+#: How a background job waits while the owner uses the model (hai-context gate.py): in the gaps
+#: between his requests (`turns`), or until he has been quiet for a while (`absolute`).
+BACKGROUND_WAITS = ("turns", "absolute")
 #: A Tailscale login as hai-context lowercases it. No whitespace or slash keeps one from
 #: being read as anything but a name; the real check is that the tailnet says it.
 _LOGIN = re.compile(r"^[^\s/\\]{1,254}$")
@@ -158,6 +161,7 @@ def normalized(raw: dict) -> dict:
         "priority": "turns" if raw.get("priority") == "turns" else "strict",
         "background_yield": raw["background_yield"]
         if raw.get("background_yield") in BACKGROUND_YIELDS else "everyone",
+        "background_wait": "absolute" if raw.get("background_wait") == "absolute" else "turns",
         "owner_first": raw.get("owner_first") is True,
         "owner_swap": raw.get("owner_swap") is not False,
         "models": [m for m in listed if isinstance(m, str)] if isinstance(listed, list) else [],
@@ -184,7 +188,7 @@ def _cap(message: dict) -> int | None:
 
 
 def apply(raw: dict, message: dict) -> dict:
-    """`raw` with one change from the panel applied: `on`, `policy`, `priority`, `background_yield`, `owner_first`, `owner_swap`, `models`, `boxes`, `add_guest`
+    """`raw` with one change from the panel applied: `on`, `policy`, `priority`, `background_yield`, `background_wait`, `owner_first`, `owner_swap`, `models`, `boxes`, `add_guest`
     (`login` + `daily_tokens`, which also changes a cap; null is no daily cap), `guest` + `pick_models` (true
     lets that friend pick any model on a lent box; false removes the key), `remove_guest` or any of `LIMITS`.
     Keys this build does not know stay exactly where they are, in the file and inside a
@@ -206,6 +210,10 @@ def apply(raw: dict, message: dict) -> dict:
         if message["background_yield"] not in BACKGROUND_YIELDS:
             raise ValueError(f"background_yield is one of {', '.join(BACKGROUND_YIELDS)}")
         out["background_yield"] = message["background_yield"]
+    if "background_wait" in message:
+        if message["background_wait"] not in BACKGROUND_WAITS:
+            raise ValueError(f"background_wait is one of {', '.join(BACKGROUND_WAITS)}")
+        out["background_wait"] = message["background_wait"]
     if "owner_first" in message:
         if not isinstance(message["owner_first"], bool):
             raise ValueError("owner_first is true or false")

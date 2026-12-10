@@ -546,10 +546,10 @@ def write_window_options(options, path=WINDOW_STATE_FILE):
 FACE_NAMES = ("classic", "axela", "lantern", "owl", "ape")
 
 
-def read_face(path=WINDOW_STATE_FILE):
-    """The saved face, or "classic" when it is missing or not one of FACE_NAMES."""
+def read_face(path=WINDOW_STATE_FILE, missing="classic"):
+    """The saved face, or `missing` when none is saved or it is not one of FACE_NAMES."""
     face = _read_state(path).get("face")
-    return face if face in FACE_NAMES else "classic"
+    return face if face in FACE_NAMES else missing
 
 
 def write_face(face, path=WINDOW_STATE_FILE):

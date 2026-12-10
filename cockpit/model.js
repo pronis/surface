@@ -52,6 +52,7 @@ export const el = { strip: $("strip"), setup: $("setup"), stream: $("stream"), s
 
 export const model = {
   state: { avatar: { mode: "idle" }, impaired: {}, activity: {} },
+  picked: "",            // the face picked on this box, "" for none (header.js); it names the page
   viewing: null,         // the talk on screen when it is not the live one (talk.js)
   liveTalk: null,        // the live talk's id, from the last talk.list (talk.js)
   addonsOn: null,        // the addon ids switched on, from the last addons.read (marketplace.js); null until read
@@ -119,6 +120,17 @@ export const THEMES = [
   { id: "pronis", name: NAME, swatch: ["#121a30", "#d4af5f", "#7fd8c8"], light: ["#dfe3ee", "#a8842f", "#1f3f8f"] },
   { id: "aips", name: "AIPS", swatch: ["#1f160f", "#c48c5a", "#ff5a4a"], light: ["#e9dcc8", "#8a5a2f", "#b42318"] },
 ];
+
+// The face picked on this box names the cockpit (header.js): the wordmark, the page title and the
+// link's tooltip (health.js), whose first lines spell the name's letters. A face with no name of its
+// own, or no pick at all (a new box, a browser tab), keeps the system's name.
+const PERSONAS = {
+  classic: { name: "Jarvis", letters: "Just A Rather Very\nIntelligent System" },
+  axela: { name: "Axela", letters: "Attentive, Xenial,\nEloquent, Listening Assistant" },
+  ape: { name: "AIPS", letters: "Ape-Inspired\nPersonal Sidekick" },
+};
+export const persona = (face) => PERSONAS[face]
+  || { name: NAME, letters: "Personal Reasoning Orchestrator:\nNotices, Interprets, Serves" };
 
 export const clock = (ts) => new Date((ts || Date.now() / 1000) * 1000)
   .toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false });

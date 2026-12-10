@@ -13697,6 +13697,19 @@ def main() -> int:
         face_now = cdp.evaluate(FACES_ON)
         if sent != [{"face": "lantern"}] or face_was != ["classic"] or face_now != ["lantern"]:
             return fail(f"the lantern face sent {sent} and showed {face_was} then {face_now}")
+        # The face picked on this box names the cockpit: the wordmark, the page title and the link's
+        # tooltip, whose first lines spell the name's letters. No pick (a new box, a browser tab) and
+        # the faces without a name of their own keep the system's name (2026-12-10).
+        NAMED = """(() => ({brand: document.querySelector('h1 .brand').textContent, title: document.title,
+          letters: document.getElementById('link').title.split('\\n\\n')[0]}))()"""
+        for face, picked, want in (("ape", "ape", "AIPS"), ("classic", "classic", "Jarvis"),
+                                   ("axela", "axela", "Axela"), ("lantern", "lantern", NAME),
+                                   ("owl", "owl", NAME), ("classic", "", NAME)):
+            cdp.evaluate(f"window.haiWindowOptions({json.dumps({'face': face, 'picked': picked})})")
+            named = cdp.evaluate(NAMED)
+            spelt = "".join(w[0] for w in re.split(r"[\s,:-]+", named["letters"]) if w)
+            if (named["brand"], named["title"], spelt) != (want.lower(), f"{want.lower()} cockpit", want.upper()):
+                return fail(f"the {face!r} face picked as {picked!r} is named {named}, not {want}")
         cdp.evaluate("""(() => { window.__posted.length = 0;
           window.haiWindowOptions({mini: false, summon: 'SUPER + F10', minutes: 30});
           document.getElementById('head-mini').click(); })()""")

@@ -2,7 +2,8 @@
    the confirmation dialog, the window menu (this page's tools, the window's own buttons and
    the stop button). */
 
-import { $, el, THEMES } from "./model.js";
+import { $, el, model, persona, THEMES } from "./model.js";
+import { renderLight } from "./health.js";
 import { sendQuiet } from "./wire.js";
 import { NAME } from "./name.js";
 
@@ -381,6 +382,13 @@ window.haiWindowOptions = (o) => {
   $("head-full").setAttribute("aria-pressed", String(windowState.full));
   $("head-mini").setAttribute("aria-pressed", String(windowState.mini));
   for (const b of faceButtons) b.setAttribute("aria-pressed", String(b.dataset.face === (o.face || "classic")));
+  if ((o.picked || "") !== model.picked) {
+    model.picked = o.picked || "";
+    const lname = persona(model.picked).name.toLowerCase();
+    document.querySelector("h1 .brand").textContent = lname;
+    document.title = `${lname} cockpit`;
+    renderLight();
+  }
 };
 function minimiseText() {
   const ways = [`click the ${NAME} icon in the system tray`];

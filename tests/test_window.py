@@ -771,8 +771,9 @@ def test_a_picked_face_is_saved_beside_the_rest_and_an_unknown_one_refused(tmp_p
     path = tmp_path / "window.json"
     window_mod.write_window_size((1400, 900), path=str(path))
     window_mod.write_window_options({"mini": True}, str(path))
+    assert shared.read_face(str(path)) == "classic" and shared.read_face(str(path), missing="") == ""
     shared.write_face("lantern", str(path))
-    assert shared.read_face(str(path)) == "lantern"
+    assert shared.read_face(str(path)) == "lantern" == shared.read_face(str(path), missing="")
     assert window_mod.read_window_options(str(path))["mini"] is True
     assert window_mod.read_window_size(path=str(path)) == (1400, 900)
     saved = path.read_text(encoding="utf-8")
@@ -789,7 +790,7 @@ def test_picking_a_face_redraws_both_pages_and_their_next_load(tmp_path, monkeyp
     path = str(tmp_path / "window.json")
     monkeypatch.setattr(pages, "write_face", lambda face: shared.write_face(face, path))
     monkeypatch.setattr(pages, "face_script", lambda: shared.face_script(path))
-    monkeypatch.setattr(pages, "read_face", lambda: shared.read_face(path))
+    monkeypatch.setattr(pages, "read_face", lambda **kw: shared.read_face(path, **kw))
 
     class Script:
         new = staticmethod(lambda js, *rest: ("script", js))

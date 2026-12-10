@@ -13703,7 +13703,7 @@ def main() -> int:
         NAMED = """(() => ({brand: document.querySelector('h1 .brand').textContent, title: document.title,
           letters: document.getElementById('link').title.split('\\n\\n')[0]}))()"""
         for face, picked, want in (("ape", "ape", "AIPS"), ("classic", "classic", "Jarvis"),
-                                   ("axela", "axela", "Axela"), ("lantern", "lantern", NAME),
+                                   ("axela", "axela", "Axela"), ("lantern", "lantern", "Lantern"),
                                    ("owl", "owl", NAME), ("classic", "", NAME)):
             cdp.evaluate(f"window.haiWindowOptions({json.dumps({'face': face, 'picked': picked})})")
             named = cdp.evaluate(NAMED)

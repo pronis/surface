@@ -127,6 +127,7 @@ export const THEMES = [
 const PERSONAS = {
   classic: { name: "Jarvis", letters: "Journal, Agenda, Reasoning,\nVoice, Insight, Services" },
   axela: { name: "Axela", letters: "Abliterated, Xenial,\nEloquent, Liberated Assistant" },
+  lantern: { name: "Lantern", letters: "Local Assistant: Notes, Tasks,\nErrands, Reminders, News" },
   ape: { name: "AIPS", letters: "Augmented Insight\nPersonal System" },
 };
 export const persona = (face) => PERSONAS[face]

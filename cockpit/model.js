@@ -125,9 +125,9 @@ export const THEMES = [
 // link's tooltip (health.js), whose first lines spell the name's letters. A face with no name of its
 // own, or no pick at all (a new box, a browser tab), keeps the system's name.
 const PERSONAS = {
-  classic: { name: "Jarvis", letters: "Just A Rather Very\nIntelligent System" },
-  axela: { name: "Axela", letters: "Attentive, Xenial,\nEloquent, Listening Assistant" },
-  ape: { name: "AIPS", letters: "Ape-Inspired\nPersonal Sidekick" },
+  classic: { name: "Jarvis", letters: "Journal, Agenda, Reasoning,\nVoice, Insight, Services" },
+  axela: { name: "Axela", letters: "Abliterated, Xenial,\nEloquent, Liberated Assistant" },
+  ape: { name: "AIPS", letters: "Augmented Insight\nPersonal System" },
 };
 export const persona = (face) => PERSONAS[face]
   || { name: NAME, letters: "Personal Reasoning Orchestrator:\nNotices, Interprets, Serves" };

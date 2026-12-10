@@ -12,6 +12,7 @@ from surface import coding, sources, talks
 from surface import gateway as gateway_module
 from surface.config import Config
 from surface.gateway import KEPT_HOME_NOTE, Gateway
+from surface.handlers import sharing
 
 CONFIG = Config(tokens={"cockpit": "cockpit-token"})
 ASKED = [{"role": "user", "content": "go on"}]
@@ -118,35 +119,44 @@ async def test_a_pick_stays_when_the_talk_is_clean_or_the_model_is_home(monkeypa
     assert not [m for m in talks.load(gateway._talk_id)["messages"] if m["role"] == "note"]
 
 
-@pytest.mark.parametrize("pick,home,kept", [
-    ("shared/hai/local", True, True),
-    ("shared/hai/local", False, False),  # the default: another box, even his own, is off it
-    ("shared/friend/qwen", True, False),
-    ("shared/gone/qwen", True, False),
+@pytest.mark.parametrize("pick,reach,kept", [
+    ("shared/hai/local", "yours", True),  # another box of the owner's is him, as this one
+    ("shared/hai/local", "friends", True),
+    ("shared/friend/qwen", "yours", False),  # the default: a friend's box is off it
+    ("shared/friend/qwen", "friends", True),
+    ("shared/gone/qwen", "friends", False),
 ])
-async def test_an_own_box_counts_as_this_computer_only_where_the_owner_says_so(
-        monkeypatch, pick, home, kept):
+async def test_a_shared_pick_stays_only_as_far_as_sharing_lets_private_talks_go(
+        monkeypatch, pick, reach, kept):
     monkeypatch.setattr(sources, "shared_models", _listed)
+    sharing.change({"private_talks": reach})
     chat = Chat()
-    gateway = Gateway(Config(tokens=CONFIG.tokens, own_boxes_home=home), chat=chat)
+    gateway = Gateway(CONFIG, chat=chat)
     gateway._pick = pick
     gateway._talk_meta = {"secret": True}
     await gateway.run_chat({"messages": ASKED})
     assert chat.requests[-1].get("model") == (pick if kept else None)
 
 
-def test_own_boxes_count_as_home_only_when_the_box_turns_it_on():
-    assert Config.from_env({}).own_boxes_home is False
-    assert Config.from_env({"HAI_SURFACE_OWN_BOXES_HOME": "1"}).own_boxes_home is True
-
-
-async def test_an_own_box_pick_leaves_when_hai_context_cannot_say_whose_it_is(monkeypatch):
+async def test_a_shared_pick_leaves_when_hai_context_cannot_say_whose_it_is(monkeypatch):
     async def down(config, **_):
         raise httpx.ConnectError("refused")
 
     monkeypatch.setattr(sources, "shared_models", down)
+    sharing.change({"private_talks": "friends"})
     chat = Chat()
-    gateway = Gateway(Config(tokens=CONFIG.tokens, own_boxes_home=True), chat=chat)
+    gateway = Gateway(CONFIG, chat=chat)
+    gateway._pick = "shared/hai/local"
+    gateway._talk_meta = {"secret": True}
+    await gateway.run_chat({"messages": ASKED})
+    assert "model" not in chat.requests[-1]
+
+
+async def test_a_broken_sharing_file_keeps_a_private_talk_here(monkeypatch):
+    monkeypatch.setattr(sources, "shared_models", _listed)
+    sharing.path().write_text("[")
+    chat = Chat()
+    gateway = Gateway(CONFIG, chat=chat)
     gateway._pick = "shared/hai/local"
     gateway._talk_meta = {"secret": True}
     await gateway.run_chat({"messages": ASKED})

@@ -43,6 +43,10 @@ BACKGROUND_YIELDS = ("everyone", "owner", "nobody")
 #: How a background job waits while the owner uses the model (hai-context gate.py): in the gaps
 #: between his requests (`turns`), or until he has been quiet for a while (`absolute`).
 BACKGROUND_WAITS = ("turns", "absolute")
+#: How far a talk that read the owner's notes or calendar may go (gateway `_leaves_box`,
+#: hai-context's card): the owner's own boxes, which are him, or friends' boxes too, with no
+#: card. Never a cloud model.
+PRIVATE_TALKS = ("yours", "friends")
 #: A Tailscale login as hai-context lowercases it. No whitespace or slash keeps one from
 #: being read as anything but a name; the real check is that the tailnet says it.
 _LOGIN = re.compile(r"^[^\s/\\]{1,254}$")
@@ -164,6 +168,8 @@ def normalized(raw: dict) -> dict:
         "background_wait": "absolute" if raw.get("background_wait") == "absolute" else "turns",
         "owner_first": raw.get("owner_first") is True,
         "owner_swap": raw.get("owner_swap") is not False,
+        "private_talks": raw["private_talks"]
+        if raw.get("private_talks") in PRIVATE_TALKS else "yours",
         "models": [m for m in listed if isinstance(m, str)] if isinstance(listed, list) else [],
         "boxes": [b for b in lent if isinstance(b, str)] if isinstance(lent, list) else [],
         "guests": kept,
@@ -188,7 +194,7 @@ def _cap(message: dict) -> int | None:
 
 
 def apply(raw: dict, message: dict) -> dict:
-    """`raw` with one change from the panel applied: `on`, `policy`, `priority`, `background_yield`, `background_wait`, `owner_first`, `owner_swap`, `models`, `boxes`, `add_guest`
+    """`raw` with one change from the panel applied: `on`, `policy`, `priority`, `background_yield`, `background_wait`, `private_talks`, `owner_first`, `owner_swap`, `models`, `boxes`, `add_guest`
     (`login` + `daily_tokens`, which also changes a cap; null is no daily cap), `guest` + `pick_models` (true
     lets that friend pick any model on a lent box; false removes the key), `remove_guest` or any of `LIMITS`.
     Keys this build does not know stay exactly where they are, in the file and inside a
@@ -222,6 +228,10 @@ def apply(raw: dict, message: dict) -> dict:
         if not isinstance(message["owner_swap"], bool):
             raise ValueError("owner_swap is true or false")
         out["owner_swap"] = message["owner_swap"]
+    if "private_talks" in message:
+        if message["private_talks"] not in PRIVATE_TALKS:
+            raise ValueError(f"private_talks is one of {', '.join(PRIVATE_TALKS)}")
+        out["private_talks"] = message["private_talks"]
     if "models" in message:
         listed = message["models"]
         if not isinstance(listed, list) or not all(

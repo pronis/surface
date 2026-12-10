@@ -4,10 +4,10 @@
 
      -> {"type":"sharing"}                                   re-asked every minute
      -> {"type":"sharing.set", on | policy | models | boxes | add_guest + daily_tokens (null: no cap) | guest + pick_models | remove_guest
-                               | priority | background_yield | background_wait | owner_first | owner_swap | max_tokens, max_body_bytes, requests_per_login, guest_turn_after, queue_wait_s
+                               | priority | background_yield | background_wait | private_talks | owner_first | owner_swap | max_tokens, max_body_bytes, requests_per_login, guest_turn_after, queue_wait_s
                                | add_remote + url | remove_remote}
      -> {"type":"models.shared"}                             the "check" button, as the menu does
-     <- CUSTOM sharing.state {on, policy, priority, background_yield, background_wait, owner_first, owner_swap, models, boxes, own_boxes, guests:{login:{daily_tokens, today, last_30_days,
+     <- CUSTOM sharing.state {on, policy, priority, background_yield, background_wait, private_talks, owner_first, owner_swap, models, boxes, own_boxes, guests:{login:{daily_tokens, today, last_30_days,
                               tailnet: "admitted"|"blocked"|"unseen" (absent when unreadable)}},
                               max_tokens, max_body_bytes, requests_per_login,
                               guest_turn_after, queue_wait_s, queue:{card, boxes:{name: {owner_requests, running, waiting}}}|null,
@@ -59,6 +59,11 @@ const YIELD_NOTE = {
 const WAIT_NOTE = {
   turns: "Take turns: a background job goes in the gaps between your requests, so a task of yours made of many requests and a job alternate.",
   absolute: "Wait until you are done: a background job waits until you have sent nothing for two minutes, so your whole task finishes first.",
+};
+
+const PRIVATE_NOTE = {
+  yours: "Your boxes: once a talk has read your notes or calendar, it runs on this computer or another box of yours; a friend's model picked for it is set aside.",
+  friends: "Friends too: such a talk may also run on friends' models, with no approval card, so a friend's box receives your notes when you pick its model. A cloud model is still set aside.",
 };
 
 const OWNER_FIRST_NOTE = {
@@ -296,6 +301,8 @@ export function sharingState(value) {
   $("sharing-yield-note").textContent = YIELD_NOTE[value.background_yield] || "";
   for (const s of $("sharing-wait").children) s.classList.toggle("lit", s.dataset.wait === value.background_wait);
   $("sharing-wait-note").textContent = WAIT_NOTE[value.background_wait] || "";
+  for (const s of $("sharing-private").children) s.classList.toggle("lit", s.dataset.private === value.private_talks);
+  $("sharing-private-note").textContent = PRIVATE_NOTE[value.private_talks] || "";
   $("sharing-owner-first").checked = !!value.owner_first;
   $("sharing-owner-first-note").textContent = value.owner_first ? OWNER_FIRST_NOTE.on : OWNER_FIRST_NOTE.off;
   $("sharing-owner-swap").checked = !!value.owner_swap;
@@ -329,6 +336,7 @@ export function initSharing() {
   for (const s of $("sharing-priority").children) s.onclick = () => set({ priority: s.dataset.priority });
   for (const s of $("sharing-yield").children) s.onclick = () => set({ background_yield: s.dataset.yield });
   for (const s of $("sharing-wait").children) s.onclick = () => set({ background_wait: s.dataset.wait });
+  for (const s of $("sharing-private").children) s.onclick = () => set({ private_talks: s.dataset.private });
   $("sharing-owner-first").onchange = (e) => set({ owner_first: e.target.checked });
   $("sharing-owner-swap").onchange = (e) => set({ owner_swap: e.target.checked });
   $("sharing-model").onchange = (e) => {

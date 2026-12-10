@@ -497,7 +497,7 @@ _USED = {"prompt_tokens": 700, "completion_tokens": 300, "requests": 4, "searche
 SHARING_VIEW = {
     "on": True, "policy": "finish", "models": ["Tiny-Model-1B"], "usage_error": "",
     "max_tokens": 4096, "max_body_bytes": 4 * 1024 * 1024, "requests_per_login": 1,
-    "priority": "strict", "background_yield": "everyone", "background_wait": "turns", "owner_first": False, "owner_swap": False, "guest_turn_after": 3,
+    "priority": "strict", "background_yield": "everyone", "background_wait": "turns", "private_talks": "yours", "owner_first": False, "owner_swap": False, "guest_turn_after": 3,
     "queue_wait_s": 600, "queue_error": "",
     "queue": {"card": {"owner_requests": 1, "running": "ada@example.test",
                        "waiting": ["bo@example.test"]},
@@ -2143,7 +2143,7 @@ class Handler(BaseHTTPRequestHandler):
                 else:
                     if message["type"] == "sharing.set":
                         sharing_frames.append(message)
-                        for key in ("on", "policy", "priority", "background_yield", "background_wait", "owner_first", "owner_swap", "models", "boxes", "max_tokens",
+                        for key in ("on", "policy", "priority", "background_yield", "background_wait", "private_talks", "owner_first", "owner_swap", "models", "boxes", "max_tokens",
                                     "max_body_bytes", "requests_per_login",
                                     "guest_turn_after", "queue_wait_s"):
                             if key in message:
@@ -6974,6 +6974,19 @@ def main() -> int:
         if sharing_frames != [{"type": "sharing.set", "background_wait": "absolute"}] \
                 or wait_lit != [["take turns with you", False], ["wait until you are done", True]]:
             return fail(f"choosing to wait sent {sharing_frames}, panel {wait_lit}")
+        # How far a private talk may go: your boxes lit as the file says, friends too sent as its key.
+        private_js = ("[[...document.querySelectorAll('#sharing-private span')].map(s =>"
+                      " [s.textContent, s.classList.contains('lit')]),"
+                      " document.getElementById('sharing-private-note').textContent]")
+        if cdp.evaluate(private_js)[0] != [["your boxes", True], ["friends too", False]]:
+            return fail(f"the private talks setting reads {cdp.evaluate(private_js)}")
+        sharing_frames.clear()
+        cdp.evaluate("document.querySelector('#sharing-private [data-private=friends]').click()")
+        until(lambda: sharing_frames, bool, 5)
+        private_lit = until(lambda: cdp.evaluate(private_js), lambda v: v[0][1][1], 5)
+        if sharing_frames != [{"type": "sharing.set", "private_talks": "friends"}] \
+                or not private_lit or not private_lit[1].startswith("Friends too"):
+            return fail(f"choosing friends too sent {sharing_frames}, panel {private_lit}")
         # The owner-first switch: off as the file says, one press sends the bool, the note follows.
         of_js = ("[document.getElementById('sharing-owner-first').checked,"
                  " document.getElementById('sharing-owner-first-note').textContent]")

@@ -68,20 +68,23 @@ KEPT_HOME_NOTE = ("This talk read your notes or calendar, so it stays on this co
 
 
 async def _leaves_box(model: str, config: Config) -> bool:
-    """Whether a turn under this pick is computed off the owner's machines: a cloud route,
-    a friend's model, another of the owner's boxes unless `own_boxes_home` is on, or a tier
-    that is not local. A tier no longer listed, or a shared model hai-context cannot place on
-    one of the owner's own boxes, counts as leaving."""
+    """Whether a turn under this pick goes further than a talk that read the owner's notes may
+    go: a cloud route always, a friend's model unless Sharing's `private_talks` is `friends`
+    (another of the owner's own boxes is him, so never), a tier that is not local. A tier no
+    longer listed, a shared model hai-context cannot place, or a sharing file that cannot be
+    read counts as leaving."""
     if model.startswith(models.CLOUD_PREFIX):
         return True
     if model.startswith(choices.SHARED):
-        if not config.own_boxes_home:
-            return True
         try:
+            reach = (await asyncio.to_thread(
+                lambda: sharing_area.normalized(sharing_area.read())))["private_talks"]
             listed = {m["id"]: m.get("hai_shared") or {} for m in await sources.shared_models(config)}
         except (httpx.HTTPError, ValueError):
             return True
-        return not listed.get(model, {}).get("own")
+        if model not in listed:
+            return True
+        return reach != "friends" and not listed[model].get("own")
     if not model.startswith(choices.TIER):
         return False
     from surface import coding  # coding -> terminal -> sources: a cycle at import time

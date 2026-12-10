@@ -75,10 +75,6 @@ DEFAULT_SPEAK = True
 # with no echo cancellation on the box, the reply is heard by the microphone that
 # is listening for an interruption and the box answers itself in a loop.
 DEFAULT_OPEN_MIC = False
-# Off: a talk that read the owner's notes never goes to another box, even one of his own
-# (it may be shared with others, or less safe than this one). On: his own boxes count as
-# this computer (hai-os D.129).
-DEFAULT_OWN_BOXES_HOME = False
 
 
 class ConfigError(RuntimeError):
@@ -108,7 +104,6 @@ class Config:
     voice_prewarm: bool = DEFAULT_VOICE_PREWARM
     speak: bool = DEFAULT_SPEAK
     open_mic: bool = DEFAULT_OPEN_MIC
-    own_boxes_home: bool = DEFAULT_OWN_BOXES_HOME
 
     @classmethod
     def from_env(cls, env: dict[str, str] | None = None) -> Config:
@@ -151,7 +146,6 @@ class Config:
             voice_prewarm=flag(env, "HAI_VOICE_PREWARM"),
             speak=on_flag(env, "HAI_SURFACE_SPEAK", DEFAULT_SPEAK),
             open_mic=flag(env, "HAI_SURFACE_OPEN_MIC"),
-            own_boxes_home=flag(env, "HAI_SURFACE_OWN_BOXES_HOME"),
             session_log=env_in(env, "HAI_SURFACE_SESSION_LOG", DEFAULT_SESSION_LOG),
             session_log_max_bytes=int(
                 env_in(env, "HAI_SURFACE_SESSION_LOG_MAX_BYTES", DEFAULT_SESSION_LOG_MAX_BYTES)

@@ -57,6 +57,8 @@ USER_MAX_CHARS = 3000
 #: Anything larger than this is not a governing document, and the reader is
 #: the wrong tool for it either way.
 MAX_BYTES = 512 * 1024
+#: How many replaced versions of one entry a box keeps (`_keep_previous`).
+KEPT_VERSIONS = 50
 
 HOW_TO = "how-to"
 DOCUMENTATION = "documentation"
@@ -493,6 +495,26 @@ def _commit_one(file: Path, title: str) -> tuple[str | None, str]:
     return _git(top_dir, "rev-parse", "HEAD").stdout.strip(), ""
 
 
+def _keep_previous(entry: Entry, target: Path, text: str) -> None:
+    """Copy what a save is about to replace into the state folder: USER.md and SOUL.md are in
+    no git history, and a test fixture once overwrote the owner's USER.md for good (2026-12-04)."""
+    try:
+        before = target.read_text(encoding="utf-8")
+    except OSError:
+        return
+    if before == text:
+        return
+    base = Path(os.environ.get("XDG_STATE_HOME") or "~/.local/state").expanduser()
+    folder = base / "hai" / "library-history" / entry.id
+    folder.mkdir(parents=True, exist_ok=True)
+    stamp = time.strftime("%Y%m%dT%H%M%S", time.gmtime()) + f"-{time.time_ns() % 10**9:09d}"
+    tmp = folder / f".{stamp}.tmp"
+    tmp.write_text(before, encoding="utf-8")
+    tmp.replace(folder / f"{stamp}{target.suffix}")
+    for old in sorted(folder.glob(f"*{target.suffix}"))[:-KEPT_VERSIONS]:
+        old.unlink()
+
+
 def commit_saved(files: list[Path], title: str) -> dict:
     """Commit what a save wrote; the save already stands whatever this says."""
     shas: list[str] = []
@@ -528,6 +550,8 @@ def write(entry_id: object, text: object, base: object = None) -> dict:
         # Not in any repo: the store belongs to this box's engine.
         return {**read(entry.id), "commit": None, "not_committed": ""}
     if entry.id == "soul":
+        if isinstance(text, str):
+            _keep_previous(entry, soul.path(), text)
         saved = {"id": entry.id, "editable": True, **soul.write(text)}
         # `soul.write` also mirrors the rulebook into the vault note.
         mirror = soul.notes.root() / soul.RULEBOOK_NOTE
@@ -547,6 +571,7 @@ def write(entry_id: object, text: object, base: object = None) -> dict:
     if not target.is_file():
         # The index leaves a missing file out; a save must not create one.
         raise LibraryError(f"{entry.title} is not on this box")
+    _keep_previous(entry, target, text)
     tmp = target.with_name(target.name + ".tmp")
     tmp.write_text(text, encoding="utf-8")
     tmp.replace(target)

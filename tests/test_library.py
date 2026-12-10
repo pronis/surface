@@ -277,6 +277,17 @@ def test_saving_the_user_model_writes_it_and_reports_the_personas(box, monkeypat
     assert out["editable"] is True
 
 
+def test_a_save_keeps_the_text_it_replaces(box, monkeypatch):
+    # USER.md is in no git history: a save that overwrote it lost the owner's model for good (2026-12-04).
+    monkeypatch.setattr(library.soul, "compose", lambda: "")
+    library.write("user", "# USER.md\n\nFirst rewrite.\n")
+    library.write("user", "# USER.md\n\nSecond rewrite.\n")
+    library.write("user", "# USER.md\n\nSecond rewrite.\n")
+
+    kept = sorted((box / "xdg/hai/library-history/user").iterdir())
+    assert [p.read_text() for p in kept] == [USER, "# USER.md\n\nFirst rewrite.\n"]
+
+
 # --- the vault notes the prospecting jobs read -------------------------------
 
 EVENTS = (
@@ -339,6 +350,8 @@ def repo(box, tmp_path_factory, monkeypatch):
     monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(cfg))
     monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
     monkeypatch.setenv("GIT_CEILING_DIRECTORIES", str(box.parent))
+    # The state folder a save keeps old versions in sits outside the checkout, as on a box.
+    monkeypatch.setenv("XDG_STATE_HOME", str(home / "state"))
     git(box, "init", "-q", "-b", "main")
     git(box, "add", "-A")
     git(box, "commit", "-q", "-m", "seed")

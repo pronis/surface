@@ -455,8 +455,12 @@ def test_the_lock_is_held_for_the_whole_run_and_freed_after_it(companions, tmp_p
     seen = []
 
     async def go():
+        # The first install is held until the second is queued: on a loaded box the second's CLI calls
+        # outlast the first's run, which then ends and frees the lock, making two runs, not one queue.
+        (tmp_path / "hold").touch()
         await marketplace.install_companion("obsidian", False)
         await marketplace.install_companion("signal-desktop", False)
+        (tmp_path / "hold").unlink()
         while marketplace.run_state("companions")["state"] == "running":
             probe = _try_flock(lock)  # what git_sync's heal does each tick
             seen.append(probe is None)

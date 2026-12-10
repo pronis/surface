@@ -120,6 +120,8 @@ def state_in_tmp(monkeypatch, tmp_path):
     monkeypatch.setenv("HAI_BRIEF_WHY", str(tmp_path / "no-why.md"))
     # The evening review searches the memoryfield (proposals.nearest): never the owner's.
     monkeypatch.setenv("HAI_MEMORY_CLI", str(tmp_path / "no-hai-memory"))
+    # The talk takes its voice from the face picked in the window's state (persona.py): never the owner's.
+    monkeypatch.setenv("HAI_WINDOW_STATE", str(tmp_path / "no-window.json"))
 
 
 @pytest.fixture(autouse=True)

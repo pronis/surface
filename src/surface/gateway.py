@@ -27,6 +27,7 @@ from surface import (
     gpu,
     inbox,
     models,
+    persona,
     runs,
     shutdown,
     sources,
@@ -1176,6 +1177,9 @@ class Gateway:
         request = {**request, "talk": self._talk_id,
                    "talk_secret": bool(self._talk_meta.get("secret")),
                    "tools_off": self.tools_off()}
+        if voice := persona.line():
+            request = {**request, "messages": [{"role": "system", "content": voice},
+                                               *(request.get("messages") or [])]}
         messages = request.get("messages") or []
         if messages:
             last = messages[-1]

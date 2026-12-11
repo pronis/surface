@@ -5,6 +5,7 @@ through `run_chat`, so these drive it."""
 
 from __future__ import annotations
 
+import asyncio
 import json
 
 import httpx
@@ -143,10 +144,12 @@ async def test_a_cloud_answer_leaves_by_the_route_that_serves_its_model(talk):
 
 
 async def test_a_cloud_model_no_route_serves_answers_on_the_loaded_model(talk):
-    gateway, chat, _ = talk(routed("other/model", kind="code", cloud=True))
+    gateway, chat, _ = talk(routed("other/model", kind="code", cloud=True,
+                                   reason="code · heavy: other/model in the cloud"))
     await gateway.run_chat({"messages": ASKED})
     assert "model" not in chat.requests[-1]
-    assert "no cloud route here takes it" in reply_routing(gateway)["text"]
+    said = reply_routing(gateway)
+    assert "no cloud route here takes it" in said["text"] and "in the cloud" not in said["text"]
 
 
 @pytest.mark.parametrize("answer, said", [
@@ -184,6 +187,46 @@ async def test_a_cloud_or_failed_answer_is_never_kept(talk):
     for _ in range(3):
         await gateway.run_chat({"messages": ASKED})
     assert ["last" in body for body in router.bodies] == [False, False, False]
+
+
+async def test_a_regenerated_answer_does_not_keep_the_discarded_answers_model(talk):
+    from types import SimpleNamespace
+
+    from surface.handlers.chat import on_chat_regenerate
+
+    first = routed("box/tiiny/qwen3.6-35b", kind="human", weight="heavy")
+    gateway, _, router = talk(first, routed("own-local"))
+    await gateway.run_chat({"messages": ASKED})
+
+    class Socket:
+        async def send(self, _):
+            return None
+
+    client = SimpleNamespace(turn=None)
+    await on_chat_regenerate(gateway, Socket(), client, {"messages": ASKED})
+    await client.turn
+    assert len(router.bodies) == 2 and "last" not in router.bodies[1]
+
+
+async def test_stop_while_best_is_routing_closes_and_saves_the_talk(talk, monkeypatch):
+    gateway, chat, _ = talk(routed("own-local"))
+    closed = []
+
+    async def hang(*_a, **_k):
+        await asyncio.Event().wait()
+
+    async def close():
+        closed.append(True)
+
+    monkeypatch.setattr(best, "resolve", hang)
+    monkeypatch.setattr(gateway, "_close_stopped", close)
+    turn = asyncio.create_task(gateway.run_chat({"messages": ASKED}))
+    await asyncio.sleep(0)
+    await asyncio.sleep(0)
+    turn.cancel()
+    await turn  # a stopped turn ends quietly, as it does once the reply streams
+    assert closed == [True] and not chat.requests
+    assert [m["content"] for m in talks.load(gateway._talk_id)["messages"]] == [ASKED[0]["content"]]
 
 
 # ---- the wire ---------------------------------------------------------------------------------

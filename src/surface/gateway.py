@@ -1189,10 +1189,16 @@ class Gateway:
         routed = None
         # An @jarvis talk answers from its own agent whatever the pick (`_reply_frames`).
         if request.get("model") == choices.BEST and not self._talk_meta.get("local_only"):
-            pick, routed, memo = await best.resolve(
-                self.config, messages[-1] if messages else {},
-                secret=bool(self._talk_meta.get("secret")),
-                last=self._best_last.get(self._talk_id))
+            try:
+                pick, routed, memo = await best.resolve(
+                    self.config, messages[-1] if messages else {},
+                    secret=bool(self._talk_meta.get("secret")),
+                    last=self._best_last.get(self._talk_id))
+            except asyncio.CancelledError:
+                # Stop while routing: the question is already shown, so close and save as below.
+                await self._close_stopped()
+                chat_area._save_talk(self)
+                return
             self._best_last.pop(self._talk_id, None)
             if memo:
                 self._best_last[self._talk_id] = memo

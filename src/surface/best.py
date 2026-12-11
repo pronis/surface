@@ -56,8 +56,10 @@ async def resolve(config: Config, message: dict, *, secret: bool,
             routes = (await sources.cloud_options(config)).get("routes") or []
             purpose = next((str(r["purpose"]) for r in routes if r.get("model") == model), "")
             if not purpose:
-                return "", {"model": LOADED, "text": f"{reason}; no cloud route here takes it,"
-                                                     " so the loaded model answers"}, None
+                # Not `reason`: it says the cloud answers, and nothing here sends it there.
+                return "", {"model": LOADED, "text": f"{name} is not offered here: no cloud route"
+                                                     " here takes it, so the loaded model"
+                                                     " answers"}, None
             return CLOUD_PREFIX + purpose, {"model": name, "text": reason}, None
     except (httpx.HTTPError, ValueError, AttributeError) as exc:
         # AttributeError: an answer that is no JSON object.

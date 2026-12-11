@@ -2345,7 +2345,8 @@ class Handler(BaseHTTPRequestHandler):
                 continue
             if message.get("type") == "memory.archive":
                 MEMORY_ARCHIVES.append(message.get("texts"))
-                left = [f for f in MEMORY_VIEW["today"] if f["text"] not in message["texts"]]
+                gone = {t for texts in MEMORY_ARCHIVES for t in texts}  # the store keeps every archive
+                left = [f for f in MEMORY_VIEW["today"] if f["text"] not in gone]
                 reply = {"type": "CUSTOM", "name": "memory.archived", "restored": False,
                          "value": {**MEMORY_VIEW, "today": left, "moved": 1}}
                 send_frame(self.connection, json.dumps(reply).encode(), mask=False)
@@ -10798,6 +10799,17 @@ def main() -> int:
             lambda st: st[0] == "Archived 1.", 5)
         if archived != ["Archived 1.", 1]:
             return fail(f"the archived fact stayed on the page: {archived}")
+        # With a fact still listed the button stays; with none, there is nothing to archive.
+        if not cdp.evaluate("document.getElementById('memory-archive').checkVisibility()"):
+            return fail("Archive ticked hid while a fact was still listed")
+        cdp.evaluate("document.querySelector('#memory-list input').click();"
+                     "document.getElementById('memory-archive').click()")
+        gone = until(lambda: cdp.evaluate(
+            "[document.querySelectorAll('#memory-list input').length,"
+            " document.getElementById('memory-archive').checkVisibility()]"),
+            lambda st: st[0] == 0, 5)
+        if gone != [0, False]:
+            return fail(f"Archive ticked showed with no fact to archive: {gone}")
         # Under the facts, one card per open change, oldest first: kind, title as text, buttons
         # by state, a long diff collapsed. Cancel arms on its first click, runs on its second.
         cards = until(lambda: cdp.evaluate(

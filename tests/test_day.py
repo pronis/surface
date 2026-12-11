@@ -609,3 +609,26 @@ def test_the_journal_read_takes_an_obsidian_edit_and_nothing_of_the_day(quiet_da
     assert found == {"date": f"{date.today():%Y-%m-%d}",
                      "journal": {"on": True, "written": True, "text": "Typed in Obsidian."},
                      "objective": {"on": True, "text": "Ship it."}}
+
+
+def test_a_section_two_boxes_wrote_at_once_keeps_one_copy(quiet_day):
+    """2026-12-11: both boxes wrote the evening at 18:15 and Obsidian Sync merged the
+    two bodies under one heading, a blank line doubled between them; the page then
+    showed both reflections, filling the brief to its eight lines."""
+    note = quiet_day / "2026-10-07.md"
+    quiet_day.mkdir()
+    note.write_text("## Journal\n\nWords.\n\n"
+                    "## The day · 18:15\n\n- Desk 7 h.\n- 3 commits.\n\n\n- Desk 7 h.\n- 4 commits.\n\n"
+                    "## Reflection #llmwritten · 18:15\n\nThis box.\nSecond line.\n\n\nOther box.\n\n"
+                    "## Notes #llmwritten\n\nPasted.\n\n\nKept whole.\n")
+    sections = day.split(note.read_text())[2]
+    assert sections[day.REFLECTION] == "This box.\nSecond line."
+    assert sections[day.THE_DAY] == "- Desk 7 h.\n- 3 commits."
+    # A section the owner pasted and tagged is his text: never cut.
+    assert sections["## Notes #llmwritten"] == "Pasted.\n\n\nKept whole."
+    # The same section left under two headings reads the same way.
+    assert day.split("## Reflection #llmwritten · 18:10\n\nA.\n\n"
+                     "## Reflection #llmwritten · 18:15\n\nB.\n")[2] == {day.REFLECTION: "A."}
+    # The next write puts the one copy back.
+    day.set_reflection("This box.\nSecond line.", now=NOW)
+    assert "Other box." not in note.read_text() and "Kept whole." in note.read_text()

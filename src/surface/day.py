@@ -174,7 +174,15 @@ def split(note: str) -> tuple[str, str, dict[str, str], dict[str, str]]:
         if at:
             stamps[heading] = at
     return (front, "\n".join(owner).strip(),
-            {h: "\n".join(lines).strip() for h, lines in sections.items()}, stamps)
+            {h: _one_copy(h, "\n".join(lines).strip()) for h, lines in sections.items()}, stamps)
+
+
+def _one_copy(heading: str, text: str) -> str:
+    """Our own section as one box wrote it. Both boxes writing it before Obsidian Sync
+    carried either leaves both bodies under the one heading, two blank lines apart,
+    which no writer of ours puts inside a section (2026-12-11); the first is kept.
+    A section the owner tagged himself is his text and stays whole."""
+    return text.split("\n\n\n", 1)[0].rstrip() if heading in MACHINE else text
 
 
 def _unstamp(line: str) -> tuple[str, str | None]:

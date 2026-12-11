@@ -48,7 +48,7 @@ def test_every_picker_has_options_each_says_what_it_is_and_none_is_greyed(consum
     assert listed, f"the {consumer} picker is empty"
     for option in listed:
         assert option["id"] and option["label"]
-        assert option["group"] in ("subscription", "local", "cloud", "power")
+        assert option["group"] in ("best", "subscription", "local", "cloud", "power")
         # The owner's ask (2026-10-21): what a picker cannot run is left out, not greyed.
         assert "disabled" not in option, option
 
@@ -81,10 +81,10 @@ def labels(consumer: str, **kw) -> list[str]:
 
 
 def test_the_header_lists_the_ggufs_by_name_and_each_model_it_can_chat_with_once():
-    assert ids("header") == ["none", "on-demand", "sharing", "local:/m/Qwen3-0.6B-Q8_0.gguf",
+    assert ids("header") == ["none", "on-demand", "sharing", "best", "local:/m/Qwen3-0.6B-Q8_0.gguf",
                              "local:/m/NVIDIA-Nemotron-3-Nano-4B-UD-Q4_K_XL.gguf",
                              "tier:haiku", "tier:opus", "tier:ctx-flash"]
-    assert labels("header")[3:] == ["Qwen3 0.6B", "Nemotron 3 Nano 4B", "haiku", "opus", "flash"]
+    assert labels("header")[3:] == ["best", "Qwen3 0.6B", "Nemotron 3 Nano 4B", "haiku", "opus", "flash"]
     # A GGUF chats either way; a cloud or subscription model in one completion, for now.
     modes = {o["id"]: o.get("modes") for o in options("header")}
     assert modes["local:/m/Qwen3-0.6B-Q8_0.gguf"] == ["agent", "completion"]
@@ -182,7 +182,7 @@ def test_a_model_two_tiers_share_is_listed_once():
 def test_privacy_mode_leaves_out_every_model_that_would_chat_off_the_box():
     locked = {**CLOUD, "configured": False, "local_only": True}
     assert ids("header", cloud=locked) == [
-        "none", "on-demand", "sharing", *[m["id"] for m in LOCAL]]
+        "none", "on-demand", "sharing", "best", *[m["id"] for m in LOCAL]]
     assert ids("morning", cloud=locked) == ["tier:ctx-local"]
     # A coding run's cloud tier goes through hai-context, which refuses it itself.
     assert ids("coder", cloud=locked) == ids("coder")
@@ -202,8 +202,8 @@ def test_the_local_tier_is_the_one_completion_on_the_loaded_gguf():
 
 def test_the_on_demand_choice_says_on_when_it_is_on():
     listed = choices.model_options("header", local=[], cloud=CLOUD, tiers=[], on_demand=True)
-    assert [o["label"] for o in listed] == ["no model", "load when needed", "share with friends"]
-    assert [o.get("on") for o in listed] == [None, True, False]
+    assert [o["label"] for o in listed] == ["no model", "load when needed", "share with friends", "best"]
+    assert [o.get("on") for o in listed] == [None, True, False, None]
 
 
 def test_the_transcription_row_needs_a_keyed_box_and_says_on_when_on():

@@ -1,4 +1,4 @@
-"""The thinking switch: the writer beside hai-context's reader, and the cockpit's handler."""
+"""The thinking switch: the writer beside context's reader, and the cockpit's handler."""
 
 from __future__ import annotations
 

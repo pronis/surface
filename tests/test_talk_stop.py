@@ -280,7 +280,7 @@ async def test_the_engine_is_told_the_turn_and_never_sees_it_in_the_body():
     assert "turn" not in json.loads(seen[-1].content)
 
 
-async def test_stop_reaches_the_engine_then_hai_context_and_survives_either_down():
+async def test_stop_reaches_the_engine_then_context_and_survives_either_down():
     seen: list[tuple[str, dict]] = []
 
     def answer(request: httpx.Request) -> httpx.Response:

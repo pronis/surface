@@ -134,7 +134,7 @@ def test_inference_drives_the_global_avatar_mode():
 
 
 def test_research_is_its_own_mode_and_outlives_the_turn_that_started_it():
-    """`hai-research ask` takes minutes and the engine's tool call returns as
+    """`research ask` takes minutes and the engine's tool call returns as
     soon as the run is accepted, so every "and now what" branch has to fall back
     to `research` rather than idle while one is going.
     """
@@ -184,7 +184,7 @@ def test_channel_messages_never_reach_the_cockpit():
 
 
 def test_sense_triage_decision_is_a_senses_row():
-    """hai-senses' sense_triage_decided, as its channel publishes it, becomes the
+    """senses' sense_triage_decided, as its channel publishes it, becomes the
     Senses table's row: score is the urgency, action the decision."""
     t = Translator()
     out = t.bus(bus(

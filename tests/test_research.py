@@ -1,9 +1,9 @@
-"""The research tab's wire: `hai_research.py`'s subprocess seam, and the gateway around it.
+"""The research tab's wire: `research.py`'s subprocess seam, and the gateway around it.
 
 Every test here drives a scripted stand-in CLI (a `python -c`/tmp file, never
-`hai-research` itself) through `research.command`'s env override — the same
-shape `test_voice.py` uses for hai-voice, and for the same reason: this suite
-must run on a box with no wiki, no model, and no `hai-research` package
+`research` itself) through `research.command`'s env override — the same
+shape `test_voice.py` uses for voice, and for the same reason: this suite
+must run on a box with no wiki, no model, and no `research` package
 installed at all.
 """
 
@@ -20,6 +20,7 @@ import pytest
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
 
 from surface import research  # noqa: E402
+from surface.name import NAME  # noqa: E402
 
 # Echoes back whatever subcommand and arguments it was called with, so a test
 # can assert the CLI was handed the slug or question it expects — the pipe is
@@ -56,14 +57,14 @@ def canned_page(**overrides) -> dict:
 
 
 def test_the_default_command_keeps_the_venv_it_names(tmp_path, monkeypatch):
-    """A venv's `bin/hai-research` can be a symlink; following it can escape the venv."""
+    """A venv's `bin/research` can be a symlink; following it can escape the venv."""
     monkeypatch.delenv("PRONIS_RESEARCH_CLI", raising=False)
     venv = tmp_path / "research/.venv/bin"
     venv.mkdir(parents=True)
-    (venv / "hai-research").symlink_to(sys.executable)
+    (venv / "pronis-research").symlink_to(sys.executable)
 
-    argv = research.command(repo_root=tmp_path / "hai-surface")
-    assert argv == [str(venv / "hai-research")]
+    argv = research.command(repo_root=tmp_path / "surface")
+    assert argv == [str(venv / "pronis-research")]
 
 
 def test_an_override_is_taken_whole(monkeypatch):
@@ -186,8 +187,8 @@ async def test_a_clean_exit_with_no_json_object_is_still_an_error():
 
 
 async def test_a_missing_cli_says_so_rather_than_hanging():
-    with pytest.raises(research.ResearchError, match="is hai-research installed"):
-        await research.listing(["/nonexistent/hai-research"])
+    with pytest.raises(research.ResearchError, match="is research installed"):
+        await research.listing(["/nonexistent/research"])
 
 
 # -- gateway wiring -----------------------------------------------------------
@@ -306,7 +307,7 @@ async def test_a_finished_run_announces_itself_as_a_notification(
         await next_named(ws, "research.done")
 
         toast = await asyncio.wait_for(next_named(ws, "notification"), 2)
-        assert toast["value"]["app"] == "HAI OS"
+        assert toast["value"]["app"] == NAME
         assert toast["value"]["summary"] == "Research finished"
         assert "Why the sky is blue" in toast["value"]["body"]
         assert "2 sources" in toast["value"]["body"]

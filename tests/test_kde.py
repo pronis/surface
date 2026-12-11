@@ -78,25 +78,25 @@ def test_qt_key_refuses(key):
 
 def test_a_dead_khotkeys_entry_is_freed_and_the_key_bound(tmp_path):
     fake = FakeAccel({F10: [("khotkeys", "{ba3d}")]})
-    kde.bind("F10", "/x/hai voice", "Voice toggle", "voice-toggle.desktop",
+    kde.bind("F10", "/x/a voice", "Voice toggle", "voice-toggle.desktop",
              run=fake, apps_dir=tmp_path)
     assert fake.held[F10] == [("voice-toggle.desktop", "_launch")]
     assert ("unregister", ["khotkeys", "{ba3d}"]) in fake.calls
     text = (tmp_path / "voice-toggle.desktop").read_text()
-    assert 'Exec="/x/hai voice"\n' in text
+    assert 'Exec="/x/a voice"\n' in text
     assert "X-KDE-GlobalAccel-CommandShortcut=true" in text
 
 
 def test_an_existing_binding_asks_nothing_more(tmp_path):
     fake = FakeAccel({F10: [("voice-toggle.desktop", "_launch")]})
-    kde.bind("F10", "/x/t", "HAI", "voice-toggle.desktop", run=fake, apps_dir=tmp_path)
+    kde.bind("F10", "/x/t", "Toggle", "voice-toggle.desktop", run=fake, apps_dir=tmp_path)
     assert [m for m, _ in fake.calls] == ["getGlobalShortcutsByKey"]
 
 
 def test_a_key_another_app_holds_is_refused_not_taken(tmp_path):
     fake = FakeAccel({F10: [("org.kde.spectacle.desktop", "_launch")]})
     with pytest.raises(kde.KdeError, match="spectacle"):
-        kde.bind("F10", "/x/t", "HAI", "voice-toggle.desktop", run=fake, apps_dir=tmp_path)
+        kde.bind("F10", "/x/t", "Toggle", "voice-toggle.desktop", run=fake, apps_dir=tmp_path)
     assert fake.held[F10] == [("org.kde.spectacle.desktop", "_launch")]
 
 
@@ -108,7 +108,7 @@ def test_a_bind_kglobalaccel_does_not_take_is_an_error(tmp_path):
             return super().__call__(argv, **kwargs)
 
     with pytest.raises(kde.KdeError, match="did not take"):
-        kde.bind("F10", "/x/t", "HAI", "voice-toggle.desktop", run=Deaf(), apps_dir=tmp_path)
+        kde.bind("F10", "/x/t", "Toggle", "voice-toggle.desktop", run=Deaf(), apps_dir=tmp_path)
 
 
 def test_a_slow_kbuildsycoca6_is_a_kde_error_not_a_crash(tmp_path, monkeypatch):
@@ -122,7 +122,7 @@ def test_a_slow_kbuildsycoca6_is_a_kde_error_not_a_crash(tmp_path, monkeypatch):
         return fake(argv, **kwargs)
 
     with pytest.raises(kde.KdeError, match="kbuildsycoca6"):
-        kde.bind("F10", "/x/t", "HAI", "voice-toggle.desktop", run=slow, apps_dir=tmp_path)
+        kde.bind("F10", "/x/t", "Toggle", "voice-toggle.desktop", run=slow, apps_dir=tmp_path)
     assert fake.calls == []
 
 
@@ -206,101 +206,29 @@ def test_logging_out_is_false_when_gdbus_hangs():
     assert kde.logging_out(hung) is False
 
 
-# The rename of the toggle scripts (F4e): a box whose window ran the old code holds its key under the old
-# component `hai-voice-toggle.desktop`, which the new start moves to `voice-toggle.desktop`.
-OLD = kde.Retired("hai-voice-toggle.desktop", "/x/hai-voice-toggle", "HAI voice toggle")
 NEW = ("F10", "/x/voice-toggle", "Voice toggle", "voice-toggle.desktop")
 
 
-def old_file(apps):
-    path = apps / OLD.desktop_id
-    path.write_text(kde._desktop_text(OLD.command, OLD.name))
-    return path
-
-
-def test_a_key_the_old_component_holds_moves_to_the_new_one_with_no_second_holder(tmp_path):
-    fake = FakeAccel({F10: [(OLD.desktop_id, "_launch")]})
-    gone = old_file(tmp_path)
-    kde.bind(*NEW, run=fake, apps_dir=tmp_path, legacy=OLD)
-    assert fake.held[F10] == [("voice-toggle.desktop", "_launch")]
-    assert ("unregister", [OLD.desktop_id, "_launch"]) in fake.calls
-    assert not gone.exists()
-    assert (tmp_path / "voice-toggle.desktop").is_file()
-
-
-def test_the_key_is_never_released_before_the_new_component_can_take_it(tmp_path):
-    class Deaf(FakeAccel):
-        def __call__(self, argv, **kwargs):
-            if "org.kde.KGlobalAccel.setForeignShortcutKeys" in argv and argv[-2].startswith("['voice-toggle.desktop'"):
-                return subprocess.CompletedProcess(argv, 0, "()\n", "")
-            return super().__call__(argv, **kwargs)
-
-    fake = Deaf({F10: [(OLD.desktop_id, "_launch")]})
-    old_file(tmp_path)
-    with pytest.raises(kde.KdeError, match="did not take"):
-        kde.bind(*NEW, run=fake, apps_dir=tmp_path, legacy=OLD)
-    assert fake.held[F10] == [(OLD.desktop_id, "_launch")]  # handed back: the key still works
-    assert (tmp_path / OLD.desktop_id).is_file()
-
-
-def test_a_fresh_box_gets_only_the_new_names(tmp_path):
+def test_a_fresh_box_gets_the_component_and_its_file(tmp_path):
     fake = FakeAccel()
-    kde.bind(*NEW, run=fake, apps_dir=tmp_path, legacy=OLD)
+    kde.bind(*NEW, run=fake, apps_dir=tmp_path)
     assert fake.held[F10] == [("voice-toggle.desktop", "_launch")]
     assert sorted(p.name for p in tmp_path.iterdir()) == ["voice-toggle.desktop"]
     assert not any(m == "unregister" for m, _ in fake.calls)
 
 
 def test_a_second_start_changes_nothing(tmp_path):
-    fake = FakeAccel({F10: [(OLD.desktop_id, "_launch")]})
-    old_file(tmp_path)
-    kde.bind(*NEW, run=fake, apps_dir=tmp_path, legacy=OLD)
+    fake = FakeAccel()
+    kde.bind(*NEW, run=fake, apps_dir=tmp_path)
     fake.calls.clear()
     before = {p.name: p.read_text() for p in tmp_path.iterdir()}
-    kde.bind(*NEW, run=fake, apps_dir=tmp_path, legacy=OLD)
+    kde.bind(*NEW, run=fake, apps_dir=tmp_path)
     assert [m for m, _ in fake.calls] == ["getGlobalShortcutsByKey"]
     assert {p.name: p.read_text() for p in tmp_path.iterdir()} == before
 
 
-def test_a_box_holding_both_components_keeps_only_the_new_one(tmp_path):
-    fake = FakeAccel({F10: [(OLD.desktop_id, "_launch"), ("voice-toggle.desktop", "_launch")]})
-    old_file(tmp_path)
-    kde.bind(*NEW, run=fake, apps_dir=tmp_path, legacy=OLD)
-    assert fake.held[F10] == [("voice-toggle.desktop", "_launch")]
-
-
-def test_an_old_file_someone_else_wrote_is_left_and_only_the_shortcut_moves(tmp_path):
-    fake = FakeAccel({F10: [(OLD.desktop_id, "_launch")]})
-    theirs = tmp_path / OLD.desktop_id
-    theirs.write_text("[Desktop Entry]\nType=Application\nName=Mine\nExec=\"/home/me/x\"\n")
-    kde.bind(*NEW, run=fake, apps_dir=tmp_path, legacy=OLD)
-    assert fake.held[F10] == [("voice-toggle.desktop", "_launch")]
-    assert "Name=Mine" in theirs.read_text()
-
-
-def test_an_old_file_naming_another_checkouts_script_is_still_ours_to_remove(tmp_path):
-    # The Exec path is wherever the window that wrote it lived; what makes the file ours is the text
-    # `_desktop_text` writes for the old script's name and display name.
-    fake = FakeAccel({F10: [(OLD.desktop_id, "_launch")]})
-    path = tmp_path / OLD.desktop_id
-    path.write_text(kde._desktop_text("/home/someone/old checkout/window/hai-voice-toggle", OLD.name))
-    kde.bind(*NEW, run=fake, apps_dir=tmp_path, legacy=OLD)
-    assert not path.exists()
-
-
-def test_a_third_party_holder_is_refused_and_the_old_component_left_alone(tmp_path):
-    fake = FakeAccel({F10: [(OLD.desktop_id, "_launch"), ("org.kde.spectacle.desktop", "_launch")]})
-    old_file(tmp_path)
+def test_a_third_party_holder_is_refused(tmp_path):
+    fake = FakeAccel({F10: [("org.kde.spectacle.desktop", "_launch")]})
     with pytest.raises(kde.KdeError, match="spectacle"):
-        kde.bind(*NEW, run=fake, apps_dir=tmp_path, legacy=OLD)
-    assert (OLD.desktop_id, "_launch") in fake.held[F10]
-    assert (tmp_path / OLD.desktop_id).is_file()
-
-
-def test_the_new_name_alone_and_the_old_name_alone_both_still_bind(tmp_path):
-    only_new = FakeAccel({F10: [("voice-toggle.desktop", "_launch")]})
-    kde.bind(*NEW, run=only_new, apps_dir=tmp_path, legacy=OLD)
-    assert [m for m, _ in only_new.calls] == ["getGlobalShortcutsByKey"]
-    only_old = FakeAccel({F10: [(OLD.desktop_id, "_launch")]})
-    kde.bind(*NEW, run=only_old, apps_dir=tmp_path, legacy=OLD)
-    assert only_old.held[F10] == [("voice-toggle.desktop", "_launch")]
+        kde.bind(*NEW, run=fake, apps_dir=tmp_path)
+    assert fake.held[F10] == [("org.kde.spectacle.desktop", "_launch")]

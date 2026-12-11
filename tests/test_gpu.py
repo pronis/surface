@@ -49,7 +49,7 @@ def test_holders_are_named_and_the_igpu_is_not_one(tmp_path):
     sysfs = _sys(tmp_path)
     _proc(tmp_path, 10, "llama-server", ["llama-server", "-m", "x"],
           ["/dev/nvidia0", "/dev/nvidiactl"])
-    _proc(tmp_path, 11, "python3", ["python3", "/x/hai_voice.py", "--speak"],
+    _proc(tmp_path, 11, "python3", ["python3", "-m", "voice", "--speak"],
           ["/dev/nvidia-uvm"])
     _proc(tmp_path, 12, "obsidian", ["obsidian"], ["/dev/dri/renderD128"])
     _proc(tmp_path, 13, "firefox", ["firefox"], ["/dev/dri/card0", "/dev/null"])
@@ -59,7 +59,7 @@ def test_holders_are_named_and_the_igpu_is_not_one(tmp_path):
     assert found, "the fake tree holds three processes on the card"
     assert [(h["pid"], h["name"], h["kind"]) for h in found] == [
         (10, "llama-server (local model)", "model"),
-        (11, "hai_voice --speak", "voice"),
+        (11, "voice --speak", "voice"),
         (12, "obsidian", "other"),
     ]
 
@@ -196,7 +196,7 @@ def test_callers_name_who_asked_the_model(tmp_path):
     ])
     _socket(tmp_path, 30, 111, 18703, environ="PRONIS_RUNNER_JOB=dream")
     _socket(tmp_path, 31, 112, 18706, unit="app.slice/pronis-context.service")
-    _socket(tmp_path, 32, 113, 18706, unit="app.slice/hai-research.service")
+    _socket(tmp_path, 32, 113, 18706, unit="app.slice/pronis-research.service")
     _socket(tmp_path, 33, 114, 8080)  # not a model port
     _socket(tmp_path, 34, 115, 18703, state="06")  # TIME_WAIT: the call is over
     (tmp_path / "proc/self").mkdir()
@@ -237,7 +237,7 @@ async def test_the_gpu_frame_carries_the_box_only_when_one_is_configured(monkeyp
 
     async def listed(cfg, *, boxes=False):
         calls.append(boxes)  # the boxes plugged in here alone: never a friend's, on a poll
-        return [{"id": "box/tiiny/Qwen", "hai_box": {"box": "tiiny", "available": True, "loaded": True}}]
+        return [{"id": "box/tiiny/Qwen", "pronis_box": {"box": "tiiny", "available": True, "loaded": True}}]
 
     gw = Gateway(config())
     monkeypatch.setattr(gw._gpu, "read", lambda *a, **k: {"type": "gpu.state", "card": "absent"})

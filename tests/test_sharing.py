@@ -45,7 +45,7 @@ def test_a_missing_file_is_off_and_nobody_named():
         "guest_turn_after": 3, "queue_wait_s": 600}
 
 
-def test_the_door_limits_are_set_kept_and_read_back_as_hai_context_reads_them(file):
+def test_the_door_limits_are_set_kept_and_read_back_as_context_reads_them(file):
     file.write_text(json.dumps({"max_tokens": "lots", "requests_per_login": 0}))
     # What context would not take reads as the default it falls back to.
     assert [sharing.normalized(sharing.read())[k] for k in sharing.LIMITS] == [
@@ -293,7 +293,7 @@ async def test_the_panel_sees_counts_beside_the_caps_and_the_loaded_model(file, 
     assert seen["usage_error"] == "" and seen["tailnet_error"] == ""
 
 
-async def test_counts_hai_context_cannot_give_leave_the_panel_up_with_the_reason(file, monkeypatch):
+async def test_counts_context_cannot_give_leave_the_panel_up_with_the_reason(file, monkeypatch):
     file.write_text(json.dumps({"guests": {"bo@example.test": {"daily_tokens": 100}}}))
 
     async def usage(_config, **_k):
@@ -371,8 +371,8 @@ def test_the_header_lists_the_switch_marked_when_on():
 
 def test_a_shared_model_is_pickable_and_a_silent_remote_is_left_out_with_its_reason_kept():
     listed = [
-        {"id": ID, "hai_shared": {"remote": "ada-box", "available": True}},
-        {"id": "shared/bo-box", "hai_shared": {"remote": "bo-box", "available": False,
+        {"id": ID, "pronis_shared": {"remote": "ada-box", "available": True}},
+        {"id": "shared/bo-box", "pronis_shared": {"remote": "bo-box", "available": False,
                                               "reason": "offline"}},
     ]
     assert choices.shared_options(listed) == [
@@ -393,8 +393,8 @@ def test_a_shared_model_is_pickable_and_a_silent_remote_is_left_out_with_its_rea
 def test_a_friends_row_says_whether_their_box_has_the_model_loaded_and_any_shared_agrees(
         load, state, meta, hint):
     # The owner (2026-11-27) could not tell from a friend's row whether the model was loaded there.
-    listed = [{"id": ID, "hai_shared": {"remote": "ada-box", "available": True}, "hai_load": load},
-              {"id": "shared/any", "hai_shared": {"remote": "ada-box", "available": True,
+    listed = [{"id": ID, "pronis_shared": {"remote": "ada-box", "available": True}, "pronis_load": load},
+              {"id": "shared/any", "pronis_shared": {"remote": "ada-box", "available": True,
                                                   "any": True, "label": "Tiny-Model-1B"}}]
     anyrow, row = choices.shared_options(listed)
     assert (row["state"], row["meta"], row["hint"]) == (state, meta, "answers on ada-box's box" + hint)
@@ -406,7 +406,7 @@ def test_a_friends_row_says_whether_their_box_has_the_model_loaded_and_any_share
     ("ada-box.tail1.ts.net", "https://ada-box.tail1.ts.net:18710"),
     (" HTTPS://Ada-Box.tail1.ts.net:443/ ", "https://ada-box.tail1.ts.net:443"),
 ])
-def test_a_friends_address_is_kept_as_hai_context_will_read_it(typed, kept):
+def test_a_friends_address_is_kept_as_context_will_read_it(typed, kept):
     assert sharing.tailnet_url(typed) == kept
 
 
@@ -467,7 +467,7 @@ async def test_the_menu_asks_the_friends_for_their_models_and_names_a_failure(mo
         seen.append(request)
         return httpx.Response(200, json={"data": [
             {"id": "hai-local", "object": "model"},
-            {"id": ID, "hai_shared": {"remote": "ada-box", "available": True}}]})
+            {"id": ID, "pronis_shared": {"remote": "ada-box", "available": True}}]})
 
     await sources.shared_models(config(), boxes=True, transport=httpx.MockTransport(context))
     assert seen.pop().url.params["shared"] == "boxes"
@@ -482,10 +482,10 @@ async def test_the_menu_asks_the_friends_for_their_models_and_names_a_failure(mo
 
 async def test_the_menu_shows_the_plugged_box_resting_and_still_lists_it_without_the_queue(
         monkeypatch):
-    """The box's group carries its rest from hai-context's queue; a queue that does not answer
+    """The box's group carries its rest from context's queue; a queue that does not answer
     leaves the rows as they were, never the menu empty."""
     box = {"id": "box/tiiny/Qwen3-8B", "owned_by": "tiiny",
-           "hai_box": {"available": True, "loaded": True}}
+           "pronis_box": {"available": True, "loaded": True}}
     monkeypatch.setattr(sources, "shared_models", _listing(box))
     monkeypatch.setattr(boxes, "refresh", lambda: _async(None))
     gateway = Gateway(config())
@@ -503,8 +503,8 @@ async def test_the_menu_shows_the_plugged_box_resting_and_still_lists_it_without
 async def test_only_a_listed_available_shared_model_can_be_picked(monkeypatch):
     gateway = Gateway(config())
     monkeypatch.setattr(sources, "shared_models", _listing(
-        {"id": ID, "hai_shared": {"remote": "ada-box", "available": True}},
-        {"id": "shared/bo-box", "hai_shared": {"remote": "bo-box", "available": False,
+        {"id": ID, "pronis_shared": {"remote": "ada-box", "available": True}},
+        {"id": "shared/bo-box", "pronis_shared": {"remote": "bo-box", "available": False,
                                               "reason": "offline"}}))
     monkeypatch.setattr(models, "loaded_model", lambda: _async(None))
 
@@ -531,12 +531,12 @@ def _routed(monkeypatch, handler):
 
 @pytest.mark.parametrize("mode", ["completion", "agent"])
 async def test_a_picked_shared_model_carries_the_next_turn_by_the_switch(monkeypatch, mode):
-    """Click to the wire. One completion is hai-context's call under the surface token; an
+    """Click to the wire. One completion is context's call under the surface token; an
     agent is the engine's turn under the friend's model name, so the engine's own tools and
-    memory run here and only its model calls leave (hai-context's shared lane)."""
+    memory run here and only its model calls leave (context's shared lane)."""
     gateway = Gateway(dataclasses.replace(config(), openjarvis="http://engine.test"))
     monkeypatch.setattr(sources, "shared_models", _listing(
-        {"id": ID, "hai_shared": {"remote": "ada-box", "available": True}}))
+        {"id": ID, "pronis_shared": {"remote": "ada-box", "available": True}}))
     monkeypatch.setattr(models, "loaded_model", lambda: _async(None))
     sent: list[httpx.Request] = []
 
@@ -602,15 +602,15 @@ async def test_a_refused_shared_turn_says_which_way_the_friends_box_failed(
 BOX_ID = "box/tiiny/Qwen/Qwen3-8B"
 BOX_LISTED = (
     {"id": BOX_ID, "owned_by": "tiiny",
-     "hai_box": {"box": "tiiny", "available": True, "loaded": False}},
+     "pronis_box": {"box": "tiiny", "available": True, "loaded": False}},
     {"id": "box/tiiny/Llama-3.2-3B", "owned_by": "tiiny",
-     "hai_box": {"box": "tiiny", "available": True, "loaded": True}},
+     "pronis_box": {"box": "tiiny", "available": True, "loaded": True}},
 )
 
 
 def test_a_box_is_a_group_of_its_own_with_the_running_model_marked():
     greyed = {"id": "box/spare", "owned_by": "spare",
-              "hai_box": {"box": "spare", "available": False, "reason": "no key"}}
+              "pronis_box": {"box": "spare", "available": False, "reason": "no key"}}
     assert choices.shared_options([*BOX_LISTED, greyed]) == [
         {"id": BOX_ID, "label": "Qwen3-8B", "kind": "box", "group": "tiiny",
          "state": "idle", "meta": "loads on pick",
@@ -705,21 +705,21 @@ async def test_a_load_the_box_refuses_says_why_and_keeps_the_pick(monkeypatch):
 
 
 # Another of the owner's own boxes on the tailnet (context own.py): its card's model and
-# the Tiiny plugged into it, a group named after the node, counted local by hai-context.
+# the Tiiny plugged into it, a group named after the node, counted local by context.
 OWN_TIINY = "shared/hai/box/tiiny/Qwen/Qwen3-8B"
 OWN_LISTED = (
-    {"id": "shared/hai/local", "owned_by": "hai", "hai_shared": {
+    {"id": "shared/hai/local", "owned_by": "hai", "pronis_shared": {
         "remote": "hai", "own": True, "available": True, "loaded": True, "label": "model-a"}},
-    {"id": OWN_TIINY, "owned_by": "hai", "hai_shared": {
+    {"id": OWN_TIINY, "owned_by": "hai", "pronis_shared": {
         "remote": "hai", "own": True, "available": True, "loaded": False}},
-    {"id": "shared/hai/box/tiiny/Ornith", "owned_by": "hai", "hai_shared": {
+    {"id": "shared/hai/box/tiiny/Ornith", "owned_by": "hai", "pronis_shared": {
         "remote": "hai", "own": True, "available": True, "loaded": True}},
 )
 
 
 def test_another_own_box_is_a_group_of_its_own_beside_the_friends():
     friend = {"id": "shared/friend/model-b", "owned_by": "friend",
-              "hai_shared": {"remote": "friend", "available": True}}
+              "pronis_shared": {"remote": "friend", "available": True}}
     both = ["agent", "completion"]
     assert choices.shared_options([*OWN_LISTED, friend]) == [
         {"id": "shared/hai/local", "label": "hai · now model-a", "kind": "box", "group": "hai",
@@ -738,7 +738,7 @@ def test_another_own_box_is_a_group_of_its_own_beside_the_friends():
 def test_the_other_box_itself_is_a_row_naming_its_model_even_when_its_tiiny_serves_it():
     """hai's door names its `local` after the model answering it, often a Tiiny row's: the box's
     own row stays, so a pick of hai outlives its model changing (owner, 2026-11-26)."""
-    served = {**OWN_LISTED[0], "hai_shared": {**OWN_LISTED[0]["hai_shared"], "label": "Ornith"}}
+    served = {**OWN_LISTED[0], "pronis_shared": {**OWN_LISTED[0]["pronis_shared"], "label": "Ornith"}}
     rows = choices.shared_options([served, *OWN_LISTED[1:]])
     assert [o["id"] for o in rows] == ["shared/hai/local", OWN_TIINY, "shared/hai/box/tiiny/Ornith"]
     assert rows[0]["label"] == "hai · now Ornith"
@@ -748,13 +748,13 @@ def test_the_box_row_says_until_when_and_a_busy_models_row_says_only_busy():
     """Omarchy's menu for the owner's other box: the box's row carries what calls for attention,
     the busiest word of every model it holds; a model's row adds only `busy` while its box is, so
     a bare name never reads as free, and its hover hint says the queue whole; a box with no
-    `hai_load` reads as before."""
+    `pronis_load` reads as before."""
     end = datetime.now(UTC) + timedelta(hours=3)
     iso = end.isoformat(timespec="seconds").replace("+00:00", "Z")
     clock = end.replace(microsecond=0).astimezone().strftime("%H:%M")
-    busy = {**OWN_LISTED[2], "hai_load": {"loaded": True, "waiting": 2, "busy_until": iso}}
-    idle = {**OWN_LISTED[1], "hai_load": {"loaded": False, "waiting": 0}}
-    card = {**OWN_LISTED[0], "hai_load": {"loaded": True, "waiting": 0,
+    busy = {**OWN_LISTED[2], "pronis_load": {"loaded": True, "waiting": 2, "busy_until": iso}}
+    idle = {**OWN_LISTED[1], "pronis_load": {"loaded": False, "waiting": 0}}
+    card = {**OWN_LISTED[0], "pronis_load": {"loaded": True, "waiting": 0,
                                           "busy_until": "2020-01-01T00:00:00Z"}}
     rows = {o["id"]: o for o in choices.shared_options([card, busy, idle])}
     assert len(rows) == 3
@@ -771,7 +771,7 @@ def test_the_box_row_says_until_when_and_a_busy_models_row_says_only_busy():
         f" job's calls, so expect it to take longer than usual")
     assert rows[OWN_TIINY]["label"] == "Qwen3-8B"
     assert rows[OWN_TIINY]["hint"].endswith("; nothing ahead of yours on the tiiny")
-    inuse = {**OWN_LISTED[1], "hai_load": {"loaded": False, "waiting": 1}}
+    inuse = {**OWN_LISTED[1], "pronis_load": {"loaded": False, "waiting": 1}}
     rows = {o["id"]: o for o in choices.shared_options([OWN_LISTED[0], inuse])}
     assert rows["shared/hai/local"]["meta"] == "hai in use"
     assert (rows[OWN_TIINY]["label"], rows[OWN_TIINY]["state"]) == ("Qwen3-8B", "busy")
@@ -826,7 +826,7 @@ async def test_back_to_the_loaded_gguf_points_chat_there_without_a_restart(
     assert restarted == [f"local:{gguf}"]
 
 
-async def test_a_box_turn_in_one_completion_goes_to_hai_context_and_says_why_it_failed(
+async def test_a_box_turn_in_one_completion_goes_to_context_and_says_why_it_failed(
         monkeypatch):
     sent: list[httpx.Request] = []
 
@@ -879,7 +879,7 @@ async def test_the_queue_is_read_under_the_surface_principal():
     assert seen[0].headers["authorization"] == f"Bearer {SURFACE_TOKEN}"
 
 
-async def test_the_view_carries_the_queue_and_says_so_when_hai_context_is_down(file, monkeypatch):
+async def test_the_view_carries_the_queue_and_says_so_when_context_is_down(file, monkeypatch):
     async def none():
         return None
 
@@ -945,16 +945,16 @@ def test_pick_models_is_refused_for_an_unlisted_friend_or_a_non_boolean(file, me
 
 
 FRIEND_ROWS = [
-    {"id": ID, "hai_shared": {"remote": "ada-box", "available": True},
-     "hai_load": {"loaded": True, "waiting": 2, "busy_until": "2026-11-22T21:40:00Z"}},
-    {"id": "shared/ada-box/Small-Model-2B", "hai_shared": {"remote": "ada-box", "available": True},
-     "hai_load": {"loaded": False, "waiting": 2}},
-    {"id": "shared/old-box/Tiny-Model-1B", "hai_shared": {"remote": "old-box", "available": True}},
+    {"id": ID, "pronis_shared": {"remote": "ada-box", "available": True},
+     "pronis_load": {"loaded": True, "waiting": 2, "busy_until": "2026-11-22T21:40:00Z"}},
+    {"id": "shared/ada-box/Small-Model-2B", "pronis_shared": {"remote": "ada-box", "available": True},
+     "pronis_load": {"loaded": False, "waiting": 2}},
+    {"id": "shared/old-box/Tiny-Model-1B", "pronis_shared": {"remote": "old-box", "available": True}},
 ]
 
 
 async def test_the_menu_carries_each_friends_load_and_an_older_door_has_none(monkeypatch):
-    assert all("hai_load" in row for row in FRIEND_ROWS[:2])  # the population is not empty
+    assert all("pronis_load" in row for row in FRIEND_ROWS[:2])  # the population is not empty
     monkeypatch.setattr(sources, "shared_models", _listing(*FRIEND_ROWS))
     menu = await models_area.shared_menu(Gateway(config()))
     assert menu["load"] == {"ada-box": {
@@ -972,24 +972,24 @@ async def test_the_menu_carries_each_friends_load_and_an_older_door_has_none(mon
     "loaded", None, [],
 ])
 def test_a_malformed_load_is_dropped_field_by_field(bad):
-    row = {"id": ID, "hai_shared": {"remote": "ada-box", "available": True}, "hai_load": bad}
+    row = {"id": ID, "pronis_shared": {"remote": "ada-box", "available": True}, "pronis_load": bad}
     assert choices.shared_load([row]) == {}
 
 
 def test_a_partly_malformed_load_keeps_its_good_fields():
-    row = {"id": ID, "hai_shared": {"remote": "ada-box", "available": True},
-           "hai_load": {"loaded": True, "waiting": "many", "busy_until": "2026-11-22T21:40:00+00:00"}}
+    row = {"id": ID, "pronis_shared": {"remote": "ada-box", "available": True},
+           "pronis_load": {"loaded": True, "waiting": "many", "busy_until": "2026-11-22T21:40:00+00:00"}}
     assert choices.shared_load([row]) == {"ada-box": {
         "models": [{"id": "Tiny-Model-1B", "loaded": True}], "busy_until": "2026-11-22T21:40:00+00:00"}}
 
 
-ANY = {"id": "shared/any", "owned_by": "hai", "hai_shared": {
+ANY = {"id": "shared/any", "owned_by": "hai", "pronis_shared": {
     "remote": "hai", "available": True, "any": True, "label": "model-a"}}
 
 
 def test_any_shared_heads_the_shared_group_and_names_where_it_goes_now():
     friend = {"id": "shared/friend/model-b", "owned_by": "friend",
-              "hai_shared": {"remote": "friend", "available": True}}
+              "pronis_shared": {"remote": "friend", "available": True}}
     rows = choices.shared_options([friend, *OWN_LISTED, ANY])
     shared = [o for o in rows if o["group"] == "shared"]
     assert [o["id"] for o in shared] == ["shared/any", "shared/friend/model-b"]

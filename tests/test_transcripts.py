@@ -140,20 +140,20 @@ def omp_sources(tmp_path, monkeypatch, stores):
     monkeypatch.setenv("PRONIS_OMP_PROFILES", str(profiles))
     monkeypatch.setattr(records, "STATE_DIR", state)
     monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "xdg"))
-    hai, spare = profiles / "door/agent/sessions/-proj", profiles / "spare/agent/sessions/-proj"
+    profile_one, spare = profiles / "door/agent/sessions/-proj", profiles / "spare/agent/sessions/-proj"
     omp_file(default / "-proj" / f"{STEM_DEFAULT}.jsonl", STEM_DEFAULT, title="Default one")
-    omp_file(hai / f"{STEM_PROFILE}.jsonl", STEM_PROFILE, title="Profile one")
+    omp_file(profile_one / f"{STEM_PROFILE}.jsonl", STEM_PROFILE, title="Profile one")
     omp_file(spare / f"{STEM_SPARE}.jsonl", STEM_SPARE, title="Spare one")
     omp_file(spare / f"{STEM_TAB}.jsonl", STEM_TAB, title="Tab one", at="2026-09-11T12:00:00Z")
     omp_file(state / "omp/hai-omp-hai-1" / f"{STEM_TAB}.jsonl", STEM_TAB, title="Tab one",
              at="2026-09-11T12:30:00Z")
     # Child ids repeat across sessions: both parents have a `0-Explore`.
-    for stem, parent in ((STEM_DEFAULT, default / "-proj"), (STEM_PROFILE, hai)):
+    for stem, parent in ((STEM_DEFAULT, default / "-proj"), (STEM_PROFILE, profile_one)):
         omp_file(parent / stem / "0-Explore.jsonl", "0-Explore",
                  title="Map the router" if stem == STEM_DEFAULT else "Map the schema")
         (parent / stem / "0-Explore.md").write_text("output")
     omp_file(default / "-proj" / STEM_DEFAULT / "1-Task.jsonl", "1-Task", prompt="Rename the flag")
-    return default, hai, state
+    return default, profile_one, state
 
 
 def test_every_omp_source_is_listed_once_with_the_launcher_that_resumes_it(omp_sources):
@@ -215,14 +215,14 @@ def test_an_omp_subagent_is_listed_under_its_parent_with_its_title_and_kind(omp_
 
 
 def test_a_repeated_omp_child_id_reads_and_trashes_the_right_session_file(omp_sources, tmp_path):
-    default, hai, _ = omp_sources
+    default, profile_one, _ = omp_sources
     mine = f"{STEM_DEFAULT}.0-Explore"
     theirs = f"{STEM_PROFILE}.0-Explore"
     assert transcripts.read("oh-my-pi", mine)["title"] == "Map the router"
     assert transcripts.read("oh-my-pi", theirs)["title"] == "Map the schema"
 
     transcripts.trash("oh-my-pi", theirs)
-    assert not (hai / STEM_PROFILE / "0-Explore.jsonl").exists()
+    assert not (profile_one / STEM_PROFILE / "0-Explore.jsonl").exists()
     assert (default / "-proj" / STEM_DEFAULT / "0-Explore.jsonl").exists()
     with pytest.raises(transcripts.TranscriptError):
         transcripts.read("oh-my-pi", theirs)

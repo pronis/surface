@@ -268,11 +268,11 @@ def test_age_weighs_less_than_the_score():
     assert [p["score"] for p in order] == [8, 9, 7, 10]
 
 
-def test_hai_os_own_notices_are_never_important_nor_asked(inbox, model, engine):
+def test_pronis_own_notices_are_never_important_nor_asked(inbox, model, engine):
     # Marked "direct", the model rated them 8-9 even with the note saying no (2026-11-13).
     engine["accounts"] = [{"connector": "imap", "account": "me@example.com", "reached": True,
                            "messages": [_imap(52, "Claude Code <notify@y.org>",
-                                              "Claude Code · hai-os — Claude is waiting for your input",
+                                              "Claude Code · pronis — Claude is waiting for your input",
                                               "Wed, 11 Nov 2026 07:30:00 +0100"),
                                         _imap(50, "Bo <bo@y.org>", "Weekly digest",
                                               "Tue, 10 Nov 2026 07:30:00 +0100")]}]

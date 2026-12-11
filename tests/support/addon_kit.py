@@ -1,4 +1,4 @@
-"""A throwaway hai-os root and addon checkouts for tests of the addons seam.
+"""A throwaway the composition root and addon checkouts for tests of the addons seam.
 
 The real `machine/addons/addons.py` is copied in (found by walking up from this
 file, so a worktree finds it too) and HOME, the catalogue and the repos root are

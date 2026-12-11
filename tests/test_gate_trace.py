@@ -13,8 +13,6 @@ import pathlib
 import subprocess
 import time
 
-import pytest
-
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 SPEC = importlib.util.spec_from_file_location("gate_trace", ROOT / "scripts" / "gate_trace.py")
 gate_trace = importlib.util.module_from_spec(SPEC)
@@ -235,14 +233,13 @@ def test_an_outside_row_keys_the_leg_on_its_content(tmp_path):
     assert key() != linked
 
 
-@pytest.mark.parametrize("var", ["PRONIS_MESSAGES_DIR", "HAI_MESSAGES_DIR"])
-def test_the_texting_rows_follow_the_messages_dir(tmp_path, var):
-    # cockpit/selftest.py reads the texting addon there when it is set (pronis_env: either name), so the key must too.
+def test_the_texting_rows_follow_the_messages_dir(tmp_path):
+    # cockpit/selftest.py reads the texting addon there when it is set, so the key must too.
     fn = _function(ROOT / ".conductor-check", "outside_sums")
     (tmp_path / "moved").mkdir()
     (tmp_path / "moved" / "addon.toml").write_text("name = 'texting'")
     environ = {k: v for k, v in os.environ.items() if not k.endswith("_MESSAGES_DIR")}
     out = subprocess.run(["sh", "-c", ". /dev/stdin; outside_sums ../texting/addon.toml"], cwd=tmp_path,
                          text=True, capture_output=True, check=True, input=fn,
-                         env={**environ, var: str(tmp_path / "moved")}).stdout
+                         env={**environ, "PRONIS_MESSAGES_DIR": str(tmp_path / "moved")}).stdout
     assert str(tmp_path / "moved" / "addon.toml") in out and "absent" not in out

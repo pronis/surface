@@ -190,7 +190,7 @@ def test_the_shipped_table_starts_nothing_that_takes_a_command(monkeypatch):
     assert any(a.endswith("/machine/policy/omp-hooks/src/omp-hooks.ts") for a in cloud["argv"])
     assert cloud["env"]["OMP_HOOKS_SETTINGS"] == "~/.claude/settings.json"
     # omp-hai's small model reads the memoryfield but may not write it until the
-    # owner says so: the project's hai-memory server inherits this list.
+    # owner says so: the project's pronis-memory server inherits this list.
     assert table["omp-hai"]["env"]["PRONIS_MEMORY_TOOLS"] == "memory_search,memory_read"
     # omp starts a session at `high`, which any-local's catalogue entry now sends to the box;
     # the tab starts with thinking off and the owner's selector turns it on (2026-11-17).
@@ -218,7 +218,7 @@ def test_the_shipped_table_starts_nothing_that_takes_a_command(monkeypatch):
 
     assert not table["omp"]["token_env"], "the plain omp launcher must not get the token"
     assert not table["claude"]["token_env"], (
-        "Claude Code speaks the Anthropic API, not hai-context's /v1 — handing it "
+        "Claude Code speaks the Anthropic API, not context's /v1 — handing it "
         "the token would route nothing and leak it into a child's environment"
     )
     # The setup banner's button starts this one and no argument reaches it from
@@ -312,7 +312,7 @@ def test_the_shipped_table_names_the_launcher_of_each_omp_profile():
 def test_a_tab_started_in_the_root_link_runs_in_the_checkout(tmp_path):
     """The shipped table names `~/.local/share/pronis/root`; a tab must start in the
     checkout it points at, or Claude and omp key its sessions by a second path."""
-    checkout = tmp_path / "hai-os"
+    checkout = tmp_path / "pronis"
     checkout.mkdir()
     (tmp_path / "root").symlink_to(checkout)
     terms = terminal_table._parse_terms({"t": {"argv": ["true"], "cwd": str(tmp_path / "root")}})

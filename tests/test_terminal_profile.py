@@ -16,7 +16,7 @@ PROFILE = ROOT / "memoryfield" / "claude"
 OVERLAY = ROOT / "machine" / "policy" / "claude_hai_settings.json"
 PATH_IN_COMMAND = re.compile(r'"((?:\$HOME)?[^"$]+\.(?:sh|py))"')
 
-pytestmark = pytest.mark.skipif(not (PROFILE / "settings.json").is_file(), reason="no hai-memoryfield checkout")
+pytestmark = pytest.mark.skipif(not (PROFILE / "settings.json").is_file(), reason="no memoryfield checkout")
 
 
 def _commands(settings: dict) -> list[str]:

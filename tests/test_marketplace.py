@@ -1,8 +1,8 @@
-"""The marketplace's wire: the Addons tab's subprocess seam onto hai-os's addons.py.
+"""The marketplace's wire: the Addons tab's subprocess seam onto the composition's addons.py.
 
 What enabling does belongs to `machine/addons/` and its own suite; here only the pipe is
 under test, through a stand-in script on `PRONIS_ADDONS_CLI` (the way test_setup.py fakes the
-companions CLI), so this runs with no hai-os beside it.
+companions CLI), so this runs with no the composition beside it.
 """
 
 from __future__ import annotations
@@ -55,7 +55,7 @@ def fake(tmp_path, monkeypatch):
     return lambda: [json.loads(line) for line in log.read_text().splitlines()] if log.exists() else []
 
 
-def test_default_command_points_at_hai_os_beside_this_repo(monkeypatch):
+def test_default_command_points_at_pronis_beside_this_repo(monkeypatch):
     monkeypatch.delenv("PRONIS_ADDONS_CLI", raising=False)
     argv = setup.command(env="PRONIS_ADDONS_CLI", default=marketplace.ADDONS_COMMAND)
     assert argv[0].endswith("/machine/addons/addons.py")

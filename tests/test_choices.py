@@ -55,13 +55,13 @@ def test_every_picker_has_options_each_says_what_it_is_and_none_is_greyed(consum
 
 STATES = {"running", "loaded", "idle", "busy"}
 LISTED = [
-    {"id": "shared/any", "owned_by": "hai", "hai_shared": {
+    {"id": "shared/any", "owned_by": "hai", "pronis_shared": {
         "remote": "hai", "available": True, "any": True, "label": "model-a"}},
     {"id": "shared/friend/model-b", "owned_by": "friend",
-     "hai_shared": {"remote": "friend", "available": True}},
-    {"id": "box/tiiny/Q", "owned_by": "tiiny", "hai_box": {"available": True, "loaded": True}},
-    {"id": "shared/hai/local", "owned_by": "hai", "hai_load": {"waiting": 1},
-     "hai_shared": {"remote": "hai", "own": True, "available": True, "label": "m"}},
+     "pronis_shared": {"remote": "friend", "available": True}},
+    {"id": "box/tiiny/Q", "owned_by": "tiiny", "pronis_box": {"available": True, "loaded": True}},
+    {"id": "shared/hai/local", "owned_by": "hai", "pronis_load": {"waiting": 1},
+     "pronis_shared": {"remote": "hai", "own": True, "available": True, "label": "m"}},
 ]
 
 
@@ -151,7 +151,7 @@ def test_a_job_may_pick_whichever_local_model_is_loaded_in_either_mode():
         assert "tier:any-local" not in morning
 
 
-def test_a_job_on_any_local_asks_hai_context_for_it_with_the_local_tuning(monkeypatch):
+def test_a_job_on_any_local_asks_context_for_it_with_the_local_tuning(monkeypatch):
     monkeypatch.setenv(llm.JOB_ENV, "ctx-any-local")
     posted = Posted(monkeypatch)
     monkeypatch.setattr(coding, "tiers", lambda argv=None: [*ANY_LOCAL, *TIERS])
@@ -162,7 +162,7 @@ def test_a_job_on_any_local_asks_hai_context_for_it_with_the_local_tuning(monkey
     assert posted.bodies[0]["frequency_penalty"] == 0.6
 
 
-def test_a_job_or_morning_on_a_box_model_asks_hai_context_for_it_by_name(monkeypatch):
+def test_a_job_or_morning_on_a_box_model_asks_context_for_it_by_name(monkeypatch):
     monkeypatch.setenv(llm.JOB_ENV, "box/tiiny/Qwen/Qwen3.6-35B-A3B")
     posted = Posted(monkeypatch)
     monkeypatch.setattr(llm, "ask", lambda *a, **k: pytest.fail("the lane was asked"))
@@ -426,7 +426,7 @@ async def test_a_cloud_tier_chats_by_escalating_on_the_route_that_serves_its_mod
     assert frames[0]["choices"][0]["delta"]["content"] == "via cloud"
     assert seen[0].headers["x-pronis-escalate"] == "cheap"
     assert seen[0].headers["authorization"] == "Bearer g"
-    with pytest.raises(RuntimeError, match="no hai-context route serves x/unrouted"):
+    with pytest.raises(RuntimeError, match="no context route serves x/unrouted"):
         await turn(config(tmp_path), httpx.MockTransport(answer), tier="ctx-coder")
 
 
@@ -604,7 +604,7 @@ def test_a_503_that_is_not_a_cut_is_not_posted_again(monkeypatch):
 
 
 def test_a_resting_box_tells_its_rows_when_the_rest_ends_and_how_many_wait():
-    """hai-context's queue route says each USB box's rest left and the requests waiting it out
+    """context's queue route says each USB box's rest left and the requests waiting it out
     (`pace`); the model menu shows them on that box's group. Rows of other groups are untouched,
     and a box that is not resting and has nobody waiting adds nothing."""
     rows = [

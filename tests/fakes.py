@@ -133,7 +133,7 @@ RUN_SPEND_BODY = {
 
 
 class FakeContext:
-    """In-process stand-in for hai-context's `/v1/tokens/spent` and `/v1/cloud/ledger`."""
+    """In-process stand-in for context's `/v1/tokens/spent` and `/v1/cloud/ledger`."""
 
     def __init__(self, spent: dict | None = None, ledger: dict | None = None) -> None:
         self.spent = dict(TOKENS_SPENT_BODY if spent is None else spent)

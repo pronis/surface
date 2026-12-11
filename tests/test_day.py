@@ -118,7 +118,7 @@ def test_activity_counts_a_minute_two_boxes_saw_once(monkeypatch):
 
 
 def test_activity_leaves_out_windows_nobody_was_at_and_the_desktop(monkeypatch):
-    """HAI OS left in front all night counts only the minutes its box saw the owner;
+    """the composition left in front all night counts only the minutes its box saw the owner;
     the bare desktop never counts, and another box's presence does not lend it any."""
     afk = [{"timestamp": _at(0), "duration": 600, "data": {"status": "not-afk"}, "_host": "here"},
            {"timestamp": _at(10), "duration": 8 * 3600, "data": {"status": "afk"}, "_host": "here"},
@@ -340,12 +340,12 @@ def test_no_folder_or_no_words_is_refused(quiet_day, monkeypatch):
 def test_summary_names_desk_time_commits_and_runs():
     text = day.summary({
         "activity": {"active_s": 3 * 3600 + 5 * 60, "apps": [["konsole", 9], ["brave", 5]]},
-        "commits": [{"repo": "hai-os", "subjects": [f"c{i}" for i in range(7)]}],
+        "commits": [{"repo": "pronis", "subjects": [f"c{i}" for i in range(7)]}],
         "runs": {"count": 2, "cost_usd": 0.4},
     })
     assert text == ("- 3 h 05 at the desk, mostly in konsole, brave.\n"
                     "- 7 commits in 1 repositories:\n"
-                    "  - hai-os: c0; c1; c2; c3; c4 (+2 more)\n"
+                    "  - pronis: c0; c1; c2; c3; c4 (+2 more)\n"
                     "- 2 agent runs (coding and research), $0.40.")
 
 
@@ -471,22 +471,22 @@ def test_today_has_no_end_bound(quiet_day, monkeypatch):
 
 def test_each_repository_is_priced_by_where_its_agents_ran(tmp_path):
     """Claude Code's API-equivalent, omp's paid money and local tokens land on the
-    deepest repository holding the turn's directory, never on hai-os around a sidecar."""
+    deepest repository holding the turn's directory, never on the composition around a sidecar."""
     import json
 
     from surface import agent_spend
 
     root = tmp_path / "code"
-    for repo in ("hai-os", "hai-os/surface", "hai-os/context"):
+    for repo in ("pronis", "hai-os/surface", "pronis/context"):
         (root / repo / ".git").mkdir(parents=True)
-    rows = [{"repo": "hai-os"}, {"repo": "hai-os/surface"}, {"repo": "quiet"}]
+    rows = [{"repo": "pronis"}, {"repo": "hai-os/surface"}, {"repo": "quiet"}]
     when = NOW.astimezone().isoformat()
     (tmp_path / "claude" / "p").mkdir(parents=True)
     (tmp_path / "claude" / "p" / "s.jsonl").write_text("".join(json.dumps({
         "type": "assistant", "timestamp": when, "requestId": f"r{i}", "cwd": cwd,
         "message": {"id": f"m{i}", "model": "claude-opus-5", "usage": {"output_tokens": 100_000}},
-    }) + "\n" for i, cwd in enumerate([f"{root}/hai-os", f"{root}/hai-os/surface/src",
-                                         f"{root}/hai-os/context"])))
+    }) + "\n" for i, cwd in enumerate([f"{root}/pronis", f"{root}/hai-os/surface/src",
+                                         f"{root}/pronis/context"])))
     sessions = tmp_path / "omp" / "profiles" / "door" / "agent" / "sessions" / "x"
     sessions.mkdir(parents=True)
     usage = lambda total, cost: {"totalTokens": total, "cost": {"total": cost}}  # noqa: E731
@@ -513,7 +513,7 @@ def test_each_repository_is_priced_by_where_its_agents_ran(tmp_path):
 
 def test_a_turn_is_priced_where_its_edits_and_commands_went(tmp_path):
     """A session started in one repository often works in another (fabrile
-    fixing ingram-cloud-sdks by `cd`, hai-os editing a sidecar): each turn's
+    fixing ingram-cloud-sdks by `cd`, the composition editing a sidecar): each turn's
     cost follows the files it edited and the directories its commands entered,
     split evenly between repositories. A turn that touched nothing is charged
     where its session last worked, and to its cwd before the session went anywhere."""
@@ -522,11 +522,11 @@ def test_a_turn_is_priced_where_its_edits_and_commands_went(tmp_path):
     from surface import agent_spend
 
     root = tmp_path / "code"
-    for repo in ("hai-os", "hai-os/surface", "sdks"):
+    for repo in ("pronis", "hai-os/surface", "sdks"):
         (root / repo / ".git").mkdir(parents=True)
-    rows = [{"repo": "hai-os"}, {"repo": "hai-os/surface"}, {"repo": "sdks"}]
+    rows = [{"repo": "pronis"}, {"repo": "hai-os/surface"}, {"repo": "sdks"}]
     when = NOW.astimezone().isoformat()
-    cwd = f"{root}/hai-os"
+    cwd = f"{root}/pronis"
 
     def record(turn: str, *tools: tuple[str, dict]) -> dict:
         content = [{"type": "tool_use", "name": n, "input": i} for n, i in tools]
@@ -540,7 +540,7 @@ def test_a_turn_is_priced_where_its_edits_and_commands_went(tmp_path):
         record("r1"),
         record("r1", ("Edit", {"file_path": f"{root}/hai-os/surface/x.py"})),
         record("r2", ("Bash", {"command": f"cd {root}/sdks && git commit -q -m x"}),
-               ("Write", {"file_path": f"{root}/hai-os/notes.md"})),
+               ("Write", {"file_path": f"{root}/pronis/notes.md"})),
         record("r3", ("Write", {"file_path": f"{tmp_path}/scratch/probe.py"})),
         record("r4", ("Bash", {"command": "git -C ../sdks log -1"})),
         record("r5"),  # answering about what r4 found: still in sdks
@@ -553,7 +553,7 @@ def test_a_turn_is_priced_where_its_edits_and_commands_went(tmp_path):
                         agent_spend.AgentSpend(tmp_path / "claude").by_place(today), {})
     assert [r.get("cost") for r in priced] == [
         {"subscription_usd": 6.25},  # r0, half of r2, all of r3 (scratch is no repository)
-        {"subscription_usd": 2.5},   # r1, moved off hai-os by its second record
+        {"subscription_usd": 2.5},   # r1, moved off the composition by its second record
         {"subscription_usd": 6.25},  # half of r2, all of r4 and r5
     ]
 

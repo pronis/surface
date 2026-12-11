@@ -132,17 +132,15 @@ async def test_typing_reaches_the_child_and_the_table_sets_its_environment(table
     await served
 
 
-def test_a_gated_terminal_child_gets_the_token_under_both_spellings():
-    """omp-hai reads PRONIS_TOKEN or, via the profile on an older root, HAI_TOKEN."""
+def test_a_gated_terminal_child_gets_the_token_under_the_name_its_launcher_asks_for():
     spec = {"env": {}, "token_env": "PRONIS_TOKEN", "argv": ["omp"]}
     env = terminal_tmux._child_env(spec, "tok")
-    assert env["PRONIS_TOKEN"] == env["HAI_TOKEN"] == "tok"
-    assert terminal_tmux.token_names("SECRET_FOR_THE_CHILD") == ["SECRET_FOR_THE_CHILD"]
+    assert env["PRONIS_TOKEN"] == "tok" and "HAI_TOKEN" not in env
     shipped = terminal_table.load_table(terminal_table.DEFAULT_TABLE)
     gated = [s for s in shipped.values() if s["token_env"]]
     assert gated, "terminals.toml has no gated launcher"
     for s in gated:
-        assert set(terminal_tmux.token_names(s["token_env"])) == {"PRONIS_TOKEN", "HAI_TOKEN"}
+        assert s["token_env"] == "PRONIS_TOKEN"
 
 
 async def test_a_pasted_image_lands_on_disk_and_is_typed_as_a_path(table):
@@ -259,7 +257,7 @@ def test_the_directory_row_counts_recent_sessions_under_each_hop(browsable, tmp_
 
 
 def test_a_renamed_folder_is_one_hop_and_keeps_the_sessions_that_ran_under_its_old_name(browsable, tmp_path):
-    """The folder rename (hai-os D.180) leaves each old name as a link beside its folder: the
+    """The folder rename (the composition D.180) leaves each old name as a link beside its folder: the
     row shows the folder once, and the sessions logged at the old path count for it. A link
     to a folder elsewhere stays a hop of its own."""
     github = tmp_path / "Documents/GitHub"
@@ -283,7 +281,7 @@ def test_the_composition_root_row_opens_with_favourite_places_then_the_most_used
     """Only the composition root pins folders from anywhere: the owner's places first,
     then where agents ran most, never a hop it already has, the root itself, a folder
     outside the home or one that is gone."""
-    root = tmp_path / "Documents/GitHub/hai-os"
+    root = tmp_path / "Documents/GitHub/pronis"
     (root / "child").mkdir(parents=True)
     (tmp_path / "Documents/notes").mkdir()
     (tmp_path / ".local/state/pronis").mkdir(parents=True)
@@ -747,7 +745,7 @@ async def test_the_launchers_frame_greys_a_missing_program_and_names_its_compani
         "cat": (True, None)}
 
 
-async def test_the_hai_os_cd_names_the_composition_root_whatever_the_home(browsable, tmp_path,
+async def test_the_pronis_cd_names_the_composition_root_whatever_the_home(browsable, tmp_path,
                                                                            monkeypatch):
     root = tmp_path / "Documents" / "GitHub"
     monkeypatch.setattr(terminal_serve, "PRONIS_OS_ROOT", root)

@@ -65,7 +65,7 @@ def test_a_launcher_missing_on_this_box_is_refused_with_its_name(table):
 
 
 async def test_a_missing_omp_tab_offers_its_companion_install(table, tmp_path, monkeypatch):
-    """omp is a hai-os companion app, so the refusal frame names it for the tab's
+    """omp is a composition companion app, so the refusal frame names it for the tab's
     Install button; the program is looked for in every USER_BIN directory."""
     monkeypatch.setattr(terminal_tmux, "USER_BIN", (tmp_path / "nothing-here",))
     monkeypatch.setenv("PATH", "/usr/bin:/bin")

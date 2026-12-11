@@ -238,7 +238,7 @@ export const TOURS = {
       { title: "The caps", target: "#trust-caps",
         text: "These are the money caps for the position you picked: per task, per day and per month. "
           + "Type a number over one to set your own, or empty it to go back to the preset. "
-          + "The bar shows today's spending against the daily cap." },
+          + "The two bars above them show today's spending against the daily cap and this month's against the monthly cap." },
       { title: "unsafe", target: "#trust-dial",
         text: "unsafe is partner plus two things: Claude Code in the terminal runs without its permission prompts, "
           + "and the terminal offers a plain shell and Neovim. "

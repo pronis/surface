@@ -1425,13 +1425,19 @@ h2 > .dial span { flex: none; padding: 1px 6px; }
 .trust-line { color: var(--dim); }
 .trust-line em { color: var(--ink); font-style: normal; }
 #trust-spend { font-size: var(--fs-4); }
+/* Dressed as a fourth cap box, as wide as one of the three above it. */
+.trust-sublimit {
+  display: flex; flex-direction: column; gap: 2px;
+  font-size: var(--fs-0); letter-spacing: var(--track-tight); text-transform: uppercase;
+}
 .trust-sublimit input {
-  width: 4.5em; padding: 2px 4px; border: 1px solid var(--hair); border-radius: var(--r-s);
-  background: var(--layer-1); color: var(--ink); font: inherit; font-size: var(--fs-1);
+  width: calc((100% - 12px) / 3); padding: 3px 5px; border: 1px solid var(--hair); border-radius: var(--r-s);
+  background: var(--layer-1); color: var(--ink); font: inherit; font-size: var(--fs-2);
+  text-transform: none; letter-spacing: normal;
 }
 #trust-mode { text-transform: uppercase; font-size: var(--fs-1); letter-spacing: var(--track); }
-.bar.warn ~ .trust-line #trust-mode { color: var(--warn); }
-.bar.bad ~ .trust-line #trust-mode { color: var(--bad); }
+#trust-bar.warn ~ .trust-line #trust-mode { color: var(--warn); }
+#trust-bar.bad ~ .trust-line #trust-mode { color: var(--bad); }
 
 .replay { display: flex; flex-direction: column; gap: 6px; }
 .replay-controls { display: flex; gap: 8px; }

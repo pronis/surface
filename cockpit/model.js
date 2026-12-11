@@ -47,7 +47,7 @@ export const el = { strip: $("strip"), setup: $("setup"), stream: $("stream"), s
   trustCloud: $("trust-cloud"), trustRuns: $("trust-runs"),
   trustAgents: $("trust-agents"),
   trustSpend: $("trust-spend"), trustCaps: $("trust-caps"),
-  trustCapsNote: $("trust-caps-note"), trustSubscription: $("trust-subscription"),
+  trustMonthBar: $("trust-month-bar"), trustMonthFill: $("trust-month-fill"), trustSubscription: $("trust-subscription"),
   trustSubLimit: $("trust-sub-limit"), trustSharing: $("trust-sharing"),
   trustPrivacy: $("trust-privacy"), trustPrivacyNote: $("trust-privacy-note") };
 
@@ -76,6 +76,7 @@ export const model = {
   setupCut: false,     // that tab closed before it ended: the card says so in amber
   setupRan: null,      // which run's end the pending re-check answers: "install.sh", "Update" or "companions.sh" (the gateway's background run)
   dialNote: "",       // a dial click the box refused or only half made
+  capNote: "",        // a cap the box refused (trust.js)
   // The three facts the title's dot is: what the socket is, what is impaired,
   // which installer steps are short. Derived, kept here so renderLight() reads
   // them without re-deriving what the two renderers above already have.

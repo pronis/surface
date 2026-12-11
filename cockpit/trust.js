@@ -120,12 +120,9 @@ function renderCaps(b) {
     // Never overwrite the box he is typing in: the poll lands every 30s.
     if (document.activeElement !== input) input.value = cap == null ? "" : cap;
     input.classList.toggle("set", own.has(input.dataset.cap));
+    input.title = !caps ? "No caps for this dial"
+      : own.has(input.dataset.cap) ? "Set by you; empty the box for the level's preset" : "The level's preset";
   }
-  el.trustCapsNote.textContent = !caps
-    ? "no caps for this dial"
-    : own.size
-      ? `${[...own].length} of 3 set by you · empty a box for the preset`
-      : "the level's presets";
 }
 
 export function renderTrust() {
@@ -150,6 +147,17 @@ export function renderTrust() {
   el.trustSoft.style.left = (Number(b.soft_ratio) * 100 || 0) + "%";
   const usdMode = b.usd_mode;
   el.trustBar.className = "bar" + (usdMode === "blocked" ? " bad" : usdMode === "terse" ? " warn" : "");
+  // The month in the headline's terms: the cloud line's month plus the coder runs it misses.
+  const monthUsd = (Number((b.cloud || {}).spent_this_month_usd) || 0)
+    + (Number((b.runs || {}).unfenced_this_month_usd) || 0);
+  const monthCap = Number((b.caps || {}).per_month_usd) || 0;
+  const monthPct = monthCap ? Math.min(100, (monthUsd / monthCap) * 100) : 0;
+  el.trustMonthFill.style.width = monthPct.toFixed(1) + "%";
+  el.trustMonthFill.dataset.pct = monthPct.toFixed(1);
+  el.trustMonthBar.className = "bar" + (monthPct >= 100 ? " bad" : "");
+  el.trustMonthBar.title = monthCap
+    ? `This month ${usd(monthUsd)} of the ${usd(monthCap)} per-month cap`
+    : `This month ${usd(monthUsd)}, no per-month cap for this dial`;
   // The headline is the day's money: the fenced spend plus the part of the
   // lane's runs no ledger row holds (`sources.budget_frame`). The cloud line
   // below still shows the fenced half on its own, and the agents line stays
@@ -162,7 +170,8 @@ export function renderTrust() {
     ? `${usd(spentUsd)}/${usd(capUsd)}`
     : `${usd(spentUsd)} today, no cap for this dial`;
   el.trustSpend.title = "Today's total: the cloud line plus the coder-runs line below it.";
-  el.trustMode.textContent = model.dialNote ? "dial: " + model.dialNote : usdMode || "";
+  el.trustMode.textContent = model.dialNote ? "dial: " + model.dialNote
+    : model.capNote ? "cap: " + model.capNote : usdMode || "";
   const tokens = Number(b.tokens_spent) || 0;
   const capTokens = Number(b.daily_tokens) || 0;
   // Three token lines, not two: a dial with an allowance, Experimental with
@@ -253,7 +262,9 @@ export function subscriptionSaved(value) {
 export function capSaved(value) {
   // Same shape as a dial click: the budget STATE_DELTA behind it repaints
   // the boxes off disk, so a refused number never sits in one looking saved.
-  if (value.error) el.trustCapsNote.textContent = "cap: " + value.error;
+  // The refusal borrows the mode line, held in the model like the dial's.
+  model.capNote = value.error || "";
+  if (model.capNote) el.trustMode.textContent = "cap: " + model.capNote;
 }
 
 /** The Trust panel's line on lending the model: what is shared, with how many, under which

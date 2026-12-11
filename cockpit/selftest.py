@@ -3102,7 +3102,12 @@ SUMMARY = """(() => {
       softHidden: document.getElementById('trust-soft').hidden,
       caps: [...document.querySelectorAll('#trust-caps input[data-cap]')].map(
         i => [i.dataset.cap, i.value, i.classList.contains('set'), i.disabled]),
-      capsNote: document.getElementById('trust-caps-note').textContent,
+      monthPct: document.getElementById('trust-month-fill').dataset.pct || null,
+      // Bars first, then the cap boxes; the subscription box as wide as one cap box.
+      barsFirst: !!(document.getElementById('trust-month-bar').compareDocumentPosition(
+        document.getElementById('trust-caps')) & Node.DOCUMENT_POSITION_FOLLOWING),
+      subWidth: Math.round(document.getElementById('trust-sub-limit').getBoundingClientRect().width),
+      capWidth: Math.round(document.querySelector('#trust-caps input').getBoundingClientRect().width),
       // The side column squeezes panels, so every line this panel gained has
       // to be shown to have fitted: text in the DOM below the fold reads as
       // a passing assertion and an invisible number.
@@ -14756,8 +14761,11 @@ def check_render(s: dict) -> list[str]:
                          ["per_day_usd", "2", True, False],
                          ["per_month_usd", "20", False, False]]:
         bad.append(f"trust caps wrong: {trust['caps']!r}")
-    if "1 of 3 set by you" not in trust["capsNote"]:
-        bad.append(f"trust caps note wrong: {trust['capsNote']!r}")
+    # $4.20 cloud + $1.20 coder runs of the $20 per-month cap.
+    if trust["monthPct"] != "27.0" or not trust["barsFirst"]:
+        bad.append(f"trust month bar wrong: {trust['monthPct']}% bars first {trust['barsFirst']}")
+    if abs(trust["subWidth"] - trust["capWidth"]) > 1:
+        bad.append(f"subscription box {trust['subWidth']}px, cap box {trust['capWidth']}px")
     if trust["softHidden"]:
         bad.append("soft line hidden while the dial has a cap")
     if trust["clipped"] > 0:

@@ -3,6 +3,8 @@ the restart that makes it bind, and what the panel is told."""
 
 from __future__ import annotations
 
+import asyncio
+
 import pytest
 
 from surface import privacy, sources
@@ -63,3 +65,75 @@ def test_the_budget_frame_carries_what_is_chosen_and_what_is_in_force(privacy_fi
     cloud = frame["data"]["cloud"]
     # Chosen cloud only, still off in the running proxy: the restart has not landed yet.
     assert (frame["data"]["privacy"], cloud["local_only"], cloud["strict"]) == ("cloud", False, False)
+
+
+def test_a_pronis_line_beats_a_hai_line_whatever_the_order(privacy_file):
+    """Context prefers the new name over the old one, so the panel must lit the same position."""
+    privacy_file.write_text("PRONIS_CONTEXT_LOCAL_ONLY=0\nHAI_CONTEXT_LOCAL_ONLY=1\n")
+    assert privacy.chosen() == "off"
+    privacy_file.write_text("HAI_CONTEXT_LOCAL_ONLY=1\n")
+    assert privacy.chosen() == "strict"  # the old name alone still counts
+
+
+async def test_two_sockets_pressing_at_once_switch_one_after_the_other(monkeypatch):
+    import threading
+    import time
+    from types import SimpleNamespace
+
+    from surface.handlers import policy
+
+    log, guard = [], threading.Lock()
+
+    def slow_switch(mode):
+        with guard:
+            log.append("in")
+        time.sleep(0.05)
+        with guard:
+            log.append("out")
+        return mode
+
+    async def cloud_mode(config, **_):
+        return {"local_only": True, "strict": True}
+
+    class Gw:
+        config = None
+        state = SimpleNamespace(state={})
+
+        async def private(self, connection, name, produce):
+            await asyncio.to_thread(produce)
+
+    monkeypatch.setattr(privacy, "switch", slow_switch)
+    monkeypatch.setattr(sources, "cloud_mode", cloud_mode)
+    press = policy.on_privacy(Gw(), None, None, {"mode": "strict"})
+    await asyncio.gather(press, policy.on_privacy(Gw(), None, None, {"mode": "cloud"}))
+    assert log == ["in", "out", "in", "out"]
+
+
+async def test_a_poll_that_began_before_a_switch_does_not_publish_the_old_ledger(
+        privacy_file, tmp_path):  # fmt: skip
+    from surface.config import Config
+    from tests.fakes import AGENT_SPEND_BODY, RUN_SPEND_BODY, FakeContext, dream_toml
+
+    class Switching(FakeContext):
+        """The first ledger read is answered by the old proxy, and the switch lands meanwhile."""
+
+        def handler(self, request):
+            answer = super().handler(request)
+            if request.url.path == "/v1/cloud/ledger":
+                if not getattr(self, "switched", False):
+                    self.switched = True
+                    privacy.switch("strict", restart=lambda unit: None)
+                    self.ledger = {**self.ledger, "local_only": True, "strict": True}
+            return answer
+
+    fake = Switching()
+    config = Config(tokens={"gateway": "t"}, budget_poll_s=0,
+                    dream_toml=dream_toml(tmp_path / "dream.toml", "partner"))
+    gen = sources.poll_budget(config, transport=fake.transport,
+                              agent_spend=lambda: AGENT_SPEND_BODY,
+                              run_spend=lambda: RUN_SPEND_BODY)
+    try:
+        frame = await asyncio.wait_for(gen.__anext__(), 2)
+    finally:
+        await gen.aclose()
+    assert frame["data"]["cloud"]["strict"] is True

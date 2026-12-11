@@ -338,6 +338,7 @@ async def poll_budget(
     read_runs = run_spend or run_totals
     async with httpx.AsyncClient(timeout=10.0, transport=transport) as client:
         while True:
+            began = time.monotonic()
             try:
                 spent = await client.get(f"{CONTEXT_URL}/v1/tokens/spent", headers=headers)
                 spent.raise_for_status()
@@ -358,6 +359,8 @@ async def poll_budget(
                 logger.info("budget poll failed (%s); retrying", exc)
                 await asyncio.sleep(config.budget_poll_s)
                 continue
+            if began < privacy.switched_at:
+                continue  # read the proxy a switch has since restarted: ask again, not publish
             yield frame
             await asyncio.sleep(config.budget_poll_s)
 

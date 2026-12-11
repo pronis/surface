@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import os
 import subprocess
+import time
 from collections.abc import Callable
 from pathlib import Path
 
@@ -21,6 +22,9 @@ CONTEXT_UNIT = "pronis-context.service"
 #: The panel's positions and the value hai-context reads for each (context `Privacy.from_env`).
 VALUES = {"off": "0", "cloud": "cloud", "strict": "1"}
 MODES = tuple(VALUES)
+#: `time.monotonic()` when the last switch finished its restart: a budget poll that began
+#: earlier read the old proxy and must not publish its ledger (sources.poll_budget).
+switched_at = 0.0
 
 
 class PrivacyError(Exception):
@@ -36,11 +40,14 @@ def chosen(path: Path | None = None) -> str:
         return "off"
     except OSError as exc:
         raise PrivacyError(f"can't read {path or PRIVACY_FILE}: {exc}") from exc
-    value = ""
+    # Context reads the new name over the old one whatever the order; within a name the last
+    # line wins, as in a shell env file.
+    found = {}
     for line in lines:
         name, _, raw = line.strip().partition("=")
         if name in ("PRONIS_CONTEXT_LOCAL_ONLY", "HAI_CONTEXT_LOCAL_ONLY"):
-            value = raw.strip().strip("'\"").lower()
+            found[name] = raw.strip().strip("'\"").lower()
+    value = found.get("PRONIS_CONTEXT_LOCAL_ONLY", found.get("HAI_CONTEXT_LOCAL_ONLY", ""))
     if value in ("", "0"):
         return "off"
     return "cloud" if value == "cloud" else "strict"
@@ -72,7 +79,11 @@ def switch(mode: str, *, path: Path | None = None,
         tmp.replace(target)
     except OSError as exc:
         raise PrivacyError(f"can't write {target}: {exc}") from exc
-    (restart or _restart)(CONTEXT_UNIT)
+    global switched_at
+    try:
+        (restart or _restart)(CONTEXT_UNIT)
+    finally:
+        switched_at = time.monotonic()
     return mode
 
 

@@ -1284,6 +1284,9 @@ MORNING_HELD = threading.Event()
 #: Set once the setup leg's installer tab has finished: the re-check the page
 #: sends off that answers with a box whose every step is ok.
 SETUP_FINISHED = threading.Event()
+#: How many {type:"setup"} re-checks the fake has answered: a leg that changes what the next one
+#: answers waits for the page's pending one first, or its late answer overwrites the leg's view.
+SETUP_ASKS = [0]
 #: With SETUP_FINISHED: the companions step answered "none" while an app is absent.
 
 # Every {type:"chat"} frame the fake gateway receives, in order — what the voice
@@ -2193,6 +2196,7 @@ class Handler(BaseHTTPRequestHandler):
                     view = {**view, "steps": [*view["steps"], apps_step()]}
                 reply = {"type": "CUSTOM", "name": "setup.read", "value": view}
                 send_frame(self.connection, json.dumps(reply).encode(), mask=False)
+                SETUP_ASKS[0] += 1
                 continue
             if message.get("date") and message.get("type") in PAST_KINDS:
                 PAST_ASKS.append(message)
@@ -12405,8 +12409,12 @@ def main() -> int:
                 send_frame(PAGE_SOCKET[0], json.dumps({"type": "CUSTOM", "name": "setup.read", "value": {
                     **SETUP_VIEW, "done": True, "steps": [{**st, "ok": True} for st in SETUP_VIEW["steps"]]},
                 }).encode(), mask=False)
+                asks = SETUP_ASKS[0]
                 send_frame(PAGE_SOCKET[0], json.dumps({"type": "CUSTOM", "name": "setup.finished",
                            "value": {}}).encode(), mask=False)
+                # setup.finished re-checks the box: its answer must land before the views below change.
+                if until(lambda: SETUP_ASKS[0], lambda n: n > asks, 5) <= asks:
+                    return fail("setup.finished did not re-check the box")
                 auto_card = until(lambda: cdp.evaluate(
                     "(() => { const s = document.getElementById('setup');"
                     " return {hidden: s.hidden, text: s.textContent}; })()"),

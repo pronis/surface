@@ -29,9 +29,6 @@ function setupSignature(short, unkeyed) {
 
 export function renderSetup() {
   const state = model.setup;
-  // B11: a yes to "Do you already have a Matrix account?" shows the second account in Messages.
-  const messagesStep = state?.steps?.find((s) => s.id === "messages");
-  if (messagesStep) window.haiChat?.setOther(messagesStep.other === true);
   el.setup.replaceChildren();
   // Nothing asked yet, or a gateway that cannot reach the check: no claim is
   // better than a wrong one, and the strip already says the gateway is down.
@@ -195,30 +192,6 @@ export function renderSetup() {
       pick.title = option.why;
       pick.onclick = () => {
         if (sendQuiet({ type: "setup.messages", choice: option.id })) {
-          for (const b of row.querySelectorAll("button")) b.disabled = true;
-          model.setupNote = "saving…";
-          noteLine.textContent = model.setupNote;
-        }
-      };
-      row.append(pick);
-    }
-    box.append(row);
-    el.setup.append(box);
-  }
-  // B11: asked once the own server is set up; Yes shows the owner's other Matrix
-  // account in Messages (a second Cinny that never gets the HAI sign-in).
-  const other = short.find((s) => s.id === "messages" && s.missing?.includes("an answer"));
-  if (other) {
-    const box = node("div", "setup-options setup-matrix-other");
-    box.append(node("p", "setup-note", "Do you already have a Matrix account?"));
-    const row = node("div", "setup-buttons");
-    for (const [choice, label] of [["yes", "Yes"], ["no", "No"]]) {
-      const pick = node("button", "setup-pick", label);
-      pick.type = "button";
-      pick.dataset.other = choice;
-      pick.title = choice === "yes" ? "Messages gets a switcher to sign in to it" : "Messages shows the HAI account only";
-      pick.onclick = () => {
-        if (sendQuiet({ type: "setup.other", choice })) {
           for (const b of row.querySelectorAll("button")) b.disabled = true;
           model.setupNote = "saving…";
           noteLine.textContent = model.setupNote;

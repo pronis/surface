@@ -46,7 +46,7 @@ _LOCAL_MODEL = re.compile(r"^(hai/)?(own-|hai-)?local$")
 #: context's "whichever local model is loaded": the owner's box's when one runs there
 #: (boxes.ANY_LOCAL), else the loaded GGUF. Local too, but not the GGUF a label can name.
 _ANY_LOCAL = re.compile(r"^(hai/)?any-local$")
-#: An embedding GGUF sits beside the chat models (hai-llama-embed serves it) and cannot chat.
+#: An embedding GGUF sits beside the chat models (pronis-llama-embed serves it) and cannot chat.
 # shortcut: matched by name, until models.local_models can tell an embedder by its metadata.
 _EMBEDDER = re.compile(r"embed", re.I)
 

@@ -192,9 +192,9 @@ def start(job_id: object, jobs_toml: str, runs: str | Path | None = None) -> Non
     argv = shlex.split(read_env("PRONIS_RUNNER_CLI", "")) or [
         str(base / "EvolveJarvis" / ".venv" / "bin" / "python"), str(manifest.parent / "runner.py")]
     if read_env("PRONIS_RUNNER_CLI") is None and shutil.which("systemd-run"):
-        # Its own unit, as hai-scheduler's runs are: a child of this process would
+        # Its own unit, as pronis-scheduler's runs are: a child of this process would
         # die with pronis-surface.service's cgroup, which git_sync restarts on every commit.
-        argv = ["systemd-run", "--user", "--collect", "--quiet", f"--unit=hai-job-{job_id}", *argv]
+        argv = ["systemd-run", "--user", "--collect", "--quiet", f"--unit=pronis-job-{job_id}", *argv]
     try:
         child = subprocess.Popen(  # noqa: S603
             [*argv, "--manifest", str(manifest), "--run", job_id],

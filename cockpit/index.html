@@ -1016,21 +1016,24 @@ try {
       <div id="drawer-handles" class="drawer-handles">
         <button id="calendar-open" class="news-open" type="button" data-tab="calendar" aria-expanded="false" aria-controls="news-drawer" title="The next fortnight">Calendar</button>
       </div>
+      <!-- Earlier mornings (morning.js): a past day shows only what was stored for it. -->
+      <nav class="day-nav" aria-label="Day">
+        <button id="day-prev" type="button" title="The day before" aria-label="The day before">‹</button>
+        <span id="day-label" class="day-label" aria-live="polite">Today</span>
+        <button id="day-next" type="button" title="The day after" aria-label="The day after" disabled>›</button>
+        <button id="day-today" type="button" title="Back to today" hidden>Today</button>
+      </nav>
       <canvas id="day-line" class="day-line" aria-hidden="true"></canvas>
       <!-- What a block or the sunset arc on the line is, over it while hovered (morning.js setHover). -->
       <div id="day-card" class="day-card" role="tooltip" hidden></div>
     </div>
-    <!-- Earlier mornings (morning.js): a past day shows only what was stored for it. -->
-    <nav class="day-nav" aria-label="Day">
-      <button id="day-prev" type="button" title="The day before" aria-label="The day before">‹</button>
-      <span id="day-label" class="day-label" aria-live="polite">Today</span>
-      <button id="day-next" type="button" title="The day after" aria-label="The day after" disabled>›</button>
-      <button id="day-today" type="button" title="Back to today" hidden>Today</button>
-    </nav>
     <p id="dawn-hello" class="dawn-hello"></p>
-    <!-- The owner's ways out of the page: the Prospects clippings, Focus point and
-         his own PRONIS_MORNING_LINKS (prospects.py links()). -->
-    <nav id="dawn-links" class="dawn-links" aria-label="Links" hidden></nav>
+    <!-- One row: the day in numbers on the left, the owner's ways out of the page on the
+         right (the Prospects clippings, Focus point, his PRONIS_MORNING_LINKS; prospects.py links()). -->
+    <div class="dawn-facts">
+      <p id="dawn-brief" class="dawn-brief" aria-live="polite"></p>
+      <nav id="dawn-links" class="dawn-links" aria-label="Links" hidden></nav>
+    </div>
     <!-- The local model's direction for the day (morning.js, brief.py). -->
     <div id="direction" class="brief" data-label="Morning" aria-live="polite">
       <p class="brief-text"><span id="direction-text" tabindex="0"></span>
@@ -1044,7 +1047,6 @@ try {
     </div>
     <!-- A past day: its direction (left) and reflection (right) are moved in here (morning.js placeBriefs). -->
     <div id="brief-pair" class="brief-pair" hidden></div>
-    <p id="dawn-brief" class="dawn-brief" aria-live="polite"></p>
     <!-- The drawer (drawer.js): the Calendar of the next fortnight, and the tabs an addon adds. -->
     <aside id="news-drawer" class="news-drawer" aria-label="Calendar" hidden>
       <div class="news-head">

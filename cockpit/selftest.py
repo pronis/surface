@@ -3790,12 +3790,14 @@ MODE_IDS = ["strip", "transcript", "stream", "page", "approvals", "senses-body",
 #: its own size (no stretched canvas), `centred` the block under the heading centred to
 #: within 24px (the stage's top gap against the last shown row's bottom gap), `clear`
 #: the time centred in the stage and above the line, the handles right of it and inside
-#: the stage, a shown quote left of it.
+#: the stage, the day switcher right of the handles in the stage's top-right corner, a shown
+#: quote left of it.
 DAWN_FIT = """(() => { const st = document.querySelector('.dawn-stage'),
   b = st.getBoundingClientRect(),
   c = document.getElementById('day-line'), cb = c.getBoundingClientRect(),
   core = st.querySelector('.dawn-core').getBoundingClientRect(),
   hd = document.getElementById('drawer-handles').getBoundingClientRect(),
+  dn = st.querySelector('.day-nav').getBoundingClientRect(),
   q = document.getElementById('direction-quote').getBoundingClientRect(),
   body = st.parentElement.getBoundingClientRect(),
   shown = [...st.parentElement.children].filter((c) => c.checkVisibility()
@@ -3807,6 +3809,7 @@ DAWN_FIT = """(() => { const st = document.querySelector('.dawn-stage'),
    centred: Math.abs(above - below) <= 24,
    clear: Math.abs((core.left + core.right) / 2 - (b.left + b.right) / 2) <= 2
     && core.bottom <= cb.top && hd.left >= core.right && hd.right <= b.right + 1
+    && dn.left >= hd.right && Math.abs(dn.right - b.right) <= 13 && dn.bottom <= cb.top
     && (!q.width || q.right <= core.left)}; })()"""
 
 
@@ -10906,7 +10909,7 @@ def main() -> int:
             " return {...f, journal: j.height >= 84 && j.bottom <= p.bottom + 1,"
             " box: Math.round(document.querySelector('#journal textarea').getBoundingClientRect().height),"
             # The room left over goes over and under the greeting and brief, not into the box.
-            " above: Math.round(document.querySelector('.day-nav').getBoundingClientRect().top"
+            " above: Math.round(document.getElementById('dawn-hello').getBoundingClientRect().top"
             " - document.querySelector('.dawn-stage').getBoundingClientRect().bottom),"
             " below: (() => { let e = document.getElementById('journal').previousElementSibling;"
             " while (e && !e.getClientRects().length) e = e.previousElementSibling;"
@@ -10914,6 +10917,21 @@ def main() -> int:
         if not all(dusk_fit[k] for k in ("line", "centred", "journal")) or not 84 <= dusk_fit["box"] <= 200 \
                 or abs(dusk_fit["above"] - dusk_fit["below"]) > 10:
             return fail(f"the evening's day line or journal does not fit the Today panel: {dusk_fit}")
+        # A reflection that fills its eight lines (2026-12-11: two boxes' texts merged in the
+        # note) takes its room from the journal box, never a scrollbar on the whole panel;
+        # measured at the size the owner's window gave the panel that evening.
+        long_fit = cdp.evaluate(
+            "(() => { const t = document.getElementById('reflection-text'), was = t.textContent,"
+            " d = document.getElementById('dawn'), size = d.getAttribute('style');"
+            " d.style.setProperty('width', '735px', 'important'); d.style.setProperty('height', '640px', 'important');"
+            " t.textContent = Array(10).fill('A line of the evening long enough to wrap once"
+            " across the panel at the width it has tonight, and a few words more.').join('\\n');"
+            " const b = document.querySelector('#dawn > .panel-body'),"
+            " out = {scroll: b.scrollHeight - b.clientHeight, box: Math.round(document"
+            ".querySelector('#journal textarea').getBoundingClientRect().height)};"
+            " t.textContent = was; d.setAttribute('style', size || ''); return out; })()")
+        if long_fit["scroll"] > 0 or long_fit["box"] < 84:
+            return fail(f"a long evening reflection makes the Today panel scroll: {long_fit}")
         time.sleep(0.3)
         (shot.with_name("cockpit-selftest-dusk.png")).write_bytes(
             base64.b64decode(cdp.call("Page.captureScreenshot", format="png")["data"]))

@@ -7182,7 +7182,7 @@ def main() -> int:
         # Nothing hides past the form's edge, the refusal it now holds included, in a wide panel
         # or a narrow one.
         for width in ("", "560px"):
-            cut = until(lambda: cdp.evaluate(
+            cut = until(lambda width=width: cdp.evaluate(
                 "(() => { const f = document.getElementById('coder-form'), was = f.style.maxWidth;"
                 f" f.style.maxWidth = '{width}'; const edge = f.getBoundingClientRect().right + 1;"
                 " const out = [...f.children].filter((c) => !c.getClientRects().length"

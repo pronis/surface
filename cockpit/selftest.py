@@ -3911,6 +3911,8 @@ def dismiss_setup(cdp) -> bool:
             return True
         # A click on the × left the card up once in some 27 integration runs (2026-12-02),
         # cause not caught: say what was under the click, then click where the × is now.
+        # 2026-12-11, one full gate: `reader-body` was under all three clicks (a reader open
+        # over the card); the cockpit leg alone passed before and after it.
         print("the setup card stayed after a click on its ×: clicked, × now, under the click:",
               pos, cdp.evaluate(DISMISS_SETUP), cdp.evaluate(
             "(() => { const p = " + json.dumps(pos) + "; const e = document.elementFromPoint(p.x, p.y);"

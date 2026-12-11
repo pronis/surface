@@ -317,9 +317,8 @@ def window_title(project):
 
 
 def loopback_base(base):
-    """`base` as a loopback http origin, or None. Cinny's views carry (HAI's) or sit beside
-    (the other account's) a window-side message handler, so only this box's own server
-    is loaded into one."""
+    """`base` as a loopback http origin, or None. Cinny's view carries a
+    window-side message handler, so only this box's own server is loaded into it."""
     if not isinstance(base, str):
         return None
     parts = urllib.parse.urlsplit(base)
@@ -328,22 +327,11 @@ def loopback_base(base):
     return f"http://{parts.hostname}:{parts.port}" if parts.port else f"http://{parts.hostname}"
 
 
-def cinny_bases(cockpit_url):
-    """(HAI base, other account's base) as the messages addon's `cockpit/messages.js` reads them off the cockpit
-    URL: `?cinny=` (default 127.0.0.1:18708) and `?cinny_other=` (default: the same host
-    one port up). Either is None when it is not a loopback origin."""
+def cinny_base(cockpit_url):
+    """Cinny's origin as the messages addon's `cockpit/messages.js` reads it off the cockpit URL:
+    `?cinny=` (default 127.0.0.1:18708). None when it is not a loopback origin."""
     query = urllib.parse.parse_qs(urllib.parse.urlsplit(cockpit_url or "").query)
-    hai = loopback_base(query.get("cinny", ["http://127.0.0.1:18708"])[0])
-    beside = f"http://{urllib.parse.urlsplit(hai).hostname}:18709" if hai else None
-    return hai, loopback_base(query.get("cinny_other", [beside])[0])
-
-
-def has_other_account(path):
-    """Setup's "Do you already have a Matrix account?" (`messages_choice.py`): yes or no."""
-    try:
-        return pathlib.Path(path).expanduser().read_text(encoding="utf-8").strip() == "yes"
-    except OSError:
-        return False
+    return loopback_base(query.get("cinny", ["http://127.0.0.1:18708"])[0])
 
 
 def default_token_file(token_dir=DEFAULT_TOKEN_DIR, legacy=DEFAULT_TOKEN_FILE):
@@ -699,11 +687,9 @@ class WindowState:
     # the page mid-keystroke would race it. `cockpit/terminal.js` is what posts
     # it, and `resize_to` drops it with the document that made it.
     keyboard: dict = field(default_factory=lambda: {"claimed": False})
-    # "view" is the one Messages is showing; "views" has one per Cinny origin (the HAI
-    # account's, and the owner's other Matrix account's, made when the cockpit says
-    # there is one), and "hai" is the only one that may ever be signed in by the cockpit.
+    # "view" is Messages (Cinny), loaded from "base" when the window starts.
     cinny: dict = field(default_factory=lambda: {
-        "view": None, "views": {}, "hai": None, "ready": False, "hash": None,
+        "view": None, "base": None, "ready": False, "hash": None,
         "stale": False, "rect": None, "retry": {}})
     # "ready" once the cockpit's first load has finished: from then on it is
     # shown and hidden, never loaded again. Anything else loads it on the next open.

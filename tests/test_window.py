@@ -424,7 +424,7 @@ def test_zoom_reads_the_window_width_in_css_pixels(monkeypatch):
             levels.append(level)
 
     fake = types.SimpleNamespace(
-        css_scale=lambda: 1.875, cockpit_view=View(), cinny={"views": {"a": View()}},
+        css_scale=lambda: 1.875, cockpit_view=View(), cinny={"view": View()},
         set_zoom=None,
     )
     Placement.zoom(fake, 2880)
@@ -611,21 +611,11 @@ def test_a_cinny_view_loads_only_a_loopback_http_origin():
         assert window_mod.loopback_base(refused) is None
 
 
-def test_cinny_bases_follow_the_cockpit_url_as_chat_js_does(tmp_path):
-    """The other account's view is made at start on the same base chat.js will ask for."""
-    assert window_mod.cinny_bases(None) == ("http://127.0.0.1:18708", "http://127.0.0.1:18709")
-    assert window_mod.cinny_bases("http://localhost:1/?cinny=http://localhost:5") == (
-        "http://localhost:5", "http://localhost:18709")
-    assert window_mod.cinny_bases(
-        "http://x/?cinny=http://127.0.0.1:5&cinny_other=http://127.0.0.1:6") == (
-        "http://127.0.0.1:5", "http://127.0.0.1:6")
-    assert window_mod.cinny_bases("http://x/?cinny=http://evil.example") == (None, None)
-    answer = tmp_path / "matrix_other"
-    assert window_mod.has_other_account(answer) is False  # unanswered
-    answer.write_text("yes\n")
-    assert window_mod.has_other_account(answer) is True
-    answer.write_text("no\n")
-    assert window_mod.has_other_account(answer) is False
+def test_the_cinny_base_follows_the_cockpit_url_as_messages_js_does():
+    """The view is made at start on the same base messages.js will ask for."""
+    assert window_mod.cinny_base(None) == "http://127.0.0.1:18708"
+    assert window_mod.cinny_base("http://localhost:1/?cinny=http://localhost:5") == "http://localhost:5"
+    assert window_mod.cinny_base("http://x/?cinny=http://evil.example") is None
 
 
 def _drm(root, cards):

@@ -1,4 +1,4 @@
-"""Messages: Cinny in views of its own, stacked over the cockpit view.
+"""Messages: Cinny in a view of its own, stacked over the cockpit view.
 
 One class, `Messages`, built by `window.main()` with the window, the shared
 `WindowState`, the WebKit context and the overlay the views sit in. It owns the
@@ -144,16 +144,13 @@ class Messages:
     # the sign-in answer. The view is made hidden when the window starts (on the
     # cockpit URL's `cinny` base, as messages.js reads it), then only shown and hidden, so
     # Cinny's first catch-up runs before Messages is opened and it keeps syncing with
-    # the dialog closed or the window an orb. The owner's other Matrix account (B11) is
-    # a second view on its own origin, so both stay signed in and switching is instant;
-    # it is made at start too once setup says there is one (`--other-file`), so it
-    # syncs and notifies from the start. It has no `haiCinny` handler and is never
-    # handed a token; its notices are Cinny's own web notifications, sent over D-Bus.
-    def cinny_path(self, v=None):
-        return urllib.parse.urlsplit((v or self.cinny["view"]).get_uri() or "").path
+    # the dialog closed or the window an orb. An account on
+    # another Matrix server is a bridge in this one (the addon's `matrix` network).
+    def cinny_path(self):
+        return urllib.parse.urlsplit(self.cinny["view"].get_uri() or "").path
 
-    def cinny_js(self, source, v=None):
-        (v or self.cinny["view"]).run_javascript(source, None, None, None)
+    def cinny_js(self, source):
+        self.cinny["view"].run_javascript(source, None, None, None)
 
     def cinny_hide(self):
         v = self.cinny["view"]
@@ -167,18 +164,16 @@ class Messages:
             self.cinny["hash"] = None
 
     def cinny_answer(self, token=None, off=None):
-        """Hand the sign-in answer to the HAI view's start page, and only while it is the
-        page. Never to any other view: the token signs in the owner's HAI account."""
-        hai = self.cinny["hai"]
-        if hai is None or self.cinny_path(hai) != "/hai-start.html":
+        """Hand the sign-in answer to the start page, and only while it is the page."""
+        if self.cinny["view"] is None or self.cinny_path() != "/hai-start.html":
             return
         if isinstance(token, str):
-            self.cinny_js(f"window.haiCinnyToken && window.haiCinnyToken({json.dumps(token)})", hai)
+            self.cinny_js(f"window.haiCinnyToken && window.haiCinnyToken({json.dumps(token)})")
         else:
             # Asked before the cockpit could sign it in (it loads at window start): the
             # start page asks again when Messages is next shown.
             self.cinny["stale"] = True
-            self.cinny_js(f"window.haiCinnyOff && window.haiCinnyOff({json.dumps(str(off))})", hai)
+            self.cinny_js(f"window.haiCinnyOff && window.haiCinnyOff({json.dumps(str(off))})")
 
     def on_cinny_message(self, _manager, message):
         """The start page asks to be signed in; the cockpit page holds the means to."""
@@ -186,9 +181,8 @@ class Messages:
             asked = json.loads(message.get_js_value().to_json(0))
         except (ValueError, AttributeError):
             return
-        hai = self.cinny["hai"]
         if not (isinstance(asked, dict) and asked.get("login") is True
-                and hai is not None and self.cinny_path(hai) == "/hai-start.html"):
+                and self.cinny["view"] is not None and self.cinny_path() == "/hai-start.html"):
             return
         if self.ui["level"] != 1:
             return self.cinny_answer(off="Open the cockpit to sign Messages in.")
@@ -201,8 +195,6 @@ class Messages:
         if event == WebKit2.LoadEvent.FINISHED and self.pages.served(v):
             if self.cinny["retry"].pop(v, None) is not None:
                 print(f"hai-window: the Messages view loaded {v.get_uri()}", flush=True)
-        if v is not self.cinny["view"]:
-            return
         if event == WebKit2.LoadEvent.STARTED:
             self.cinny["ready"] = False
         elif event == WebKit2.LoadEvent.FINISHED:
@@ -231,39 +223,26 @@ class Messages:
         GLib.timeout_add_seconds(int(delay), again)
         return False
 
-    def on_cinny_gone(self, v, reason, base):
+    def on_cinny_gone(self, v, reason):
         # A dead web process leaves the view its bare background, a black panel that
         # never recovers on its own: say why in the journal, then load Cinny again.
         print(f"hai-window: the Messages view's web process ended ({reason.value_nick}); "
               "reloading it", flush=True)
-        if v is self.cinny["view"]:
-            self.cinny["ready"] = False
-        v.load_uri(f"{base}/hai-start.html" if v is self.cinny["hai"] else f"{base}/")
+        self.cinny["ready"] = False
+        v.load_uri(f"{self.cinny['base']}/hai-start.html")
 
-    def make_cinny(self, base, hai):
+    def make_cinny(self, base):
         manager = WebKit2.UserContentManager()
         add_image_paste(manager)
-        if hai:  # only this view may ask to be signed in
-            manager.register_script_message_handler("haiCinny")
-            manager.connect("script-message-received::haiCinny", self.on_cinny_message)
-        else:
-            # Cinny closes its last notification each time it shows the next one, and
-            # the gateway reads an app's close as read: a room's second message then
-            # began a new Activity line (2026-10-28). A click there still reads it.
-            manager.add_script(WebKit2.UserScript.new(
-                "Notification.prototype.close = function () {};",
-                WebKit2.UserContentInjectedFrames.TOP_FRAME,
-                WebKit2.UserScriptInjectionTime.START, None, None))
+        manager.register_script_message_handler("haiCinny")
+        manager.connect("script-message-received::haiCinny", self.on_cinny_message)
         # The same web context as the cockpit's: one persistent store on disk.
         v = WebKit2.WebView(web_context=self.context, user_content_manager=manager)
-        if not hai:
-            v.connect("permission-request", self.on_cinny_permission)
-            v.connect("show-notification", self.on_cinny_notification)
         v.set_is_muted(self.args.mute or self.cinny.get("quiet", False))
         # Not Cinny's console: matrix-js-sdk logs every sync request at debug, ~3k journal
         # lines an hour (measured 2026-10-21). Its load failures and crashes still print below.
         v.get_settings().set_property("enable-write-console-messages-to-stdout", False)
-        v.connect("web-process-terminated", self.on_cinny_gone, base)
+        v.connect("web-process-terminated", self.on_cinny_gone)
         v.set_background_color(Gdk.RGBA(0.1, 0.1, 0.1, 1))
         v.set_zoom_level(self.cockpit_view.get_zoom_level())
         v.connect("decide-policy", self.pages.on_policy)
@@ -272,14 +251,11 @@ class Messages:
         v.connect("load-failed", self.on_cinny_failed)
         v.set_no_show_all(True)
         self.overlay.add_overlay(v)
-        self.cinny["views"][base] = v
-        if hai:
-            self.cinny["hai"] = self.cinny["view"] = v
-        v.load_uri(f"{base}/hai-start.html" if hai else f"{base}/")
-        return v
+        self.cinny.update(view=v, base=base)
+        v.load_uri(f"{base}/hai-start.html")
 
     def watch_dnd(self):
-        """Do not disturb mutes every Cinny view. Cinny's new-message sound is an <audio>
+        """Do not disturb mutes Cinny. Cinny's new-message sound is an <audio>
         in its own page (its web notifications are silent), so the gateway's quiet flag
         never reached it: it chimed over a film with do not disturb on (2026-11-16)."""
         self.dnd_monitor = Gio.File.new_for_path(DND_FILE).monitor_file(
@@ -296,28 +272,8 @@ class Messages:
         except (OSError, ValueError, AttributeError):
             on = True  # half-written or corrupt: silence, as dnd.read never reads it as off
         self.cinny["quiet"] = on
-        for v in self.cinny["views"].values():
-            v.set_is_muted(self.args.mute or on)
-
-    def on_cinny_permission(self, _view, request):
-        """The other account's Cinny may notify; it gets nothing else."""
-        if isinstance(request, WebKit2.NotificationPermissionRequest):
-            request.allow()
-        else:
-            request.deny()
-        return True
-
-    def on_cinny_notification(self, v, notification):
-        """A web notification from the other account's Cinny goes to WebKit, which
-        sends it to the desktop's notification service, so the gateway holds it like
-        any app's: do not disturb, Activity, the orange line. Dropped while that view
-        is the one on screen."""
-        if v.get_visible() and self.ui["level"] == 1:
-            return True
-        # A click on its card or its Activity row comes back as "clicked" (D-Bus
-        # ActionInvoked); Cinny's own onclick then takes that view to the message.
-        notification.connect("clicked", lambda *_: self.cards.open_messages("other:"))
-        return False
+        if self.cinny["view"] is not None:
+            self.cinny["view"].set_is_muted(self.args.mute or on)
 
     def cinny_place(self, *_):
         """Pin the shown view to the rect on all four sides. Aligned to the start with a
@@ -344,7 +300,7 @@ class Messages:
         a fresh allocation is sent."""
         def got(view, task):
             rect = self.cinny["rect"]
-            if view is not self.cinny["view"] or not view.get_visible() or rect is None:
+            if not view.get_visible() or rect is None:
                 return
             try:
                 size = view.run_javascript_finish(task).get_js_value().to_string()
@@ -367,16 +323,6 @@ class Messages:
         v.run_javascript("innerWidth + 'x' + innerHeight", None, got)
         return False
 
-    def cinny_activate(self, v):
-        """Make `v` the view Messages shows; the one it replaces goes."""
-        old = self.cinny["view"]
-        if v is old:
-            return
-        if old is not None and old.get_visible():
-            old.hide()
-        self.cinny["view"] = v
-        self.cinny["ready"] = not v.is_loading() and self.cinny_path(v) == "/"
-
     def on_cinny(self, asked):
         if self.ui["level"] != 1:
             return
@@ -387,21 +333,15 @@ class Messages:
             elif (isinstance(rect, list) and len(rect) == 4 and isinstance(base, str)
                   and all(isinstance(n, (int, float)) and not isinstance(n, bool) and n >= 0
                           for n in rect)):
-                base = loopback_base(base)
-                if base is None:
+                v = self.cinny["view"]
+                if v is None or loopback_base(base) != self.cinny["base"]:
                     return
-                # The HAI view is made at window start; any other base is the owner's
-                # other account, made now if setup's answer did not, and never signed in
-                # by us.
-                v = self.cinny["views"].get(base) or self.make_cinny(base, False)
-                self.cinny_activate(v)
                 self.cinny["rect"] = tuple(
                     int(round(n / self.win.get_scale_factor())) for n in rect)
                 self.cinny_place()
                 if not v.get_visible():
                     if v in self.cinny["retry"] and not v.is_loading():
-                        v.load_uri(f"{base}/hai-start.html" if v is self.cinny["hai"]
-                                   else f"{base}/")
+                        v.load_uri(f"{self.cinny['base']}/hai-start.html")
                     if self.cinny["stale"] and self.cinny_path() == "/hai-start.html":
                         self.cinny["stale"] = False
                         v.reload()

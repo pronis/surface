@@ -432,12 +432,12 @@ class Placement:
         self.swap["timer"] = GLib.timeout_add(ms, self.unblank)
 
     def zoom(self, width):
-        """The cockpit, and every Cinny view with it, at the zoom the owner set, else at
+        """The cockpit, and Messages' view with it, at the zoom the owner set, else at
         `comfortable_zoom` for a window `width` window pixels wide."""
         level = self.set_zoom or comfortable_zoom(width, self.css_scale())
         self.cockpit_view.set_zoom_level(level)
-        for v in self.cinny["views"].values():
-            v.set_zoom_level(level)
+        if self.cinny["view"] is not None:
+            self.cinny["view"].set_zoom_level(level)
 
     def zoom_by(self, direction):
         """Ctrl + (1), Ctrl - (-1) or Ctrl 0 (0, back to the default), saved per box."""

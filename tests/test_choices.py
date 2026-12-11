@@ -294,6 +294,19 @@ def test_a_call_with_nobody_at_the_desktop_is_marked_background(idle, marked, mo
     assert (posted.headers[0].get(llm.PRIORITY_HEADER) == "background") is marked
 
 
+def test_a_call_someone_waits_on_is_never_background_with_nobody_at_the_desktop(monkeypatch):
+    # 2026-12-11: an `@claude` call typed on the phone waited its whole 120 s timeout as
+    # background work behind a running job, because nobody was at the desktop.
+    monkeypatch.delenv(llm.JOB_ENV, raising=False)
+    monkeypatch.delenv(llm.RUNNER_JOB_ENV, raising=False)
+    desk = desk_idle.Desk(dict)
+    desk._state = True
+    monkeypatch.setattr(desk_idle, "_shared", desk)
+    posted = Posted(monkeypatch)
+    complete(waited_on=True)
+    assert llm.PRIORITY_HEADER not in posted.headers[0]
+
+
 def test_a_morning_tier_goes_to_the_lane_with_no_local_tuning(monkeypatch):
     monkeypatch.delenv(llm.JOB_ENV, raising=False)
     choices.write_pick("morning", "tier:haiku")

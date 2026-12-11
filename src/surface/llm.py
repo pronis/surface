@@ -125,7 +125,9 @@ def _wait(response: httpx.Response) -> float:
 
 def complete(token: str, system: str, user: str, *, max_tokens: int, local_extra: dict,
              timeout: float, settings: bool = False, parent: str = "surface",
-             local_only: bool = False, sleep=time.sleep) -> str:
+             local_only: bool = False, waited_on: bool = False, sleep=time.sleep) -> str:
+    """`waited_on`: a person asked from elsewhere (a chat on their phone) and waits for this, so
+    an empty desk does not make it background work."""
     chosen = pick(settings=settings)
     local = local_name(chosen)
     if chosen.startswith(choices.TIER) and not local:
@@ -139,7 +141,8 @@ def complete(token: str, system: str, user: str, *, max_tokens: int, local_extra
             f"{CONTEXT_URL}/v1/chat/completions",
             headers={"Authorization": f"Bearer {token}", TASK_HEADER: parent,
                      **({PRIORITY_HEADER: "background"}
-                        if read_env(RUNNER_JOB_ENV, "").strip() or desk_idle.unattended()
+                        if read_env(RUNNER_JOB_ENV, "").strip()
+                        or (not waited_on and desk_idle.unattended())
                         else {})},
             json={
                 "model": local or DEFAULT_MODEL,

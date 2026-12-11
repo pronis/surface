@@ -817,6 +817,8 @@ _HEADER_OPTS = [
     {"id": "sharing", "label": "share with friends", "kind": "power", "group": "power", "on": False},
     # Listed by the gateway only with a keyed box; this one is the owner's tiiny, keyed.
     {"id": "stt", "label": "transcribe on tiiny", "kind": "power", "group": "power", "on": False},
+    {"id": "best", "label": "best", "kind": "best", "group": "best", "modes": ["agent", "completion"],
+     "hint": "Each turn goes to the model that fits it. The reason shows under each answer."},
     *_GGUF_OPTS,
     *({**o, "modes": ["completion"]} for o in _TIER_OPTS[1:]),
 ]
@@ -1287,6 +1289,9 @@ MORNING_HELD = threading.Event()
 #: Set once the setup leg's installer tab has finished: the re-check the page
 #: sends off that answers with a box whose every step is ok.
 SETUP_FINISHED = threading.Event()
+#: How many {type:"setup"} re-checks the fake has answered: a leg that changes what the next one
+#: answers waits for the page's pending one first, or its late answer overwrites the leg's view.
+SETUP_ASKS = [0]
 #: With SETUP_FINISHED: the companions step answered "none" while an app is absent.
 
 # Every {type:"chat"} frame the fake gateway receives, in order — what the voice
@@ -2210,6 +2215,7 @@ class Handler(BaseHTTPRequestHandler):
                     view = {**view, "steps": [*view["steps"], apps_step()]}
                 reply = {"type": "CUSTOM", "name": "setup.read", "value": view}
                 send_frame(self.connection, json.dumps(reply).encode(), mask=False)
+                SETUP_ASKS[0] += 1
                 continue
             if message.get("date") and message.get("type") in PAST_KINDS:
                 PAST_ASKS.append(message)
@@ -6266,7 +6272,7 @@ def main() -> int:
         # One list everywhere, in one order: local, cloud, the subscription last (2026-10-21).
         tiers = ["tier:ctx-local", "tier:ctx-flash", "tier:haiku", "tier:sonnet", "tier:opus"]
         ggufs = ["local:/m/Qwen3-0.6B-Q8_0.gguf", "local:/m/Nemotron-4B.gguf"]
-        if offered != [["none", "on-demand", "sharing", "stt", *ggufs, *tiers[1:]], ["", *tiers],
+        if offered != [["none", "on-demand", "sharing", "stt", "best", *ggufs, *tiers[1:]], ["", *tiers],
                        ["", *tiers], tiers]:
             return fail(f"the pickers did not list what the gateway sent each: {offered}")
         disabled = cdp.evaluate("[...document.querySelectorAll('#model-select option,"
@@ -6533,6 +6539,16 @@ def main() -> int:
         if not drawn or drawn["expanded"] != "true" or not drawn["inside"] or not drawn["active"] \
                 or not any(r.startswith("Nemotron 4B") for r in drawn["rows"]):
             return fail(f"clicking the model button did not draw a usable listbox: {drawn}")
+        # best heads the models, in a group of its own, above this computer's.
+        heads = cdp.evaluate("[...document.querySelectorAll('.model-menu .model-group')]"
+                             ".map(h => h.firstChild.textContent)")
+        if heads[:2] != ["chosen per turn", "this computer"] or not drawn["rows"][0].startswith("best"):
+            return fail(f"best does not head the models in a group of its own: {heads} {drawn['rows'][:2]}")
+        region = cdp.evaluate("(() => { const r = document.querySelector('.model-menu')"
+                              ".getBoundingClientRect();"
+                              " return {x: r.x, y: r.y, width: r.width, height: r.height}; })()")
+        shot.with_name("cockpit-model-menu.png").write_bytes(base64.b64decode(cdp.call(
+            "Page.captureScreenshot", format="png", clip={**region, "scale": 1})["data"]))
         model_frames.clear()
         cdp.key("ArrowDown", "ArrowDown")
         cdp.key("Enter", "Enter", text="\r")
@@ -11177,7 +11193,8 @@ def main() -> int:
             # Two finished exchanges: Copy under each answer, Regenerate only under the last,
             # and pressing it asks the last question again with the context before it.
             thread = [{"id": "rq1", "role": "user", "content": "first question"},
-                      {"id": "ra1", "role": "assistant", "content": "first answer"},
+                      {"id": "ra1", "role": "assistant", "content": "first answer",
+                       "routed": {"model": "qwen3.6-35b", "text": "human · light: kept"}},
                       {"id": "rq2", "role": "user", "content": "second question"},
                       {"id": "ra2", "role": "assistant", "content": "second answer"}]
             for ev in [*Translator("thread-selftest").flag("chat_turn", False),
@@ -11186,9 +11203,40 @@ def main() -> int:
             rows = until(lambda: cdp.evaluate(
                 "[...document.querySelectorAll('#transcript > *')].map(n =>"
                 " n.classList.contains('msg-actions') ? n.textContent : n.className.includes('msg-') ? 'msg' : '')"),
-                lambda r: r.count("CopySpeak") + r.count("CopySpeakRegenerate") == 2, 5)
-            if rows != ["msg", "msg", "CopySpeak", "msg", "msg", "CopySpeakRegenerate"]:
-                return fail(f"the answer buttons are not Copy and Speak under each answer, Regenerate under the last: {rows}")
+                lambda r: r.count("CopySpeakvia qwen3.6-35b") + r.count("CopySpeakRegenerate") == 2,
+                5)  # fmt: skip
+            if rows != ["msg", "msg", "CopySpeakvia qwen3.6-35b", "msg", "msg", "CopySpeakRegenerate"]:
+                return fail(f"the answer buttons are not Copy and Speak under each answer, Regenerate under the last, best's model beside them: {rows}")
+            # "best": the reason shows on hover, and a live `talk.routed` marks the last answer.
+            send_frame(PAGE_SOCKET[0], json.dumps(snapshot_event(
+                AG.CUSTOM, "thread-selftest", name="talk.routed",
+                value={"model": "lucy", "text": "research · light: lucy on tiiny"})).encode(),
+                mask=False)  # fmt: skip
+            notes = until(lambda: cdp.evaluate(
+                "[...document.querySelectorAll('#transcript .msg-routed')].map(n =>"
+                " [n.textContent, n.title || n.dataset.tip])"),
+                lambda v: len(v or []) == 2, 5)  # fmt: skip
+            if notes != [["via qwen3.6-35b", "human · light: kept"],
+                         ["via lucy", "research · light: lucy on tiiny"]]:
+                return fail(f"best's model and reason are not under the answers they explain: {notes}")
+            # Graded by eye: the leg runs on another page, so the picture is taken on the Cockpit's.
+            back = cdp.evaluate("document.body.dataset.mode")
+            cdp.evaluate("document.querySelector('#modes button[data-mode=cockpit]').click()")
+            region = until(lambda: cdp.evaluate(
+                "(() => { const t = document.getElementById('transcript');"
+                " t.querySelector('.msg-routed')?.scrollIntoView({block: 'center'});"
+                " const r = t.getBoundingClientRect();"
+                " const out = [...t.querySelectorAll('.msg-routed')].filter(n => {"
+                " const b = n.getBoundingClientRect(); return b.right > r.right + 1 || b.height > 30; })"
+                ".map(n => n.textContent);"
+                " return r.width ? {x: r.x, y: r.y, width: r.width, height: r.height, out} : null; })()"),
+                bool, 5)  # fmt: skip
+            if out := region and region.pop("out"):
+                return fail(f"best's note runs past the Talk column or breaks over two lines: {out}")
+            if region:
+                shot.with_name("cockpit-answer-routed.png").write_bytes(base64.b64decode(cdp.call(
+                    "Page.captureScreenshot", format="png", clip={**region, "scale": 1})["data"]))
+            cdp.evaluate(f"document.querySelector('#modes button[data-mode={back}]').click()")
             known = len(regen_frames)
             cdp.evaluate("[...document.querySelectorAll('#transcript .msg-action')]"
                          ".find((b) => b.textContent === 'Speak').click()")
@@ -11223,7 +11271,7 @@ def main() -> int:
             said = [(m["role"], m["content"]) for m in (sent or [{}])[-1].get("messages") or []]
             if said != [("user", "first question"), ("assistant", "first answer"), ("user", "second question")]:
                 return fail(f"Regenerate did not ask the last question again with its context: {said}")
-            print("ok regen     Copy and Speak under each answer (Stop while it is read, the music button too), Regenerate under the last asks it again", flush=True)
+            print("ok regen     Copy and Speak under each answer (Stop while it is read, the music button too), Regenerate under the last asks it again; best's model and reason beside them", flush=True)
         failed = regenerate_leg()
         if failed is not None:
             return failed
@@ -12424,8 +12472,12 @@ def main() -> int:
                 send_frame(PAGE_SOCKET[0], json.dumps({"type": "CUSTOM", "name": "setup.read", "value": {
                     **SETUP_VIEW, "done": True, "steps": [{**st, "ok": True} for st in SETUP_VIEW["steps"]]},
                 }).encode(), mask=False)
+                asks = SETUP_ASKS[0]
                 send_frame(PAGE_SOCKET[0], json.dumps({"type": "CUSTOM", "name": "setup.finished",
                            "value": {}}).encode(), mask=False)
+                # setup.finished re-checks the box: its answer must land before the views below change.
+                if until(lambda: SETUP_ASKS[0], lambda n, asks=asks: n > asks, 5) <= asks:
+                    return fail("setup.finished did not re-check the box")
                 auto_card = until(lambda: cdp.evaluate(
                     "(() => { const s = document.getElementById('setup');"
                     " return {hidden: s.hidden, text: s.textContent}; })()"),

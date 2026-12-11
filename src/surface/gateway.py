@@ -18,6 +18,7 @@ from websockets.asyncio.server import ServerConnection, serve
 from websockets.exceptions import ConnectionClosed
 
 from surface import (
+    best,
     boxes,
     chats,
     choices,
@@ -299,6 +300,9 @@ class Gateway:
         self._talk_id = talks.new_id()
         # The live talk's file metadata (`local_only`, `agent_id`, `source`), kept across saves.
         self._talk_meta: dict = {}
+        # Under "best", each talk's last answer from /v1/route, which its next turn names so
+        # the talk stays on that model while it can (best.resolve).
+        self._best_last: dict[str, dict] = {}
         # When something was last said in the live talk, or it was opened (monotonic).
         self._talk_at = time.monotonic()
         # The Inbox (inbox.py): the owner's chosen conversations, kept until handled.
@@ -761,6 +765,8 @@ class Gateway:
             # The loaded GGUF's own tier is no pick at all (the switch says how it chats);
             # any other answers by `--ask`.
             self._keep_pick("" if choices.tier_kind(listed) == "local" else choice)
+        elif choice == choices.BEST:
+            self._keep_pick(choices.BEST)
         elif choice == models.ON_DEMAND:
             # A toggle, not a pick: which model answers stays what it was.
             await models.set_on_demand(not models.on_demand())
@@ -1167,15 +1173,6 @@ class Gateway:
                 request = {**request, "model": pick}
             elif self._chat_mode() == choices.COMPLETION:
                 request = {**request, "model": choices.LOCAL}
-        # A talk that read the owner's notes stays on this computer: a pick that would carry
-        # them off the box is dropped for the engine's own model (hai-os D.129).
-        kept_home = bool(self._talk_meta.get("secret")) and await _leaves_box(
-            str(request.get("model") or ""), self.config)
-        if kept_home:
-            request = {k: v for k, v in request.items() if k != "model"}
-        request = {**request, "talk": self._talk_id,
-                   "talk_secret": bool(self._talk_meta.get("secret")),
-                   "tools_off": self.tools_off()}
         messages = request.get("messages") or []
         if messages:
             last = messages[-1]
@@ -1189,6 +1186,34 @@ class Gateway:
             ])
             # Saved now, not only once the reply ends: a restart mid-reply lost the question.
             chat_area._save_talk(self)
+        routed = None
+        # An @jarvis talk answers from its own agent whatever the pick (`_reply_frames`).
+        if request.get("model") == choices.BEST and not self._talk_meta.get("local_only"):
+            try:
+                pick, routed, memo = await best.resolve(
+                    self.config, messages[-1] if messages else {},
+                    secret=bool(self._talk_meta.get("secret")),
+                    last=self._best_last.get(self._talk_id))
+            except asyncio.CancelledError:
+                # Stop while routing: the question is already shown, so close and save as below.
+                await self._close_stopped()
+                chat_area._save_talk(self)
+                return
+            self._best_last.pop(self._talk_id, None)
+            if memo:
+                self._best_last[self._talk_id] = memo
+            request = {k: v for k, v in request.items() if k != "model"}
+            if pick or self._chat_mode() == choices.COMPLETION:
+                request["model"] = pick or choices.LOCAL
+        # A talk that read the owner's notes stays on this computer: a pick that would carry
+        # them off the box is dropped for the engine's own model (hai-os D.129).
+        kept_home = bool(self._talk_meta.get("secret")) and await _leaves_box(
+            str(request.get("model") or ""), self.config)
+        if kept_home:
+            request = {k: v for k, v in request.items() if k != "model"}
+        request = {**request, "talk": self._talk_id,
+                   "talk_secret": bool(self._talk_meta.get("secret")),
+                   "tools_off": self.tools_off()}
         if kept_home:
             await chat_area.note_talk(self, self._talk_id, KEPT_HOME_NOTE)
         started = False
@@ -1245,6 +1270,11 @@ class Gateway:
         if tail:
             sentences.put_nowait(tail)
         sentences.put_nowait(None)
+        if routed:
+            # Once the reply has closed: kept on the answer it explains (state.py), so the
+            # talk's history shows it too.
+            await self.emit([event(AG.CUSTOM, self.translator.session_id, name="talk.routed",
+                                   value=routed)])
         chat_area._save_talk(self)
 
     def serve(self):

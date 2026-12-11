@@ -2298,7 +2298,7 @@ body[data-mode="board"] .hero { box-shadow: inset 1px 0 0 var(--accent), inset 0
    starts scrolling sideways: border-box, so the floor is 10ch (eight letters
    and the ellipsis) plus padding, border and the state dot. */
 .terminal-panel .launchers.tabs > button { flex-shrink: 1; min-width: calc(10ch + 33px); }
-/* What the agent in a tab is doing, from its hooks (hai-os
+/* What the agent in a tab is doing, from its hooks (the composition
    machine/policy/pane_state.sh): working sits violet, waiting on the owner
    glows amber, done sits green. No state, no dot. Only waiting is lit,
    because it is the only one of the three that wants him.

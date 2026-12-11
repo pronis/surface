@@ -1,4 +1,4 @@
-/* The HAI OS blueprint as a module: the plate (the robot or the wiring schematic, each part a
+/* The the composition blueprint as a module: the plate (the robot or the wiring schematic, each part a
    slot), the presets, the inspector with its options, the research panel, Ask an AI.
 
    No imports and no reach outside `host`: the source is inlined into a shared standalone file

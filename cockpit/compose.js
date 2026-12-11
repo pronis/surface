@@ -1,5 +1,6 @@
 /* The compose box and the streamed reply (Spec 1's chat frame). */
 
+import { NAME } from "./name.js";
 import { copyText, el, model, node } from "./model.js";
 import { setMusicSpeaking } from "./morning.js";
 import { renderMarkdown } from "./reader.js";
@@ -367,7 +368,7 @@ function showResearchMode() {
   const on = researchMode();
   for (const [b, box] of proxies) { b.hidden = !on; b.setAttribute("aria-pressed", String(box.checked)); }
   for (const b of chatOnly) if (b) b.hidden = on;
-  el.composeInput.placeholder = on ? "Ask a research question…" : "Message hai…";
+  el.composeInput.placeholder = on ? "Ask a research question…" : `Message ${NAME}…`;
 }
 if (researchBtn) {
   researchBtn.onclick = () => {

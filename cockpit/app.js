@@ -19,6 +19,7 @@
    A2UI itself describes (a type resolved through a client-side catalog) at a
    fraction of the dependency weight — the lighter renderer that still works. */
 
+import { NAME } from "./name.js";
 import { createAvatarBridge } from "./avatar/state.js";
 import { createLink } from "./gateway.js";
 import { initTalk, talkList, talkTurn } from "./talk.js";
@@ -384,7 +385,7 @@ function custom(ev) {
   } else if (ev.name === "notification") {
     notificationRead(value, ev);
     // A reply's notice (gateway `_announce_reply`) landing while the cockpit is on screen was read here.
-    if (value.open?.talk && value.app === "HAI OS" && !ev.replay) noticesSeen();
+    if (value.open?.talk && (value.app === NAME || value.app === "HAI OS") && !ev.replay) noticesSeen();
   } else if (ev.name === "models.list") {
     modelsList(value);
   } else if (ev.name === "session.list") {

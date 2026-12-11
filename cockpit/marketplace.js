@@ -127,7 +127,7 @@ function addonChips(addon) {
     mark.title = level.title;
     chips.push(mark);
   }
-  // Every addon HAI OS ships is supported, so a badge there says nothing: only the exception is marked.
+  // Every addon the composition ships is supported, so a badge there says nothing: only the exception is marked.
   // An addon not downloaded (or unpublished) has no manifest here to name its tier: no badge rather than "Unknown".
   const tier = addon.tier;
   if (tier && tier !== "supported") {
@@ -235,7 +235,7 @@ function addonCard(addon, failure) {
   return li;
 }
 
-/** "Comes with Actual Budget": the companions installed with the addon, before and after a clone. An older hai-os
+/** "Comes with Actual Budget": the companions installed with the addon, before and after a clone. An older composition
  *  sends no `brings`, and then nothing is said. */
 function withLine(apps, words = "Comes with ") {
   if (!apps?.length) return [];
@@ -380,7 +380,7 @@ const kinds = (pairs, none) => {
 };
 
 /** The details' Needs: its addons in words, each required app as its companion link with whether it is on the box
- *  (an older hai-os sends no `needs`, and an app without a card keeps its id). */
+ *  (an older composition sends no `needs`, and an app without a card keeps its id). */
 function needsParts(addon) {
   const { addons, apps } = addon.requires;
   const cards = new Map((addon.needs || []).map((a) => [a.id, a]));
@@ -837,7 +837,7 @@ function renderRestart() {
   const slot = $("market-restart");
   if (!slot) return;
   const names = needsEngine().map((a) => a.name);
-  const show = names.length && ["pronis-gateway", "hai-gateway"].some((u) => pendingStack.restarting.includes(u))
+  const show = names.length && ["pronis-gateway"].some((u) => pendingStack.restarting.includes(u))
     && !Object.values(runs).some((r) => r?.state === "running");
   slot.replaceChildren(...(show ? restartControl(names) : []));
   slot.hidden = !show;

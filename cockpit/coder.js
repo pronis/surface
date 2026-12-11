@@ -1,6 +1,6 @@
 /* The coder launcher: the "coder" button in the terminal's launcher row opens a form
    under the row, the way "+" opens its own, and a goal typed there becomes a run of
-   hai-os's coding lane (`background/coder.py --goal`) — opus plans it, each task runs
+   the composition's coding lane (`background/coder.py --goal`) — opus plans it, each task runs
    on the tier the plan names, and what is kept lands on a branch of its own,
    `hai-coder/<run>`, never in the checkout. It opens no terminal tab. This module owns
    that button (terminal.js puts it in the row it rebuilds) and `#coder-form`.

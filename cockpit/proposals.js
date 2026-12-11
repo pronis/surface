@@ -1,5 +1,5 @@
 /* The evening's list of changes the machine made or proposes (D.83), under the
-   memory review on the Morning page. The gateway runs hai-os's machine/proposals.py
+   memory review on the Morning page. The gateway runs the composition's machine/proposals.py
    (src/surface/proposals.py); every reply is the fresh list:
      -> {"type":"proposals.list"}
      -> {"type":"proposals.act", id, action:"approve"|"approve-share"|"keep"|"cancel"|"reject"}
@@ -75,8 +75,8 @@ function act(id, action) {
   acting = id;
   errors.delete(id);
   if (!send(id ? { type: "proposals.act", id, action } : { type: "proposals.act", action })) {
-    if (id) errors.set(id, "Not connected to hai-surface.");
-    else $("proposals-status").textContent = "Not connected to hai-surface.";
+    if (id) errors.set(id, "Not connected to surface.");
+    else $("proposals-status").textContent = "Not connected to surface.";
     render(last);
   }
 }

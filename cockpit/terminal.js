@@ -1311,7 +1311,7 @@
     if (id) window.saveSession?.(id, !window.sessionSaved?.(id));
   };
 
-  // Which agent an HAI OS notice's "ask" opens (stream.js): a per-window setting,
+  // Which agent a composition notice's "ask" opens (stream.js): a per-window setting,
   // Claude Code until the owner picks another. Only the launchers the gateway says
   // take an ask are offered, and a stored pick that is no longer one falls back.
   const askSelect = document.getElementById("terminal-ask-agent");

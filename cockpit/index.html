@@ -95,7 +95,7 @@ try {
     <button type="button" id="palette-open" class="palette-open"><kbd>⌘K</kbd>jump</button>
   </nav>
   <!-- The other question the strip does not answer: is this box installed, or
-       only running. hai-os's own machine/install/setup_state.py grades the
+       only running. the composition's own machine/install/setup_state.py grades the
        installer's six steps off disk and the gateway relays it (setup.py);
        the button starts the installer in the terminal panel's `install`
        launcher, so the run is watched rather than fired off into a route.
@@ -435,7 +435,7 @@ try {
        face and the link light only, so a conversation lives in one place. -->
   <!-- Laid out like Research: past talks on the left (talk.js), the live one
        on the right. -->
-  <section class="panel chat" data-surface="talk" data-category="Ask hai">
+  <section class="panel chat" data-surface="talk" data-category="Ask the box">
     <h2>Talk
       <!-- How the chat runs, beside the panel's name so the box below keeps one line for Talk and Send. -->
       <span class="chat-switches">
@@ -527,7 +527,7 @@ try {
         <!-- Every research page, whoever started it, on top of the screen (overlay.js); the list
              above shows only the ones the owner asked for himself. -->
         <button id="talk-research" class="talk-more" type="button" data-open-panel="research"
-                title="Every research page, the ones hai started itself included">All research
+                title="Every research page, the ones it started itself included">All research
           <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8h9M8.5 4.5 12 8l-3.5 3.5"/></svg>
         </button>
       </div>
@@ -535,7 +535,7 @@ try {
         <div id="transcript" class="transcript"><p class="empty">Nothing said yet.</p></div>
         <div id="talk-view" class="transcript" hidden></div>
         <form id="compose-form" class="compose">
-          <textarea id="compose-input" rows="1" placeholder="Message hai…" autocomplete="off"></textarea>
+          <textarea id="compose-input" rows="1" placeholder="Message…" autocomplete="off"></textarea>
           <div class="compose-bar">
             <span class="compose-actions">
               <button id="compose-mic" type="button" class="mic" title="Press to speak, press again (or F10) to send">Talk</button>
@@ -558,7 +558,7 @@ try {
   </section>
   <!-- A whole custom dashboard page the AI authors, rewritten wholesale
        (PAGE_FORMAT.md) — distinct from the Panels feed's append-only cards. -->
-  <section class="panel" data-surface="page" data-category="Ask hai">
+  <section class="panel" data-surface="page" data-category="Ask the box">
     <h2>Page</h2>
     <div id="page" class="a2ui-page-body"><p class="empty">No page yet.</p></div>
   </section>
@@ -577,7 +577,7 @@ try {
       <tbody id="senses-body"></tbody>
     </table>
   </section>
-  <section class="panel" data-surface="panels" data-category="Ask hai">
+  <section class="panel" data-surface="panels" data-category="Ask the box">
     <h2>Panels <span id="panels-count" class="count">0</span></h2>
     <div id="panels" class="panels"><p class="empty">No panels yet.</p></div>
   </section>
@@ -585,7 +585,7 @@ try {
        question in, a page in the review directory back. The rendered panel is
        never a vault note: it is a proposal sitting where the owner still has
        to read it, same a2ui catalog every other panel here renders through. -->
-  <section class="panel" data-surface="research" data-category="Ask hai">
+  <section class="panel" data-surface="research" data-category="Ask the box">
     <h2>Research</h2>
     <form id="research-form" class="compose">
       <input id="research-question" type="text" maxlength="500"
@@ -634,7 +634,7 @@ try {
            (self_compact.py, read by his Stop hook). The word switches it, the
            number is thousands of tokens; hidden until the gateway answers. -->
       <span id="terminal-compact" class="term-compact" hidden><button type="button" id="terminal-compact-on" class="count" aria-pressed="true">self-compact</button><input id="terminal-compact-k" type="number" min="20" max="1000" step="10" aria-label="Compact past this many thousand tokens">k</span>
-      <!-- Which agent an HAI OS notice's "ask" opens (terminal.js paintAsk); shown once
+      <!-- Which agent a composition notice's "ask" opens (terminal.js paintAsk); shown once
            the gateway has named two installed launchers that take an ask. Right of self-compact, left of the ⛶. -->
       <label id="terminal-ask" class="term-ask" hidden
              data-tpl-title="Which agent opens when you double-click a {name} notice to ask about it; only the agents installed here">debug tool<select id="terminal-ask-agent"></select></label>
@@ -643,7 +643,7 @@ try {
               title="Float this terminal over the cockpit; drag its heading to move it, its corner to resize it; click again to put it back">⛶</button></h2>
     <div id="terminal-launchers" class="launchers"></div>
     <!-- The coder launcher's form (coder.js), opened by the "coder" button in the row above
-         the way "+" opens its own: a goal for hai-os's coding lane (background/coder.py
+         the way "+" opens its own: a goal for the composition's coding lane (background/coder.py
          --goal, spawned by the gateway's coding.py), never a terminal. Opus plans it, each
          task runs on the tier the plan names, and what is kept lands on its own
          hai-coder/<run> branch. Only the cockpit's own token may start a run. The two menus
@@ -833,7 +833,7 @@ try {
       <div id="gate-note" class="trust-line"></div>
     </div>
   </section>
-  <!-- hai-os's background jobs (jobs.js): on/off, gates and cadence per job,
+  <!-- the composition's background jobs (jobs.js): on/off, gates and cadence per job,
        and the dream tick's numbers — edited in place through the gateway. -->
   <section class="panel" data-surface="jobs" data-category="Background">
     <h2>Background <button type="button" id="jobs-runs" class="count" data-open-panel="ledger" title="Every run, with its time, tokens and cost: the run ledger opens on top">runs</button></h2>
@@ -873,7 +873,7 @@ try {
       <pre id="replay-event" class="replay-event">pick a session and load it</pre>
     </div>
   </section>
-  <!-- The observability board: hai-os's background/observe.py writes what the
+  <!-- The observability board: the composition's background/observe.py writes what the
        box already holds to data/snapshot.json, and snapshot.js renders it. Read
        from a file, so these tiles are the one part of the page that still works
        with every daemon down. -->
@@ -1096,7 +1096,7 @@ try {
       <!-- The terminal's toggle (style.css .term-max), so the memory review reads up close. -->
       <button type="button" id="agenda-max" class="term-max" aria-pressed="false"
               title="Fill the cockpit with this panel; click again to put it back">⛶</button></h2>
-    <!-- The calendars HAI OS keeps beside Thunderbird's (calendars.js, calendars.py). -->
+    <!-- The calendars the composition keeps beside Thunderbird's (calendars.js, calendars.py). -->
     <div id="cal-manage" class="cal-manage" hidden>
       <form id="cal-form" class="cal-form" autocomplete="off">
         <input id="cal-name" name="name" required maxlength="60" placeholder="Name" aria-label="Calendar name">

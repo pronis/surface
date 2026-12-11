@@ -241,7 +241,7 @@ export function librarySaved(value) {
 }
 
 // A page's "Ask an AI": the gateway saves its Markdown, then the Terminal
-// panel's ask agent (Claude Code by default) opens in hai-os on a prefill naming it.
+// panel's ask agent (Claude Code by default) opens in the composition on a prefill naming it.
 document.addEventListener("pronis:ask", (e) => send({ type: "library.ask", id: e.detail.id, text: e.detail.text }));
 
 export function libraryAsked(value) {
@@ -249,7 +249,7 @@ export function libraryAsked(value) {
   if (value.error) { $("reader-sub").textContent = `Not asked: ${value.error}`; return; }
   $("reader")?.close();
   window.haiPanels?.close("marketplace");
-  window.startTerminal?.(window.askAgent?.() ?? "claude", { cd: "@hai-os", prefill: value.prompt });
+  window.startTerminal?.(window.askAgent?.() ?? "claude", { cd: "@composition", prefill: value.prompt });
 }
 
 export function noteRead(value) {

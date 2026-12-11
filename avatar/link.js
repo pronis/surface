@@ -351,7 +351,7 @@ function heardPartial(value) {
   input.dispatchEvent(new Event("input"));
 }
 
-/* The wake word's service recording (hai-os D.145): it has no page, so the gateway
+/* The wake word's service recording (the composition D.145): it has no page, so the gateway
    says when it records, and the mic lights as if this page were. A recording of
    this page's own already lit it. */
 function serviceListening(value) {

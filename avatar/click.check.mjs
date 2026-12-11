@@ -57,7 +57,7 @@ try {
   const events = [
     { type: "CUSTOM", name: "notification", timestamp: now - 20,
       value: { app: "Messages", summary: "Ana", body: "call me", urgency: 1, importance: 3,
-               cinny: "/direct/!room:hai/$event" } },
+               cinny: "/direct/!room:srv/$event" } },
     { type: "CUSTOM", name: "notification", timestamp: now - 10,
       value: { app: "Claude", summary: "Waiting", body: "", urgency: 1, importance: 1,
                terminal: "hai-2" } },
@@ -83,7 +83,7 @@ try {
     return value("__posts.filter((m) => m.messages || m.terminal || m.talk)");
   };
   await toasts();
-  assert.deepEqual(await clicked(0), [{ messages: "/direct/!room:hai/$event" }],
+  assert.deepEqual(await clicked(0), [{ messages: "/direct/!room:srv/$event" }],
     "a Messages notice's toast clicked opens Messages on its message");
   console.log("ok toast     a Messages notice opens Messages on it");
   assert.deepEqual(await clicked(1), [{ terminal: "hai-2" }],
@@ -114,7 +114,7 @@ try {
   assert.equal(await dot("__link.setLink('offline')"), "offline", "down outranks stale");
   console.log("ok dot       stale is dark green under offline and unfinished");
 
-  // The wake word's service records with no page of its own (hai-os D.145): the
+  // The wake word's service records with no page of its own (the composition D.145): the
   // mic lights while it does, as if this page were recording (2026-11-19).
   const lit = (active) => value(`__link.feed({ type: "CUSTOM", name: "sense.listening",
     value: { active: ${active} } }); document.getElementById('mic').classList.contains('recording')`);

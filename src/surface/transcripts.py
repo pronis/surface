@@ -26,13 +26,14 @@ which record types carry a turn.
 from __future__ import annotations
 
 import contextlib
+import functools
 import json
 import mmap
 import os
 import re
 import shutil
 import time
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from datetime import datetime
 from pathlib import Path
 from typing import NamedTuple
@@ -69,6 +70,23 @@ PROMPT_TITLE_CAP = 70
 PROMPT_BYTES = 256 * 1024
 #: What the harness writes into a user turn; none of it is the owner speaking.
 INJECTED = re.compile(r"<([\w-]+)>.*?</\1>", re.DOTALL)
+
+
+def _once_per_version(read: Callable) -> Callable:
+    """`read(path)`, remembered until the log is written again.
+
+    Each order click read both ends of every log (1,360 here, 2026-12-11), a wait on the
+    disk whenever they had left its cache; nearly all of them never change again.
+    """
+    # shortcut: 8192 versions per reader, past that many logs every listing reads them all again; raise it then.
+    remembered = functools.lru_cache(maxsize=8192)(lambda path, _mtime_ns, _size: read(path))
+
+    @functools.wraps(read)
+    def current(path: Path):
+        stat = path.stat()
+        return remembered(path, stat.st_mtime_ns, stat.st_size)
+
+    return current
 
 
 class TranscriptError(LookupError):
@@ -122,6 +140,7 @@ def _is_subagent(path: Path) -> bool:
             or path.parent.with_name(path.parent.name + ".jsonl").exists())
 
 
+@_once_per_version
 def _summary(path: Path) -> tuple[str | None, str | None]:
     """The session's own name for itself and the directory it ran in.
 
@@ -338,6 +357,7 @@ def _epoch(stamp: bytes, fallback: float) -> float:
         return fallback
 
 
+@_once_per_version
 def _stamps(path: Path) -> tuple[float, float]:
     """When a session started and when it was last used: its first and last
     timestamped records, each falling back to the file's mtime; a session

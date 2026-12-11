@@ -12353,6 +12353,25 @@ def main() -> int:
                     return fail(f"a finished install run was not confirmed on the card: {card}")
                 print("ok setup     the installer's tab finishing re-checks and confirms",
                       flush=True)
+                # A box that updates itself: the same clean finish draws no card, its tab says it.
+                cdp.evaluate("document.querySelector('#setup .setup-dismiss').click()")
+                SETUP_FINISHED.set()
+                SETUP_VIEW["auto_update"] = True
+                # The page already holds a view with the tick, as a box that updates itself does.
+                send_frame(PAGE_SOCKET[0], json.dumps({"type": "CUSTOM", "name": "setup.read", "value": {
+                    **SETUP_VIEW, "done": True, "steps": [{**st, "ok": True} for st in SETUP_VIEW["steps"]]},
+                }).encode(), mask=False)
+                send_frame(PAGE_SOCKET[0], json.dumps({"type": "CUSTOM", "name": "setup.finished",
+                           "value": {}}).encode(), mask=False)
+                auto_card = until(lambda: cdp.evaluate(
+                    "(() => { const s = document.getElementById('setup');"
+                    " return {hidden: s.hidden, text: s.textContent}; })()"),
+                    lambda v: v["hidden"], 5)
+                del SETUP_VIEW["auto_update"]
+                SETUP_FINISHED.clear()
+                if not auto_card or not auto_card["hidden"] or "checks out" in auto_card["text"]:
+                    return fail(f"a box that updates itself still got the finished card: {auto_card}")
+                print("ok setup     a box that updates itself gets no finished card", flush=True)
                 # Update: a box with only code waiting offers Update alone, which starts the `update`
                 # launcher (git_sync.py --update), never the installer, and the card follows its tab (D.192).
                 upd_view = {**SETUP_VIEW, "steps": [SETUP_VIEW["steps"][0], {

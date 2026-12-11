@@ -64,7 +64,10 @@ export function renderSetup() {
   // An error answer has no steps at all, which must not read as "all fine".
   if (model.setupDone === "pending" && state && !state.error) {
     const ran = model.setupRan || "install.sh";
-    model.setupDone = settling ? `${ran} finished`
+    // A box that updates itself says a clean run on its tab turning green, never a card
+    // (owner, 2026-12-11: "I don't need this showing up if I have auto updates").
+    model.setupDone = state.auto_update === true && (settling || !short.length) ? null
+      : settling ? `${ran} finished`
       : short.length ? `${ran} finished — the steps above are still short`
       : `${ran} finished — every step checks out`;
   } else if (state?.applied && !short.length) {

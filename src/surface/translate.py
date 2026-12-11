@@ -73,15 +73,15 @@ def _preview(value: Any) -> str:
 
 
 # A messenger, by its app name or, for a web app in a browser, the origin the
-# browser puts at the top of the body. HAI_MESSAGING_APPS replaces the list.
+# browser puts at the top of the body. PRONIS_MESSAGING_APPS replaces the list.
 MESSAGING = ("whatsapp", "signal", "telegram", "zapzap", "element", "discord",
              "messenger", "messages", "slack", "teams")
 # Work, matched the same way, and by the sender a Matrix bridge gives a message:
 # the cockpit lists it apart from the rest, and the owner's favourites file can let
-# it through do not disturb (favorites.passes). HAI_WORK_APPS replaces the list.
+# it through do not disturb (favorites.passes). PRONIS_WORK_APPS replaces the list.
 WORK = ("slack",)
 # A mail client, matched the same way. Its notices get only their Activity line
-# (`quiet`). HAI_MAIL_APPS replaces the list.
+# (`quiet`). PRONIS_MAIL_APPS replaces the list.
 MAIL = ("thunderbird", "mail.google.com", "gmail", "outlook", "evolution", "kmail",
         "geary", "proton")
 # A group chat names its sender in front of the text ("Ana: call at 4?"); a
@@ -123,20 +123,20 @@ def _matches(app: str, body: str, env: str, default: tuple[str, ...]) -> bool:
 
 def is_message(app: str, body: str) -> bool:
     """Whether a notification comes from a messenger (MESSAGING), by app or web origin."""
-    return _matches(app, body, "HAI_MESSAGING_APPS", MESSAGING)
+    return _matches(app, body, "PRONIS_MESSAGING_APPS", MESSAGING)
 
 
 def is_work(app: str, body: str, sender: str = "") -> bool:
     """Whether a notification is work (WORK): the app's own notice or web origin, or
     a message its Matrix bridge relayed, whose sender's localpart starts with the
     network (`slack_…`, gateway `announce_message`)."""
-    return (_matches(app, body, "HAI_WORK_APPS", WORK)
-            or any(sender.startswith(f"{a}_") for a in _apps("HAI_WORK_APPS", WORK)))
+    return (_matches(app, body, "PRONIS_WORK_APPS", WORK)
+            or any(sender.startswith(f"{a}_") for a in _apps("PRONIS_WORK_APPS", WORK)))
 
 
 def is_mail(app: str, body: str) -> bool:
     """Whether a notification comes from a mail client (MAIL), by app or web origin."""
-    return _matches(app, body, "HAI_MAIL_APPS", MAIL)
+    return _matches(app, body, "PRONIS_MAIL_APPS", MAIL)
 
 
 class Translator:
@@ -150,7 +150,7 @@ class Translator:
         self._messages: dict[str, str] = {}
         self._avatar_mode = "idle"
         self._speaking = False
-        # A research run outlives the turn that started it: `hai-research ask`
+        # A research run outlives the turn that started it: `research ask`
         # takes minutes and the engine's tool call returns as soon as the run
         # is accepted, so without this the orb falls back to idle while the
         # box is still reading.
@@ -255,7 +255,7 @@ class Translator:
         if name in _IMPAIRED_EVENTS:
             return self._impaired(name, thread, data)
         if name == "sense_triage_decided":
-            # hai-senses' decision, not the message: the engine keeps channel text
+            # senses' decision, not the message: the engine keeps channel text
             # off its socket, and the Senses table shows only these fields.
             return [event(AG.CUSTOM, thread, name="sense.message", value={
                 "source": data.get("source"), "subject": data.get("subject"),

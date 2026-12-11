@@ -38,7 +38,7 @@ def box(tmp_path, monkeypatch):
     (tmp_path / "config" / "obsidian").mkdir(parents=True)
     (tmp_path / "config" / "obsidian" / "obsidian.json").write_text(
         json.dumps({"vaults": {"a": {"path": str(vault)}}}))
-    monkeypatch.setenv("HAI_SNAPSHOT", str(snapshot))
+    monkeypatch.setenv("PRONIS_SNAPSHOT", str(snapshot))
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
     return tmp_path
 
@@ -75,7 +75,7 @@ async def test_only_the_cockpit_opens_a_memory_store(monkeypatch, token, allowed
     async with gateway.serve() as server:
         port = next(iter(server.sockets)).getsockname()[1]
         async with connect(f"ws://127.0.0.1:{port}",
-                           additional_headers={"x-hai-token": token}) as ws:
+                           additional_headers={"x-pronis-token": token}) as ws:
             await read_until(ws, AG.MESSAGES_SNAPSHOT)
             await ws.send(json.dumps({"type": "memory.open", "tier": "facts"}))
             answer = json.loads(await asyncio.wait_for(ws.recv(), 5))
@@ -109,7 +109,7 @@ def _fake_scope(bin_dir, record=None):
 
 
 def test_the_opened_app_starts_in_a_scope_of_its_own(box, tmp_path, monkeypatch):
-    """Under hai-surface.service's cgroup the app would die with every restart of the unit."""
+    """Under pronis-surface.service's cgroup the app would die with every restart of the unit."""
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
     record = tmp_path / "scope-argv"

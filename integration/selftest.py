@@ -47,8 +47,8 @@ os.environ["HOME"] = str(_home)
 os.environ["XDG_RUNTIME_DIR"] = str(_home)
 # And the saved talks (talks.py), which every chat turn writes.
 os.environ["XDG_STATE_HOME"] = str(_home / ".local" / "state")
-# A cockpit terminal inherits hai-surface.service's shared folder, which outranks the line above.
-os.environ.pop("HAI_TALKS_DIR", None)
+# A cockpit terminal inherits pronis-surface.service's shared folder, which outranks the line above.
+os.environ.pop("PRONIS_TALKS_DIR", None)
 sys.path.insert(0, str(ROOT / "src"))
 sys.path.insert(0, str(ROOT / "cockpit"))
 
@@ -308,7 +308,7 @@ def main() -> int:
     server.daemon_threads = True
     threading.Thread(target=server.serve_forever, daemon=True).start()
 
-    # This box has a real ~/.config/hai/tokens/ from install.sh, and read_tokens
+    # This box has a real ~/.config/pronis/tokens/ from install.sh, and read_tokens
     # prefers that directory over the legacy file — without pointing the config at
     # an empty one, the gateway would authenticate the owner's own principals and
     # refuse this harness's throwaway token.
@@ -320,19 +320,19 @@ def main() -> int:
     setup_cli = tmp / "setup_state"
     setup_cli.write_text(f"#!/bin/sh\ncat <<'EOF'\n{json.dumps(cockpit.SETUP_VIEW)}\nEOF\n")
     setup_cli.chmod(0o755)
-    os.environ["HAI_SETUP_CLI"] = str(setup_cli)
+    os.environ["PRONIS_SETUP_CLI"] = str(setup_cli)
     # The gateway speaks by default; a missing program is a box with no voice,
-    # never hai-voice's live venv loading Kokoro under the gate.
-    os.environ["HAI_VOICE_SPEAK"] = str(tmp / "no-speaker")
+    # never voice's live venv loading Kokoro under the gate.
+    os.environ["PRONIS_VOICE_SPEAK"] = str(tmp / "no-speaker")
     config = Config.from_env({
-        "HAI_TOKEN_DIR": str(empty_tokens),
-        "HAI_TOKEN_FILE": str(token_file),
-        "HAI_SURFACE_UPSTREAM": f"http://127.0.0.1:{FAKE_PORT}",
-        "HAI_SURFACE_PORT": str(GW_PORT),
-        "HAI_SURFACE_SESSION_LOG": str(tmp / "sessions.db"),
+        "PRONIS_TOKEN_DIR": str(empty_tokens),
+        "PRONIS_TOKEN_FILE": str(token_file),
+        "PRONIS_SURFACE_UPSTREAM": f"http://127.0.0.1:{FAKE_PORT}",
+        "PRONIS_SURFACE_PORT": str(GW_PORT),
+        "PRONIS_SURFACE_SESSION_LOG": str(tmp / "sessions.db"),
         # The default `takeover` waits on the owner's own session bus and takes
-        # the name the moment the live hai-surface restarts mid-gate.
-        "HAI_SURFACE_NOTIFICATIONS_ROUTE": "off",
+        # the name the moment the live pronis-surface restarts mid-gate.
+        "PRONIS_SURFACE_NOTIFICATIONS_ROUTE": "off",
     })
     threading.Thread(target=lambda: asyncio.run(run_gateway(config)), daemon=True).start()
     if not wait_port(GW_PORT):

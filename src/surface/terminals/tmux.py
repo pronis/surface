@@ -126,6 +126,11 @@ def _desktop_env() -> dict[str, str]:
     return found
 
 
+def token_names(name: str) -> list[str]:
+    """The token variable under both spellings: programs on an older root read only HAI_. F7b: drop HAI_."""
+    return [name, "HAI_" + name.removeprefix("PRONIS_").removeprefix("HAI_")] if name.startswith(("PRONIS_", "HAI_")) else [name]
+
+
 def _child_env(spec: dict[str, Any], token: str) -> dict[str, str]:
     env = {**os.environ, **spec["env"], "TERM": TERM_NAME}
     # systemd's user manager hands a service a PATH of system directories only,
@@ -134,7 +139,7 @@ def _child_env(spec: dict[str, Any], token: str) -> dict[str, str]:
     path = [str(d) for d in USER_BIN] + (env.get("PATH") or os.defpath).split(os.pathsep)
     env["PATH"] = os.pathsep.join(dict.fromkeys(p for p in path if p))
     if spec["token_env"]:
-        env[spec["token_env"]] = token
+        env.update(dict.fromkeys(token_names(spec["token_env"]), token))
     return env
 
 
@@ -151,8 +156,8 @@ def companion(spec: dict[str, Any]) -> str | None:
 
 #: How the first session is started, and the reason terminals survive a restart
 #: of this gateway. A tmux server forked from here lands in
-#: `hai-surface.service`'s cgroup, and systemd's default `KillMode=control-group`
-#: kills that whole cgroup on stop — so `systemctl restart hai-surface` took six
+#: `pronis-surface.service`'s cgroup, and systemd's default `KillMode=control-group`
+#: kills that whole cgroup on stop — so `systemctl restart pronis-surface` took six
 #: live agent sessions with it on 2026-09-17. Starting the server inside a
 #: transient scope of its own puts it outside this unit: the scope is the
 #: server's own cgroup, systemd collects it when the server exits, and restarting,
@@ -434,7 +439,7 @@ def command_ticks(pid: str, proc: Path = Path("/proc")) -> int | None:
 #: file per agent, and how long such a file is believed. A subagent that died
 #: without its stop hook (the agent killed, the hook swallowed) stops counting
 #: after this; nothing else would ever remove its file.
-SUBAGENT_DIR = Path.home() / ".local" / "state" / "hai" / "subagents"
+SUBAGENT_DIR = Path.home() / ".local" / "state" / "pronis" / "subagents"
 SUBAGENT_MAX_S = 4 * 3600.0
 
 
@@ -744,7 +749,7 @@ def _profile_on_disk(argv: list[str]) -> list[str]:
     """`argv` with a renamed omp profile put back to its old name while only that folder exists, so a box
     that took the new code before its setup run moved the folder starts the profile it holds; omp would
     otherwise make an empty one under the new name. Read until R7, when the old names go."""
-    profiles = Path(read_env("HAI_OMP_PROFILES") or Path.home() / ".omp/profiles")
+    profiles = Path(read_env("PRONIS_OMP_PROFILES") or Path.home() / ".omp/profiles")
     out = []
     for arg in argv:
         flag, eq, value = arg.rpartition("=") if arg.startswith("--profile=") else ("", "", arg)
@@ -781,8 +786,8 @@ def _argv_for(
         argv.append(SKIP_PERMISSIONS_FLAG)
     argv = [*argv, task] if task else argv
     # A pane's environment is the launcher's, never the cockpit's, so the per-box off
-    # switch is read here: `HAI_TAB_SANDBOX=0` on hai-surface.service.
-    if not spec.get("sandbox") or read_env("HAI_TAB_SANDBOX") == "0":
+    # switch is read here: `PRONIS_TAB_SANDBOX=0` on pronis-surface.service.
+    if not spec.get("sandbox") or read_env("PRONIS_TAB_SANDBOX") == "0":
         return argv
     return ["python3", spec["sandbox"], "--", *argv]
 
@@ -820,11 +825,11 @@ def _create_session(
         # ponytail: the token rides the short-lived client's argv, which another
         # local user could read in /proc; a token file the launcher reads is the
         # upgrade if this box ever has a second user.
-        own[spec["token_env"]] = token
+        own.update(dict.fromkeys(token_names(spec["token_env"]), token))
     if prefill:
         # An omp tab's ask: read once by its state hook at a fresh session's start.
         # Only a launch passes it, never a restore, whose tab is a resumed one.
-        own["HAI_PREFILL"] = clean_prefill(prefill)
+        own["PRONIS_PREFILL"] = clean_prefill(prefill)
     # tmux exec's a multi-word argv itself and keeps the dead pane blank
     # (remain-on-exit-format ""), so a program missing on this box opened as an
     # empty window with no message (omp-hai on a second box, 2026-11-11).

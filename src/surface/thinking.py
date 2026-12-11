@@ -12,7 +12,7 @@ from pathlib import Path
 from surface.pronis_env import env as read_env
 
 THINKING_FILE = Path(
-    read_env("HAI_THINKING_FILE") or Path.home() / ".config/hai/thinking.json"
+    read_env("PRONIS_THINKING_FILE") or Path.home() / ".config/pronis/thinking.json"
 )
 
 #: The only names the file may carry, in the order the cockpit shows them.

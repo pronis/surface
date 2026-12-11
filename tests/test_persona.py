@@ -20,7 +20,7 @@ MODEL_JS = Path(__file__).resolve().parents[1] / "cockpit" / "model.js"
 def _pick(tmp_path, monkeypatch, state):
     path = tmp_path / "window.json"
     path.write_text(state if isinstance(state, str) else json.dumps(state))
-    monkeypatch.setenv("HAI_WINDOW_STATE", str(path))
+    monkeypatch.setenv("PRONIS_WINDOW_STATE", str(path))
 
 
 async def _sent(**gateway_kwargs) -> dict:

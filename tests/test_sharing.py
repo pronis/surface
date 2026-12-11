@@ -47,7 +47,7 @@ def test_a_missing_file_is_off_and_nobody_named():
 
 def test_the_door_limits_are_set_kept_and_read_back_as_hai_context_reads_them(file):
     file.write_text(json.dumps({"max_tokens": "lots", "requests_per_login": 0}))
-    # What hai-context would not take reads as the default it falls back to.
+    # What context would not take reads as the default it falls back to.
     assert [sharing.normalized(sharing.read())[k] for k in sharing.LIMITS] == [
         4096, 4 * 1024 * 1024, 1, 3, 600]
 
@@ -473,7 +473,7 @@ async def test_the_menu_asks_the_friends_for_their_models_and_names_a_failure(mo
     assert seen.pop().url.params["shared"] == "boxes"
     listed = await sources.shared_models(config(), transport=httpx.MockTransport(context))
 
-    # The friends' list alone: hai-context asking llama-server would load an unloaded model.
+    # The friends' list alone: context asking llama-server would load an unloaded model.
     assert (seen[0].url.path, seen[0].url.params.get("shared")) == ("/v1/models", "only")
     assert [m["id"] for m in listed] == [ID]
     monkeypatch.setattr(sources, "shared_models", _listing(*listed))
@@ -597,7 +597,7 @@ async def test_a_refused_shared_turn_says_which_way_the_friends_box_failed(
     assert str(raised.value) == f"{said}: {detail}"
 
 
-# The owner's own box, plugged in by USB (hai-context boxes.py): its models are a group of
+# The owner's own box, plugged in by USB (context boxes.py): its models are a group of
 # their own in the header, picking one loads it there, and sharing lends it as a local model.
 BOX_ID = "box/tiiny/Qwen/Qwen3-8B"
 BOX_LISTED = (
@@ -704,7 +704,7 @@ async def test_a_load_the_box_refuses_says_why_and_keeps_the_pick(monkeypatch):
     assert gateway._pick == ""
 
 
-# Another of the owner's own boxes on the tailnet (hai-context own.py): its card's model and
+# Another of the owner's own boxes on the tailnet (context own.py): its card's model and
 # the Tiiny plugged into it, a group named after the node, counted local by hai-context.
 OWN_TIINY = "shared/hai/box/tiiny/Qwen/Qwen3-8B"
 OWN_LISTED = (

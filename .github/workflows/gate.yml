@@ -33,9 +33,22 @@ jobs:
           - { name: window, legs: window }
           - { name: python, legs: python integration }
     steps:
+      # A change across repositories is checked against pronis's branch of the same name, when it has one.
+      - name: Choose pronis's branch
+        id: pronis
+        env:
+          BRANCH: ${{ github.head_ref }}
+        run: |
+          ref=main rc=0
+          if [ -n "$BRANCH" ]; then
+            git ls-remote --exit-code https://github.com/pronis/pronis.git "refs/heads/$BRANCH" || rc=$?
+            case $rc in 0) ref=$BRANCH ;; 2) ;; *) exit "$rc" ;; esac
+          fi
+          echo "ref=$ref" >>"$GITHUB_OUTPUT"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: pronis/pronis
+          ref: ${{ steps.pronis.outputs.ref }}
           persist-credentials: false
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -70,8 +83,8 @@ jobs:
           cp /var/cache/apt/archives/*.deb ~/.cache/checks-debs/
           [ "$(ls ~/.cache/checks-debs/*.deb | wc -l)" = "$had" ] || echo "fetched=1" >>"$GITHUB_OUTPUT"
           # The gateway refuses to start without a token; any value will do.
-          mkdir -p ~/.config/hai
-          (umask 077 && openssl rand -hex 16 >~/.config/hai/token)
+          mkdir -p ~/.config/pronis
+          (umask 077 && openssl rand -hex 16 >~/.config/pronis/token)
       - name: Keep the checks' packages
         if: steps.install.outputs.fetched == '1'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -92,7 +105,7 @@ jobs:
         # The avatar checks start a third of the cores' worth of Chromes at a time, sized for a
         # desktop sharing them with the other legs; alone on a runner, one per core.
         env:
-          HAI_GATE_JOBS: ${{ matrix.name == 'avatar' && '4' || '' }}
+          PRONIS_GATE_JOBS: ${{ matrix.name == 'avatar' && '4' || '' }}
           GATE_SKIP_PASSED: 1
           GATE_ALL: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && '1' || '' }}
         # Deselected: it follows a link into texting, which is private. The legs come from this

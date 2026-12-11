@@ -39,9 +39,9 @@ def box(monkeypatch, tmp_path):
     """No state dir, no files, no mail, no repositories: every source is faked."""
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
     monkeypatch.delenv(brief.FILES_ENV, raising=False)
-    monkeypatch.setenv("HAI_CODE_ROOT", str(tmp_path / "code"))
-    monkeypatch.setenv("HAI_JOURNAL_DIR", str(tmp_path / "Daily Journal"))
-    monkeypatch.delenv("HAI_TASKS_FILE", raising=False)
+    monkeypatch.setenv("PRONIS_CODE_ROOT", str(tmp_path / "code"))
+    monkeypatch.setenv("PRONIS_JOURNAL_DIR", str(tmp_path / "Daily Journal"))
+    monkeypatch.delenv("PRONIS_TASKS_FILE", raising=False)
     monkeypatch.setenv(brief.WHY_ENV, str(tmp_path / "WHY.md"))  # never the owner's own
     # One source, so the morning has something to draw on (a box with none asks no model).
     (tmp_path / "WHY.md").write_text("Ship the gate.")
@@ -276,7 +276,7 @@ def test_the_dusk_material_is_specific_capped_and_all_data(box, monkeypatch, tmp
     monkeypatch.setattr(day, "read", lambda now: day_view)
     tasks = tmp_path / "tasks.md"
     tasks.write_text("- [ ] ship the gate (@2026-10-07)\n- [ ] later (@2027-01-01)\n")
-    monkeypatch.setenv("HAI_TASKS_FILE", str(tasks))
+    monkeypatch.setenv("PRONIS_TASKS_FILE", str(tasks))
     brief._store("2026-10-07", "dawn", "Begin with the gate.")
     brief.read("tok", "dusk", now=NOW)
     [time] = box.of(brief.TIME_SYSTEM)
@@ -361,7 +361,7 @@ def test_work_summarises_each_repository_once_then_the_day(box, monkeypatch):
 
 def test_the_other_boxs_summaries_are_shown_and_never_asked_again(box, monkeypatch, tmp_path):
     subjects = ["feat: a", "fix: b"]
-    # The other box summarised hai-surface and ingram today; this box sees hai-surface and loci.
+    # The other box summarised pronis-surface and ingram today; this box sees pronis-surface and loci.
     other = tmp_path / "work" / f"{EVENING:%Y-%m-%d}.desk.json"
     other.parent.mkdir()
     other.write_text(json.dumps({
@@ -373,7 +373,7 @@ def test_the_other_boxs_summaries_are_shown_and_never_asked_again(box, monkeypat
     monkeypatch.setattr(day, "commits", lambda root, since, until=None: [
         _repo("hai-os/hai-surface", subjects), _repo("loci", ["deploy"])])
     out = brief.work("tok", EVENING)
-    # Only the day's overall is asked: hai-surface's commits match the other box's.
+    # Only the day's overall is asked: pronis-surface's commits match the other box's.
     assert [c["system"] for c in box] == [brief.WORK_ALL_SYSTEM]
     assert out["repos"] == {"hai-os/hai-surface": "Their summary.", "loci": "deploy"}
     assert (tmp_path / "work" / f"{EVENING:%Y-%m-%d}.laptop.json").is_file()
@@ -534,7 +534,7 @@ def test_a_morning_after_the_journal_goes_above_the_day(box, tmp_path):
 
 
 def test_no_journal_folder_leaves_the_morning_on_the_page_only(box, monkeypatch, tmp_path):
-    monkeypatch.delenv("HAI_JOURNAL_DIR")
+    monkeypatch.delenv("PRONIS_JOURNAL_DIR")
     out = brief.read("tok", "dawn", now=NOW)
     assert out["text"] == "Start with the gate." and out["note"] is None
     assert not (tmp_path / "Daily Journal").exists()

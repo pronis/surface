@@ -20,7 +20,7 @@ from surface.terminals.tmux import USER_BIN, _desktop_env
 
 def own_scope() -> list[str]:
     """A prefix that starts the opened app in a systemd scope of its own: under
-    `hai-surface.service` it would die with every restart of the unit."""
+    `pronis-surface.service` it would die with every restart of the unit."""
     if run := shutil.which("systemd-run"):
         return [run, "--user", "--scope", "--quiet", "--collect", "--"]
     return []
@@ -48,13 +48,13 @@ def launch(argv: list[str]) -> None:
 def editor_argv(path: Path, line: int | None) -> list[str]:
     """How `path` opens at `line` in the owner's editor.
 
-    `HAI_EDITOR` (in `~/.config/hai/surface.env`) is a command line with `{path}`
+    `PRONIS_EDITOR` (in `~/.config/pronis/surface.env`) is a command line with `{path}`
     and `{line}` in it, e.g. `kate --line {line} {path}`. Unset, Zed opens it when
     installed (`zed file:line`), otherwise the desktop's default app, which has no
     way to be told a line.
     """
     values = {"path": str(path), "line": str(line or 1)}
-    template = read_env("HAI_EDITOR", "").strip()
+    template = read_env("PRONIS_EDITOR", "").strip()
     if template:
         # One pass, so a `{line}` inside the path itself is never substituted.
         return [re.sub(r"\{(path|line)\}", lambda m: values[m[1]], part)

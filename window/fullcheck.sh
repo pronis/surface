@@ -4,7 +4,7 @@
 # By hand, at the desk: it switches to an empty workspace for ~20 s and back.
 set -eu
 # A test window binds no global key: the live session's binds are the owner's.
-export HAI_VOICE_KEY= HAI_SUMMON_KEY=
+export PRONIS_VOICE_KEY= PRONIS_SUMMON_KEY=
 unset GDK_BACKEND
 cd "$(dirname "$0")"
 if [ -z "${HYPRLAND_INSTANCE_SIGNATURE:-}" ]; then

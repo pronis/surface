@@ -1,7 +1,7 @@
 """The marketplace's wire: the Addons tab's subprocess seam onto hai-os's addons.py.
 
 What enabling does belongs to `machine/addons/` and its own suite; here only the pipe is
-under test, through a stand-in script on `HAI_ADDONS_CLI` (the way test_setup.py fakes the
+under test, through a stand-in script on `PRONIS_ADDONS_CLI` (the way test_setup.py fakes the
 companions CLI), so this runs with no hai-os beside it.
 """
 
@@ -42,22 +42,22 @@ print(json.dumps({ROWS!r}))
 def fake(tmp_path, monkeypatch):
     script, log = tmp_path / "addons.py", tmp_path / "calls"
     script.write_text(FAKE)
-    monkeypatch.setenv("HAI_ADDONS_CLI", f"{sys.executable} {script} {log}")
-    monkeypatch.setenv("HAI_MARKETPLACE_LOG_DIR", str(tmp_path / "logs"))
+    monkeypatch.setenv("PRONIS_ADDONS_CLI", f"{sys.executable} {script} {log}")
+    monkeypatch.setenv("PRONIS_MARKETPLACE_LOG_DIR", str(tmp_path / "logs"))
     for kind in marketplace._RUNS:
         monkeypatch.setitem(marketplace._RUNS, kind, {"state": "idle", "error": None, "again": False})
     monkeypatch.setitem(marketplace._RUNS["companions"], "queue", [])
     monkeypatch.setitem(marketplace._RUNS["companions"], "current", None)
     monkeypatch.setitem(marketplace._RUNS["companions"], "failed", {})
     monkeypatch.setitem(marketplace._RUNS["companions"], "waiting", False)
-    monkeypatch.setenv("HAI_COMPANIONS_LOCK", str(tmp_path / "state/companions.lock"))
+    monkeypatch.setenv("PRONIS_COMPANIONS_LOCK", str(tmp_path / "state/companions.lock"))
     monkeypatch.setattr(marketplace, "LOCK_POLL_S", 0.05)
     return lambda: [json.loads(line) for line in log.read_text().splitlines()] if log.exists() else []
 
 
 def test_default_command_points_at_hai_os_beside_this_repo(monkeypatch):
-    monkeypatch.delenv("HAI_ADDONS_CLI", raising=False)
-    argv = setup.command(env="HAI_ADDONS_CLI", default=marketplace.ADDONS_COMMAND)
+    monkeypatch.delenv("PRONIS_ADDONS_CLI", raising=False)
+    argv = setup.command(env="PRONIS_ADDONS_CLI", default=marketplace.ADDONS_COMMAND)
     assert argv[0].endswith("/machine/addons/addons.py")
 
 
@@ -117,7 +117,7 @@ def test_a_failed_apply_step_is_reported_with_its_log(fake, monkeypatch, tmp_pat
     script = tmp_path / "bad.py"
     script.write_text("import sys\nprint('boom') if sys.argv[1:] == ['apply'] else print('{\"addons\": []}')\n"
                       "sys.exit(3 if sys.argv[1:] == ['apply'] else 0)\n")
-    monkeypatch.setenv("HAI_ADDONS_CLI", f"{sys.executable} {script}")
+    monkeypatch.setenv("PRONIS_ADDONS_CLI", f"{sys.executable} {script}")
     _change_and_wait("enable", ["prospects"])
     assert marketplace.run_state("addons") == {"state": "failed", "error": "apply exited 3"}
     assert "boom" in asyncio.run(marketplace.run("addons", True))["run"]["addons"]["log"]
@@ -139,7 +139,7 @@ def test_a_doc_is_the_declared_file_by_exact_id_never_a_client_path(fake, monkey
     page.write_text("# Money\n\nPlain words.\n")
     script = tmp_path / "docs.py"
     script.write_text(f"import json, sys\nprint(json.dumps({{'money': {str(page)!r}}} if sys.argv[1:] == ['docs'] else {{}}))\n")
-    monkeypatch.setenv("HAI_ADDONS_CLI", f"{sys.executable} {script}")
+    monkeypatch.setenv("PRONIS_ADDONS_CLI", f"{sys.executable} {script}")
     got = asyncio.run(marketplace.doc("money"))
     assert got["id"] == "addon:money" and got["title"] == "Money" and got["text"].startswith("# Money")
     assert got["editable"] is False and got["kind"] == "markdown"
@@ -189,6 +189,7 @@ def test_switching_through_the_gateway_path_grows_and_restores_the_real_contribu
     contributions grow, disable returns them byte for byte. The apply that follows is a separate run
     (covered above), so it is stubbed here: it would link units and start services."""
     home, repos = tmp_path / "home", tmp_path / "repos"
+    (home / ".config/pronis").mkdir(parents=True)  # setup makes it before anything is switched on
     addon = repos / "hai-demo"
     addon.mkdir(parents=True)
     (addon / "p.js").write_text("")
@@ -198,10 +199,10 @@ def test_switching_through_the_gateway_path_grows_and_restores_the_real_contribu
     catalogue = tmp_path / "catalogue.toml"
     catalogue.write_text('[addons.demo]\nrepo = "https://x/demo.git"\ncommit = ""\ndir = "hai-demo"\ndefault = false\n')
     monkeypatch.setenv("HOME", str(home))
-    monkeypatch.setenv("HAI_ADDONS_CATALOGUE", str(catalogue))
-    monkeypatch.setenv("HAI_REPOS", str(repos))
+    monkeypatch.setenv("PRONIS_ADDONS_CATALOGUE", str(catalogue))
+    monkeypatch.setenv("PRONIS_REPOS", str(repos))
     cli = [sys.executable, str(marketplace.Path(__file__).resolve().parents[2] / "machine/addons/addons.py")]
-    monkeypatch.setenv("HAI_ADDONS_CLI", " ".join(cli))
+    monkeypatch.setenv("PRONIS_ADDONS_CLI", " ".join(cli))
     monkeypatch.setattr(marketplace, "start_run", lambda kind: None)
 
     async def contributions() -> str:
@@ -220,7 +221,7 @@ def test_switching_through_the_gateway_path_grows_and_restores_the_real_contribu
     assert grown != before and json.loads(grown)["panels"][0]["addon"] == "demo"
     assert [r["enabled"] for r in off["addons"]] == [False]
     assert after == before, "disabling returns the contributions byte for byte"
-    assert (home / ".config/hai/addons").exists() and not (tmp_path / "x").exists()
+    assert (home / ".config/pronis/addons").exists() and not (tmp_path / "x").exists()
 
 
 # ---- companions.install: one app's install queued on the companions run -----------------
@@ -241,8 +242,8 @@ def companions(fake, tmp_path, monkeypatch):
     cli.write_text(COMPANIONS_CLI)
     sh, ran = tmp_path / "companions.sh", tmp_path / "sh-calls"
     sh.write_text(f"""#!/bin/bash
-echo "start $* held=$HAI_COMPANIONS_LOCK_HELD" >> {ran}
-printf '%s\\t%s\\t%s\\t%s\\n' "$2" download {tmp_path}/part 100 > "$HAI_COMPANIONS_PROGRESS"
+echo "start $* held=$PRONIS_COMPANIONS_LOCK_HELD" >> {ran}
+printf '%s\\t%s\\t%s\\t%s\\n' "$2" download {tmp_path}/part 100 > "$PRONIS_COMPANIONS_PROGRESS"
 head -c 40 /dev/zero > {tmp_path}/part
 sleep 0.3
 # A test that polls mid-download holds the run there: 0.3 s alone is missed under a loaded gate.
@@ -250,8 +251,8 @@ for _ in $(seq 500); do [ -e {tmp_path}/hold ] || break; sleep 0.02; done
 echo "end $*" >> {ran}
 """)
     sh.chmod(0o755)
-    monkeypatch.setenv("HAI_SETUP_COMPANIONS_CLI", f"{sys.executable} {cli} {calls}")
-    monkeypatch.setenv("HAI_SETUP_COMPANIONS_SCRIPT", str(sh))
+    monkeypatch.setenv("PRONIS_SETUP_COMPANIONS_CLI", f"{sys.executable} {cli} {calls}")
+    monkeypatch.setenv("PRONIS_SETUP_COMPANIONS_SCRIPT", str(sh))
     def lines(f):
         return f.read_text().splitlines() if f.exists() else []
 

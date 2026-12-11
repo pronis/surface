@@ -2,11 +2,11 @@
 
 Run it in your own terminal, not through an agent, so the address stays out of any
 transcript: it asks for the address (or `lat,lon`), finds it on OpenStreetMap's
-Nominatim, and writes `HAI_WEATHER_LAT`/`HAI_WEATHER_LON` (4 decimals, about 10 m) and
-`HAI_TRAVEL=on` into `~/.config/hai/surface.env`, keeping every other line. It prints
+Nominatim, and writes `PRONIS_WEATHER_LAT`/`PRONIS_WEATHER_LON` (4 decimals, about 10 m) and
+`PRONIS_TRAVEL=on` into `~/.config/pronis/surface.env`, keeping every other line. It prints
 neither the address nor the coordinates. Restart hai-surface afterwards:
 
-    EvolveJarvis/.venv/bin/python hai-surface/scripts/set_home.py
+    engine/.venv/bin/python surface/scripts/set_home.py
     systemctl --user restart hai-surface
 """
 
@@ -20,7 +20,7 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
-ENV_FILE = Path("~/.config/hai/surface.env").expanduser()
+ENV_FILE = Path("~/.config/pronis/surface.env").expanduser()
 GEOCODE = "https://nominatim.openstreetmap.org/search"
 
 
@@ -59,7 +59,7 @@ def main() -> None:
     if not text:
         sys.exit("Nothing entered; nothing changed.")
     lat, lon = locate(text)
-    write({"HAI_WEATHER_LAT": f"{lat:.4f}", "HAI_WEATHER_LON": f"{lon:.4f}", "HAI_TRAVEL": "on"})
+    write({"PRONIS_WEATHER_LAT": f"{lat:.4f}", "PRONIS_WEATHER_LON": f"{lon:.4f}", "PRONIS_TRAVEL": "on"})
     print(f"Home set to 4 decimals and trip times turned on in {ENV_FILE}.\n"
           "Now: systemctl --user restart hai-surface")
 

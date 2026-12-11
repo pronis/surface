@@ -13,7 +13,7 @@ each pairing's account, server and calendar for that). The target is found each 
 discovery, by display name.
 
 The setup before that was environment variables in the box's `jobs.local.toml`
-(`[jobs.calendar-mirror.env]`): `HAI_CALENDAR_MIRROR_SOURCE` (name or id on Home), `_ACCOUNT`,
+(`[jobs.calendar-mirror.env]`): `PRONIS_CALENDAR_MIRROR_SOURCE` (name or id on Home), `_ACCOUNT`,
 `_SERVER`, optionally `_CALENDAR` (default the source's name; created when absent) and `_OWNER`
 (the invitee address, when the feed's `X-WR-CALNAME` is not an email). The first run of this
 version writes them onto the source's entry and moves the old flat state under that pairing with
@@ -53,8 +53,8 @@ from surface.pronis_env import env as read_env
 from . import agenda, caldav, calendars
 
 PREFIX = "hai-mirror-"
-PAST_ENV = "HAI_CALENDAR_MIRROR_PAST_DAYS"
-ENV = "HAI_CALENDAR_MIRROR_"
+PAST_ENV = "PRONIS_CALENDAR_MIRROR_PAST_DAYS"
+ENV = "PRONIS_CALENDAR_MIRROR_"
 REQUIRED = ("SOURCE", "ACCOUNT", "SERVER")
 DEFAULT_PAST_DAYS = 7
 _STRIP = ("ORGANIZER", "ATTENDEE")
@@ -461,7 +461,7 @@ def run(transport: httpx.BaseTransport | None = None, now: datetime | None = Non
     if legacy and legacy_source is None and len(paired) == 1:
         legacy_source = paired[0][0]
     if legacy and legacy_source is None:
-        raise MirrorError("the old state names no pairing: set HAI_CALENDAR_MIRROR_SOURCE once")
+        raise MirrorError("the old state names no pairing: set PRONIS_CALENDAR_MIRROR_SOURCE once")
     if not paired and not pairs:
         return None
     now = now or datetime.now()

@@ -186,7 +186,7 @@ def open_window(http_port: int, ws_port: int, session: str, state: pathlib.Path)
         stdout=log, stderr=subprocess.STDOUT,
         env=dict(os.environ, GDK_BACKEND="x11", WEBKIT_DISABLE_COMPOSITING_MODE="1",
                  WEBKIT_DISABLE_DMABUF_RENDERER="1",
-                 HAI_WINDOW_STATE=str(state / f"window-{session}.json"),
+                 PRONIS_WINDOW_STATE=str(state / f"window-{session}.json"),
                  # WebKit keeps page storage under these; the live window's are left alone
                  XDG_DATA_HOME=str(state / "data"), XDG_CACHE_HOME=str(state / "cache")),
     )
@@ -433,7 +433,7 @@ def main() -> int:
         copied = until(lambda: clipboard().startswith(b"history line") and clipboard(), 5)
         check(bool(copied), f"a drag in a normal pane landed on the clipboard: {clipboard()!r}")
 
-        real = read_env("HAI_TERMCHECK_REAL_CLAUDE")
+        real = read_env("PRONIS_TERMCHECK_REAL_CLAUDE")
         if real:
             proc.terminate()
             proc.wait(10)

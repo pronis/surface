@@ -16,8 +16,8 @@ RAW = {"current": {"temperature_2m": 14.2, "weather_code": 3},
 
 @pytest.fixture
 def clock(monkeypatch):
-    monkeypatch.setenv("HAI_WEATHER_LAT", "50.8")
-    monkeypatch.setenv("HAI_WEATHER_LON", "4.3")
+    monkeypatch.setenv("PRONIS_WEATHER_LAT", "50.8")
+    monkeypatch.setenv("PRONIS_WEATHER_LON", "4.3")
     monkeypatch.setattr(weather, "_kept", None)
     now = [1000.0]
     monkeypatch.setattr(weather.time, "monotonic", lambda: now[0])

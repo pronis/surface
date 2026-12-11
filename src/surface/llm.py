@@ -2,7 +2,7 @@
 
 `brief.chat` (the Morning page) and `inbox.chat` (reply drafts) each posted to hai-context's
 local model. They now share this, so a picker steers both: the Morning picker's saved choice,
-and a background job's `HAI_JOB_MODEL` (the tier the Background panel set; the runner exports
+and a background job's `PRONIS_JOB_MODEL` (the tier the Background panel set; the runner exports
 it). With no choice the request is the one they always sent, tuning included.
 
 A tier is answered by the coding lane's `coder.py --ask`: one read-only call with no tools,
@@ -19,26 +19,28 @@ import time
 
 import httpx
 
-from surface import choices
+from surface import choices, desk_idle
 from surface.pronis_env import env as read_env
 
 CONTEXT_URL = "http://127.0.0.1:18701"
-JOB_ENV = "HAI_JOB_MODEL"
+JOB_ENV = "PRONIS_JOB_MODEL"
 ASK_TIMEOUT_S = 300.0
 LOCAL_MODEL = "own-local"
-# What a call with no model picked asks for: hai-context's "whichever local model", the owner's
+# What a call with no model picked asks for: context's "whichever local model", the owner's
 # inference box first, else this box's llama-server, so a box without one answers as before and
 # one with a Tiiny never wakes the small model (the owner, 2026-11-12).
 DEFAULT_MODEL = "any-local"
-# hai-context records it on the exchange, so the bar's GPU label can say which caller is
+# context records it on the exchange, so the bar's GPU label can say which caller is
 # using the model; the cloud ledger reads the same header.
-TASK_HEADER = "x-hai-task"
+TASK_HEADER = "x-pronis-task"
 # Set by the job runner (hai-os background/runner.py) in every job it starts: a call made
 # inside one is marked background, and the model's gate holds it behind the owner's own
-# requests and, as `sharing.json` `background_yield` says, guests'.
-RUNNER_JOB_ENV = "HAI_RUNNER_JOB"
-PRIORITY_HEADER = "x-hai-priority"
-# hai-context cuts a running background request when the owner's arrives (D.166): 503, this
+# requests and, as `sharing.json` `background_yield` says, guests'. So is one made with nobody at
+# the desktop: a Morning page left open writes the new day's text at 04:00, and as the owner's
+# own request it cut a coding agent mid-reply (2026-12-11).
+RUNNER_JOB_ENV = "PRONIS_RUNNER_JOB"
+PRIORITY_HEADER = "x-pronis-priority"
+# context cuts a running background request when the owner's arrives (D.166): 503, this
 # error code, a Retry-After. The gate holds the asked-again request until the owner is done.
 OWNER_FIRST = "owner_first"
 CUT_TRIES = 4
@@ -60,7 +62,7 @@ def pick(*, settings: bool = False) -> str:
 
 def ask(tier: str, prompt: str, *, parent: str, timeout: float = ASK_TIMEOUT_S) -> dict:
     """`coder.py --ask <tier>`: its JSON answer, or `AskError`. `parent` tags the
-    `runs.jsonl` row (`HAI_RUN_PARENT`), which is how the trust panel tells a chat turn
+    `runs.jsonl` row (`PRONIS_RUN_PARENT`), which is how the trust panel tells a chat turn
     from a coding run."""
     # Imported here: coding -> terminal -> sources -> llm would be a cycle at import time.
     from surface import coding
@@ -69,7 +71,7 @@ def ask(tier: str, prompt: str, *, parent: str, timeout: float = ASK_TIMEOUT_S) 
     try:
         proc = subprocess.run(
             [*coding.command(), "--ask", tier], input=prompt, capture_output=True, text=True,
-            timeout=timeout, env={**os.environ, "HAI_RUN_PARENT": parent},
+            timeout=timeout, env={**os.environ, "PRONIS_RUN_PARENT": parent},
         )
     except (OSError, subprocess.TimeoutExpired) as exc:
         raise AskError(f"the coding lane did not run: {exc}") from exc
@@ -123,7 +125,9 @@ def _wait(response: httpx.Response) -> float:
 
 def complete(token: str, system: str, user: str, *, max_tokens: int, local_extra: dict,
              timeout: float, settings: bool = False, parent: str = "surface",
-             local_only: bool = False, sleep=time.sleep) -> str:
+             local_only: bool = False, waited_on: bool = False, sleep=time.sleep) -> str:
+    """`waited_on`: a person asked from elsewhere (a chat on their phone) and waits for this, so
+    an empty desk does not make it background work."""
     chosen = pick(settings=settings)
     local = local_name(chosen)
     if chosen.startswith(choices.TIER) and not local:
@@ -136,7 +140,9 @@ def complete(token: str, system: str, user: str, *, max_tokens: int, local_extra
         response = httpx.post(
             f"{CONTEXT_URL}/v1/chat/completions",
             headers={"Authorization": f"Bearer {token}", TASK_HEADER: parent,
-                     **({PRIORITY_HEADER: "background"} if read_env(RUNNER_JOB_ENV, "").strip()
+                     **({PRIORITY_HEADER: "background"}
+                        if read_env(RUNNER_JOB_ENV, "").strip()
+                        or (not waited_on and desk_idle.unattended())
                         else {})},
             json={
                 "model": local or DEFAULT_MODEL,

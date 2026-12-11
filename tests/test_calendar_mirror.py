@@ -82,8 +82,8 @@ class World:
             {"email": "other@example.com", "password": "nope",
              "others": [{"email": "GMX@example.com", "password": PASSWORD}]}))
         self.monkeypatch = monkeypatch
-        (self.home / "hai").mkdir(parents=True)
-        (self.home / "hai/calendars.json").write_text(json.dumps(
+        (self.home / "pronis").mkdir(parents=True)
+        (self.home / "pronis/calendars.json").write_text(json.dumps(
             [{"id": SOURCE, "name": "Work", "url": "https://source.example/feed.ics"}]))
         self.set()
         self.text = FULL
@@ -299,10 +299,10 @@ def test_owner_comes_from_calname_else_the_pairing(world):
 
 
 def test_corrupt_state_file_stops_the_run(world):
-    (world.home / "hai/calendar-mirror-state.json").write_text("[1")
+    (world.home / "pronis/calendar-mirror-state.json").write_text("[1")
     with pytest.raises(mirror.MirrorError):
         world.run()
-    assert (world.home / "hai/calendar-mirror-state.json").read_text() == "[1"
+    assert (world.home / "pronis/calendar-mirror-state.json").read_text() == "[1"
     assert world.fake.bodies == []
 
 
@@ -319,8 +319,8 @@ def test_a_partly_set_job_names_the_missing_variables(world, capsys):
     world.set(ACCOUNT=None, SERVER=None)
     assert mirror.main() == 1
     err = capsys.readouterr().err
-    assert "HAI_CALENDAR_MIRROR_ACCOUNT" in err and "HAI_CALENDAR_MIRROR_SERVER" in err
-    assert "HAI_CALENDAR_MIRROR_SOURCE" not in err
+    assert "PRONIS_CALENDAR_MIRROR_ACCOUNT" in err and "PRONIS_CALENDAR_MIRROR_SERVER" in err
+    assert "PRONIS_CALENDAR_MIRROR_SOURCE" not in err
     assert world.fake.log == []
 
 
@@ -339,7 +339,7 @@ def test_an_env_source_matching_nothing_is_refused(world, wrong):
 
 
 def test_two_calendars_with_the_name_are_refused(world):
-    (world.home / "hai/calendars.json").write_text(json.dumps(
+    (world.home / "pronis/calendars.json").write_text(json.dumps(
         [{"id": SOURCE, "name": "Work", "url": "https://a.example/x.ics"},
          {"id": "deadbeef", "name": "WORK", "url": "https://b.example/y.ics"}]))
     with pytest.raises(mirror.MirrorError, match="2 calendars"):
@@ -417,11 +417,11 @@ def add_luma(world, calendar: str = "My Calendar") -> None:
     """A second iCal calendar paired on Home into another collection of the same account."""
     world.fake.collections["/mine/"] = calendar
     world.texts[LUMA] = feed(TALK, name="Luma")
-    found = json.loads((world.home / "hai/calendars.json").read_text())
+    found = json.loads((world.home / "pronis/calendars.json").read_text())
     found.append({"id": LUMA, "name": "Luma", "url": "https://luma.example/x.ics",
                   "copy_into": {"account": "gmx@example.com", "server": SERVER,
                                 "calendar": calendar}})
-    (world.home / "hai/calendars.json").write_text(json.dumps(found))
+    (world.home / "pronis/calendars.json").write_text(json.dumps(found))
 
 
 def raw_run(world) -> str | None:
@@ -434,7 +434,7 @@ def test_two_pairings_copy_into_their_own_calendars(world):
     assert line.startswith("Work: put 4,") and "Luma: put 1," in line
     assert "/mine/" + name_of("talk@luma.example") in world.fake.resources
     assert not [p for p in world.fake.resources if p.startswith("/cal/") and "talk" in p]
-    state = json.loads((world.home / "hai/calendar-mirror-state.json").read_text())
+    state = json.loads((world.home / "pronis/calendar-mirror-state.json").read_text())
     assert state["version"] == 2 and len(state["pairs"]) == 2
     world.fake.log.clear()
     assert raw_run(world) == ("Work: put 0, unchanged 4, deleted 0, skipped declined 1, pending 1;"
@@ -444,14 +444,14 @@ def test_two_pairings_copy_into_their_own_calendars(world):
 
 def test_the_old_flat_state_moves_under_its_pairing_with_its_etags(world):
     world.run()  # the copies the previous version made
-    path = world.home / "hai/calendar-mirror-state.json"
+    path = world.home / "pronis/calendar-mirror-state.json"
     [pair] = json.loads(path.read_text())["pairs"].values()
     path.write_text(json.dumps(pair["names"]))  # the live file's shape: names at the top
     assert pair["names"], "the old state must hold copies"
-    found = json.loads((world.home / "hai/calendars.json").read_text())
+    found = json.loads((world.home / "pronis/calendars.json").read_text())
     for c in found:
         c.pop("copy_into", None)
-    (world.home / "hai/calendars.json").write_text(json.dumps(found))
+    (world.home / "pronis/calendars.json").write_text(json.dumps(found))
     world.fake.log.clear()
     assert world.run().startswith("put 0, unchanged 4, deleted 0")
     assert world.fake.writes() == []
@@ -460,9 +460,9 @@ def test_the_old_flat_state_moves_under_its_pairing_with_its_etags(world):
 
 def test_after_migration_the_env_is_ignored(world):
     world.run()
-    found = json.loads((world.home / "hai/calendars.json").read_text())
+    found = json.loads((world.home / "pronis/calendars.json").read_text())
     found[0].pop("copy_into")
-    (world.home / "hai/calendars.json").write_text(json.dumps(found))
+    (world.home / "pronis/calendars.json").write_text(json.dumps(found))
     line = raw_run(world)
     assert line == "stopped copying into Work: deleted 4"
     assert not [p for p in world.fake.resources if "hai-mirror-" in p]
@@ -473,9 +473,9 @@ def test_a_changed_target_moves_the_copies(world):
     add_luma(world)
     raw_run(world)
     world.fake.collections["/other/"] = "Events"
-    found = json.loads((world.home / "hai/calendars.json").read_text())
+    found = json.loads((world.home / "pronis/calendars.json").read_text())
     found[1]["copy_into"]["calendar"] = "Events"
-    (world.home / "hai/calendars.json").write_text(json.dumps(found))
+    (world.home / "pronis/calendars.json").write_text(json.dumps(found))
     line = raw_run(world)
     assert "Luma: put 1," in line and "stopped copying into My Calendar: deleted 1" in line
     talk = name_of("talk@luma.example")

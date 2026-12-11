@@ -135,7 +135,7 @@ async def test_a_cloud_pick_leaves_by_the_escalation_lane_as_the_gateway():
 
     assert seen[0].url.path == "/v1/chat/completions"
     assert str(seen[0].url).startswith(sources.CONTEXT_URL)
-    assert seen[0].headers["x-hai-escalate"] == "reason"
+    assert seen[0].headers["x-pronis-escalate"] == "reason"
     assert seen[0].headers["authorization"] == f"Bearer {GATEWAY_TOKEN}"
     assert json.loads(seen[0].content)["messages"] == [{"role": "user", "content": "hi"}]
     # One chunk, shaped like the stream's: START/CONTENT/END all fold out of it.
@@ -263,9 +263,9 @@ async def test_a_local_one_completion_goes_to_hai_context_as_the_surface():
     assert seen[0].headers["authorization"] == f"Bearer {SURFACE_TOKEN}"
     body = json.loads(seen[0].content)
     assert body["model"] == "own-local" and body["messages"] == [{"role": "user", "content": "hi"}]
-    # Thinking is hai-context's to switch on for the `chat` task, so the body names none.
+    # Thinking is context's to switch on for the `chat` task, so the body names none.
     assert "chat_template_kwargs" not in body
-    assert seen[0].headers["x-hai-task"] == "chat"
+    assert seen[0].headers["x-pronis-task"] == "chat"
     assert frames[0]["choices"][0]["delta"]["content"] == "local answer"
 
 
@@ -280,7 +280,7 @@ async def _select_local(_choice: str) -> None:
     await asyncio.sleep(0)
 
 
-#: `systemctl --user show -p Environment hai-llama-server.service`, recorded verbatim
+#: `systemctl --user show -p Environment pronis-llama-server.service`, recorded verbatim
 #: from a box running the composition (2026-09-18).
 SHOWN = (
     "Environment=LLAMA_MODEL=/home/a/Documents/models/NVIDIA-Nemotron-3-Nano-4B-UD-Q4_K_XL.gguf "
@@ -338,9 +338,9 @@ async def test_no_model_stops_the_backend_and_the_menu_says_so(models_dir, monke
     assert not any(m["active"] for m in menu["local"])
 
 
-BACKENDS = ("hai-llama-server.service", "hai-llama-embed.service")
-PROXY = "hai-llama-proxy.service"
-EMBED_PROXY = "hai-llama-embed-proxy.service"
+BACKENDS = ("pronis-llama-server.service", "pronis-llama-embed.service")
+PROXY = "pronis-llama-proxy.service"
+EMBED_PROXY = "pronis-llama-embed-proxy.service"
 
 
 async def test_load_when_needed_toggles_idle_sleep_on_both_backends(
@@ -517,7 +517,7 @@ async def test_a_picked_box_running_another_model_answers_on_whatever_is_loaded(
     models_dir, monkeypatch
 ):
     # The box swapped to another model (a job, a guest's pick): the pick asked for one no
-    # longer loaded and every phone turn got hai-context's 404 "not loaded" (owner, 2026-11-21).
+    # longer loaded and every phone turn got context's 404 "not loaded" (owner, 2026-11-21).
     gateway, sent, _ = await _boxed_gateway(models_dir, monkeypatch, None)
     gateway._box_rows = _down("running", running=("trohrbaugh/Qwen3.8-27B-heretic-ara-Turbo",))
     await gateway.run_chat({"messages": [{"role": "user", "content": "hi"}]})

@@ -4,7 +4,7 @@ The engine runs on another venv and cannot import `agenda`, so its tool runs thi
 (`scripts/today.py`) here and repeats what it prints. It says the same things as the
 Morning page's Today panel: the calendar's events (Thunderbird's, the calendars HAI OS
 keeps, accepted suggestions), the tasks dated today or earlier, the Priority sections of
-the owner's planning files (`HAI_BRIEF_FILES`), and the morning's direction when the day's
+the owner's planning files (`PRONIS_BRIEF_FILES`), and the morning's direction when the day's
 brief is already cached (it never asks the model). The rest of those files stays out:
 pasted whole they made a greeting re-read the entire task list on a box model.
 

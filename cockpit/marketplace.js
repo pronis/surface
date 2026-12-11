@@ -837,7 +837,7 @@ function renderRestart() {
   const slot = $("market-restart");
   if (!slot) return;
   const names = needsEngine().map((a) => a.name);
-  const show = names.length && pendingStack.restarting.includes("hai-gateway")
+  const show = names.length && ["pronis-gateway", "hai-gateway"].some((u) => pendingStack.restarting.includes(u))
     && !Object.values(runs).some((r) => r?.state === "running");
   slot.replaceChildren(...(show ? restartControl(names) : []));
   slot.hidden = !show;

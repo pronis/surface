@@ -25,7 +25,7 @@ _DRM_NODE = re.compile(r"(card|renderD)\d+")
 
 
 def backend_port() -> int:
-    """llama-server's own port (`LLAMA_BACKEND_PORT` in hai-llama-server.service), read per call."""
+    """llama-server's own port (`LLAMA_BACKEND_PORT` in pronis-llama-server.service), read per call."""
     return int(os.environ.get("LLAMA_BACKEND_PORT", "18713"))
 
 
@@ -89,7 +89,7 @@ def holders(dev: Path | None, proc: str | Path = "/proc", sysfs: str | Path = "/
 def backend_key() -> str:
     """The key llama-server asks of every caller but /health (hai-os machine/boot/llama-key.sh),
     or "" where none is minted. Read per call, like the port."""
-    path = Path(read_env("HAI_LLAMA_KEY_FILE", "~/.config/hai/credentials/llama"))
+    path = Path(read_env("PRONIS_LLAMA_KEY_FILE", "~/.config/pronis/credentials/llama"))
     try:
         return path.expanduser().read_text(encoding="utf-8").strip()
     except FileNotFoundError:
@@ -125,9 +125,11 @@ def model_busy(unit_active: bool, port: int | None = None, timeout: float = 0.5,
     return isinstance(slots, list) and any(s.get("is_processing") for s in slots)
 
 
-#: Ports a model caller connects to without going through hai-context: the backend proxy
+#: Ports a model caller connects to without going through context: the backend proxy
 #: and the embedder (hai-os SYSTEM.md). Watching them never sends anything to either.
 _MODEL_PORTS = (18703, 18706)
+# The ledger keeps the headers each exchange arrived with, so a row written before the rename
+# still says `x-hai-task`: this reads both for as long as such rows are kept, F7b or not.
 _LEDGER_RECENT = """
 SELECT DISTINCT coalesce(json_extract(request_headers, '$."x-pronis-task"'), json_extract(request_headers, '$."x-hai-task"'), principal, '?')
 FROM exchanges WHERE id > (SELECT max(id) - 20 FROM exchanges)
@@ -138,7 +140,7 @@ AND coalesce(finished_at, started_at) > strftime('%Y-%m-%dT%H:%M:%S', 'now', '-1
 
 def _ledger_tasks(path: Path) -> set[str]:
     """Who asked the local model in the last 100 s, from hai-context's exchange ledger: the
-    `x-hai-task` a caller sent (morning, research, a scheduler job's id), else its principal.
+    `x-pronis-task` a caller sent (morning, research, a scheduler job's id), else its principal.
     The last 20 rows bound the scan: the ledger holds every exchange ever recorded."""
     try:
         with sqlite3.connect(f"file:{path}?mode=ro", uri=True, timeout=0.5) as db:
@@ -156,12 +158,13 @@ def _unit_name(pid: str, proc: Path) -> str:
     if job:
         return job
     unit = (entry / "cgroup").read_text().strip().splitlines()[-1].rsplit("/", 1)[-1]
-    # hai-context's own work: it counts a request's tokens on the backend before the exchange
+    # context's own work: it counts a request's tokens on the backend before the exchange
     # is recorded, and that count is what wakes a sleeping backend (~40 s of load, 2026-10-27).
-    if unit == "hai-context.service":
+    if unit in ("pronis-context.service", "hai-context.service"):
         return "context"
-    if unit.startswith("hai-") and unit.endswith(".service"):
-        return unit[4:-8]
+    for prefix in ("pronis-", "hai-"):  # F7b: drop "hai-"
+        if unit.startswith(prefix) and unit.endswith(".service"):
+            return unit[len(prefix):-8]
     return (entry / "comm").read_text().strip()
 
 
@@ -195,7 +198,7 @@ def callers(proc: str | Path = "/proc", ledger: str | Path | None = None) -> lis
     """Who is asking the local model right now: what keeps llama-server, and so the card, up.
     llama-server holding the card says nothing about why it is up."""
     ledger = ledger or read_env(
-        "HAI_CONTEXT_DB", "~/.local/share/hai/context/transcripts.sqlite3")
+        "PRONIS_CONTEXT_DB", "~/.local/share/pronis/context/transcripts.sqlite3")
     return sorted(_ledger_tasks(Path(ledger).expanduser()) | _socket_callers(Path(proc)))
 
 

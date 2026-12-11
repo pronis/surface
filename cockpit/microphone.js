@@ -123,7 +123,7 @@ export function voiceSpeaking(value) {
 
 // -- "hey jarvis" -----------------------------------------------------------
 
-/* The wake word is hai-voice's `hai-wake.service`, not this page (hai-os D.145): it
+/* The wake word is voice's `pronis-wake.service`, not this page (hai-os D.145): it
    listens whether or not a page is open, on a microphone that is never a Bluetooth
    headset. Its recording has no page, so the gateway tells every page while one
    runs, and both microphone buttons light as if this page were recording; this

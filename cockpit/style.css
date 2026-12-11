@@ -169,7 +169,7 @@ header {
 }
 /* The page's own header (not a reader's) is tall enough for what hangs off the face (.dock,
    absolute, so it never sizes the header): the tailnet dots and an addon's button beside them
-   (Messages' chat button, 38px down and 24px tall in hai-texting's messages.css) end 64px down;
+   (Messages' chat button, 38px down and 24px tall in texting's messages.css) end 64px down;
    they hung over the line under it. Its rows stay packed at the top, where the buttons line up
    with the mode strip; the extra height is under them. */
 body > header { min-height: 68px; align-content: flex-start; }
@@ -2082,7 +2082,7 @@ html[data-mode="light"] .market { --sel: #0b8576; --sel-rgb: 11, 133, 118; --sel
 .snap-line { margin: 0 0 6px; color: var(--dim); font-size: var(--fs-1); white-space: pre-line; }
 .board-panel .err { color: var(--warn, #f59e0b); }
 /* Auto layout, not fixed columns: the same three-cell row carries a date and a
-   commit subject in one tile and a `system:hai-surface` provenance key in the
+   commit subject in one tile and a `system:pronis-surface` provenance key in the
    next, and any fixed percentage truncates one of them. The label and its value
    size to their content; `max-width: 0` under auto layout hands the detail cell
    whatever is left, which is where an ellipsis is affordable. */

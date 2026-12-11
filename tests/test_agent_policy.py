@@ -91,7 +91,7 @@ async def gate(monkeypatch):
 
 
 async def ask(url: str, token: str, message: dict) -> dict:
-    async with connect(url, additional_headers={"x-hai-token": token}) as ws:
+    async with connect(url, additional_headers={"x-pronis-token": token}) as ws:
         await read_until(ws, AG.MESSAGES_SNAPSHOT)
         await ws.send(json.dumps(message))
         while True:
@@ -101,7 +101,7 @@ async def ask(url: str, token: str, message: dict) -> dict:
 
 
 async def test_only_the_cockpit_reads_the_policy_here(gate):
-    """An agent reads its policy from the engine (`HAI_POLICY_URL`), never this socket."""
+    """An agent reads its policy from the engine (`PRONIS_POLICY_URL`), never this socket."""
     url, _ = gate
 
     assert await ask(url, COCKPIT_TOKEN, {"type": "policy"}) == POLICY

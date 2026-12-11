@@ -1,6 +1,6 @@
 """Make the owner's own arrangement the one the cockpit ships with.
 
-The page renders ~/.config/hai/cockpit-layout.json (src/surface/layout.py)
+The page renders ~/.config/pronis/cockpit-layout.json (src/surface/layout.py)
 over layout-default.json whenever the owner has saved one, so a rearrangement
 reaches the other box and a fresh profile only once it is copied here:
 

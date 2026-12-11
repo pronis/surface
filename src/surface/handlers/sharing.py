@@ -2,7 +2,7 @@
 A box of the owner's own plugged in by USB (boxes.py) is lent the same way, as another local
 model: `sharing.json` `boxes` names the boxes whose running model the guest door offers.
 
-`~/.config/hai/sharing.json` (`HAI_SHARING_FILE`) is hai-context's switchboard, read on every
+`~/.config/pronis/sharing.json` (`PRONIS_SHARING_FILE`) is hai-context's switchboard, read on every
 guest request. This module is the only writer a person reaches: the Sharing panel and the
 header menu's toggle both go through `change`. The counts come from hai-context's
 `GET /v1/guests/usage`; nothing here keeps a second copy of them.
@@ -30,29 +30,29 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-DEFAULT_FILE = "~/.config/hai/sharing.json"
-#: hai-context's guest door (RULES.md): the port a friend's box is told to use.
+DEFAULT_FILE = "~/.config/pronis/sharing.json"
+#: context's guest door (RULES.md): the port a friend's box is told to use.
 DEFAULT_PORT = 18710
 POLICIES = ("finish", "stop")
-#: How a friend waits behind the owner (hai-context gate.py): never ahead, or after N of the
+#: How a friend waits behind the owner (context gate.py): never ahead, or after N of the
 #: owner's requests.
 PRIORITIES = ("strict", "turns")
-#: Whom the owner's scheduled jobs give way to (hai-context gate.py): everyone, only the owner's
+#: Whom the owner's scheduled jobs give way to (context gate.py): everyone, only the owner's
 #: own requests, or nobody.
 BACKGROUND_YIELDS = ("everyone", "owner", "nobody")
-#: How a background job waits while the owner uses the model (hai-context gate.py): in the gaps
+#: How a background job waits while the owner uses the model (context gate.py): in the gaps
 #: between his requests (`turns`), or until he has been quiet for a while (`absolute`).
 BACKGROUND_WAITS = ("turns", "absolute")
 #: How far a talk that read the owner's notes or calendar may go (gateway `_leaves_box`,
-#: hai-context's card): the owner's own boxes, which are him, or friends' boxes too, with no
+#: context's card): the owner's own boxes, which are him, or friends' boxes too, with no
 #: card. Never a cloud model.
 PRIVATE_TALKS = ("yours", "friends")
-#: A Tailscale login as hai-context lowercases it. No whitespace or slash keeps one from
+#: A Tailscale login as context lowercases it. No whitespace or slash keeps one from
 #: being read as anything but a name; the real check is that the tailnet says it.
 _LOGIN = re.compile(r"^[^\s/\\]{1,254}$")
 #: A daily cap is a count of tokens; this is far past any real day and keeps an int sane.
 MAX_DAILY_TOKENS = 10**10
-#: The door's limits, each a `sharing.json` key hai-context reads with this default when it is
+#: The door's limits, each a `sharing.json` key context reads with this default when it is
 #: absent or malformed (guests.py DEFAULT_*), and the highest the panel lets the owner set.
 LIMITS = {
     "max_tokens": (4096, 1_000_000),
@@ -62,21 +62,21 @@ LIMITS = {
     "queue_wait_s": (600, 86_400),
 }
 _EMPTY_COUNTS = {"prompt_tokens": 0, "completion_tokens": 0, "requests": 0, "searches": 0}
-#: The friends' boxes this one uses, hai-context's `remotes.json` (its remotes.py reads it).
-DEFAULT_REMOTES_FILE = "~/.config/hai/remotes.json"
-#: hai-context's rules for an entry (remotes.py NAME, TAILNET_HOST): one it would skip is
+#: The friends' boxes this one uses, context's `remotes.json` (its remotes.py reads it).
+DEFAULT_REMOTES_FILE = "~/.config/pronis/remotes.json"
+#: context's rules for an entry (remotes.py NAME, TAILNET_HOST): one it would skip is
 #: refused here, so the panel never lists a box the menu can never show.
 _REMOTE_NAME = re.compile(r"^[a-z0-9][a-z0-9-]{0,31}$")
 _TAILNET_HOST = re.compile(r"^[a-z0-9-]+(\.[a-z0-9-]+)*\.ts\.net$")
 
 
 def path() -> Path:
-    # Read when called, so a test aims it with HAI_SHARING_FILE.
-    return Path(read_env("HAI_SHARING_FILE", DEFAULT_FILE)).expanduser()
+    # Read when called, so a test aims it with PRONIS_SHARING_FILE.
+    return Path(read_env("PRONIS_SHARING_FILE", DEFAULT_FILE)).expanduser()
 
 
 def remotes_path() -> Path:
-    return Path(read_env("HAI_REMOTES_FILE", DEFAULT_REMOTES_FILE)).expanduser()
+    return Path(read_env("PRONIS_REMOTES_FILE", DEFAULT_REMOTES_FILE)).expanduser()
 
 
 def read(file: Path | None = None) -> dict:
@@ -153,7 +153,7 @@ def normalized(raw: dict) -> dict:
             if not isinstance(entry, dict) or "daily_tokens" not in entry:
                 continue
             cap = entry["daily_tokens"]
-            # An explicit null is no daily cap, as hai-context reads it; anything else malformed is absent.
+            # An explicit null is no daily cap, as context reads it; anything else malformed is absent.
             if cap is None or _whole(cap):
                 kept[str(login)] = {"daily_tokens": cap}
                 if entry.get("pick_models") is True:
@@ -326,7 +326,7 @@ async def tailscale(*args: str) -> dict:
 
 
 def door_port() -> int:
-    return int(read_env("HAI_GUEST_PORT") or DEFAULT_PORT)
+    return int(read_env("PRONIS_GUEST_PORT") or DEFAULT_PORT)
 
 
 def reach(status: dict | None) -> dict:

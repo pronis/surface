@@ -37,7 +37,7 @@ async def on_models(
 async def on_models_shared(
     gw, connection: ServerConnection, client: _Client, message: dict
 ) -> None:
-    # Asked when a model menu opens, never on a poll: hai-context asks every friend's
+    # Asked when a model menu opens, never on a poll: context asks every friend's
     # box for its list to answer, and a box that is off costs it a timeout.
     gw._background(gw.private_async(connection, "models.shared", lambda: shared_menu(gw)))
 
@@ -212,7 +212,7 @@ async def model_menu(gw) -> dict:
             "chat": {"mode": gw._chat_mode(), "modes": list(choices.chat_modes(pick))},
             # The saved box pick the header is not using while its box is down.
             "away": gw._pick if pick != gw._pick else "",
-            # The speak switch: `box` false is a box set never to speak (HAI_SURFACE_SPEAK=0).
+            # The speak switch: `box` false is a box set never to speak (PRONIS_SURFACE_SPEAK=0).
             "voice": {"on": gw._voice != "off", "box": gw.config.speak, "stt": gw._stt == "box",
                       # seconds of quiet that end a "hey jarvis" recording; 0 is off
                       "wake": int(gw._wake) if gw._wake.isdigit() else 0,

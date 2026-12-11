@@ -57,6 +57,8 @@ USER_MAX_CHARS = 3000
 #: Anything larger than this is not a governing document, and the reader is
 #: the wrong tool for it either way.
 MAX_BYTES = 512 * 1024
+#: How many replaced versions of one entry a box keeps (`_keep_previous`).
+KEPT_VERSIONS = 50
 
 HOW_TO = "how-to"
 DOCUMENTATION = "documentation"
@@ -152,20 +154,20 @@ MANIFEST: tuple[Entry, ...] = (
           "CLAUDE.md", INSTRUCTIONS, _AGENT),
     Entry("engineering", "ENGINEERING.md", "The rulebook as every coding agent applies it",
           "machine/alignment/ENGINEERING.md", INSTRUCTIONS, _AGENT),
-    Entry("claude-surface", "hai-surface", "The window, the orb and the cockpit",
-          "hai-surface/CLAUDE.md", INSTRUCTIONS, _AGENT),
-    Entry("claude-context", "hai-context", "The proxy, the memory tiers, the cloud fence",
-          "hai-context/CLAUDE.md", INSTRUCTIONS, _AGENT),
-    Entry("claude-voice", "hai-voice", "Listening and speaking",
-          "hai-voice/CLAUDE.md", INSTRUCTIONS, _AGENT),
-    Entry("claude-research", "hai-research", "The research lane and its plugin",
-          "hai-research/CLAUDE.md", INSTRUCTIONS, _AGENT),
+    Entry("claude-surface", "surface", "The window, the orb and the cockpit",
+          "surface/CLAUDE.md", INSTRUCTIONS, _AGENT),
+    Entry("claude-context", "context", "The proxy, the memory tiers, the cloud fence",
+          "context/CLAUDE.md", INSTRUCTIONS, _AGENT),
+    Entry("claude-voice", "voice", "Listening and speaking",
+          "voice/CLAUDE.md", INSTRUCTIONS, _AGENT),
+    Entry("claude-research", "research", "The research lane and its plugin",
+          "research/CLAUDE.md", INSTRUCTIONS, _AGENT),
     Entry("claude-machine", "machine", "Install, policy, contracts",
           "machine/CLAUDE.md", INSTRUCTIONS, _AGENT),
     Entry("claude-background", "background", "Unattended runs and the judge",
           "background/CLAUDE.md", INSTRUCTIONS, _AGENT),
     Entry("claude-engine", "EvolveJarvis", "The engine fork",
-          "EvolveJarvis/CLAUDE.md", INSTRUCTIONS, _AGENT),
+          "engine/CLAUDE.md", INSTRUCTIONS, _AGENT),
     # The hubs: one short page per subject, linking its sub pages (`hub=` below); the box first, where a newcomer starts.
     Entry("the-box", "The box", "Start here: setting it up, the surface, what it records, and the guides for when it breaks",
           "docs/the-box.md", DOCUMENTATION, _HUBS),
@@ -328,7 +330,7 @@ def entries() -> tuple[Entry, ...]:
 def root() -> Path:
     """The composition root, found from the constitution rather than configured
     twice: `soul.path()` is already the one place that can be pointed elsewhere."""
-    return Path(read_env("HAI_OS_ROOT") or soul.path().parents[3])
+    return Path(read_env("PRONIS_OS_ROOT") or soul.path().parents[3])
 
 
 def path_of(entry: Entry) -> Path:
@@ -493,6 +495,26 @@ def _commit_one(file: Path, title: str) -> tuple[str | None, str]:
     return _git(top_dir, "rev-parse", "HEAD").stdout.strip(), ""
 
 
+def _keep_previous(entry: Entry, target: Path, text: str) -> None:
+    """Copy what a save is about to replace into the state folder: USER.md and SOUL.md are in
+    no git history, and a test fixture once overwrote the owner's USER.md for good (2026-12-04)."""
+    try:
+        before = target.read_text(encoding="utf-8")
+    except OSError:
+        return
+    if before == text:
+        return
+    base = Path(os.environ.get("XDG_STATE_HOME") or "~/.local/state").expanduser()
+    folder = base / "pronis" / "library-history" / entry.id
+    folder.mkdir(parents=True, exist_ok=True)
+    stamp = time.strftime("%Y%m%dT%H%M%S", time.gmtime()) + f"-{time.time_ns() % 10**9:09d}"
+    tmp = folder / f".{stamp}.tmp"
+    tmp.write_text(before, encoding="utf-8")
+    tmp.replace(folder / f"{stamp}{target.suffix}")
+    for old in sorted(folder.glob(f"*{target.suffix}"))[:-KEPT_VERSIONS]:
+        old.unlink()
+
+
 def commit_saved(files: list[Path], title: str) -> dict:
     """Commit what a save wrote; the save already stands whatever this says."""
     shas: list[str] = []
@@ -528,6 +550,8 @@ def write(entry_id: object, text: object, base: object = None) -> dict:
         # Not in any repo: the store belongs to this box's engine.
         return {**read(entry.id), "commit": None, "not_committed": ""}
     if entry.id == "soul":
+        if isinstance(text, str):
+            _keep_previous(entry, soul.path(), text)
         saved = {"id": entry.id, "editable": True, **soul.write(text)}
         # `soul.write` also mirrors the rulebook into the vault note.
         mirror = soul.notes.root() / soul.RULEBOOK_NOTE
@@ -547,6 +571,7 @@ def write(entry_id: object, text: object, base: object = None) -> dict:
     if not target.is_file():
         # The index leaves a missing file out; a save must not create one.
         raise LibraryError(f"{entry.title} is not on this box")
+    _keep_previous(entry, target, text)
     tmp = target.with_name(target.name + ".tmp")
     tmp.write_text(text, encoding="utf-8")
     tmp.replace(target)
@@ -571,7 +596,7 @@ SHARE_MAX_BYTES = 4 * 1024 * 1024
 
 def asks_dir() -> Path:
     base = os.environ.get("XDG_STATE_HOME") or "~/.local/state"
-    return Path(base).expanduser() / "hai" / "asks"
+    return Path(base).expanduser() / "pronis" / "asks"
 
 
 def ask(entry_id: object, text: object) -> dict:

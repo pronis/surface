@@ -29,8 +29,8 @@ def box(tmp_path, monkeypatch):
     md.write_text(SOUL)
     vault = tmp_path / "vault"
     (vault / RULEBOOK_NOTE).parent.mkdir(parents=True)
-    monkeypatch.setenv("HAI_SOUL_MD", str(md))
-    monkeypatch.setenv("HAI_VAULT", str(vault))
+    monkeypatch.setenv("PRONIS_SOUL_MD", str(md))
+    monkeypatch.setenv("PRONIS_VAULT", str(vault))
     return md, vault / RULEBOOK_NOTE
 
 
@@ -126,8 +126,8 @@ def composed(tmp_path, monkeypatch):
     (tmp_path / "alignment" / "compose.py").write_text(FAKE_COMPOSER)
     vault = tmp_path / "vault"
     (vault / RULEBOOK_NOTE).parent.mkdir(parents=True)
-    monkeypatch.setenv("HAI_SOUL_MD", str(md))
-    monkeypatch.setenv("HAI_VAULT", str(vault))
+    monkeypatch.setenv("PRONIS_SOUL_MD", str(md))
+    monkeypatch.setenv("PRONIS_VAULT", str(vault))
     return md, vault / RULEBOOK_NOTE
 
 

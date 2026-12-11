@@ -70,7 +70,7 @@ wm = subprocess.Popen(["openbox", "--sm-disable"], stdout=subprocess.DEVNULL, st
 os.chdir(COCKPIT)
 gateway = http.server.ThreadingHTTPServer(("127.0.0.1", selftest.PORT), selftest.Handler)
 threading.Thread(target=gateway.serve_forever, daemon=True).start()
-# The orb's page from `cockpit/` (its `avatar` symlink), as hai-cockpit.service serves it: the fake
+# The orb's page from `cockpit/` (its `avatar` symlink), as pronis-cockpit.service serves it: the fake
 # gateway's whitelist does not carry it.
 avatar = http.server.ThreadingHTTPServer(
     ("127.0.0.1", 0), functools.partial(http.server.SimpleHTTPRequestHandler, directory=str(COCKPIT)))
@@ -89,7 +89,7 @@ window = subprocess.Popen(
      "--size", f"{SIZE[0]}x{SIZE[1]}", "--dashboard-size", f"{WIDTH}x{HEIGHT}", "--margin", "0",
      "--exit-after", "90", "--mute",
      "--voice-key", "", "--summon-key", ""],
-    env=dict(os.environ, WEBKIT_DISABLE_COMPOSITING_MODE="1", HAI_WINDOW_STATE=str(scratch / "window.json"),
+    env=dict(os.environ, WEBKIT_DISABLE_COMPOSITING_MODE="1", PRONIS_WINDOW_STATE=str(scratch / "window.json"),
              XDG_DATA_HOME=str(scratch / "data"), XDG_CACHE_HOME=str(scratch / "cache")))
 
 

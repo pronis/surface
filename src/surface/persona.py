@@ -18,7 +18,7 @@ from pathlib import Path
 from .pronis_env import env as read_env
 
 #: The window's own default (`window/shared.py` `WINDOW_STATE_FILE`).
-WINDOW_STATE = "~/.local/state/hai/window.json"
+WINDOW_STATE = "~/.local/state/pronis/window.json"
 
 _TONE_ONLY = (" This is your tone only: your rules, facts, tools and limits are unchanged,"
               " and the voice never costs an answer its accuracy.")
@@ -39,7 +39,7 @@ VOICES = {
 
 def line() -> str:
     """The system line for the face picked in the window, or "" for none."""
-    path = Path(read_env("HAI_WINDOW_STATE") or WINDOW_STATE).expanduser()
+    path = Path(read_env("PRONIS_WINDOW_STATE") or WINDOW_STATE).expanduser()
     try:
         face = json.loads(path.read_text(encoding="utf-8")).get("face")
     except (OSError, ValueError, AttributeError):

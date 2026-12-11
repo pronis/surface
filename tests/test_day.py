@@ -14,16 +14,16 @@ NOW = datetime(2026, 10, 7, 21, 30).astimezone()
 def no_real_browser(monkeypatch, tmp_path):
     """Neither the owner's Brave history, his live ActivityWatch (port 9 refuses) nor the
     identities his surface.env names: a shell that sourced it saw no commit as his."""
-    monkeypatch.setenv("HAI_BRAVE_HISTORY", str(tmp_path / "no-brave" / "History"))
-    monkeypatch.delenv("HAI_GIT_AUTHORS", raising=False)
+    monkeypatch.setenv("PRONIS_BRAVE_HISTORY", str(tmp_path / "no-brave" / "History"))
+    monkeypatch.delenv("PRONIS_GIT_AUTHORS", raising=False)
     monkeypatch.setattr(day, "AW_URL", "http://127.0.0.1:9/api/0")
 
 
 @pytest.fixture
 def quiet_day(monkeypatch, tmp_path):
     """A day with no repositories, no ActivityWatch and no runs."""
-    monkeypatch.setenv("HAI_CODE_ROOT", str(tmp_path / "code"))
-    monkeypatch.setenv("HAI_JOURNAL_DIR", str(tmp_path / "Daily Journal"))
+    monkeypatch.setenv("PRONIS_CODE_ROOT", str(tmp_path / "code"))
+    monkeypatch.setenv("PRONIS_JOURNAL_DIR", str(tmp_path / "Daily Journal"))
     monkeypatch.setattr(day, "activity", lambda start, end=None: None)
     monkeypatch.setattr(day.runs, "read", lambda: [])
     monkeypatch.setattr(day, "_written", lambda: NOW)
@@ -65,7 +65,7 @@ def test_a_checkout_with_no_identity_counts_no_commit_as_its_own(tmp_path, monke
 
 
 def test_commits_by_every_identity_the_owner_lists(tmp_path, monkeypatch):
-    """The other box commits under another email; HAI_GIT_AUTHORS names both."""
+    """The other box commits under another email; PRONIS_GIT_AUTHORS names both."""
     repo = tmp_path / "code" / "proj"
     repo.mkdir(parents=True)
     git(repo, "init", "-q")
@@ -76,7 +76,7 @@ def test_commits_by_every_identity_the_owner_lists(tmp_path, monkeypatch):
         "-m", "other box", when="2026-10-07T10:00:00")
     git(repo, "-c", "user.email=peer@example.com", "commit", "-q", "--allow-empty",
         "-m", "a teammate's", when="2026-10-07T11:00:00")
-    monkeypatch.setenv("HAI_GIT_AUTHORS", "me@example.com, me+laptop@example.org")
+    monkeypatch.setenv("PRONIS_GIT_AUTHORS", "me@example.com, me+laptop@example.org")
     found = day.commits(tmp_path / "code", day.midnight(NOW))
     assert [(r["repo"], r["subjects"]) for r in found] == [("proj", ["other box", "here"])]
 
@@ -331,8 +331,8 @@ def test_an_objective_typed_below_the_journal_in_obsidian_moves_first(quiet_day)
 def test_no_folder_or_no_words_is_refused(quiet_day, monkeypatch):
     with pytest.raises(ValueError, match="empty"):
         day.save("   ", now=NOW)
-    monkeypatch.delenv("HAI_JOURNAL_DIR")
-    with pytest.raises(ValueError, match="HAI_JOURNAL_DIR"):
+    monkeypatch.delenv("PRONIS_JOURNAL_DIR")
+    with pytest.raises(ValueError, match="PRONIS_JOURNAL_DIR"):
         day.save("words", now=NOW)
     assert not quiet_day.exists()
 
@@ -381,7 +381,7 @@ def test_brave_history_today_without_internal_pages(tmp_path, monkeypatch):
         (5, chrome(start) - hour * 10**6)])
     db.commit()
     db.close()
-    monkeypatch.setenv("HAI_BRAVE_HISTORY", str(history))
+    monkeypatch.setenv("PRONIS_BRAVE_HISTORY", str(history))
     monkeypatch.setattr(day, "_events", lambda *a, **k: (_ for _ in ()).throw(OSError()))
     web = day.browsing(start)
     assert web == {"visits": 3, "sites": [("example.com", 2), ("other.org", 1)],
@@ -477,21 +477,21 @@ def test_each_repository_is_priced_by_where_its_agents_ran(tmp_path):
     from surface import agent_spend
 
     root = tmp_path / "code"
-    for repo in ("hai-os", "hai-os/hai-surface", "hai-os/hai-context"):
+    for repo in ("hai-os", "hai-os/surface", "hai-os/context"):
         (root / repo / ".git").mkdir(parents=True)
-    rows = [{"repo": "hai-os"}, {"repo": "hai-os/hai-surface"}, {"repo": "quiet"}]
+    rows = [{"repo": "hai-os"}, {"repo": "hai-os/surface"}, {"repo": "quiet"}]
     when = NOW.astimezone().isoformat()
     (tmp_path / "claude" / "p").mkdir(parents=True)
     (tmp_path / "claude" / "p" / "s.jsonl").write_text("".join(json.dumps({
         "type": "assistant", "timestamp": when, "requestId": f"r{i}", "cwd": cwd,
         "message": {"id": f"m{i}", "model": "claude-opus-5", "usage": {"output_tokens": 100_000}},
-    }) + "\n" for i, cwd in enumerate([f"{root}/hai-os", f"{root}/hai-os/hai-surface/src",
-                                         f"{root}/hai-os/hai-context"])))
+    }) + "\n" for i, cwd in enumerate([f"{root}/hai-os", f"{root}/hai-os/surface/src",
+                                         f"{root}/hai-os/context"])))
     sessions = tmp_path / "omp" / "profiles" / "door" / "agent" / "sessions" / "x"
     sessions.mkdir(parents=True)
     usage = lambda total, cost: {"totalTokens": total, "cost": {"total": cost}}  # noqa: E731
     (sessions / "a.jsonl").write_text("\n".join(json.dumps(r) for r in (
-        {"type": "session", "cwd": f"{root}/hai-os/hai-surface"},
+        {"type": "session", "cwd": f"{root}/hai-os/surface"},
         {"type": "message", "timestamp": when,
          "message": {"provider": "hai", "model": "hai-local", "usage": usage(1500, 0)}},
         {"type": "message", "timestamp": when,
@@ -522,9 +522,9 @@ def test_a_turn_is_priced_where_its_edits_and_commands_went(tmp_path):
     from surface import agent_spend
 
     root = tmp_path / "code"
-    for repo in ("hai-os", "hai-os/hai-surface", "sdks"):
+    for repo in ("hai-os", "hai-os/surface", "sdks"):
         (root / repo / ".git").mkdir(parents=True)
-    rows = [{"repo": "hai-os"}, {"repo": "hai-os/hai-surface"}, {"repo": "sdks"}]
+    rows = [{"repo": "hai-os"}, {"repo": "hai-os/surface"}, {"repo": "sdks"}]
     when = NOW.astimezone().isoformat()
     cwd = f"{root}/hai-os"
 
@@ -538,7 +538,7 @@ def test_a_turn_is_priced_where_its_edits_and_commands_went(tmp_path):
         # One response over two records: usage on both, the edit only on the second.
         record("r0"),  # before any tool call: the session's cwd
         record("r1"),
-        record("r1", ("Edit", {"file_path": f"{root}/hai-os/hai-surface/x.py"})),
+        record("r1", ("Edit", {"file_path": f"{root}/hai-os/surface/x.py"})),
         record("r2", ("Bash", {"command": f"cd {root}/sdks && git commit -q -m x"}),
                ("Write", {"file_path": f"{root}/hai-os/notes.md"})),
         record("r3", ("Write", {"file_path": f"{tmp_path}/scratch/probe.py"})),

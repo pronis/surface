@@ -34,6 +34,6 @@ def test_a_corrupt_file_raises_rather_than_reading_as_default():
 
 
 def test_the_profile_is_the_claude_config_dir(monkeypatch, tmp_path):
-    monkeypatch.delenv("HAI_SELF_COMPACT_FILE")
+    monkeypatch.delenv("PRONIS_SELF_COMPACT_FILE")
     monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path / "profile"))
     assert self_compact.path() == tmp_path / "profile" / "self-compact.json"

@@ -72,7 +72,7 @@ def launch(state_file, port, gw_port):
     token = state_file.parent / "token"
     token.write_text("selftest")
     log = tempfile.TemporaryFile("w+")
-    env = dict(os.environ, HAI_WINDOW_STATE=str(state_file),
+    env = dict(os.environ, PRONIS_WINDOW_STATE=str(state_file),
                XDG_DATA_HOME=str(state_file.parent / "data"),
                XDG_CACHE_HOME=str(state_file.parent / "cache"))
     proc = subprocess.Popen(

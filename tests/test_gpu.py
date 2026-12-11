@@ -121,7 +121,7 @@ def test_get_presents_the_backend_key_only_when_one_is_minted(tmp_path, monkeypa
         return Reply(b"{}")
 
     key = tmp_path / "llama"
-    monkeypatch.setenv("HAI_LLAMA_KEY_FILE", str(key))
+    monkeypatch.setenv("PRONIS_LLAMA_KEY_FILE", str(key))
     monkeypatch.setattr(gpu.urllib.request, "urlopen", urlopen)
     gpu._get(1, "/props", 0.1)
     key.write_text("backend-secret\n")
@@ -188,14 +188,14 @@ def _socket(root: Path, pid: int, inode: int, port: int, environ: str = "",
 
 def test_callers_name_who_asked_the_model(tmp_path):
     ledger = _ledger(tmp_path / "t.sqlite3", [
-        ("http://127.0.0.1:18703", "surface", '{"x-hai-task": "morning"}', "-10 seconds"),
+        ("http://127.0.0.1:18703", "surface", '{"x-hai-task": "morning"}', "-10 seconds"),  # a row stored before the rename
         ("http://127.0.0.1:18703", "research", "{}", "-20 seconds"),
         ("http://127.0.0.1:18703", "gateway", "{}", "-300 seconds"),  # too old
-        ("https://openrouter.ai/api", "scheduler", '{"x-hai-task": "scout"}', "-5 seconds"),
+        ("https://openrouter.ai/api", "scheduler", '{"x-pronis-task": "scout"}', "-5 seconds"),
         ("http://127.0.0.1:18703", "surface", '{"x-pronis-task": "digest"}', "-6 seconds"),
     ])
-    _socket(tmp_path, 30, 111, 18703, environ="HAI_RUNNER_JOB=dream")
-    _socket(tmp_path, 31, 112, 18706, unit="app.slice/hai-context.service")
+    _socket(tmp_path, 30, 111, 18703, environ="PRONIS_RUNNER_JOB=dream")
+    _socket(tmp_path, 31, 112, 18706, unit="app.slice/pronis-context.service")
     _socket(tmp_path, 32, 113, 18706, unit="app.slice/hai-research.service")
     _socket(tmp_path, 33, 114, 8080)  # not a model port
     _socket(tmp_path, 34, 115, 18703, state="06")  # TIME_WAIT: the call is over
@@ -243,11 +243,11 @@ async def test_the_gpu_frame_carries_the_box_only_when_one_is_configured(monkeyp
     monkeypatch.setattr(gw._gpu, "read", lambda *a, **k: {"type": "gpu.state", "card": "absent"})
     monkeypatch.setattr(gpu, "card", lambda *a: ("absent", None))
     monkeypatch.setattr(sources, "shared_models", listed)
-    monkeypatch.setenv("HAI_BOXES_FILE", str(tmp_path / "none.json"))
+    monkeypatch.setenv("PRONIS_BOXES_FILE", str(tmp_path / "none.json"))
     await gw.gpu_once()
     assert calls == [] and "box" not in gw._gpu_frame
     (tmp_path / "boxes.json").write_text(json.dumps({"boxes": {"tiiny": {"url": "http://x"}}}))
-    monkeypatch.setenv("HAI_BOXES_FILE", str(tmp_path / "boxes.json"))
+    monkeypatch.setenv("PRONIS_BOXES_FILE", str(tmp_path / "boxes.json"))
     await gw.gpu_once()
     await gw._box_task
     await gw.gpu_once()

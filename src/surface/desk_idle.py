@@ -167,6 +167,13 @@ def shared(env_reader) -> Desk:
         _shared.start()
     return _shared
 
+
+def unattended() -> bool:
+    """Nobody is at this desktop, by the running process's own Desk. False while that is not
+    known, and in a process that started none."""
+    return _shared is not None and _shared.in_use() is False
+
+
 if __name__ == "__main__":
     # Live check: prints the verdict every 5 s; leave the keyboard alone for IDLE_S to see it flip.
     logging.basicConfig(level=logging.INFO)

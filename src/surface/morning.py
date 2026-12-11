@@ -44,9 +44,9 @@ from surface.pronis_env import env as read_env
 log = logging.getLogger(__name__)
 
 #: Who the greeting names. Unset, it greets nobody by name.
-OWNER_ENV = "HAI_OWNER_NAME"
+OWNER_ENV = "PRONIS_OWNER_NAME"
 #: One Thunderbird profile directory, when the newest-prefs guess is wrong.
-PROFILE_ENV = "HAI_THUNDERBIRD_PROFILE"
+PROFILE_ENV = "PRONIS_THUNDERBIRD_PROFILE"
 THUNDERBIRD = Path("~/.thunderbird")
 #: Lines per account: a morning glance, not a mail client.
 PER_ACCOUNT = 12

@@ -29,7 +29,7 @@ from surface.pronis_env import env as read_env
 
 #: Beside the token this sidecar already reads, because the layout is
 #: configuration the owner edits and expects to find by hand.
-DEFAULT_PATH = "~/.config/hai/cockpit-layout.json"
+DEFAULT_PATH = "~/.config/pronis/cockpit-layout.json"
 #: Five pages of a couple of dozen panels is a few KB; past this something is
 #: wrong with the caller, not with the layout.
 MAX_BYTES = 256 * 1024
@@ -52,7 +52,7 @@ class LayoutError(ValueError):
 
 
 def path() -> Path:
-    return Path(read_env("HAI_COCKPIT_LAYOUT") or DEFAULT_PATH).expanduser()
+    return Path(read_env("PRONIS_COCKPIT_LAYOUT") or DEFAULT_PATH).expanduser()
 
 
 def read() -> dict:

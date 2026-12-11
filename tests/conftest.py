@@ -28,9 +28,18 @@ os.environ.setdefault("GST_REGISTRY", str(Path(os.environ.get(
 
 @pytest.fixture(autouse=True)
 def no_outside_hai_os_root(monkeypatch):
-    # library.root() prefers HAI_OS_ROOT over the test's soul path: one exported in the shell
+    # library.root() prefers PRONIS_OS_ROOT over the test's soul path: one exported in the shell
     # let the save tests commit their fixtures into a real checkout (2026-12-04).
+    monkeypatch.delenv("PRONIS_OS_ROOT", raising=False)
     monkeypatch.delenv("HAI_OS_ROOT", raising=False)
+
+
+@pytest.fixture(autouse=True)
+def no_old_spelling_from_the_shell(monkeypatch):
+    # A box that has not dropped its `HAI_*` exports still carries them; the readers fall back to
+    # them, so a test that unsets or sets only the `PRONIS_*` name would read the box's value.
+    for name in [n for n in os.environ if n.startswith("HAI_")]:
+        monkeypatch.delenv(name)
 
 
 @pytest.fixture(autouse=True)
@@ -52,7 +61,7 @@ def agent_transcripts_in_tmp(monkeypatch, tmp_path):
     monkeypatch.setattr(agent_spend, "SHARED", agent_spend.AgentSpend(tmp_path / "claude"))
     monkeypatch.setattr(agent_spend, "OMP_HOME", tmp_path / "omp")
     # Past sessions list omp's profiles and the tabs' own session directories too (transcripts.roots).
-    monkeypatch.setenv("HAI_OMP_PROFILES", str(tmp_path / "omp-profiles"))
+    monkeypatch.setenv("PRONIS_OMP_PROFILES", str(tmp_path / "omp-profiles"))
     monkeypatch.setattr(terminal_records, "STATE_DIR", tmp_path / "state")
 
 
@@ -95,15 +104,15 @@ def no_real_speaker(monkeypatch, tmp_path):
     """A plain `Config` speaks, so every chat turn reaches `Speaker.start()`: never
     hai-voice's live venv, which loads Kokoro at several cores per test. A missing
     program is the box that cannot speak; a test that listens sets its own."""
-    monkeypatch.setenv("HAI_VOICE_SPEAK", str(tmp_path / "no-speaker"))
+    monkeypatch.setenv("PRONIS_VOICE_SPEAK", str(tmp_path / "no-speaker"))
 
 
 @pytest.fixture(autouse=True)
 def prospects_in_tmp(monkeypatch, tmp_path):
     """The Morning read reaches the vault and the suggestion store (prospects.py):
     never the owner's."""
-    monkeypatch.setenv("HAI_VAULT", str(tmp_path / "vault"))
-    monkeypatch.delenv("HAI_MORNING_LINKS", raising=False)
+    monkeypatch.setenv("PRONIS_VAULT", str(tmp_path / "vault"))
+    monkeypatch.delenv("PRONIS_MORNING_LINKS", raising=False)
     # The clash rule reads the calendar cache of the first Thunderbird profile it finds.
     monkeypatch.setattr(morning, "THUNDERBIRD", tmp_path / "thunderbird")
     monkeypatch.delenv(morning.PROFILE_ENV, raising=False)
@@ -115,13 +124,13 @@ def state_in_tmp(monkeypatch, tmp_path):
     never the owner's, and no test fetches the network for one."""
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "xdg"))
     # The owner's shell exports the shared talks folder; left set, tests wrote into his Talk list.
-    monkeypatch.delenv("HAI_TALKS_DIR", raising=False)
+    monkeypatch.delenv("PRONIS_TALKS_DIR", raising=False)
     # The morning reads the owner's WHY.md from his home by default (brief.py).
-    monkeypatch.setenv("HAI_BRIEF_WHY", str(tmp_path / "no-why.md"))
+    monkeypatch.setenv("PRONIS_BRIEF_WHY", str(tmp_path / "no-why.md"))
     # The evening review searches the memoryfield (proposals.nearest): never the owner's.
-    monkeypatch.setenv("HAI_MEMORY_CLI", str(tmp_path / "no-hai-memory"))
+    monkeypatch.setenv("PRONIS_MEMORY_CLI", str(tmp_path / "no-hai-memory"))
     # The talk takes its voice from the face picked in the window's state (persona.py): never the owner's.
-    monkeypatch.setenv("HAI_WINDOW_STATE", str(tmp_path / "no-window.json"))
+    monkeypatch.setenv("PRONIS_WINDOW_STATE", str(tmp_path / "no-window.json"))
 
 
 @pytest.fixture(autouse=True)
@@ -134,44 +143,44 @@ def dnd_in_tmp(monkeypatch, tmp_path):
 def saved_sessions_in_tmp(monkeypatch, tmp_path):
     """The saved-sessions list defaults to the shared `.hai-shared` folder (transcripts.py),
     which Syncthing carries to the other box: never the owner's."""
-    monkeypatch.setenv("HAI_SAVED_SESSIONS_FILE", str(tmp_path / "saved-sessions.json"))
+    monkeypatch.setenv("PRONIS_SAVED_SESSIONS_FILE", str(tmp_path / "saved-sessions.json"))
 
 
 @pytest.fixture(autouse=True)
 def work_summaries_in_tmp(monkeypatch, tmp_path):
     """The work summaries default to the shared `.hai-shared/work` (brief.py), which
     Syncthing carries to the other box: never the owner's."""
-    monkeypatch.setenv("HAI_WORK_DIR", str(tmp_path / "work"))
+    monkeypatch.setenv("PRONIS_WORK_DIR", str(tmp_path / "work"))
 
 
 @pytest.fixture(autouse=True)
 def self_compact_in_tmp(monkeypatch, tmp_path):
     """The self-compact setting defaults to the owner's Claude Code profile, which his
     hook reads on every turn's end (self_compact.py): never the owner's."""
-    monkeypatch.setenv("HAI_SELF_COMPACT_FILE", str(tmp_path / "self-compact.json"))
-    monkeypatch.setenv("HAI_PACK_UP_FILE", str(tmp_path / "pack-up.json"))
+    monkeypatch.setenv("PRONIS_SELF_COMPACT_FILE", str(tmp_path / "self-compact.json"))
+    monkeypatch.setenv("PRONIS_PACK_UP_FILE", str(tmp_path / "pack-up.json"))
 
 
 @pytest.fixture(autouse=True)
 def favorites_in_tmp(monkeypatch, tmp_path):
     """Favourites are read on every Messages notice (favorites.py): never the owner's."""
-    monkeypatch.setenv("HAI_FAVORITES_FILE", str(tmp_path / "favorites.json"))
+    monkeypatch.setenv("PRONIS_FAVORITES_FILE", str(tmp_path / "favorites.json"))
 
 
 @pytest.fixture(autouse=True)
 def sharing_in_tmp(monkeypatch, tmp_path):
     """The model menu reads the sharing switch (handlers/sharing.py), and a change writes
     it: never the owner's guest list, nor the friends' boxes he uses."""
-    monkeypatch.setenv("HAI_SHARING_FILE", str(tmp_path / "sharing.json"))
-    monkeypatch.setenv("HAI_REMOTES_FILE", str(tmp_path / "remotes.json"))
+    monkeypatch.setenv("PRONIS_SHARING_FILE", str(tmp_path / "sharing.json"))
+    monkeypatch.setenv("PRONIS_REMOTES_FILE", str(tmp_path / "remotes.json"))
 
 
 @pytest.fixture(autouse=True)
 def boxes_in_tmp(monkeypatch, tmp_path):
     """Every setup read looks for a box on the USB link and may write boxes.json and a
-    key: never the owner's ~/.config/hai, and no test shells out to `ip` or asks an address."""
-    monkeypatch.setenv("HAI_BOXES_FILE", str(tmp_path / "boxes.json"))
-    monkeypatch.setenv("HAI_BOX_KEY_DIR", str(tmp_path / "box-keys"))
+    key: never the owner's ~/.config/pronis, and no test shells out to `ip` or asks an address."""
+    monkeypatch.setenv("PRONIS_BOXES_FILE", str(tmp_path / "boxes.json"))
+    monkeypatch.setenv("PRONIS_BOX_KEY_DIR", str(tmp_path / "box-keys"))
     monkeypatch.setattr(boxes, "_peers", lambda: [])
 
 
@@ -180,9 +189,9 @@ def inbox_in_tmp(monkeypatch, tmp_path):
     """Every notification a test raises is offered to the Inbox (inbox.py): never the
     owner's store or remembered facts, never the live model, and a due draft is not
     waited for."""
-    monkeypatch.setenv("HAI_INBOX_DIR", str(tmp_path / "inbox"))
-    monkeypatch.setenv("HAI_FACTS_PATH", str(tmp_path / "memory_facts.jsonl"))
-    monkeypatch.setenv("HAI_BRIDGES_FILE", str(tmp_path / "bridges"))
+    monkeypatch.setenv("PRONIS_INBOX_DIR", str(tmp_path / "inbox"))
+    monkeypatch.setenv("PRONIS_FACTS_PATH", str(tmp_path / "memory_facts.jsonl"))
+    monkeypatch.setenv("PRONIS_BRIDGES_FILE", str(tmp_path / "bridges"))
     monkeypatch.setattr(inbox_area, "INBOX_SETTLE_S", 0.0)
 
     def no_model(*_args, **_kwargs):
@@ -200,7 +209,7 @@ def _terminal_state(monkeypatch, tmp_path):
     monkeypatch.setattr(terminal_records, "STATE_DIR", tmp_path / "state")
     monkeypatch.setattr(socket, "gethostname", lambda: "box-a")
     # The owner's live dial would opt the shell in (`table.shell_opted_in`).
-    monkeypatch.setenv("HAI_SURFACE_DREAM_TOML", str(tmp_path / "no-dream.toml"))
+    monkeypatch.setenv("PRONIS_SURFACE_DREAM_TOML", str(tmp_path / "no-dream.toml"))
 
 
 @pytest.fixture
@@ -239,8 +248,8 @@ def table(tmp_path):
 @pytest.fixture(autouse=True)
 def unsafe_flag_in_tmp(monkeypatch, tmp_path):
     """The unsafe dial's unlock flag is the box owner's: a test sees it locked unless it writes
-    this file itself, never the real ~/.config/hai/unsafe-unlocked."""
-    monkeypatch.setenv("HAI_UNSAFE_UNLOCK_FILE", str(tmp_path / "unsafe-unlocked"))
+    this file itself, never the real ~/.config/pronis/unsafe-unlocked."""
+    monkeypatch.setenv("PRONIS_UNSAFE_UNLOCK_FILE", str(tmp_path / "unsafe-unlocked"))
 
 
 @pytest.fixture

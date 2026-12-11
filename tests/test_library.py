@@ -57,9 +57,9 @@ def box(tmp_path, monkeypatch):
     engine = tmp_path / "openjarvis"
     engine.mkdir()
     (engine / "memory_facts.jsonl").write_text(FACTS)
-    monkeypatch.setenv("HAI_SOUL_MD", str(proposals / "SOUL.md"))
-    monkeypatch.setenv("HAI_VAULT", str(vault))
-    monkeypatch.setenv("HAI_FACTS_PATH", str(engine / "memory_facts.jsonl"))
+    monkeypatch.setenv("PRONIS_SOUL_MD", str(proposals / "SOUL.md"))
+    monkeypatch.setenv("PRONIS_VAULT", str(vault))
+    monkeypatch.setenv("PRONIS_FACTS_PATH", str(engine / "memory_facts.jsonl"))
     return tmp_path
 
 
@@ -221,7 +221,7 @@ def test_a_page_asks_through_a_file_the_gateway_names(box, tmp_path, monkeypatch
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
     out = library.ask("blueprint", "# Ask\nHow much effort?\n")
     saved = Path(out["path"])
-    assert saved.parent == tmp_path / "state/hai/asks" and saved.name.startswith("blueprint-")
+    assert saved.parent == tmp_path / "state/pronis/asks" and saved.name.startswith("blueprint-")
     assert saved.read_text() == "# Ask\nHow much effort?\n"
     assert out["prompt"] == f"Read {saved} and answer the question at its top."
 
@@ -275,6 +275,17 @@ def test_saving_the_user_model_writes_it_and_reports_the_personas(box, monkeypat
     assert composed == [edited], "the check runs on the candidate, before disk"
     assert out["personas"] == "owner    SOUL.md, USER.md"
     assert out["editable"] is True
+
+
+def test_a_save_keeps_the_text_it_replaces(box, monkeypatch):
+    # USER.md is in no git history: a save that overwrote it lost the owner's model for good (2026-12-04).
+    monkeypatch.setattr(library.soul, "compose", lambda: "")
+    library.write("user", "# USER.md\n\nFirst rewrite.\n")
+    library.write("user", "# USER.md\n\nSecond rewrite.\n")
+    library.write("user", "# USER.md\n\nSecond rewrite.\n")
+
+    kept = sorted((box / "xdg/pronis/library-history/user").iterdir())
+    assert [p.read_text() for p in kept] == [USER, "# USER.md\n\nFirst rewrite.\n"]
 
 
 # --- the vault notes the prospecting jobs read -------------------------------
@@ -339,6 +350,8 @@ def repo(box, tmp_path_factory, monkeypatch):
     monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(cfg))
     monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
     monkeypatch.setenv("GIT_CEILING_DIRECTORIES", str(box.parent))
+    # The state folder a save keeps old versions in sits outside the checkout, as on a box.
+    monkeypatch.setenv("XDG_STATE_HOME", str(home / "state"))
     git(box, "init", "-q", "-b", "main")
     git(box, "add", "-A")
     git(box, "commit", "-q", "-m", "seed")
@@ -513,7 +526,7 @@ def test_an_option_an_addon_carries_names_a_catalogue_addon():
 
 def test_why_md_is_listed_read_and_saved_where_batman_reads_it(box, tmp_path, monkeypatch):
     why = tmp_path / "WHY.md"
-    monkeypatch.setenv("HAI_BRIEF_WHY", str(why))
+    monkeypatch.setenv("PRONIS_BRIEF_WHY", str(why))
     assert "why" not in entries(library.index(), library.INSTRUCTIONS), "absent: left out"
     why.write_text("# Why\n\nMoney first.\n", encoding="utf-8")
     assert "why" in entries(library.index(), library.INSTRUCTIONS)

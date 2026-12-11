@@ -9,7 +9,7 @@ import time
 import httpx
 import pytest
 
-from surface import choices, coding, dreamfile, llm, sources, subscription
+from surface import choices, coding, desk_idle, dreamfile, llm, sources, subscription
 from surface.config import COCKPIT, GATEWAY, SURFACE, Config
 from surface.gateway import Gateway, _Client
 from surface.handlers import models as models_area
@@ -121,7 +121,7 @@ def test_a_job_picks_among_the_models_of_its_own_mode():
                        "agent": ["Qwen3 0.6B", "haiku", "opus", "coder"]}
 
 
-#: hai-context's "whichever local model is loaded", the owner's box first (boxes.ANY_LOCAL).
+#: context's "whichever local model is loaded", the owner's box first (boxes.ANY_LOCAL).
 ANY_LOCAL = [
     {"name": "ctx-any-local", "runner": "ctx", "model": "any-local", "use_for": "", "plans": True},
     {"name": "any-local", "runner": "omp", "model": "hai/any-local", "use_for": "", "plans": True},
@@ -184,7 +184,7 @@ def test_privacy_mode_leaves_out_every_model_that_would_chat_off_the_box():
     assert ids("header", cloud=locked) == [
         "none", "on-demand", "sharing", *[m["id"] for m in LOCAL]]
     assert ids("morning", cloud=locked) == ["tier:ctx-local"]
-    # A coding run's cloud tier goes through hai-context, which refuses it itself.
+    # A coding run's cloud tier goes through context, which refuses it itself.
     assert ids("coder", cloud=locked) == ids("coder")
 
 
@@ -280,6 +280,33 @@ def test_a_call_inside_a_scheduled_job_is_marked_background(monkeypatch):
     assert llm.PRIORITY_HEADER not in posted.headers[1]
 
 
+@pytest.mark.parametrize("idle, marked", [(True, True), (False, False), (None, False)])
+def test_a_call_with_nobody_at_the_desktop_is_marked_background(idle, marked, monkeypatch):
+    # An open Morning page wrote the new day's text at 04:00 as the owner's own request, which
+    # cut a coding agent's reply on the model box (2026-12-11).
+    monkeypatch.delenv(llm.JOB_ENV, raising=False)
+    monkeypatch.delenv(llm.RUNNER_JOB_ENV, raising=False)
+    desk = desk_idle.Desk(dict)
+    desk._state = idle
+    monkeypatch.setattr(desk_idle, "_shared", desk)
+    posted = Posted(monkeypatch)
+    complete(parent="morning")
+    assert (posted.headers[0].get(llm.PRIORITY_HEADER) == "background") is marked
+
+
+def test_a_call_someone_waits_on_is_never_background_with_nobody_at_the_desktop(monkeypatch):
+    # 2026-12-11: an `@claude` call typed on the phone waited its whole 120 s timeout as
+    # background work behind a running job, because nobody was at the desktop.
+    monkeypatch.delenv(llm.JOB_ENV, raising=False)
+    monkeypatch.delenv(llm.RUNNER_JOB_ENV, raising=False)
+    desk = desk_idle.Desk(dict)
+    desk._state = True
+    monkeypatch.setattr(desk_idle, "_shared", desk)
+    posted = Posted(monkeypatch)
+    complete(waited_on=True)
+    assert llm.PRIORITY_HEADER not in posted.headers[0]
+
+
 def test_a_morning_tier_goes_to_the_lane_with_no_local_tuning(monkeypatch):
     monkeypatch.delenv(llm.JOB_ENV, raising=False)
     choices.write_pick("morning", "tier:haiku")
@@ -321,7 +348,7 @@ tier = sys.argv[sys.argv.index("--ask") + 1]
 print(json.dumps({"ok": True, "text": "answered " + tier + ": " + prompt, "tier": tier,
     "runner": "claude", "cost_usd": 0.001, "seconds": 1.0,
     "rate_limits": {"five_hour": {"used": %(used)s, "resets_at": %(reset)s}},
-    "parent": os.environ.get("HAI_RUN_PARENT")}))
+    "parent": os.environ.get("PRONIS_RUN_PARENT")}))
 """
 
 
@@ -331,7 +358,7 @@ def lane(monkeypatch, tmp_path):
     def make(used: float = 0.3, reset: float | None = None) -> None:
         script = tmp_path / "lane.py"
         script.write_text(FAKE_LANE % {"used": used, "reset": reset or time.time() + 3600})
-        monkeypatch.setenv("HAI_CODER_CLI", f"{sys.executable} {script}")
+        monkeypatch.setenv("PRONIS_CODER_CLI", f"{sys.executable} {script}")
     make()
     return make
 
@@ -397,7 +424,7 @@ async def test_a_cloud_tier_chats_by_escalating_on_the_route_that_serves_its_mod
     # The lane is never run: only the gateway may drive a cloud model, and it escalates.
     frames = await turn(config(tmp_path), httpx.MockTransport(answer), tier="ctx-flash")
     assert frames[0]["choices"][0]["delta"]["content"] == "via cloud"
-    assert seen[0].headers["x-hai-escalate"] == "cheap"
+    assert seen[0].headers["x-pronis-escalate"] == "cheap"
     assert seen[0].headers["authorization"] == "Bearer g"
     with pytest.raises(RuntimeError, match="no hai-context route serves x/unrouted"):
         await turn(config(tmp_path), httpx.MockTransport(answer), tier="ctx-coder")

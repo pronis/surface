@@ -10,7 +10,7 @@ went (`day.read`) and the day's plan (the morning's text, the calendar, the
 tasks due).
 
 The model is reached only through hai-context (:18701) as the `surface`
-principal, with no `x-hai-escalate` header: the proxy escalates to a paid model
+principal, with no `x-pronis-escalate` header: the proxy escalates to a paid model
 only on that header, so a request without it can only reach the local
 llama-server (`own-local`). Nothing here can spend.
 

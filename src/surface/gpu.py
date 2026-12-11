@@ -128,6 +128,8 @@ def model_busy(unit_active: bool, port: int | None = None, timeout: float = 0.5,
 #: Ports a model caller connects to without going through context: the backend proxy
 #: and the embedder (hai-os SYSTEM.md). Watching them never sends anything to either.
 _MODEL_PORTS = (18703, 18706)
+# The ledger keeps the headers each exchange arrived with, so a row written before the rename
+# still says `x-hai-task`: this reads both for as long as such rows are kept, F7b or not.
 _LEDGER_RECENT = """
 SELECT DISTINCT coalesce(json_extract(request_headers, '$."x-pronis-task"'), json_extract(request_headers, '$."x-hai-task"'), principal, '?')
 FROM exchanges WHERE id > (SELECT max(id) - 20 FROM exchanges)
@@ -138,7 +140,7 @@ AND coalesce(finished_at, started_at) > strftime('%Y-%m-%dT%H:%M:%S', 'now', '-1
 
 def _ledger_tasks(path: Path) -> set[str]:
     """Who asked the local model in the last 100 s, from hai-context's exchange ledger: the
-    `x-hai-task` a caller sent (morning, research, a scheduler job's id), else its principal.
+    `x-pronis-task` a caller sent (morning, research, a scheduler job's id), else its principal.
     The last 20 rows bound the scan: the ledger holds every exchange ever recorded."""
     try:
         with sqlite3.connect(f"file:{path}?mode=ro", uri=True, timeout=0.5) as db:

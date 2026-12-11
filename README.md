@@ -13,7 +13,7 @@ uv sync --all-extras
 uv run pronis-surface
 ```
 
-Configuration is the environment plus a secret store — `~/.config/pronis/tokens/`, one file per principal, named after the caller it belongs to (Spec 2 rule 5). A connection presents its own token as an `x-hai-token`/`Authorization: Bearer` header or as its first message; without a recognised one the socket closes 1008. Authorization reads the _name_ the token resolves to, which is what lets a rule depend on who is calling — context admits only `gateway` to its cloud escalation lane. A box that has not re-run `install.sh` has no store, only the pre-migration `~/.config/pronis/token`; that secret loads as `gateway` and every caller presents it, exactly as before the split.
+Configuration is the environment plus a secret store — `~/.config/pronis/tokens/`, one file per principal, named after the caller it belongs to (Spec 2 rule 5). A connection presents its own token as an `x-pronis-token` (the older `x-hai-token` is read too)/`Authorization: Bearer` header or as its first message; without a recognised one the socket closes 1008. Authorization reads the _name_ the token resolves to, which is what lets a rule depend on who is calling — context admits only `gateway` to its cloud escalation lane. A box that has not re-run `install.sh` has no store, only the pre-migration `~/.config/pronis/token`; that secret loads as `gateway` and every caller presents it, exactly as before the split.
 
 | variable | default |  |
 | --- | --- | --- |

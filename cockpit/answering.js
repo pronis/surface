@@ -103,7 +103,7 @@ function renderVoice(voice) {
 /* Talk's tools menu: every tool the engine's agent offers, each a checkbox, filed in the groups
    the engine names ("Google/Calendar": Google, then Calendar inside it). A group's own box switches
    every tool under it, and reads half-ticked when only some are on. The gateway keeps the names
-   switched off and sends them with every engine turn (x-hai-tools-off), so the engine neither offers
+   switched off and sends them with every engine turn (x-pronis-tools-off), so the engine neither offers
    nor runs them; the list itself comes from the engine (/v1/info). */
 let toolsKey = "";
 function renderTools(tools, chat) {

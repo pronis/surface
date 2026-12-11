@@ -12,7 +12,7 @@ until the owner replies or dismisses it. That is the reminder: the Inbox panel
 and the Morning page show what is waiting for as long as it waits.
 
 A draft is one completion on the local model through hai-context as the
-`surface` principal with no `x-hai-escalate` header, the same road
+`surface` principal with no `x-pronis-escalate` header, the same road
 `brief.py` takes. The proxy only escalates on that header, so nothing anyone
 wrote to the owner ever reaches a paid or cloud model from here. The messages
 go in as `<data>` (`stages.data`) and the model is told they are never

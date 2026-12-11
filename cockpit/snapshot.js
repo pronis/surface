@@ -343,7 +343,7 @@
 
   async function poll() {
     try {
-      const res = await fetch(SRC, { cache: "no-store", headers: { "x-hai-token": token() } });
+      const res = await fetch(SRC, { cache: "no-store", headers: { "x-pronis-token": token() } });
       if (!res.ok) throw new Error(`${res.status} ${SRC}`);
       render(await res.json());
     } catch (err) {

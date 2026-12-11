@@ -135,7 +135,7 @@ async def test_a_cloud_pick_leaves_by_the_escalation_lane_as_the_gateway():
 
     assert seen[0].url.path == "/v1/chat/completions"
     assert str(seen[0].url).startswith(sources.CONTEXT_URL)
-    assert seen[0].headers["x-hai-escalate"] == "reason"
+    assert seen[0].headers["x-pronis-escalate"] == "reason"
     assert seen[0].headers["authorization"] == f"Bearer {GATEWAY_TOKEN}"
     assert json.loads(seen[0].content)["messages"] == [{"role": "user", "content": "hi"}]
     # One chunk, shaped like the stream's: START/CONTENT/END all fold out of it.
@@ -265,7 +265,7 @@ async def test_a_local_one_completion_goes_to_hai_context_as_the_surface():
     assert body["model"] == "own-local" and body["messages"] == [{"role": "user", "content": "hi"}]
     # Thinking is context's to switch on for the `chat` task, so the body names none.
     assert "chat_template_kwargs" not in body
-    assert seen[0].headers["x-hai-task"] == "chat"
+    assert seen[0].headers["x-pronis-task"] == "chat"
     assert frames[0]["choices"][0]["delta"]["content"] == "local answer"
 
 

@@ -10,7 +10,7 @@ Callers do their own work: this repo is a client of the engine, never a plugin i
 
 - Spec: Spec 1 (AG-UI over WebSocket). `src/surface/translate.py` is the spec's mapping table as code.
 - Port: gateway `127.0.0.1:18700`, WebSocket only — no health path (a plain GET gets a 4xx, which still proves the process is alive). Cockpit static root `127.0.0.1:18704`, served by stdlib `http.server` from `cockpit/`.
-- Auth: the shared local token (Spec 2 rule 5), as an `x-hai-token` / `Authorization: Bearer` header or the socket's first message. Without it the socket closes 1008. A browser cannot set a header, so the page takes `?token=`, stores it in `localStorage`, drops it from the URL, and sends it as frame one.
+- Auth: the shared local token (Spec 2 rule 5), as an `x-pronis-token` (the older `x-hai-token` is read too) / `Authorization: Bearer` header or the socket's first message. Without it the socket closes 1008. A browser cannot set a header, so the page takes `?token=`, stores it in `localStorage`, drops it from the URL, and sends it as frame one.
 
 ## How it enters OpenJarvis
 

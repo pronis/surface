@@ -1666,7 +1666,7 @@ class Handler(BaseHTTPRequestHandler):
     def addon(self, body: bytes, kind: str) -> None:
         # The real server wants the token; addons.js reads it before app.js has stored the
         # ?token= this gate loads with, so a first load sends none: only a wrong one is refused.
-        if self.headers.get("x-hai-token") not in (None, "", "selftest"):
+        if (self.headers.get("x-pronis-token") or self.headers.get("x-hai-token")) not in (None, "", "selftest"):
             return self.send_error(401)
         self.send_response(200)
         self.send_header("Content-Type", kind)

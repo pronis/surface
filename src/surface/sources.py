@@ -29,15 +29,15 @@ logger = logging.getLogger(__name__)
 
 RECONNECT_DELAY = 2.0
 #: Names a chat turn to the engine, for `/v1/chat/stop`.
-TURN_HEADER = "x-hai-turn"
+TURN_HEADER = "x-pronis-turn"
 #: The cockpit talk a turn belongs to, and its saved mark that the talk read the owner's
 #: notes; the engine keys the talk's taint and its one-approval note reads on them
 #: (EvolveJarvis `security/talk_scope.py`).
-TALK_HEADER = "x-hai-talk"
-TALK_SECRET_HEADER = "x-hai-talk-secret"
+TALK_HEADER = "x-pronis-talk"
+TALK_SECRET_HEADER = "x-pronis-talk-secret"
 #: Tools the owner switched off in Talk's tools menu, comma-separated (EvolveJarvis
 #: `talk_scope.TOOLS_OFF_HEADER`): the engine neither offers nor runs them this turn.
-TOOLS_OFF_HEADER = "x-hai-tools-off"
+TOOLS_OFF_HEADER = "x-pronis-tools-off"
 STOP_TIMEOUT_S = 5.0
 POLL_INTERVAL = 2.0
 
@@ -816,8 +816,8 @@ async def cloud_frames(
     """
     headers = {
         "Authorization": f"Bearer {token_for(config.tokens, GATEWAY)}",
-        "x-hai-escalate": purpose,
-        "x-hai-escalate-reason": "the owner picked this model in the cockpit",
+        "x-pronis-escalate": purpose,
+        "x-pronis-escalate-reason": "the owner picked this model in the cockpit",
     }
     body = {
         "model": CLOUD_PREFIX + purpose,

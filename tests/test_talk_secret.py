@@ -53,8 +53,8 @@ async def _engine_request(request: dict) -> httpx.Request:
 async def test_the_engine_is_told_the_talk_and_never_sees_it_in_the_body(secret):
     sent = await _engine_request({"type": "chat", "model": "m", "messages": [],
                                   "talk": "talk-a", "talk_secret": secret})
-    assert sent.headers["x-hai-talk"] == "talk-a"
-    assert sent.headers.get("x-hai-talk-secret") == ("1" if secret else None)
+    assert sent.headers["x-pronis-talk"] == "talk-a"
+    assert sent.headers.get("x-pronis-talk-secret") == ("1" if secret else None)
     assert not {"talk", "talk_secret"} & set(json.loads(sent.content))
 
 

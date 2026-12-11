@@ -82,7 +82,7 @@ async def _open(launcher: str, folder: Path) -> str:
 
     size = shutil.get_terminal_size()
     async with websockets.connect(
-        _url(), additional_headers={"x-hai-token": _token()}, max_size=None,
+        _url(), additional_headers={"x-pronis-token": _token()}, max_size=None,
     ) as connection:
         return await open_tab(connection, launcher, folder, size.columns, size.lines)
 

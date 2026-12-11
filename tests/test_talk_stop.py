@@ -276,7 +276,7 @@ async def test_the_engine_is_told_the_turn_and_never_sees_it_in_the_body():
     request = {"type": "chat", "turn": "t1", "model": "m", "messages": []}
     async for _ in sources.chat_frames(config, request, transport=httpx.MockTransport(answer)):
         pass
-    assert seen[-1].headers["x-hai-turn"] == "t1"
+    assert seen[-1].headers["x-pronis-turn"] == "t1"
     assert "turn" not in json.loads(seen[-1].content)
 
 

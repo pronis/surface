@@ -188,10 +188,10 @@ def _socket(root: Path, pid: int, inode: int, port: int, environ: str = "",
 
 def test_callers_name_who_asked_the_model(tmp_path):
     ledger = _ledger(tmp_path / "t.sqlite3", [
-        ("http://127.0.0.1:18703", "surface", '{"x-hai-task": "morning"}', "-10 seconds"),
+        ("http://127.0.0.1:18703", "surface", '{"x-hai-task": "morning"}', "-10 seconds"),  # a row stored before the rename
         ("http://127.0.0.1:18703", "research", "{}", "-20 seconds"),
         ("http://127.0.0.1:18703", "gateway", "{}", "-300 seconds"),  # too old
-        ("https://openrouter.ai/api", "scheduler", '{"x-hai-task": "scout"}', "-5 seconds"),
+        ("https://openrouter.ai/api", "scheduler", '{"x-pronis-task": "scout"}', "-5 seconds"),
         ("http://127.0.0.1:18703", "surface", '{"x-pronis-task": "digest"}', "-6 seconds"),
     ])
     _socket(tmp_path, 30, 111, 18703, environ="PRONIS_RUNNER_JOB=dream")

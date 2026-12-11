@@ -424,7 +424,7 @@ async def test_a_cloud_tier_chats_by_escalating_on_the_route_that_serves_its_mod
     # The lane is never run: only the gateway may drive a cloud model, and it escalates.
     frames = await turn(config(tmp_path), httpx.MockTransport(answer), tier="ctx-flash")
     assert frames[0]["choices"][0]["delta"]["content"] == "via cloud"
-    assert seen[0].headers["x-hai-escalate"] == "cheap"
+    assert seen[0].headers["x-pronis-escalate"] == "cheap"
     assert seen[0].headers["authorization"] == "Bearer g"
     with pytest.raises(RuntimeError, match="no hai-context route serves x/unrouted"):
         await turn(config(tmp_path), httpx.MockTransport(answer), tier="ctx-coder")

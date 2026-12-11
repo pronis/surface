@@ -32,14 +32,14 @@ LOCAL_MODEL = "own-local"
 DEFAULT_MODEL = "any-local"
 # context records it on the exchange, so the bar's GPU label can say which caller is
 # using the model; the cloud ledger reads the same header.
-TASK_HEADER = "x-hai-task"
+TASK_HEADER = "x-pronis-task"
 # Set by the job runner (hai-os background/runner.py) in every job it starts: a call made
 # inside one is marked background, and the model's gate holds it behind the owner's own
 # requests and, as `sharing.json` `background_yield` says, guests'. So is one made with nobody at
 # the desktop: a Morning page left open writes the new day's text at 04:00, and as the owner's
 # own request it cut a coding agent mid-reply (2026-12-11).
 RUNNER_JOB_ENV = "PRONIS_RUNNER_JOB"
-PRIORITY_HEADER = "x-hai-priority"
+PRIORITY_HEADER = "x-pronis-priority"
 # context cuts a running background request when the owner's arrives (D.166): 503, this
 # error code, a Retry-After. The gate holds the asked-again request until the owner is done.
 OWNER_FIRST = "owner_first"

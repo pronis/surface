@@ -1202,10 +1202,12 @@ button[disabled] { cursor: default; opacity: .5; }
 .msg-assistant > :last-child { margin-bottom: 0; }
 .msg-assistant .md-p { white-space: normal; }
 /* Copy and Regenerate under a finished answer (compose.js): quiet until hovered. */
-.msg-actions { align-self: flex-start; display: flex; gap: 6px; margin-top: -6px; }
+.msg-actions { align-self: flex-start; display: flex; flex-wrap: wrap; max-width: 100%; gap: 6px; margin-top: -6px; }
 .msg-action { padding: 1px 8px; font-size: var(--fs-2); color: var(--dim); background: none; border-color: transparent; }
 .msg-action:hover { color: var(--ink); }
-.msg-routed { align-self: center; padding: 1px 8px; font-size: var(--fs-2); color: var(--dim); cursor: help; }
+/* In a narrow Talk column the note takes its own line, never cut mid-name or past the edge. */
+.msg-routed { align-self: center; max-width: 100%; padding: 1px 8px; font-size: var(--fs-2); color: var(--dim); cursor: help;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .msg-routed:hover, .msg-routed:focus-visible { color: var(--ink); }
 .compose { display: flex; gap: 8px; padding-top: 8px; border-top: 1px solid var(--hair); }
 /* The research form's single-line input is the same field, just not a

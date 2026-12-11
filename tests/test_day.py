@@ -626,9 +626,23 @@ def test_a_section_two_boxes_wrote_at_once_keeps_one_copy(quiet_day):
     assert sections[day.THE_DAY] == "- Desk 7 h.\n- 3 commits."
     # A section the owner pasted and tagged is his text: never cut.
     assert sections["## Notes #llmwritten"] == "Pasted.\n\n\nKept whole."
-    # The same section left under two headings reads the same way.
+    # Left under two headings, the stamps say which is newer: that copy stays.
     assert day.split("## Reflection #llmwritten · 18:10\n\nA.\n\n"
-                     "## Reflection #llmwritten · 18:15\n\nB.\n")[2] == {day.REFLECTION: "A."}
+                     "## Reflection #llmwritten · 18:15\n\nB.\n")[2] == {day.REFLECTION: "B."}
     # The next write puts the one copy back.
     day.set_reflection("This box.\nSecond line.", now=NOW)
     assert "Other box." not in note.read_text() and "Kept whole." in note.read_text()
+
+
+def test_a_section_two_boxes_both_wrote_keeps_only_the_newer_copy():
+    """Obsidian Sync merged two boxes' writes of 2026-12-10 into one note holding
+    `## The day` and `## Reflection` twice; the copies were glued under one heading
+    on every later write. The newer copy of each wins, wherever the merge put it."""
+    note = ("---\ndescription: x\n---\n\n## Journal\n\nmine\n\n"
+            f"## The day · 18:22\n\n- evening facts\n\n{day.REFLECTION} · 18:22\n\nlater words\n\n"
+            f"## The day · 11 Dec 04:01\n\n- whole-day facts\n\n{day.REFLECTION} · 16:58\n\nearlier words\n")
+    _, owner, sections, stamps = day.split(note)
+    assert owner == "mine"
+    assert sections[day.THE_DAY] == "- whole-day facts"
+    assert sections[day.REFLECTION] == "later words"
+    assert stamps == {day.THE_DAY: "11 Dec 04:01", day.REFLECTION: "18:22"}

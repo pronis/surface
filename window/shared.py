@@ -25,27 +25,19 @@ TITLE = "HAI OS avatar"
 
 
 class Toggle(NamedTuple):
-    """A key's script and the names it is bound under; `old_*` is what a window before the F4e rename bound,
-    which KDE's binding retires (`kde.bind(legacy=...)`) until R7."""
+    """A key's script and the names it is bound under."""
 
     script: str
     name: str  # the KDE shortcut's display name
     description: str  # Hyprland's and Cinnamon's
-    old_script: str
-    old_name: str
 
     @property
     def desktop_id(self) -> str:
         return f"{self.script}.desktop"
 
-    @property
-    def old_desktop_id(self) -> str:
-        return f"{self.old_script}.desktop"
 
-
-VOICE_TOGGLE = Toggle("voice-toggle", "Voice toggle", "Toggle voice", "hai-voice-toggle", "HAI voice toggle")
-SUMMON_TOGGLE = Toggle("window-toggle", "Window toggle", "Hide or show the window",
-                       "hai-window-toggle", "HAI window toggle")
+VOICE_TOGGLE = Toggle("voice-toggle", "Voice toggle", "Toggle voice")
+SUMMON_TOGGLE = Toggle("window-toggle", "Window toggle", "Hide or show the window")
 # The longest focused-terminal label the title takes (`window_title`).
 PROJECT_MAX = 80
 # JavaScriptCore's thread-pause signal, moved off the SIGUSR1 the toggle owns (`main`).
@@ -363,7 +355,7 @@ def read_token(path):
     try:
         return pathlib.Path(path).expanduser().read_text(encoding="utf-8").strip()
     except OSError as exc:
-        print(f"hai-window: no shared token at {path} ({exc}); the cockpit will not connect",
+        print(f"window: no shared token at {path} ({exc}); the cockpit will not connect",
               file=sys.stderr)
         return ""
 
@@ -442,11 +434,11 @@ def read_window_size(path=WINDOW_STATE_FILE):
     except FileNotFoundError:
         return None
     except (OSError, ValueError, TypeError, KeyError) as exc:
-        print(f"hai-window: {path} is not a saved window size ({exc}); using the default",
+        print(f"window: {path} is not a saved window size ({exc}); using the default",
               file=sys.stderr)
         return None
     if width <= 0 or height <= 0:
-        print(f"hai-window: {path} holds a non-positive size {width}x{height}; using the default",
+        print(f"window: {path} holds a non-positive size {width}x{height}; using the default",
               file=sys.stderr)
         return None
     return width, height
@@ -459,7 +451,7 @@ def _read_state(path):
     except FileNotFoundError:
         return {}
     except (OSError, ValueError) as exc:
-        print(f"hai-window: {path} is unreadable ({exc}); starting it again", file=sys.stderr)
+        print(f"window: {path} is unreadable ({exc}); starting it again", file=sys.stderr)
         return {}
     return data if isinstance(data, dict) else {}
 
@@ -699,7 +691,7 @@ class WindowState:
     # the page mid-keystroke would race it. `cockpit/terminal.js` is what posts
     # it, and `resize_to` drops it with the document that made it.
     keyboard: dict = field(default_factory=lambda: {"claimed": False})
-    # "view" is the one Messages is showing; "views" has one per Cinny origin (the HAI
+    # "view" is the one Messages is showing; "views" has one per Cinny origin (the main
     # account's, and the owner's other Matrix account's, made when the cockpit says
     # there is one), and "hai" is the only one that may ever be signed in by the cockpit.
     cinny: dict = field(default_factory=lambda: {

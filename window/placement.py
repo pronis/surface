@@ -229,10 +229,10 @@ class Placement:
                     if self.compositor().place(os.getpid(), x, y, size, title=TITLE):
                         return False
             except (hypr.HyprError, kwin.KWinError) as exc:
-                print(f"hai-window: placement failed: {exc}", file=sys.stderr)
+                print(f"window: placement failed: {exc}", file=sys.stderr)
                 return isinstance(exc, hypr.HyprTimeout) and tries[0] > 0  # busy, not refused
             if tries[0] <= 0:
-                print("hai-window: hyprland never mapped the window", file=sys.stderr)
+                print("window: hyprland never mapped the window", file=sys.stderr)
                 return False
             return True
 
@@ -251,7 +251,7 @@ class Placement:
         try:
             mine, covered = hypr.fullscreen_state(os.getpid(), TITLE)
         except hypr.HyprError as exc:
-            print(f"hai-window: fullscreen check failed: {exc}", file=sys.stderr)
+            print(f"window: fullscreen check failed: {exc}", file=sys.stderr)
             return False
         if mine is not None:
             self.cover["monitor"] = mine
@@ -272,7 +272,7 @@ class Placement:
         try:
             hypr.leave_fullscreen(os.getpid(), self.cover["monitor"])
         except hypr.HyprError as exc:
-            print(f"hai-window: leaving fullscreen failed: {exc}", file=sys.stderr)
+            print(f"window: leaving fullscreen failed: {exc}", file=sys.stderr)
 
     def watch_fullscreen(self):
         try:
@@ -289,7 +289,7 @@ class Placement:
                     self.bind_voice()
                     self.bind_summon()
         except OSError as exc:
-            print(f"hai-window: hyprland event socket lost: {exc}", file=sys.stderr)
+            print(f"window: hyprland event socket lost: {exc}", file=sys.stderr)
 
     def spot_beside(self, popup, area, frame):
         """(x, y, height) putting `popup` on the orb's free side, its middle on
@@ -340,10 +340,10 @@ class Placement:
                                 title=popup.get_title()):
                         return False
             except (hypr.HyprError, kwin.KWinError) as exc:
-                print(f"hai-window: notification placement failed: {exc}", file=sys.stderr)
+                print(f"window: notification placement failed: {exc}", file=sys.stderr)
                 return isinstance(exc, hypr.HyprTimeout) and tries[0] > 0  # busy, not refused
             if tries[0] <= 0:
-                print("hai-window: hyprland never mapped the notification stack", file=sys.stderr)
+                print("window: hyprland never mapped the notification stack", file=sys.stderr)
                 return False
             return True
 
@@ -358,7 +358,7 @@ class Placement:
             try:
                 write_window_size(size, scale=self.css_scale())
             except OSError as exc:
-                print(f"hai-window: could not save the window size: {exc}", file=sys.stderr)
+                print(f"window: could not save the window size: {exc}", file=sys.stderr)
             return False
 
         self.state_save["timer"] = GLib.timeout_add(STATE_SAVE_DEBOUNCE_MS, flush)
@@ -446,7 +446,7 @@ class Placement:
         try:
             write_window_zoom(self.set_zoom)
         except OSError as exc:
-            print(f"hai-window: could not save the zoom: {exc}", file=sys.stderr)
+            print(f"window: could not save the zoom: {exc}", file=sys.stderr)
         if self.ui["full"]:
             monitor = self.win.get_display().get_monitor_at_window(self.win.get_window())
             self.zoom(monitor.get_geometry().width)
@@ -471,7 +471,7 @@ class Placement:
                 try:
                     hypr.unpin(os.getpid(), TITLE)
                 except hypr.HyprError as exc:
-                    print(f"hai-window: unpinning for fullscreen failed: {exc}", file=sys.stderr)
+                    print(f"window: unpinning for fullscreen failed: {exc}", file=sys.stderr)
             self.win.fullscreen()
         else:
             self.zoom(self.dashboard_target()[0])

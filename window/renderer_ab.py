@@ -16,7 +16,7 @@ scroll does), `clock` (animation frames alone: the frame clock the path gives
 the page), or `smooth` (WebKit's own smooth scrollTo, end to end and back: the
 scroll events are the frames its scroller presents).
 
-The page holds no HAI OS content: this times the path from WebKit's painting to
+The page holds no the composition content: this times the path from WebKit's painting to
 the compositor, which is what every cockpit scroll and terminal redraw pays.
 """
 

@@ -33,7 +33,7 @@ import socket
 import subprocess
 
 HYPRCTL = "hyprctl"
-# Patched by the tests; the same seam haictl.py uses for systemctl.
+# Patched by the tests; the same seam pronis.py uses for systemctl.
 DEFAULT_RUN = subprocess.run
 # The compositor maps a window a beat after the client shows it, and answers
 # for a Lua call in well under a second when it is alive at all.
@@ -126,7 +126,7 @@ def _lua_title(title: str) -> str:
 def _find_lua(pid: int, title: str | None) -> str:
     # A local `find()` naming the window by pid and, when given, its title's
     # ending: the avatar's title gains the focused terminal's project in front
-    # ("hai-os : claude — HAI OS avatar") for ActivityWatch. The pid alone
+    # ("the composition : claude — the composition avatar") for ActivityWatch. The pid alone
     # stopped being enough once the notification stack became a window of its
     # own on Hyprland: the avatar and the stack share a
     # process, and `hl.get_window('pid:...')` answers with whichever it meets

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""HAI OS always-on avatar window: GTK3 + WebKit2, X11 or Hyprland.
+"""the composition always-on avatar window: GTK3 + WebKit2, X11 or Hyprland.
 
 One undecorated, always-on-top, skip-taskbar window holding two WebKit2 views
 (the avatar page and, once first opened, the cockpit), anchored to the top-right
@@ -261,7 +261,7 @@ def feed_watchdog(glib, env=os.environ):
         try:
             sock.sendto(b"WATCHDOG=1", addr)
         except OSError as exc:
-            print(f"hai-window: watchdog ping failed: {exc}", file=sys.stderr)
+            print(f"window: watchdog ping failed: {exc}", file=sys.stderr)
         return True
 
     ping()
@@ -274,9 +274,8 @@ def script_path(name):
 
 
 def kde_bind(key, toggle):
-    """Bind `key` to a toggle on KDE, taking it from the component an older window bound (kde.bind, `legacy`)."""
-    kde.bind(key, script_path(toggle.script), toggle.name, toggle.desktop_id,
-             legacy=kde.Retired(toggle.old_desktop_id, script_path(toggle.old_script), toggle.old_name))
+    """Bind `key` to a toggle on KDE."""
+    kde.bind(key, script_path(toggle.script), toggle.name, toggle.desktop_id)
 
 
 def main(argv=None):
@@ -328,7 +327,7 @@ def main(argv=None):
 
     if Gdk.Display.get_default() is None:
         print(
-            "hai-window: no display — set DISPLAY (X11) or WAYLAND_DISPLAY and retry",
+            "window: no display — set DISPLAY (X11) or WAYLAND_DISPLAY and retry",
             file=sys.stderr,
         )
         return 2
@@ -435,7 +434,7 @@ def main(argv=None):
     # Cinny notifies only where `Notification.permission` already reads "granted" (it
     # never asks), so the other account's origin is granted as each web process starts.
     # Not the HAI account's: its notices come from matrix_notify through the gateway.
-    hai_base, other_base = cinny_bases(args.cockpit_url or derive_cockpit_url(args.url))
+    pronis_base, other_base = cinny_bases(args.cockpit_url or derive_cockpit_url(args.url))
     context.connect("initialize-notification-permissions", lambda ctx: (
         ctx.initialize_notification_permissions(
             [WebKit2.SecurityOrigin.new_for_uri(other_base)] if other_base else [], [])))
@@ -463,7 +462,7 @@ def main(argv=None):
         except kwin.KWinError as exc:
             # Unplaced, the window opens mid-screen under other windows: a failed start
             # is retried by systemd (`Restart=on-failure`) once KWin answers.
-            print(f"hai-window: KWin did not take the window's scripts: {exc}", file=sys.stderr)
+            print(f"window: KWin did not take the window's scripts: {exc}", file=sys.stderr)
             return 1
     pages = Pages(win, wstate, context, page_origins, hand_token, token_pages, on_hyprland)
     orb_view = pages.make_view()
@@ -493,7 +492,7 @@ def main(argv=None):
             else:
                 kde_bind(args.voice_key, VOICE_TOGGLE)
         except (hypr.HyprError, kde.KdeError) as exc:
-            print(f"hai-window: could not bind {args.voice_key}: {exc}", file=sys.stderr)
+            print(f"window: could not bind {args.voice_key}: {exc}", file=sys.stderr)
 
     def bind_summon():
         """The compositor's key that hides the window and brings it back: the one
@@ -509,7 +508,7 @@ def main(argv=None):
             else:
                 cinnamon.bind(args.summon_key, toggle, SUMMON_TOGGLE.description)
         except (hypr.HyprError, cinnamon.CinnamonError, kde.KdeError) as exc:
-            print(f"hai-window: could not bind {args.summon_key}: {exc}", file=sys.stderr)
+            print(f"window: could not bind {args.summon_key}: {exc}", file=sys.stderr)
             return
         pages.summon = args.summon_key
 
@@ -701,7 +700,7 @@ def main(argv=None):
         try:
             write_window_options(options)
         except OSError as exc:
-            print(f"hai-window: could not save the window options: {exc}", file=sys.stderr)
+            print(f"window: could not save the window options: {exc}", file=sys.stderr)
         placement.fit_orb(was)
 
     def summon():
@@ -853,7 +852,7 @@ def main(argv=None):
             music = music_module.Music(pathlib.Path(__file__).resolve().parent.parent / "cockpit",
                                        pages.to_page)
         except (ImportError, ValueError) as exc:  # no GStreamer typelib: the page plays it itself
-            print(f"hai-window: no music player: {exc}", file=sys.stderr)
+            print(f"window: no music player: {exc}", file=sys.stderr)
 
     # Escape shrinks too, and is the gesture that matters: the window has no
     # chrome, so there is nothing on screen to tell anyone which mouse button
@@ -1057,9 +1056,9 @@ def main(argv=None):
     # Messages starts syncing now, not on its first open: a first catch-up over
     # hundreds of bridged rooms took long enough to be noticed (MESSAGING.md B13).
     messages.watch_dnd()
-    if hai_base:
-        messages.make_cinny(hai_base, True)
-    if other_base and other_base != hai_base and has_other_account(args.other_file):
+    if pronis_base:
+        messages.make_cinny(pronis_base, True)
+    if other_base and other_base != pronis_base and has_other_account(args.other_file):
         messages.make_cinny(other_base, False)
     feed_watchdog(GLib)
     Gtk.main()

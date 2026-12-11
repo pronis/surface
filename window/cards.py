@@ -165,7 +165,7 @@ class Cards:
         elif notice.get("talk"):
             self.open_talk(notice["talk"])  # an answer's notice: the talk it was written into
         elif not self.focus_source(notice.get("pids"), took) and not took:
-            # Nothing on screen sent it (HAI OS's own notices, a job's) and no
+            # Nothing on screen sent it (the composition's own notices, a job's) and no
             # app takes the click: the cockpit is where it can be read.
             self.show(1)
         return False
@@ -184,7 +184,7 @@ class Cards:
                 kwin.focus_nearest(pids)
                 return True
         except (hypr.HyprError, kwin.KWinError) as exc:
-            print(f"hai-window: focusing the sender failed: {exc}", file=sys.stderr)
+            print(f"window: focusing the sender failed: {exc}", file=sys.stderr)
         return False
 
     def show_toast(self, said):

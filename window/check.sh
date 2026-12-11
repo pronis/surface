@@ -28,7 +28,7 @@ python3 -c "import gi; gi.require_version('Gtk','3.0'); gi.require_version('WebK
 # Each check below runs its own X server, window state and bus, so they run side by side:
 # one after another they took 200 s of the gate. xvfb-run -a takes the first free display
 # from -n, and two started together can pick the same one, so each starts its search apart.
-[ -x ../.venv/bin/python ] || { echo "FAIL: ../.venv/bin/python missing — run uv sync in hai-surface"; exit 1; }
+[ -x ../.venv/bin/python ] || { echo "FAIL: ../.venv/bin/python missing — run uv sync in surface"; exit 1; }
 out=$(mktemp -d)
 trap 'rm -rf "$out"' EXIT
 sub() {

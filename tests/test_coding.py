@@ -47,12 +47,13 @@ def test_a_run_is_refused_before_it_starts_for_what_could_never_succeed(tmp_path
 
 
 def stub(tmp_path: Path, answer: dict, code: int = 0) -> list[str]:
-    """A stand-in for coder.py that records its argv and HAI_TOKEN, then answers."""
+    """A stand-in for coder.py that records its argv and PRONIS_TOKEN, then answers."""
     script = tmp_path / "stub.py"
     script.write_text(
         "import json, os, sys\n"
         f"open({str(tmp_path / 'seen.json')!r}, 'w').write(json.dumps("
-        "{'argv': sys.argv[1:], 'token': os.environ.get('HAI_TOKEN'),"
+        "{'argv': sys.argv[1:], 'token': os.environ.get('PRONIS_TOKEN'),"
+        " 'old_token': os.environ.get('HAI_TOKEN'),"
         " 'path': os.environ['PATH']}))\n"
         f"print(json.dumps({answer!r}))\n"
         f"sys.exit({code})\n"
@@ -70,6 +71,7 @@ async def test_a_run_hands_the_goal_the_repo_the_check_and_the_token_to_the_lane
         "--goal=-start with a dash", "--cwd", str(tmp_path), "--check=pytest -q",
     ]
     assert seen["token"] == "t"
+    assert seen["old_token"] == "t"  # a lane on an older root reads only HAI_TOKEN
     assert str(Path.home() / ".local" / "bin") in seen["path"].split(":")
 
 
@@ -162,7 +164,7 @@ async def test_the_agents_token_cannot_start_a_run_or_write_the_soul(
     written: list = []
     monkeypatch.setattr(library, "write", lambda file_id, text: written.append(file_id) or {})
     monkeypatch.setattr(transcripts, "trash", lambda agent, sid: written.append(sid) or {})
-    async with connect(url, additional_headers={"x-hai-token": SURFACE_TOKEN}) as ws:
+    async with connect(url, additional_headers={"x-pronis-token": SURFACE_TOKEN}) as ws:
         await read_until(ws, AG.MESSAGES_SNAPSHOT)
         await ws.send(json.dumps({"type": "coding.run", "goal": "spend", "repo": str(repo)}))
         assert "may not send 'coding.run'" in (await until(ws, "refused"))["value"]["error"]
@@ -181,7 +183,7 @@ async def test_the_cockpit_deletes_a_session(gate, monkeypatch):
         return {"agent": agent, "id": sid}
 
     monkeypatch.setattr(transcripts, "trash", trash)
-    async with connect(url, additional_headers={"x-hai-token": COCKPIT_TOKEN}) as ws:
+    async with connect(url, additional_headers={"x-pronis-token": COCKPIT_TOKEN}) as ws:
         await read_until(ws, AG.MESSAGES_SNAPSHOT)
         await ws.send(json.dumps({"type": "transcript.delete", "agent": "claude-code", "id": "x"}))
         answer = await until(ws, "transcript.deleted")
@@ -191,7 +193,7 @@ async def test_the_cockpit_deletes_a_session(gate, monkeypatch):
 
 async def test_the_cockpit_starts_one_run_at_a_time_and_everyone_sees_it_land(gate):
     url, started, release, repo = gate
-    async with connect(url, additional_headers={"x-hai-token": COCKPIT_TOKEN}) as ws:
+    async with connect(url, additional_headers={"x-pronis-token": COCKPIT_TOKEN}) as ws:
         await read_until(ws, AG.MESSAGES_SNAPSHOT)
         run = {"type": "coding.run", "goal": "add a flag", "repo": str(repo), "check": "pytest -q",
                "planner": "opus", "coder": "ctx-local", "web": True}
@@ -203,7 +205,7 @@ async def test_the_cockpit_starts_one_run_at_a_time_and_everyone_sees_it_land(ga
         release.set()
         done = (await until(ws, "coding.done"))["value"]
     assert done["branch"] == "hai-coder/x"
-    # One run, handed the agents' own key for hai-context and the gate, never the surface's.
+    # One run, handed the agents' own key for context and the gate, never the surface's.
     assert started == [
         ("add a flag", repo.resolve(), "pytest -q", OMP_TOKEN, "opus", "ctx-local", True)
     ]
@@ -214,7 +216,7 @@ async def test_the_runs_list_carries_the_tiers_a_run_may_be_given(gate, monkeypa
     monkeypatch.setattr(coding, "RUNS", tmp_path / "runs")
     opus = {"name": "opus", "runner": "claude", "plans": True}
     monkeypatch.setattr(coding, "tiers", lambda: [opus])
-    async with connect(url, additional_headers={"x-hai-token": COCKPIT_TOKEN}) as ws:
+    async with connect(url, additional_headers={"x-pronis-token": COCKPIT_TOKEN}) as ws:
         await read_until(ws, AG.MESSAGES_SNAPSHOT)
         await ws.send(json.dumps({"type": "coding.list"}))
         value = (await until(ws, "coding.list"))["value"]
@@ -223,7 +225,7 @@ async def test_the_runs_list_carries_the_tiers_a_run_may_be_given(gate, monkeypa
 
 async def test_a_goal_outside_the_repos_root_never_starts(gate):
     url, started, _, _ = gate
-    async with connect(url, additional_headers={"x-hai-token": COCKPIT_TOKEN}) as ws:
+    async with connect(url, additional_headers={"x-pronis-token": COCKPIT_TOKEN}) as ws:
         await read_until(ws, AG.MESSAGES_SNAPSHOT)
         await ws.send(json.dumps({"type": "coding.run", "goal": "x", "repo": "/etc"}))
         assert "only on a repository under" in (await until(ws, "coding.error"))["value"]["error"]
@@ -243,7 +245,7 @@ async def test_the_cockpit_still_writes_the_library(gate, monkeypatch):
         library, "write",
         lambda file_id, text, base: written.append((file_id, text, base)) or {"ok": True},
     )
-    async with connect(url, additional_headers={"x-hai-token": COCKPIT_TOKEN}) as ws:
+    async with connect(url, additional_headers={"x-pronis-token": COCKPIT_TOKEN}) as ws:
         await read_until(ws, AG.MESSAGES_SNAPSHOT)
         await ws.send(json.dumps({"type": "library.save", "id": "soul", "text": "mine"}))
         assert "error" not in (await until(ws, "library.saved"))["value"]

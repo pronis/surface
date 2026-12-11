@@ -1,4 +1,4 @@
-"""Talk's "best" pick (pronis D.198, plan chunk 5): each turn asks hai-context's `/v1/route`
+"""Talk's "best" pick (pronis D.200, plan chunk 5): each turn asks hai-context's `/v1/route`
 once which model takes it, sends the turn there, keeps the talk on that model while it can,
 and says why under the answer. Every Talk turn (the cockpit, the phone, a spoken one) goes
 through `run_chat`, so these drive it."""
@@ -203,7 +203,7 @@ async def test_route_turn_posts_as_surface_and_reads_a_missing_route_as_none():
     assert got["model"] == "own-local"
     assert seen[0].headers["authorization"] == "Bearer surface-token"
     assert json.loads(seen[0].content) == body
-    assert "x-hai-kind" not in seen[0].headers  # `code` would queue the owner's turn as a job
+    assert "x-pronis-kind" not in seen[0].headers  # `code` would queue the owner's turn as a job
 
     def gone(request: httpx.Request) -> httpx.Response:
         return httpx.Response(404, json={"error": "not found"})

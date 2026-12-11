@@ -27,13 +27,13 @@ def home(tmp_path, monkeypatch):
     for name in ("repo/src", "other"):
         (root / name).mkdir(parents=True)
     monkeypatch.setattr(terminal_serve, "BROWSE_ROOT", root)
-    monkeypatch.setenv("HAI_CLAUDE_PROJECTS", str(tmp_path / ".claude-projects"))
-    monkeypatch.setenv("HAI_OMP_SESSIONS", str(tmp_path / ".omp-sessions"))
+    monkeypatch.setenv("PRONIS_CLAUDE_PROJECTS", str(tmp_path / ".claude-projects"))
+    monkeypatch.setenv("PRONIS_OMP_SESSIONS", str(tmp_path / ".omp-sessions"))
     monkeypatch.setattr(terminal_serve, "_usage", (float("-inf"), []))
     tokens = tmp_path / "tokens"
     tokens.mkdir()
     (tokens / "cockpit").write_text(SECRET + "\n")
-    monkeypatch.setenv("HAI_TOKEN_DIR", str(tokens))
+    monkeypatch.setenv("PRONIS_TOKEN_DIR", str(tokens))
     (tmp_path / "terminals.toml").write_text(PWD_TABLE)
     return root, terminal_table.load_table(tmp_path / "terminals.toml")
 
@@ -41,13 +41,13 @@ def home(tmp_path, monkeypatch):
 async def _cockpit(table, monkeypatch):
     """The `/terminal` path with the gateway's refusal of a wrong token."""
     async def handler(connection):
-        if connection.request.headers.get("x-hai-token") != SECRET:
+        if connection.request.headers.get("x-pronis-token") != SECRET:
             await connection.close(1008, "unauthorized")
             return
         await terminal_serve.serve(connection, "token", table)
 
     server = await websockets.serve(handler, "127.0.0.1", 0)
-    monkeypatch.setenv("HAI_SURFACE_PORT", str(next(iter(server.sockets)).getsockname()[1]))
+    monkeypatch.setenv("PRONIS_SURFACE_PORT", str(next(iter(server.sockets)).getsockname()[1]))
     return server
 
 

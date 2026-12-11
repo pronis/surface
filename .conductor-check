@@ -24,7 +24,7 @@ cd "$(dirname "$0")"
 # loaded before a merge graded the merged jobs.js and failed on markup it never knew).
 head0=$(git rev-parse HEAD)
 # A worktree whose .venv links to the live one would re-sync it onto this tree, and
-# hai-surface.service would then run (or fail on) the worktree's code (2026-09-28, 2026-11-12).
+# pronis-surface.service would then run (or fail on) the worktree's code (2026-09-28, 2026-11-12).
 if [ -L .venv ]; then
 	echo "FAIL: .venv is a symlink; give this tree its own venv (rm .venv, the gate creates one)"
 	exit 1
@@ -124,7 +124,7 @@ gate_specs() {
 outside_sums() {
   for s in "$@"; do
     m=${PRONIS_MESSAGES_DIR:-${HAI_MESSAGES_DIR:-}}
-    case $s in ../hai-texting/*) [ -z "$m" ] || s="$m/${s#../hai-texting/}" ;; esac
+    case $s in ../texting/*) [ -z "$m" ] || s="$m/${s#../texting/}" ;; esac
     if [ -e "$s" ]; then find -L "$s" -type f -not -path '*/.git/*' -exec sha256sum {} + | sort -k 2
     else echo "absent $s"; fi
   done

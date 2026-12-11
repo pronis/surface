@@ -104,12 +104,12 @@ MAX_TOOLS_OFF = 256
 # A client this far behind is resynced from the snapshot rather than replayed.
 CLIENT_QUEUE = 256
 # The "hey jarvis" control's choices: 0 is off, the rest are seconds of quiet that end a
-# woken recording. hai-voice/web/wake.js offers the same seconds (QUIET_CHOICES).
+# woken recording. voice/web/wake.js offers the same seconds (QUIET_CHOICES).
 WAKE_QUIET_CHOICES = (0, 2, 3, 4, 6, 8)
-# The wake phrase when the owner never set one: hai-voice's `sherpa_kws.DEFAULT_PHRASE`.
+# The wake phrase when the owner never set one: voice's `sherpa_kws.DEFAULT_PHRASE`.
 WAKE_PHRASE_DEFAULT = "hey jarvis"
 # The spotter is an English model spelling words in A-Z pieces, so a phrase is plain
-# English words; any such phrase works without training (hai-voice `engines/sherpa_kws.py`).
+# English words; any such phrase works without training (voice `engines/sherpa_kws.py`).
 WAKE_PHRASE = re.compile(r"[a-z']+( [a-z']+){0,4}")
 WAKE_PHRASE_MAX = 40
 ChatRunner = Callable[..., AsyncIterator[dict]]
@@ -209,7 +209,7 @@ class Gateway:
         self._clients: set[_Client] = set()
         self._gpu = gpu.Watch()
         self._gpu_frame: dict | None = None
-        # The dot's box rows (boxes.summary), refreshed off the poll: hai-context asks the box.
+        # The dot's box rows (boxes.summary), refreshed off the poll: context asks the box.
         self._box_rows: list[dict] = []
         self._box_at = 0.0
         # When the pick last changed: a box list asked before it may predate the load it made.
@@ -224,17 +224,17 @@ class Gateway:
         self._notice_refs: dict[tuple[str, str], float] = {}
         self._lock = asyncio.Lock()
         # A streaming process loaded ahead of the press that needs it, when
-        # `HAI_VOICE_PREWARM` is on. A task rather than the process itself, so a
+        # `PRONIS_VOICE_PREWARM` is on. A task rather than the process itself, so a
         # press arriving mid-load waits for that load instead of starting a second.
         self._spare: asyncio.Task | None = None
-        # The box's own voice: hai-voice's `--speak` process, started on the
+        # The box's own voice: voice's `--speak` process, started on the
         # first reply that needs it rather than at boot, because loading the
         # synthesizer costs seconds and a box nobody talks to should not pay it.
         self._speaker: voice.Speaker | None = None
         self._speaker_task: asyncio.Task | None = None
         self._speaker_pump: asyncio.Task | None = None
         # One future per `say()` still waiting to be heard out or cut off, in
-        # the order hai-voice was handed them — `Speaker.finished()` reports in
+        # the order voice was handed them — `Speaker.finished()` reports in
         # that same order, so this is what lets a caller wait on one utterance
         # among several sharing the one long-lived process.
         self._say_waiters: deque[asyncio.Future[bool]] = deque()
@@ -247,10 +247,10 @@ class Gateway:
         # collect it mid-turn — never awaited here, same fire-and-forget shape
         # as `_speaker_pump` above.
         self._speak_task: asyncio.Task | None = None
-        # The one `hai-research ask` in flight, if any — checked so a second
+        # The one `research ask` in flight, if any — checked so a second
         # `research.run` while this is running is refused rather than queued
         # or raced against it (both would write into the same wiki slug logic
-        # hai-research owns, which this gateway has no business arbitrating).
+        # research owns, which this gateway has no business arbitrating).
         self._research_task: asyncio.Task | None = None
         # The turn that started that run, if one did: its Stop cuts the run too, and a
         # run the owner started from the panel stays his.
@@ -274,7 +274,7 @@ class Gateway:
         # answers on the model he left; a local pick keeps nothing, local being the default.
         self._pick = self._saved_pick()
         # How the chat answers on the loaded GGUF: the engine chat (`agent`, tools and
-        # memory) or one hai-context completion. The switch beside the compose box; kept
+        # memory) or one context completion. The switch beside the compose box; kept
         # beside the pick, so it too survives a restart.
         self._mode = self._saved_pick(key="mode")
         # Whether a reply is spoken aloud: the compose box's speak switch, kept beside the
@@ -289,7 +289,7 @@ class Gateway:
         # Seconds of quiet that end a recording "hey jarvis" started, as text ("4"); ""
         # (the default, so on every box until someone picks) leaves the wake word off.
         self._wake = self._saved_pick(key="wake")
-        # The words that start it, lower case; "" is WAKE_PHRASE_DEFAULT. hai-wake.service
+        # The words that start it, lower case; "" is WAKE_PHRASE_DEFAULT. pronis-wake.service
         # reads this key too and rebuilds its spotter when it changes.
         self._wake_phrase = self._saved_pick(key="wake_phrase")
         # Minutes of quiet after which the live talk gives way to a new one, as text;
@@ -699,7 +699,7 @@ class Gateway:
     async def set_wake(self, client: _Client, message: dict) -> dict:
         """The compose box's "hey jarvis" control: off, or the seconds of quiet that end a
         woken recording (`quiet_s`), and/or the phrase itself (`phrase`, "" for the default),
-        answered with the menu. hai-wake.service does the listening."""
+        answered with the menu. pronis-wake.service does the listening."""
         if client.principal != COCKPIT:
             raise PermissionError(f"principal {client.principal!r} may not switch the wake word")
         if "quiet_s" not in message and "phrase" not in message:
@@ -1165,8 +1165,8 @@ class Gateway:
     async def run_chat(self, request: dict) -> None:
         """Relay one chat turn: the body asks here, never at the engine directly."""
         # The owner's pick travels as the request's model, which is what `chat_frames`
-        # branches on — a `cloud:` name leaves by hai-context's escalation lane, anything
-        # else by the engine; `local` is one hai-context completion on the loaded GGUF, the
+        # branches on — a `cloud:` name leaves by context's escalation lane, anything
+        # else by the engine; `local` is one context completion on the loaded GGUF, the
         # switch's other position. A caller naming its own model still wins.
         if not request.get("model"):
             if pick := self._effective_pick():

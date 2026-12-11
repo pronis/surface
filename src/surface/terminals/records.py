@@ -33,13 +33,13 @@ logger = logging.getLogger(__name__)
 #: Where a terminal's own resumable state lives: the record of what was open
 #: (`sessions-<hostname>.json`, plus the old shared `sessions.json` read once
 #: as a migration) and, for omp, one session directory per tab. It sits
-#: inside the composition root rather than under `~/.local/state/hai` because
+#: inside the composition root rather than under `~/.local/state/pronis` because
 #: this directory is a Syncthing folder and that one is not — omp's
 #: transcripts have to reach the other box for `--resume` to have anything to
 #: read there. Claude Code needs
 #: nothing here: `~/.claude/projects` already syncs.
 STATE_DIR = Path(
-    read_env("HAI_TERMINAL_STATE")
+    read_env("PRONIS_TERMINAL_STATE")
     or Path(__file__).resolve().parents[4] / ".hai-shared" / "terminals"
 )
 
@@ -57,13 +57,13 @@ PASTE_DIR = "pastes"
 #: the table is a command that is cheap to simply run again.
 OMP_KEYS = frozenset({"omp", "omp-hai", "omp-cloud"})
 
-#: The hook that places an ask's text (`HAI_PREFILL`) in an omp tab's input box.
+#: The hook that places an ask's text (`PRONIS_PREFILL`) in an omp tab's input box.
 PREFILL_HOOK = "omp_state_hook.js"
 
 
 def takes_prefill(key: str, spec: dict[str, Any]) -> bool:
     """Whether a launch of `key` may carry an ask's text: Claude Code by a paste
-    into its box, an omp launcher by `HAI_PREFILL`, which only the state hook reads,
+    into its box, an omp launcher by `PRONIS_PREFILL`, which only the state hook reads,
     so one table entry without it is refused as any other launcher is."""
     return key in tmux.CLAUDE_KEYS or (
         key in OMP_KEYS and any(PREFILL_HOOK in str(arg) for arg in spec["argv"])
@@ -280,7 +280,7 @@ def launch_session(
     if is_shell and not shell_opted_in():
         raise TerminalError(
             f"{key!r} runs commands with nobody asking first; it opens only on the "
-            "experimental dial or with HAI_TERMINAL_SHELL=1"
+            "experimental dial or with PRONIS_TERMINAL_SHELL=1"
         )
     name = tmux._next_name(key, tmux._list_sessions())
     record: dict[str, Any] = {"key": key, "cwd": cwd}
@@ -461,7 +461,7 @@ if __name__ == "__main__":
         # The `code` tool's folders for a tab: the ones the cockpit's folder row pins.
         from surface.terminals import serve
 
-        print(json.dumps(serve._pins(serve.HAI_OS_ROOT)))
+        print(json.dumps(serve._pins(serve.PRONIS_OS_ROOT)))
         raise SystemExit(0)
     if sys.argv[1:] != ["--launchers"]:
         raise SystemExit(

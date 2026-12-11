@@ -4,13 +4,13 @@
    the permission and the device, and nothing on the other side of the socket
    can reach either. What it produces goes out as one more client message on
    the socket that is already open and already authenticated, and
-   `surface/voice.py` spawns hai-voice over it.
+   `surface/voice.py` spawns voice over it.
 
    This file exists because the cockpit had all of it and the always-on window
    had none of it, for no reason but that the code sat in `cockpit/app.js`. The
    two pages differ in what they draw, never in how they record. */
 
-//: The one rate the transcriber takes. hai-voice's CLI refuses anything else
+//: The one rate the transcriber takes. voice's CLI refuses anything else
 //: rather than resampling, so the page downsamples here instead.
 export const RECORD_RATE = 16000;
 //: A held button, not a recording session: past a minute the capture stops

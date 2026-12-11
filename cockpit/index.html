@@ -476,7 +476,7 @@ try {
           <option value="8">hey jarvis: 8 s</option>
         </select>
         <!-- The pen swaps the select for a field holding the phrase itself (answering.js); any
-             English words work, hai-wake.service picks them up without a restart. -->
+             English words work, pronis-wake.service picks them up without a restart. -->
         <button id="compose-wake-edit" type="button" class="chat-mode" hidden
                 title="Change the words that start the microphone" aria-label="Change the wake phrase">
           <svg viewBox="0 0 16 16" width="10" height="10" aria-hidden="true" fill="none"
@@ -581,7 +581,7 @@ try {
     <h2>Panels <span id="panels-count" class="count">0</span></h2>
     <div id="panels" class="panels"><p class="empty">No panels yet.</p></div>
   </section>
-  <!-- hai-research's CLI, spawned by hai-surface's gateway (research.py) — a
+  <!-- research's CLI, spawned by pronis-surface's gateway (research.py) — a
        question in, a page in the review directory back. The rendered panel is
        never a vault note: it is a proposal sitting where the owner still has
        to read it, same a2ui catalog every other panel here renders through. -->
@@ -643,7 +643,8 @@ try {
               title="Float this terminal over the cockpit; drag its heading to move it, its corner to resize it; click again to put it back">⛶</button></h2>
     <div id="terminal-launchers" class="launchers"></div>
     <!-- The coder launcher's form (coder.js), opened by the "coder" button in the row above
-         the way "+" opens its own: a goal for hai-os's coding lane (background/coder.py
+         the way "+" opens its own, and like every launcher it starts in the folder the
+         heading shows: a goal for hai-os's coding lane (background/coder.py
          --goal, spawned by the gateway's coding.py), never a terminal. Opus plans it, each
          task runs on the tier the plan names, and what is kept lands on its own
          hai-coder/<run> branch. Only the cockpit's own token may start a run. The two menus
@@ -652,8 +653,6 @@ try {
     <form id="coder-form" class="launchers term-add coder-form" hidden>
       <input id="coder-goal" type="text" maxlength="4000" placeholder="a coding goal" autocomplete="off"
              aria-label="Coding goal">
-      <input id="coder-repo" type="text" value="~/.local/share/hai/root" autocomplete="off"
-             aria-label="Repository under ~/Documents/GitHub" title="Repository under ~/Documents/GitHub">
       <input id="coder-check" type="text" placeholder="check, e.g. python -m pytest -q" autocomplete="off"
              aria-label="Command that must pass after every task">
       <!-- The header's model picker, twice: its drawn chevron, its size, its themed list. -->
@@ -709,7 +708,7 @@ try {
     </table>
   </section>
   <!-- The dial, the day's spend against its cap, the token line and the cloud
-       ledger, all read off state.budget: the gateway polls hai-context, the
+       ledger, all read off state.budget: the gateway polls context, the
        page fetches nothing itself. -->
   <section class="panel trust-panel" data-surface="trust" data-category="Trust and spend">
     <!-- The dial rides in the heading, between the name and the "?": the side
@@ -757,7 +756,7 @@ try {
     </div>
   </section>
   <!-- Lending the loaded model to friends (sharing.js, handlers/sharing.py): the switch, who
-       may use it and how much, and what each used. hai-context's guest door reads the file this
+       may use it and how much, and what each used. context's guest door reads the file this
        panel writes on every request. -->
   <section class="panel" data-surface="sharing" data-category="Trust and spend">
     <h2>Sharing <span id="sharing-count" class="count">off</span></h2>
@@ -1014,7 +1013,7 @@ try {
     </nav>
     <p id="dawn-hello" class="dawn-hello"></p>
     <!-- The owner's ways out of the page: the Prospects clippings, Focus point and
-         his own HAI_MORNING_LINKS (prospects.py links()). -->
+         his own PRONIS_MORNING_LINKS (prospects.py links()). -->
     <nav id="dawn-links" class="dawn-links" aria-label="Links" hidden></nav>
     <!-- The local model's direction for the day (morning.js, brief.py). -->
     <div id="direction" class="brief" data-label="Morning" aria-live="polite">

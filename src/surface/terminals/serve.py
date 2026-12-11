@@ -92,8 +92,8 @@ MAX_PASTE_BYTES = 10 * 1024 * 1024
 
 #: The `cd` that means "the composition root" (the parent of this checkout), so
 #: the page asks for it without knowing where the home is.
-HAI_OS_CD = "@hai-os"
-HAI_OS_ROOT = Path(__file__).resolve().parents[4]
+PRONIS_OS_CD = "@hai-os"
+PRONIS_OS_ROOT = Path(__file__).resolve().parents[4]
 
 #: Prefill typing in flight; the loop keeps only weak references to tasks.
 _PREFILLS: set[asyncio.Task] = set()
@@ -105,7 +105,7 @@ def _resolve(path: str) -> Path:
     Anything outside it, or not a directory, silently becomes the root: the page
     offers buttons built from what this returns, so there is nothing to report.
     """
-    return _inside(HAI_OS_ROOT if path == HAI_OS_CD else Path(path).expanduser()) or BROWSE_ROOT
+    return _inside(PRONIS_OS_ROOT if path == PRONIS_OS_CD else Path(path).expanduser()) or BROWSE_ROOT
 
 
 def _inside(here: Path) -> Path | None:
@@ -194,8 +194,8 @@ def _pins(here: Path) -> list[str]:
     A folder already one hop away, outside `BROWSE_ROOT` or gone is left out, and so is a
     used one inside a hidden folder.
     """
-    if here != HAI_OS_ROOT:
-        return [] if HAI_OS_ROOT.parent == here or _inside(HAI_OS_ROOT) is None else [str(HAI_OS_ROOT)]
+    if here != PRONIS_OS_ROOT:
+        return [] if PRONIS_OS_ROOT.parent == here or _inside(PRONIS_OS_ROOT) is None else [str(PRONIS_OS_ROOT)]
     pins: list[str] = []
     used = 0
     for place, mine in [*((p, True) for p in favorites.places()),
@@ -265,14 +265,14 @@ def _sessions_frame(table: dict[str, dict[str, Any]]) -> dict[str, Any]:
     listed = tmux._tmux(
         "list-sessions", "-F",
         f"#{{session_created}}\t#{{session_name}}\t#{{session_path}}\t#{{{tmux.STATE_OPTION}}}"
-        f"\t#{{{tmux.SESSION_ID_OPTION}}}\t#{{window_activity}}\t#{{pane_dead}}\t#{{pane_pid}}"
+        f"\t#{{{tmux.SESSION_ID_OPTION}}}\t#{{window_activity}}\t#{{pane_dead}}\t#{{pane_dead_status}}\t#{{pane_pid}}"
         f"\t#{{{tmux.STATE_AT_OPTION}}}\t{tmux.TITLE_FORMAT}",
     )
     sessions = []
     reported: dict[str, str] = {}
     for line in sorted(listed.stdout.splitlines()):
-        _, name, cwd, state, session_id, stamp, dead, pid, since, task = (
-            line.split("\t", 9) + [""] * 9)[:10]
+        _, name, cwd, state, session_id, stamp, dead, status, pid, since, task = (
+            line.split("\t", 10) + [""] * 10)[:11]
         if not (match := tmux.SESSION_RE.match(name)):
             continue
         if session_id:
@@ -289,6 +289,8 @@ def _sessions_frame(table: dict[str, dict[str, Any]]) -> dict[str, Any]:
             "task": task,
             "state": state,
             "shells": state == "done" and dead != "1" and tmux.runs_shell(pid),
+            # A launcher that exited non-zero is done too, but must not read as a success.
+            "failed": dead == "1" and status not in ("", "0"),
             "since": since,
             "cwd": cwd,
             # The conversation the pane reports, so Past sessions can tell an open one.
@@ -427,7 +429,7 @@ async def serve(
     gateway can record it where the rest of the surface's activity is
     recorded. A refused key is logged here and never reaches that trail.
     """
-    default_path = Path(read_env("HAI_SURFACE_TERMINALS") or DEFAULT_TABLE)
+    default_path = Path(read_env("PRONIS_SURFACE_TERMINALS") or DEFAULT_TABLE)
     try:
         table = load_table(default_path) if table is None else table
     except TerminalError as exc:

@@ -180,7 +180,7 @@ def test_the_first_save_happens_even_just_after_a_boot(tmp_path, monkeypatch):
     (tmp_path / "proj" / "a.jsonl").write_text(
         _turn("claude-opus-5", datetime.now().astimezone(), "req_1") + "\n")
     agent_spend.AgentSpend(tmp_path, keep=True).totals()
-    assert (tmp_path / "cache" / "hai" / "agent-spend.marshal").exists()
+    assert (tmp_path / "cache" / "pronis" / "agent-spend.marshal").exists()
 
 
 def test_saved_state_from_other_code_is_not_trusted(tmp_path, monkeypatch):
@@ -191,7 +191,7 @@ def test_saved_state_from_other_code_is_not_trusted(tmp_path, monkeypatch):
     agent_spend.AgentSpend(tmp_path, keep=True).totals()
     monkeypatch.setattr(agent_spend.AgentSpend, "_stamp", lambda self: "other code")
     assert agent_spend.AgentSpend(tmp_path, keep=True).totals()["spent_today_usd"] == 25.0
-    kept = tmp_path / "cache" / "hai" / "agent-spend.marshal"
+    kept = tmp_path / "cache" / "pronis" / "agent-spend.marshal"
     kept.write_bytes(b"not marshal")
     assert agent_spend.AgentSpend(tmp_path, keep=True).totals()["spent_today_usd"] == 25.0
 

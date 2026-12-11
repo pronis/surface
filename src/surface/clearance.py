@@ -32,7 +32,7 @@ import httpx
 from surface import choices, jobs, models, setup, sources
 from surface.pronis_env import env as read_env
 
-#: The five kinds of work hai-context routes by (`hai_context.identity.KINDS`). Copied, not imported:
+#: The five kinds of work context routes by (`hai_context.identity.KINDS`). Copied, not imported:
 #: a lane's code stays out of the others' imports (RULES.md). The tool refuses a sixth too.
 KINDS = ("code", "research", "reasoning", "human", "memory")
 #: `machine/bench/clearance_bench.py`'s own MODEL_ID. A box catalogue id has slashes (`Org/Model`).
@@ -52,18 +52,18 @@ AT = re.compile(r"^\d[0-9T:.+Z-]{2,34}$")
 MAX_MODELS = 64
 MAX_TASKS = 200
 DEFAULT_TASKS = 20
-#: A read spawns hai-context's tables and the bench state; a queue asks the box for its catalogue.
+#: A read spawns context's tables and the bench state; a queue asks the box for its catalogue.
 READ_TIMEOUT_S = 60.0
 WRITE_TIMEOUT_S = 90.0
 
-DEFAULT_PYTHON = "EvolveJarvis/.venv/bin/python"
+DEFAULT_PYTHON = "engine/.venv/bin/python"
 #: Each tool's script under the composition root, and the env var that replaces its whole argv
 #: (how a test points this at a stand-in).
 TOOLS = {
-    "capabilities": ("machine/install/capabilities.py", "HAI_CAPABILITIES_CLI"),
-    "clearance": ("machine/bench/clearance.py", "HAI_CLEARANCE_CLI"),
-    "bench": ("machine/bench/clearance_bench.py", "HAI_CLEARANCE_BENCH_CLI"),
-    "estimate": ("machine/bench/estimate.py", "HAI_ESTIMATE_CLI"),
+    "capabilities": ("machine/install/capabilities.py", "PRONIS_CAPABILITIES_CLI"),
+    "clearance": ("machine/bench/clearance.py", "PRONIS_CLEARANCE_CLI"),
+    "bench": ("machine/bench/clearance_bench.py", "PRONIS_CLEARANCE_BENCH_CLI"),
+    "estimate": ("machine/bench/estimate.py", "PRONIS_ESTIMATE_CLI"),
 }
 PUBLISHED = "docs/research/data/2026-11-local-coding-bench/results.jsonl"
 NO_RUNS = "no measured runs found"
@@ -132,7 +132,7 @@ async def _tool(tool: str, *args: str, timeout: float = READ_TIMEOUT_S, array: b
 
 
 def _key(model: str) -> str:
-    # hai-context's `modeltier._name`: the last path part, lower case.
+    # context's `modeltier._name`: the last path part, lower case.
     return model.strip().lower().rsplit("/", 1)[-1]
 
 
@@ -171,7 +171,7 @@ async def listing(config) -> tuple[list[dict], dict[str, str]]:
         rows.append({"id": ident, "name": parts[2], "label": parts[2].rsplit("/", 1)[-1],
                      "where": parts[1], "loaded": bool(lent.get("loaded")),
                      "size_bytes": size if type(size) is int else None,
-                     # hai-context's word (the catalogue's type); a bare server's rows carry
+                     # context's word (the catalogue's type); a bare server's rows carry
                      # none, and all such a box serves is chat
                      "chat": lent.get("chat") is not False})
     return rows, errors

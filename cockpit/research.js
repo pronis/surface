@@ -1,4 +1,4 @@
-/* The research page: a question typed here becomes a page in hai-research's
+/* The research page: a question typed here becomes a page in research's
    review directory, never a vault note written straight to the wiki without a
    look. This module owns the DOM inside `[data-surface="research"]` only —
    the socket itself, and the a2ui catalog every panel renders through, both
@@ -14,7 +14,7 @@
                                                      <- CUSTOM research.done    {slug,title,updated,panel,markdown,sources,unverified}
                                                      <- CUSTOM research.error   {error}
    The three run frames are broadcast to every attached body, not answered to
-   the asker alone: the engine starts a run through hai-research's plugin, over
+   the asker alone: the engine starts a run through research's plugin, over
    a socket that is not the window being watched. Only a refusal (empty or
    overlong question, a run already going) stays private to whoever asked.
    `/avatar/mode` goes to `research` for the same span, which is what the orb
@@ -178,7 +178,7 @@ export function researchRead(value) {
 
 export function researchStarted(value) {
   // Broadcast, not an answer to this page's own submit: a run the engine
-  // started through hai-research's plugin lands here too, and the form has to
+  // started through research's plugin lands here too, and the form has to
   // lock for that one as well — the gateway allows only one run at a time.
   setBusy(true);
   const deep = value && value.depth === "extended";
@@ -195,7 +195,7 @@ export function researchProgress(value) {
 export function researchDone(value) {
   const e = elements();
   if (value && value.slug) {
-    // hai-research slugs a page from the question itself, so asking the same
+    // research slugs a page from the question itself, so asking the same
     // thing twice updates one page on disk. Dropping the old row first keeps
     // the list a view of the wiki rather than a log of runs.
     pages = pages.filter((p) => p.slug !== value.slug);

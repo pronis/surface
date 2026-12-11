@@ -1,7 +1,7 @@
 """The `week-review` background job: write the Morning page's look back at the last work week.
 
 Run by hai-os's `background/runner.py` (`background/jobs.toml`) in this repo's venv, on the
-model the Jobs panel picks for it (`HAI_JOB_MODEL`). `week.read` keeps the text per week, so
+model the Jobs panel picks for it (`PRONIS_JOB_MODEL`). `week.read` keeps the text per week, so
 every run after the first one of a week asks the model nothing; the page only reads it.
 Prints one line, exits 1 on an error.
 """

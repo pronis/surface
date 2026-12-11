@@ -39,7 +39,7 @@ def test_a_running_tool_is_in_the_snapshot_of_a_page_attaching_mid_turn():
 
 
 def test_a_finished_tool_stays_on_the_kept_message_and_in_the_talk_file(tmp_path, monkeypatch):
-    monkeypatch.setenv("HAI_TALKS_DIR", str(tmp_path))
+    monkeypatch.setenv("PRONIS_TALKS_DIR", str(tmp_path))
     state, translator = SurfaceState(), Translator(THREAD)
     open_reply(state)
     apply(state, translator.bus(START) + translator.bus(END))

@@ -31,7 +31,7 @@ from tests.fakes import chat_source, chunk  # noqa: E402
 
 TOKEN = "shared-local-token"
 
-#: Speaks hai-voice's `--speak` protocol and writes every message it was given to
+#: Speaks voice's `--speak` protocol and writes every message it was given to
 #: the path in argv[1], one JSON line each, so a test can read back what the box
 #: would have said. A `stop` is reported the way the real one reports it.
 FAKE_SPEAKER = [
@@ -87,7 +87,7 @@ def said(log: Path) -> list[dict]:
 
 def speaking_gateway(tmp_path, monkeypatch, **config) -> tuple[Gateway, Path]:
     log = tmp_path / "spoken.jsonl"
-    monkeypatch.setenv("HAI_VOICE_SPEAK", shlex.join(speaker_argv(log)))
+    monkeypatch.setenv("PRONIS_VOICE_SPEAK", shlex.join(speaker_argv(log)))
     gateway = Gateway(
         Config(tokens={"cockpit": TOKEN}, host="127.0.0.1", port=0, **config),
         chat=chat_source([
@@ -172,7 +172,7 @@ async def test_the_synthesizer_loads_while_the_model_is_still_thinking(tmp_path,
 
 async def test_a_spoken_question_starts_the_synthesizer_before_any_reply(tmp_path, monkeypatch):
     gateway, _ = speaking_gateway(tmp_path, monkeypatch)
-    monkeypatch.setenv("HAI_VOICE_STREAM", shlex.join(SILENT_STREAM))
+    monkeypatch.setenv("PRONIS_VOICE_STREAM", shlex.join(SILENT_STREAM))
     recorder = _Client()
     await speech_area.voice_chunk(gateway, connection=None, client=recorder,
                                   message={"type": "voice", "rate": 16000,
@@ -281,7 +281,7 @@ async def test_talking_over_the_box_stops_it(tmp_path, monkeypatch):
     """Barge-in, on the recording's first chunk: waiting for the transcript would
     let the reply keep talking over the sentence interrupting it."""
     gateway, log = speaking_gateway(tmp_path, monkeypatch)
-    monkeypatch.setenv("HAI_VOICE_STREAM", shlex.join(SILENT_STREAM))
+    monkeypatch.setenv("PRONIS_VOICE_STREAM", shlex.join(SILENT_STREAM))
     await gateway.run_chat({"messages": [{"role": "user", "content": "hello"}]})
     await until(lambda: said(log))
 
@@ -396,7 +396,7 @@ async def test_the_tour_cue_stays_until_taken_or_dismissed_once_per_box(tmp_path
     """Every cockpit asks on connect; the cue lights until one of them says it was taken or
     dismissed, and stays done for every later page."""
     marker = tmp_path / "config/hai/tour-done"
-    monkeypatch.setenv("HAI_TOUR_FILE", str(marker))
+    monkeypatch.setenv("PRONIS_TOUR_FILE", str(marker))
     gateway, _ = speaking_gateway(tmp_path, monkeypatch)
     sent: list[dict] = []
 
@@ -411,9 +411,9 @@ async def test_the_tour_cue_stays_until_taken_or_dismissed_once_per_box(tmp_path
 
 
 def test_the_tour_marker_lives_under_the_config_dir_unless_redirected(monkeypatch, tmp_path):
-    monkeypatch.delenv("HAI_TOUR_FILE", raising=False)
+    monkeypatch.delenv("PRONIS_TOUR_FILE", raising=False)
     monkeypatch.setenv("HOME", str(tmp_path))
-    assert speech_area.tour_marker() == tmp_path / ".config/hai/tour-done"
+    assert speech_area.tour_marker() == tmp_path / ".config/pronis/tour-done"
 
 
 async def test_a_box_that_never_speaks_ignores_the_speak_button(tmp_path, monkeypatch):
@@ -438,7 +438,7 @@ async def test_a_message_that_holds_its_socket_is_named_in_the_log(tmp_path, mon
 async def test_a_synthesizer_that_will_not_start_leaves_the_turn_alone(tmp_path, monkeypatch):
     """A box that cannot speak answers in text, which is what it did before it
     could talk. The turn itself must not fail."""
-    monkeypatch.setenv("HAI_VOICE_SPEAK", shlex.join(MUTE_SPEAKER))
+    monkeypatch.setenv("PRONIS_VOICE_SPEAK", shlex.join(MUTE_SPEAKER))
     gateway = Gateway(
         Config(tokens={"cockpit": TOKEN}, host="127.0.0.1", port=0),
         chat=chat_source([
@@ -464,7 +464,7 @@ def multi_sentence_gateway(tmp_path, monkeypatch, content_chunks: list[str]):
     rather than the fixed "hi there" — for the sentence-by-sentence tests,
     where the split points inside the reply are the point."""
     log = tmp_path / "spoken.jsonl"
-    monkeypatch.setenv("HAI_VOICE_SPEAK", shlex.join(speaker_argv(log)))
+    monkeypatch.setenv("PRONIS_VOICE_SPEAK", shlex.join(speaker_argv(log)))
     frames = [chunk("chatcmpl-abc")]
     frames += [chunk("chatcmpl-abc", content=piece) for piece in content_chunks]
     frames.append(chunk("chatcmpl-abc", finish="stop"))
@@ -675,7 +675,7 @@ def test_splitter_never_loses_or_reorders_text_across_arbitrary_chunk_boundaries
 
 def test_no_test_reaches_the_real_speaker():
     # A plain `Config` speaks, so without conftest's redirect a chat turn in any
-    # test loads Kokoro from hai-voice's live venv (2026-10-19: 300% CPU per gate).
+    # test loads Kokoro from voice's live venv (2026-10-19: 300% CPU per gate).
     from surface import voice
 
     assert "hai-voice" not in voice.speak_command()[0]
@@ -710,7 +710,7 @@ async def test_the_wake_phrase_is_editable_kept_and_read_by_the_wake_service(tmp
     # the phrase changes alone: the seconds stay
     assert menu_after["voice"] == {"wake": 4, "wake_phrase": "ok computer"}
     assert Gateway(Config(tokens={"cockpit": TOKEN}))._wake_phrase == "ok computer"
-    # hai-wake.service reads the same file and key (hai-voice `wake_service.wake_phrase`)
+    # pronis-wake.service reads the same file and key (voice `wake_service.wake_phrase`)
     from surface import choices
 
     saved = json.loads(choices.state_file("header").read_text())

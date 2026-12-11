@@ -1,4 +1,4 @@
-"""Talk's "best" pick (pronis D.198, plan `docs/plans/2026-12-11-best-model-routing.md` chunk 5).
+"""Talk's "best" pick (pronis D.200, plan `docs/plans/2026-12-11-best-model-routing.md` chunk 5).
 
 Each turn asks hai-context's `/v1/route` once which model takes it, with the turn's words, and
 gets a model and a reason line back; the gateway sends the turn there. hai-context sorts the

@@ -30,7 +30,7 @@
         `unlisted` ([{timer, description, next}] or null when systemd did not answer) are the
         timers installed for this user that no job shows; Add sends jobs.add {id, timer}
         `cron` ([{schedule, command}] or null when unreadable) is the user's crontab; its Add opens the form
-        `scheduler` is hai-scheduler.timer's own systemd row (the header line), or null
+        `scheduler` is pronis-scheduler.timer's own systemd row (the header line), or null
    Nothing paints ahead of the write: every control shows what the gateway
    read back off disk after saving. The runner reads both files on every pass,
    so a change lands on the next timer fire (at most five minutes).
@@ -61,7 +61,7 @@ const DREAM = [
 // that cannot answer counts as a no. Mirrors docs/dreaming.md's gate table.
 const GATE_HELP = {
   afk: (v) => `you have been away from the keyboard for at least ${v?.dream?.afk_minutes ?? "?"} minutes, per ActivityWatch (set in General)`,
-  change: () => "something new reached the hai-senses queue since the change gate last said yes; the mark is shared, so another job's run can spend it",
+  change: () => "something new reached the senses queue since the change gate last said yes; the mark is shared, so another job's run can spend it",
   battery: () => "the machine is on mains power, not on battery",
   "signed-in": () => "a login session is open on this machine (loginctl)",
   "soft-budget": () => "today's cloud dollars and tokens are still under the trust dial's daily cap",

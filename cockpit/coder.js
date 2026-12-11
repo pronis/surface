@@ -31,13 +31,14 @@ const node = (tag, cls, text) => {
 let els = null;
 let send = null;
 let running = false;
+let folder = "";
 
 const IDLE_TITLE = "Give the coding lane a goal: it plans it, runs it and lands it on a branch of its own";
 
 function elements() {
   if (!els) {
     els = {
-      form: $("coder-form"), goal: $("coder-goal"), repo: $("coder-repo"), check: $("coder-check"),
+      form: $("coder-form"), goal: $("coder-goal"), check: $("coder-check"),
       start: $("coder-start"), cancel: $("coder-cancel"), status: $("coder-status"),
       planner: $("coder-planner"), coder: $("coder-coder"), web: $("coder-web"),
       // One button kept across terminal.js's rebuilds of the row, so its state survives them.
@@ -54,7 +55,7 @@ function elements() {
 function setBusy(busy, goal = "") {
   running = busy;
   const e = elements();
-  for (const input of [e.goal, e.repo, e.check, e.planner, e.coder, e.web, e.start]) input.disabled = busy;
+  for (const input of [e.goal, e.check, e.planner, e.coder, e.web, e.start]) input.disabled = busy;
   e.button.textContent = busy ? "coder · running" : "coder";
   e.button.title = busy ? `Running: ${goal || "a coding goal"}` : IDLE_TITLE;
 }
@@ -62,8 +63,6 @@ function setBusy(busy, goal = "") {
 function show(open) {
   const e = elements();
   e.form.hidden = !open;
-  // A hidden field cannot scroll, so the path's end is brought into view on opening.
-  if (open) e.repo.scrollLeft = e.repo.scrollWidth;
   e.button.setAttribute("aria-pressed", String(open));
   if (open && !running) e.goal.focus();
   // A focused field inside .term-add holds Escape (keyboard.js); closing frees it.
@@ -71,13 +70,12 @@ function show(open) {
   window.haiKeyboard?.refresh();
 }
 
-// The run targets the folder the terminal is in: terminal.js calls this on every cd,
-// with "~" for home so the end of the path, the part that names the repository, shows.
+// A run starts in the folder the terminal is in, like every other launcher: terminal.js
+// calls this on every cd, and start's hover names the folder.
 function follow(path) {
-  const e = elements();
-  if (running || !path) return;
-  e.repo.value = path.replace(/^\/home\/[^/]+/, "~");
-  e.repo.scrollLeft = e.repo.scrollWidth;
+  if (!path) return;
+  folder = path;
+  elements().start.title = `Start the goal in ${path.replace(/^\/home\/[^/]+/, "~")}, the folder the terminal is in`;
 }
 
 function picks(run) {
@@ -109,12 +107,12 @@ export function initCoder(sendMessage) {
   e.form.addEventListener("submit", (ev) => {
     ev.preventDefault();
     const goal = e.goal.value.trim();
-    const repo = e.repo.value.trim();
-    if (!goal || !repo || running) return;
+    if (!goal || running) return;
     setBusy(true, goal);
     e.status.textContent = "planning…";
-    const run = { type: "coding.run", goal, repo, check: e.check.value.trim(), planner: tierName(e.planner.value), coder: tierName(e.coder.value), web: e.web.checked };
-    if (!send(run)) {
+    const run = { type: "coding.run", goal, repo: folder, check: e.check.value.trim(), planner: tierName(e.planner.value), coder: tierName(e.coder.value), web: e.web.checked };
+    // No folder yet means the gateway has not answered the terminal either.
+    if (!folder || !send(run)) {
       e.status.textContent = "The gateway is not connected.";
       setBusy(false);
     }

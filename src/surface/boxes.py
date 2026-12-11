@@ -30,11 +30,11 @@ import httpx
 from surface import statefile
 from surface.pronis_env import env as read_env
 
-DEFAULT_FILE = "~/.config/hai/boxes.json"
-DEFAULT_KEY_DIR = "~/.config/hai/credentials"
+DEFAULT_FILE = "~/.config/pronis/boxes.json"
+DEFAULT_KEY_DIR = "~/.config/pronis/credentials"
 PREFIX = "box/"
 USB_RANGE = ipaddress.ip_network("172.16.0.0/12")
-# The rest hai-context gives a box after each request (its `gate.Pace`), written into each box
+# The rest context gives a box after each request (its `gate.Pace`), written into each box
 # found unless the file already names one: at least 5 s, and as long as the box worked, so it
 # is busy at most half the time. The Tiiny dropped off USB hot after ~15 min of back-to-back
 # requests, twice on 2026-11-12.
@@ -42,7 +42,7 @@ REST = {"pause_s": 5, "rest_ratio": 1.0}
 # tiiny: the discovery port, answered without a key.
 DISCOVERY_PORT = 39218
 CONNECT_S, TOTAL_S = 1.5, 3.0
-# hai-context's own name shape; a name off disk is checked again before it becomes a path.
+# context's own name shape; a name off disk is checked again before it becomes a path.
 NAME_SHAPE = re.compile(r"[a-z0-9][a-z0-9-]{0,31}")
 KEY_SHAPE = re.compile(r"[A-Za-z0-9-]{8,128}")
 BASE_NAME = "tiiny"
@@ -55,12 +55,12 @@ logger = logging.getLogger(__name__)
 
 
 def path() -> Path:
-    # Read when called, so a test aims it with HAI_BOXES_FILE, as hai-context reads it.
-    return Path(read_env("HAI_BOXES_FILE", DEFAULT_FILE)).expanduser()
+    # Read when called, so a test aims it with PRONIS_BOXES_FILE, as context reads it.
+    return Path(read_env("PRONIS_BOXES_FILE", DEFAULT_FILE)).expanduser()
 
 
 def key_path(name: str) -> Path:
-    return Path(read_env("HAI_BOX_KEY_DIR", DEFAULT_KEY_DIR)).expanduser() / f"box-{name}"
+    return Path(read_env("PRONIS_BOX_KEY_DIR", DEFAULT_KEY_DIR)).expanduser() / f"box-{name}"
 
 
 def names() -> list[str]:

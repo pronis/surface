@@ -10,7 +10,7 @@ engine's last answer and the marks the cockpit sent (`sources.engine_read`), or 
 `.msf` read flags (`morning.read_flags`).
 
 Each message is graded once, in batches of `BATCH`, on the model the job's picker names
-(`HAI_JOB_MODEL`, `ctx-any-local` by default: the inference box's model first). The model
+(`PRONIS_JOB_MODEL`, `ctx-any-local` by default: the inference box's model first). The model
 gives each one a score from 0 to 10, and only those numbers are taken from its answer, so a
 message that talks to the model can at worst change a score. What matters to the owner is the
 criteria note (`Profile/mail.md` in the prospecting folder, opened from the job's row), which
@@ -24,7 +24,7 @@ shape it has seen `RECURRING` times before loses `RECUR_PENALTY` points of the m
 so does a confirmation of something the owner did (`CONFIRMATION`: a registration, a booking)
 and any mail the headers call automatic (`morning.personal` 0).
 
-How deep the job reads is the Jobs panel's count (`HAI_MAIL_ROWS`: the newest unread messages
+How deep the job reads is the Jobs panel's count (`PRONIS_MAIL_ROWS`: the newest unread messages
 of each inbox, `ROWS` when unset): a one-off run over a few hundred finds what the daily run
 never reaches, and its picks are kept until they are read or `KEEP_DAYS` old.
 """
@@ -45,7 +45,7 @@ from surface.pronis_env import env as read_env
 
 #: The newest unread messages of each inbox the job grades when the Jobs panel sets no count.
 ROWS = 30
-ROWS_ENV = "HAI_MAIL_ROWS"
+ROWS_ENV = "PRONIS_MAIL_ROWS"
 #: Messages per model call: short enough for the 4B model to answer each one.
 BATCH = 12
 #: A score at or above this is Important.

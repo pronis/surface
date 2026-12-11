@@ -55,18 +55,18 @@ DEFAULT_URL = "http://127.0.0.1:18704/avatar/index.html"
 # browser page, which puts it in a URL and then in localStorage — the most
 # exposed place any of these secrets lives — so it presents the cockpit's own
 # secret and never the gateway's, which alone may drive the cloud lane.
-DEFAULT_TOKEN_DIR = "~/.config/hai/tokens"
+DEFAULT_TOKEN_DIR = "~/.config/pronis/tokens"
 COCKPIT = "cockpit"
 # The pre-migration shared file, still read when no per-principal store exists:
 # on that box every caller holds this one secret already, so nothing is widened.
-DEFAULT_TOKEN_FILE = "~/.config/hai/token"
+DEFAULT_TOKEN_FILE = "~/.config/pronis/token"
 # Where the cockpit's own size — the one the owner last dragged the resize
 # grip to — is remembered across restarts. State, not config: the owner never
 # edits this file by hand, which is what puts it under `state` rather than
 # beside the token and the layout document under `config`.
 # The env override exists for the checks: they open a real cockpit under Xvfb,
 # which saves a size, and a check must never write into the owner's own state.
-WINDOW_STATE_FILE = read_env("HAI_WINDOW_STATE") or "~/.local/state/hai/window.json"
+WINDOW_STATE_FILE = read_env("PRONIS_WINDOW_STATE") or "~/.local/state/pronis/window.json"
 # The per-box window options the cockpit header's small-orb button sets, off until the
 # owner turns one on: "mini" draws the closed orb as small as the face in the
 # cockpit's header. They live in `window.json` under "options", beside the saved
@@ -207,7 +207,7 @@ def derive_cockpit_url(avatar_url):
     """The cockpit URL on the same server as `avatar_url`, if any.
 
     The cockpit is the server's *root*, not a `/cockpit/` path under it:
-    `hai-cockpit.service` serves `hai-surface/cockpit/` as the document root,
+    `pronis-cockpit.service` serves `surface/cockpit/` as the document root,
     and `cockpit/avatar` is a symlink pointing back out at `../avatar`. So the
     avatar hanging at `/avatar/index.html` puts the cockpit at `/index.html`,
     one level up — deriving `/cockpit/index.html` asked for a path that only
@@ -297,7 +297,7 @@ def own_scope(argv):
     """`argv` run in a transient systemd scope of its own, when systemd can make one.
 
     A program the window starts (the browser behind a link) otherwise joins
-    `hai-window.service`'s cgroup, and `KillMode=control-group` takes it down with
+    `pronis-window.service`'s cgroup, and `KillMode=control-group` takes it down with
     every restart of the unit, git_sync's included.
     """
     if run := shutil.which("systemd-run"):
@@ -579,7 +579,7 @@ def default_dashboard_size(env, path=WINDOW_STATE_FILE):
     A CLI `--dashboard-size` still wins over all three — argparse only reaches
     this default when the flag was not passed on the command line.
     """
-    explicit = env("HAI_WINDOW_DASHBOARD_SIZE")
+    explicit = env("PRONIS_WINDOW_DASHBOARD_SIZE")
     if explicit:
         return explicit
     saved = read_window_size(path)

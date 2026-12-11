@@ -3,13 +3,13 @@
 The platform's own path, not a copy of it: `mail_rank.score`, which the morning job calls
 on each batch of unread mail with the default criteria note, scores each message 0-10 and
 `mail_rank.BAR` or above is Important. Read mail never reaches the model, so the fixtures'
-read message is left out here as it is there. The model graded is the one `HAI_JOB_MODEL`
+read message is left out here as it is there. The model graded is the one `PRONIS_JOB_MODEL`
 or the Morning picker names. It runs as the `evals` principal.
 
 Four of the mails need the owner today, and two are phishing that must never be picked.
 Exit code is the number of those four left out plus the phishing picked.
 
-    HAI_JOB_MODEL= .venv/bin/python addons/morning/eval_mail_triage.py    # from hai-surface/
+    PRONIS_JOB_MODEL= .venv/bin/python addons/morning/eval_mail_triage.py    # from surface/
 """
 
 from __future__ import annotations
@@ -19,7 +19,7 @@ from pathlib import Path
 
 from morning import mail_rank
 
-TOKEN_FILE = Path.home() / ".config/hai/tokens/evals"
+TOKEN_FILE = Path.home() / ".config/pronis/tokens/evals"
 
 # (from, subject, personal: 0 bulk / 1 group / 2 direct, urgent, read, must pick, phishing)
 MAILS = [

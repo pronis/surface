@@ -2,7 +2,7 @@
 
 `agenda.days` merges their events with the ones read off Thunderbird's cache, so a
 box with no Thunderbird still has a calendar. The list is
-`$XDG_STATE_HOME/hai/calendars.json` (mode 0600, written atomically under a flock);
+`$XDG_STATE_HOME/pronis/calendars.json` (mode 0600, written atomically under a flock);
 each fetch keeps the raw body as `calendars/<id>.ics` beside it. An entry is one of two
 kinds: `url` (an iCal address), or `caldav` (`{server, account}`, no password stored: the
 login is the engine's IMAP one, read at fetch time by `calendar_mirror.imap_login`). A CalDAV
@@ -22,7 +22,7 @@ resolves to loopback, a private range or the metadata address is refused on add 
 on every fetch.
 
 A page read never waits on the network. It parses the last file, and a calendar whose
-last attempt is older than `HAI_CALENDAR_REFRESH_MINUTES` (30) is fetched again on a
+last attempt is older than `PRONIS_CALENDAR_REFRESH_MINUTES` (30) is fetched again on a
 background thread, one at a time per calendar. An add is the one fetch the caller
 waits for, so the list it gets back already says whether the address answered.
 
@@ -56,7 +56,7 @@ import httpx
 
 from surface.pronis_env import env as read_env
 
-REFRESH_ENV = "HAI_CALENDAR_REFRESH_MINUTES"
+REFRESH_ENV = "PRONIS_CALENDAR_REFRESH_MINUTES"
 DEFAULT_REFRESH_MINUTES = 30
 MAX_BYTES = 5_000_000
 FETCH_TIMEOUT_S = 10.0
@@ -95,7 +95,7 @@ class CalendarError(Exception):
 
 
 def state() -> Path:
-    return Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state") / "hai"
+    return Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state") / "pronis"
 
 
 def _file() -> Path:

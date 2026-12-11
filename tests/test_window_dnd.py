@@ -31,7 +31,7 @@ state = types.SimpleNamespace(args=types.SimpleNamespace(mute=False), ui={}, cin
 context = types.SimpleNamespace(connect=lambda *_: None)  # the constructor hooks downloads on it
 m = messages.Messages(None, state, context, None)
 early = View(); state.cinny["views"]["a"] = early
-path = os.environ["HAI_DND_FILE"]
+path = os.environ["PRONIS_DND_FILE"]
 seen = []
 
 def settle(want):
@@ -58,7 +58,7 @@ def test_do_not_disturb_mutes_and_unmutes_every_cinny_view(tmp_path):
     if not python or subprocess.run([python, "-c", "import gi; gi.require_version('WebKit2', '4.1')"],
                                     capture_output=True).returncode:
         pytest.skip("no system gi with WebKit2GTK 4.1")
-    env = {**os.environ, "HAI_DND_FILE": str(tmp_path / "dnd.json"), "PYTHONPATH": str(WINDOW)}
+    env = {**os.environ, "PRONIS_DND_FILE": str(tmp_path / "dnd.json"), "PYTHONPATH": str(WINDOW)}
     out = subprocess.run([python, "-c", SCRIPT], capture_output=True, text=True, env=env,
                          cwd=WINDOW, timeout=60)
     assert out.returncode == 0, out.stderr

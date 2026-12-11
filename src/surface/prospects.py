@@ -2,8 +2,8 @@
 
 The links are the owner's ways out of the page: the vault's `Prospects` view (the
 clippings the prospecting addon writes), Instructions (the notes steering its jobs, which
-open in the cockpit's library: `library.py`), Tasks (the note `HAI_TASKS_FILE` names) and any he
-adds in `HAI_MORNING_LINKS` (`Label|url` pairs separated by `;`). Only `http`,
+open in the cockpit's library: `library.py`), Tasks (the note `PRONIS_TASKS_FILE` names) and any he
+adds in `PRONIS_MORNING_LINKS` (`Label|url` pairs separated by `;`). Only `http`,
 `https` and `obsidian` links pass: the variable is his, but a link the page draws
 is one click from running whatever its scheme opens.
 
@@ -25,7 +25,7 @@ from surface.pronis_env import env as read_env
 
 from . import agenda, notes, statefile
 
-LINKS_ENV = "HAI_MORNING_LINKS"
+LINKS_ENV = "PRONIS_MORNING_LINKS"
 #: The view of the clippings, written beside them on first read.
 VIEW = "Prospects.base"
 SAFE_LINK = re.compile(r"^(https?|obsidian)://", re.I)
@@ -128,7 +128,7 @@ def apply_calendar(pending: list[dict], profile: Path | None) -> list[dict]:
 
 def folder() -> Path:
     """The vault folder the prospecting jobs write and are steered from."""
-    return notes.root() / read_env("HAI_PROSPECTS_FOLDER", "Prospects")
+    return notes.root() / read_env("PRONIS_PROSPECTS_FOLDER", "Prospects")
 
 
 def _uri(vault: Path, relative: str) -> str:
@@ -137,7 +137,7 @@ def _uri(vault: Path, relative: str) -> str:
 
 #: The owner's statement of what the work is for and in what order (batman's `WHY.md`),
 #: read by the morning direction and the week review, opened from the links row.
-WHY_ENV = "HAI_BRIEF_WHY"
+WHY_ENV = "PRONIS_BRIEF_WHY"
 DEFAULT_WHY = "~/.claude/WHY.md"
 
 
@@ -167,7 +167,7 @@ def links() -> list[dict]:
         out.append({"label": "WHY.md", "doc": "why", "title": (
             "What your work is for, in order. The morning direction and the week review rank "
             "by it, and each section of your task list is read beside it")})
-    tasks = Path(read_env("HAI_TASKS_FILE", "")).expanduser()
+    tasks = Path(read_env("PRONIS_TASKS_FILE", "")).expanduser()
     if (tasks.suffix == ".md" and tasks.is_file()
             and tasks.resolve().is_relative_to(vault.resolve())):
         rel = tasks.resolve().relative_to(vault.resolve()).as_posix()

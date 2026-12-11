@@ -196,7 +196,7 @@ async def voice_toggle(config: Config) -> None:
     # voice.toggle is cockpit-only: with a multi-token store the gateway's own is refused.
     token = token_for(config.tokens, COCKPIT)
     url = f"ws://{config.host}:{config.port}"
-    async with connect(url, additional_headers={"x-hai-token": token}, max_size=None) as ws:
+    async with connect(url, additional_headers={"x-pronis-token": token}, max_size=None) as ws:
         await ws.send(json.dumps({"type": "voice.toggle"}))
         # The gateway reads the toggle only after its greeting (~150 KB on a live
         # box); hanging up before that loses it, so wait for its word that it relayed.
@@ -209,7 +209,7 @@ async def voice_toggle(config: Config) -> None:
 def main() -> int:
     logging.basicConfig(level=logging.INFO)
     if "--restore-notifications" in sys.argv[1:]:
-        # hai-surface.service's ExecStopPost: the desktop pops again. Before the
+        # pronis-surface.service's ExecStopPost: the desktop pops again. Before the
         # config, so a stop caused by a broken config still gives the popups back.
         return restore_holder()
     try:

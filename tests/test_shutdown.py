@@ -32,11 +32,11 @@ def _own_files(tmp_path, monkeypatch):
 def test_the_minutes_come_from_local_env_and_fall_back_to_five(tmp_path):
     env = tmp_path / "local.env"
     assert shutdown.idle_minutes() == 5
-    env.write_text("OPENROUTER_KEY=x\nexport HAI_SHUTDOWN_IDLE_MINUTES='12'\n")
+    env.write_text("OPENROUTER_KEY=x\nexport PRONIS_SHUTDOWN_IDLE_MINUTES='12'\n")
     assert shutdown.idle_minutes() == 12
-    env.write_text("HAI_SHUTDOWN_IDLE_MINUTES=soon\n")
+    env.write_text("PRONIS_SHUTDOWN_IDLE_MINUTES=soon\n")
     assert shutdown.idle_minutes() == 5
-    env.write_text("HAI_SHUTDOWN_IDLE_MINUTES=0\n")
+    env.write_text("PRONIS_SHUTDOWN_IDLE_MINUTES=0\n")
     assert shutdown.idle_minutes() == 5
 
 
@@ -70,7 +70,7 @@ def test_a_waiting_tab_stops_holding_after_the_wait_limit(tmp_path):
     assert shutdown.busy(listed, now + 3700, waited=waited, wait_limit_s=3600) == ["hai-claude-1"]
     # The limit is a setting in local.env, 60 minutes unless set.
     assert shutdown.idle_minutes(key=shutdown.WAIT_KEY, default=shutdown.DEFAULT_WAIT_MINUTES) == 60
-    (tmp_path / "local.env").write_text("HAI_SHUTDOWN_WAITING_MINUTES=90\n")
+    (tmp_path / "local.env").write_text("PRONIS_SHUTDOWN_WAITING_MINUTES=90\n")
     assert shutdown.idle_minutes(key=shutdown.WAIT_KEY, default=shutdown.DEFAULT_WAIT_MINUTES) == 90
 
 
@@ -358,7 +358,7 @@ async def test_what_holds_the_poweroff_is_logged_and_readable_outside(monkeypatc
 async def test_an_unanswered_prompt_holds_the_poweroff_only_for_the_wait_limit(tmp_path, monkeypatch, caplog):
     """2026-11-13: a permission prompt nobody saw kept the 20:00 shutdown waiting until
     22:29. The owner's call (2026-11-14): a waiting tab gives up after an hour, a setting."""
-    (tmp_path / "local.env").write_text("HAI_SHUTDOWN_WAITING_MINUTES=0.005\n")  # 0.3 s
+    (tmp_path / "local.env").write_text("PRONIS_SHUTDOWN_WAITING_MINUTES=0.005\n")  # 0.3 s
     monkeypatch.setattr(shutdown.terminal, "_listed_sessions", lambda: [("hai-claude-1", "waiting", None)])
     monkeypatch.setattr(shutdown.desk_idle.Desk, "in_use", lambda self: False)
 

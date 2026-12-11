@@ -10,7 +10,7 @@ DAY = date(2026, 10, 7)  # a Wednesday
 
 
 def _env(monkeypatch, tmp_path):
-    for key in ("HAI_TASKS_FILE", "HAI_BRIEF_FILES"):
+    for key in ("PRONIS_TASKS_FILE", "PRONIS_BRIEF_FILES"):
         monkeypatch.delenv(key, raising=False)
 
 
@@ -36,8 +36,8 @@ def test_events_tasks_and_direction_are_in_the_answer_but_not_the_planning_files
     tasks.write_text("- [ ] renew passport (@2026-10-01)\n- [ ] later (@2026-12-01)\n")
     why = tmp_path / "WHY.md"
     why.write_text("Be present. " * 3000)
-    monkeypatch.setenv("HAI_TASKS_FILE", str(tasks))
-    monkeypatch.setenv("HAI_BRIEF_FILES", f"{why}:{tmp_path / 'gone.md'}")
+    monkeypatch.setenv("PRONIS_TASKS_FILE", str(tasks))
+    monkeypatch.setenv("PRONIS_BRIEF_FILES", f"{why}:{tmp_path / 'gone.md'}")
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "xdg"))
     brief._put("2026-10-07", "dawn", {"text": "Start with the passport.", "at": "x"})
 
@@ -53,7 +53,7 @@ def test_events_tasks_and_direction_are_in_the_answer_but_not_the_planning_files
     # Only the planning files' Priority section reaches the model, dated-later lines cut.
     plan = tmp_path / "Focus.md"
     plan.write_text("## Priority\n- ship the door\n- [ ] audit (@2026-12-01)\n\n## Backlog\n- repaint the shed\n")
-    monkeypatch.setenv("HAI_BRIEF_FILES", f"{why}:{plan}")
+    monkeypatch.setenv("PRONIS_BRIEF_FILES", f"{why}:{plan}")
     ranked = today.render(1, DAY, profile=profile)
     assert "The owner's priorities:\n## Priority\n- ship the door" in ranked
     assert "audit" not in ranked and "repaint the shed" not in ranked and "Be present." not in ranked

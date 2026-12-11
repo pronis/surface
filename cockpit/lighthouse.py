@@ -1,6 +1,6 @@
 """Lighthouse over every cockpit page, away from the owner's live session.
 
-Loads the served cockpit (hai-cockpit.service, :18704), the real page behind the
+Loads the served cockpit (pronis-cockpit.service, :18704), the real page behind the
 real headers, but points its socket at selftest's stub gateway and opens it in a
 throwaway profile: the live gateway would attach the live terminals and hear the
 page's saves. Every page gets three runs (compare medians, never one report),

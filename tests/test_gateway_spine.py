@@ -63,7 +63,7 @@ async def test_a_handler_that_raises_is_answered_and_the_socket_stays(monkeypatc
     gateway = cockpit_gateway()
     async with gateway.serve() as server:
         url = f"ws://127.0.0.1:{next(iter(server.sockets)).getsockname()[1]}"
-        async with connect(url, additional_headers={"x-hai-token": TOKEN}) as ws:
+        async with connect(url, additional_headers={"x-pronis-token": TOKEN}) as ws:
             await settled(ws)
             # A page's garbage: the real int() in voice_chunk raises on it.
             await ws.send(json.dumps({"type": "voice", "chunk": "AAAA", "rate": "garbage"}))
@@ -79,7 +79,7 @@ async def test_a_notify_is_capped_in_every_text_field():
     gateway = cockpit_gateway()
     async with gateway.serve() as server:
         url = f"ws://127.0.0.1:{next(iter(server.sockets)).getsockname()[1]}"
-        async with connect(url, additional_headers={"x-hai-token": TOKEN}) as ws:
+        async with connect(url, additional_headers={"x-pronis-token": TOKEN}) as ws:
             await settled(ws)
             await ws.send(json.dumps({
                 "type": "notify", "summary": "s" * 10_000, "body": "b" * 100_000,
@@ -100,7 +100,7 @@ async def test_a_resync_resends_the_gpu_and_inbox_frames_the_connect_sent(monkey
     monkeypatch.setattr(gateway.inbox, "waiting_count", lambda: 3)
     async with gateway.serve() as server:
         url = f"ws://127.0.0.1:{next(iter(server.sockets)).getsockname()[1]}"
-        async with connect(url, additional_headers={"x-hai-token": TOKEN}) as ws:
+        async with connect(url, additional_headers={"x-pronis-token": TOKEN}) as ws:
             await settled(ws, "inbox.changed")  # the connect's own push, last of its frames
             await ws.send(json.dumps({"type": "resync"}))
             seen = []
@@ -145,7 +145,7 @@ async def test_an_approval_is_read_while_a_chat_turn_is_still_running():
     gateway._approvals = approval_resolver(calls)
     async with gateway.serve() as server:
         url = f"ws://127.0.0.1:{next(iter(server.sockets)).getsockname()[1]}"
-        async with connect(url, additional_headers={"x-hai-token": TOKEN}) as ws:
+        async with connect(url, additional_headers={"x-pronis-token": TOKEN}) as ws:
             await settled(ws)
             try:
                 await ws.send(json.dumps({"type": "chat", "messages": [ask("x")]}))
@@ -177,7 +177,7 @@ async def test_the_hotkey_presents_a_token_voice_toggle_accepts_with_many_tokens
     async with gateway.serve() as server:
         port = next(iter(server.sockets)).getsockname()[1]
         async with connect(f"ws://127.0.0.1:{port}",
-                           additional_headers={"x-hai-token": TOKEN}) as page:
+                           additional_headers={"x-pronis-token": TOKEN}) as page:
             await settled(page)
             await voice_toggle(Config(tokens=tokens, host="127.0.0.1", port=port))
             async with asyncio.timeout(5):
@@ -204,7 +204,7 @@ async def test_the_hotkey_reaches_the_page_behind_a_long_snapshot():
     async with gateway.serve() as server:
         port = next(iter(server.sockets)).getsockname()[1]
         async with connect(f"ws://127.0.0.1:{port}",
-                           additional_headers={"x-hai-token": TOKEN}, max_size=None) as page:
+                           additional_headers={"x-pronis-token": TOKEN}, max_size=None) as page:
             await settled(page)
             async with asyncio.timeout(5):
                 await voice_toggle(Config(tokens={"cockpit": TOKEN}, host="127.0.0.1", port=port))

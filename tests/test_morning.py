@@ -109,8 +109,8 @@ def test_no_thunderbird_reads_as_absent_not_an_error(tmp_path, monkeypatch):
     monkeypatch.delenv(morning.PROFILE_ENV, raising=False)
     monkeypatch.setenv(morning.OWNER_ENV, "Ada")
     monkeypatch.setattr(morning, "THUNDERBIRD", tmp_path / "none")
-    monkeypatch.delenv("HAI_TASKS_FILE", raising=False)
-    monkeypatch.delenv("HAI_WEATHER_LAT", raising=False)
+    monkeypatch.delenv("PRONIS_TASKS_FILE", raising=False)
+    monkeypatch.delenv("PRONIS_WEATHER_LAT", raising=False)
     domains = morning.calendars.DOMAINS
     assert "gmx.net" in domains, "the population: the provider table is not empty"
     assert morning.read() == {"owner": "Ada",

@@ -20,8 +20,8 @@ DEFAULT_HOUR = 19
 
 
 def path() -> Path:
-    """`HAI_PACK_UP_FILE`, else `pack-up.json` in the Claude Code profile (both boxes)."""
-    return Path(read_env("HAI_PACK_UP_FILE") or profile() / "pack-up.json")
+    """`PRONIS_PACK_UP_FILE`, else `pack-up.json` in the Claude Code profile (both boxes)."""
+    return Path(read_env("PRONIS_PACK_UP_FILE") or profile() / "pack-up.json")
 
 
 def hooked() -> bool:

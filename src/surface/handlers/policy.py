@@ -41,7 +41,7 @@ async def on_cap(
     # One of the three caps of the level that is lit — what he may
     # spend per task, per day, per month. Written into `dream.toml` so
     # the dream tick reads the same number, and published where
-    # hai-context reads it so the next escalation is judged against it.
+    # context reads it so the next escalation is judged against it.
     # `null` clears it back to the level's preset.
     await gw.private(
         connection, "cap.saved",

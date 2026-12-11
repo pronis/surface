@@ -298,7 +298,7 @@ def test_is_mail_names_each_default_mail_client(app):
 
 def test_is_mail_leaves_other_apps_alone_and_the_setting_replaces_the_list(monkeypatch):
     assert not is_mail("Signal", "hi") and not is_mail("Brave", "shop.example\n\n50% off")
-    monkeypatch.setenv("HAI_MAIL_APPS", "mutt")
+    monkeypatch.setenv("PRONIS_MAIL_APPS", "mutt")
     assert is_mail("mutt", "x") and not is_mail("Thunderbird", "x")
 
 
@@ -341,7 +341,7 @@ def test_is_message_names_a_messenger_by_app_or_web_origin():
 
 
 def test_notification_importance_reads_its_messengers_from_the_environment(monkeypatch):
-    monkeypatch.setenv("HAI_MESSAGING_APPS", "claude code")
+    monkeypatch.setenv("PRONIS_MESSAGING_APPS", "claude code")
     assert importance("Claude Code", "Claude Code", "needs your permission", 1) == 3
     assert importance("Signal", "Ana", "hi", 1) == 1
 

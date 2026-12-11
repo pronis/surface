@@ -148,7 +148,7 @@ header {
 }
 /* The page's own header (not a reader's) is tall enough for what hangs off the face (.dock,
    absolute, so it never sizes the header): the tailnet dots and an addon's button beside them
-   (Messages' chat button, 38px down and 24px tall in hai-texting's messages.css) end 64px down;
+   (Messages' chat button, 38px down and 24px tall in texting's messages.css) end 64px down;
    they hung over the line under it. Its rows stay packed at the top, where the buttons line up
    with the mode strip; the extra height is under them. */
 body > header { min-height: 68px; align-content: flex-start; }
@@ -1346,20 +1346,22 @@ select.chat-mode {
 #talk-list .session[aria-current="true"] { border-color: rgba(var(--teal), .5); background: rgba(var(--teal), .1); }
 .talk-thread { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 
-/* Coder: the launcher row's goal form (coder.js), one line under the row like "+"'s,
-   scrolling sideways when its fields outrun the panel. `.term-add` sets display, so
+/* Coder: the launcher row's goal form (coder.js), one line under the row like "+"'s. A
+   panel too narrow for it wraps it, so start and the status stay in view. `.term-add` sets display, so
    `hidden` needs its own rule. */
 .coder-form[hidden] { display: none; }
-.coder-form { align-items: center; }
+.terminal-panel form.coder-form { align-items: center; flex-wrap: wrap; }
 /* The goal takes what the other fields leave; they keep the "+" form's minimum. */
 #coder-goal { flex: 1 0 12rem; }
-.coder-form .model-pick { height: auto; width: 150px; }
-#coder-repo, #coder-check { width: 10rem; }
+.coder-form .model-pick { height: auto; width: 180px; }
+#coder-check { width: 10rem; }
 #terminal-coder[aria-pressed="true"] { color: var(--accent); border-color: var(--accent); }
 .coder-form .model-select, .coder-form .model-btn { font-size: var(--fs-1); padding-top: 3px; padding-bottom: 3px; }
 .coder-web { display: flex; align-items: center; gap: 6px; white-space: nowrap; font-size: var(--fs-1); color: var(--dim); }
 .coder-form .coder-web input { min-width: 0; padding: 0; margin: 0; }
-.coder-status { font-size: var(--fs-1); color: var(--dim); font-family: var(--mono); }
+/* A refusal is a sentence: a line of its own under the fields, whole. */
+.terminal-panel .coder-form .coder-status { flex: 1 0 100%; white-space: normal; font-size: var(--fs-1); color: var(--dim); font-family: var(--mono); }
+.coder-status:empty { display: none; }
 
 /* Six short lines, kept whole however squeezed the column is: Setup, Coding
    and Research give Trust an auto-sized grid row, Cockpit the page column's
@@ -2054,7 +2056,7 @@ html[data-mode="light"] .market { --sel: #0b8576; --sel-rgb: 11, 133, 118; --sel
 .snap-line { margin: 0 0 6px; color: var(--dim); font-size: var(--fs-1); white-space: pre-line; }
 .board-panel .err { color: var(--warn, #f59e0b); }
 /* Auto layout, not fixed columns: the same three-cell row carries a date and a
-   commit subject in one tile and a `system:hai-surface` provenance key in the
+   commit subject in one tile and a `system:pronis-surface` provenance key in the
    next, and any fixed percentage truncates one of them. The label and its value
    size to their content; `max-width: 0` under auto layout hands the detail cell
    whatever is left, which is where an ellipsis is affordable. */
@@ -2327,6 +2329,9 @@ body[data-mode="board"] .hero { box-shadow: inset 1px 0 0 var(--accent), inset 0
 .launchers.tabs button[data-state="done"][data-shells]::before {
   background: rgb(187, 247, 208); box-shadow: 0 0 0 1.5px rgba(var(--green), .55);
 }
+/* Done with a non-zero exit (`failed`, terminal.js paint): red, seen or not, so a
+   launcher that gave up never reads as one that finished. */
+.launchers.tabs button[data-state="done"][data-failed]::before { background: var(--bad); box-shadow: none; }
 .launchers.tabs button.active { color: var(--accent); border-color: var(--accent); background: rgba(var(--teal), .1); }
 /* Quiet until hovered, like edit mode's own delete button — a stop is the
    only way to end a session now, so it should not read as routine. */

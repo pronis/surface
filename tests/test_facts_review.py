@@ -18,7 +18,7 @@ YESTERDAY = NOW - 86400
 
 @pytest.fixture
 def store(tmp_path, monkeypatch):
-    monkeypatch.setenv("HAI_FACTS_PATH", str(tmp_path / "memory_facts.jsonl"))
+    monkeypatch.setenv("PRONIS_FACTS_PATH", str(tmp_path / "memory_facts.jsonl"))
     return facts.path()
 
 
@@ -203,7 +203,7 @@ def boxes(tmp_path, monkeypatch):
     """Two boxes' stores; `on(name)` points the module at one of them."""
     def on(name):
         (tmp_path / name).mkdir(exist_ok=True)
-        monkeypatch.setenv("HAI_FACTS_PATH", str(tmp_path / name / "memory_facts.jsonl"))
+        monkeypatch.setenv("PRONIS_FACTS_PATH", str(tmp_path / name / "memory_facts.jsonl"))
         return facts.path()
     return on
 

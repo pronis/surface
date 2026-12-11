@@ -1,7 +1,7 @@
 """Screenshot cockpit pages on selftest.py's fake gateway, for judging the look by eye.
 
 Headless chrome-headless-shell with a throwaway profile, killed on exit; nothing reaches the
-desktop. Laid out with the owner's saved layout (~/.config/hai/cockpit-layout.json) when there
+desktop. Laid out with the owner's saved layout (~/.config/pronis/cockpit-layout.json) when there
 is one, the check's own otherwise or with --gate-layout.
 
   python3 cockpit/pageshot.py <out-prefix> [<page id>...] [--gate-layout] [--theme=<id>] [--mode=light] [--width=N]
@@ -22,7 +22,7 @@ COCKPIT = Path(__file__).resolve().parent
 sys.path.insert(0, str(COCKPIT))
 import selftest as st  # noqa: E402
 
-_own = Path.home() / ".config/hai/cockpit-layout.json"
+_own = Path.home() / ".config/pronis/cockpit-layout.json"
 if _own.exists() and "--gate-layout" not in sys.argv:
     st.LAYOUT_ANSWER[:] = [json.loads(_own.read_text())]
 

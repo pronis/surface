@@ -35,7 +35,7 @@ class LimitError(ValueError):
 
 def state_file() -> Path:
     base = Path(os.environ.get("XDG_STATE_HOME") or "~/.local/state").expanduser()
-    return base / "hai" / "surface" / "subscription.json"
+    return base / "pronis" / "surface" / "subscription.json"
 
 
 def keep(windows: object) -> None:

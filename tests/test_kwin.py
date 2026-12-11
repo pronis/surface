@@ -116,6 +116,8 @@ def test_the_watcher_reports_to_the_window_alone():
     assert '"/hai/window/Frames", "hai.window.Frames", "Report"' in script
     assert "w.noBorder = true; w.keepAbove = true; w.skipTaskbar = true; w.skipPager = true;" in script
     assert "workspace.activeWindow = before;" in script
+    # Born on another KDE activity, the orb stayed there, out of sight (2026-12-11).
+    assert "w.activities = [];" in script
 
 
 def test_no_value_escapes_into_the_scripts():

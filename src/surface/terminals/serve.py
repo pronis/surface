@@ -265,14 +265,14 @@ def _sessions_frame(table: dict[str, dict[str, Any]]) -> dict[str, Any]:
     listed = tmux._tmux(
         "list-sessions", "-F",
         f"#{{session_created}}\t#{{session_name}}\t#{{session_path}}\t#{{{tmux.STATE_OPTION}}}"
-        f"\t#{{{tmux.SESSION_ID_OPTION}}}\t#{{window_activity}}\t#{{pane_dead}}\t#{{pane_pid}}"
+        f"\t#{{{tmux.SESSION_ID_OPTION}}}\t#{{window_activity}}\t#{{pane_dead}}\t#{{pane_dead_status}}\t#{{pane_pid}}"
         f"\t#{{{tmux.STATE_AT_OPTION}}}\t{tmux.TITLE_FORMAT}",
     )
     sessions = []
     reported: dict[str, str] = {}
     for line in sorted(listed.stdout.splitlines()):
-        _, name, cwd, state, session_id, stamp, dead, pid, since, task = (
-            line.split("\t", 9) + [""] * 9)[:10]
+        _, name, cwd, state, session_id, stamp, dead, status, pid, since, task = (
+            line.split("\t", 10) + [""] * 10)[:11]
         if not (match := tmux.SESSION_RE.match(name)):
             continue
         if session_id:
@@ -289,6 +289,8 @@ def _sessions_frame(table: dict[str, dict[str, Any]]) -> dict[str, Any]:
             "task": task,
             "state": state,
             "shells": state == "done" and dead != "1" and tmux.runs_shell(pid),
+            # A launcher that exited non-zero is done too, but must not read as a success.
+            "failed": dead == "1" and status not in ("", "0"),
             "since": since,
             "cwd": cwd,
             # The conversation the pane reports, so Past sessions can tell an open one.

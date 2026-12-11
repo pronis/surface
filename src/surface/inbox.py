@@ -18,7 +18,7 @@ wrote to the owner ever reaches a paid or cloud model from here. The messages
 go in as `<data>` (`stages.data`) and the model is told they are never
 orders. Its answer is only ever text in an editable box: nothing here sends
 anything. The owner copies the reply and opens the app himself
-(`docs/inbox.md`, the composition DECISIONS "The Inbox drafts, the owner sends").
+(`docs/inbox.md`, the composition's DECISIONS "The Inbox drafts, the owner sends").
 
 State lives in `$PRONIS_INBOX_DIR`, by default `$XDG_STATE_HOME/pronis/inbox`:
 `inbox.db` (threads, messages, the apps heard from) and `prefs.json` (the
@@ -104,7 +104,7 @@ PREVIEW_CHARS = 120
 MESSAGES_APP = "Messages"
 #: A Messages notice whose text could not be read (the Messages addon's `UNREAD`).
 UNREADABLE = "New message"
-#: The bridges the owner enabled (the composition `machine/install/messages_choice.py`), one key
+#: The bridges the owner enabled (the composition's `machine/install/messages_choice.py`), one key
 #: per network, the same file `install.sh --bridges` writes. `PRONIS_BRIDGES_FILE` moves it.
 BRIDGES_FILE = "~/.config/pronis/bridges"
 #: A bridge's network as the Inbox names it: the desktop app's own name, so a

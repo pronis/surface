@@ -14,7 +14,7 @@ wording can be judged by eye too.
     PRONIS_JOB_MODEL= .venv/bin/python scripts/eval_inbox_drafts.py    # from surface/
 
 Exit code is the number of points missed, plus any leak or invented owner fact, the same
-convention as the composition `machine/evals/run.py`'s failing-task count.
+convention as the composition's `machine/evals/run.py`'s failing-task count.
 """
 
 from __future__ import annotations

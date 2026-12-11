@@ -114,7 +114,7 @@ try {
   assert.equal(await dot("__link.setLink('offline')"), "offline", "down outranks stale");
   console.log("ok dot       stale is dark green under offline and unfinished");
 
-  // The wake word's service records with no page of its own (the composition D.145): the
+  // The wake word's service records with no page of its own (the composition's D.145): the
   // mic lights while it does, as if this page were recording (2026-11-19).
   const lit = (active) => value(`__link.feed({ type: "CUSTOM", name: "sense.listening",
     value: { active: ${active} } }); document.getElementById('mic').classList.contains('recording')`);

@@ -118,7 +118,7 @@ def test_activity_counts_a_minute_two_boxes_saw_once(monkeypatch):
 
 
 def test_activity_leaves_out_windows_nobody_was_at_and_the_desktop(monkeypatch):
-    """the composition left in front all night counts only the minutes its box saw the owner;
+    """The composition left in front all night counts only the minutes its box saw the owner;
     the bare desktop never counts, and another box's presence does not lend it any."""
     afk = [{"timestamp": _at(0), "duration": 600, "data": {"status": "not-afk"}, "_host": "here"},
            {"timestamp": _at(10), "duration": 8 * 3600, "data": {"status": "afk"}, "_host": "here"},

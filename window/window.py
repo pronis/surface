@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""the composition always-on avatar window: GTK3 + WebKit2, X11 or Hyprland.
+"""The composition's always-on avatar window: GTK3 + WebKit2, X11 or Hyprland.
 
 One undecorated, always-on-top, skip-taskbar window holding two WebKit2 views
 (the avatar page and, once first opened, the cockpit), anchored to the top-right
@@ -274,8 +274,9 @@ def script_path(name):
 
 
 def kde_bind(key, toggle):
-    """Bind `key` to a toggle on KDE."""
-    kde.bind(key, script_path(toggle.script), toggle.name, toggle.desktop_id)
+    """Bind `key` to a toggle on KDE, taking it from the component an older window bound (kde.bind, `legacy`)."""
+    kde.bind(key, script_path(toggle.script), toggle.name, toggle.desktop_id,
+             legacy=kde.Retired(toggle.old_desktop_id, script_path(toggle.old_script), toggle.old_name))
 
 
 def main(argv=None):

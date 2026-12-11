@@ -2,7 +2,7 @@
 
 What enabling does belongs to `machine/addons/` and its own suite; here only the pipe is
 under test, through a stand-in script on `PRONIS_ADDONS_CLI` (the way test_setup.py fakes the
-companions CLI), so this runs with no the composition beside it.
+companions CLI), so this runs with no composition beside it.
 """
 
 from __future__ import annotations

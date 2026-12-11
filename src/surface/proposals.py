@@ -72,7 +72,7 @@ def command(root: Path | None = None) -> list[str]:
 
 
 def memory_cli() -> list[str]:
-    """`pronis-memory`, as the composition `machine/proposals.py` finds it; `PRONIS_MEMORY_CLI` replaces it."""
+    """`pronis-memory`, as the composition's `machine/proposals.py` finds it; `PRONIS_MEMORY_CLI` replaces it."""
     override = read_env("PRONIS_MEMORY_CLI")
     return shlex.split(override) if override else [str(_root() / "context/.venv/bin/pronis-memory")]
 

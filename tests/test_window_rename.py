@@ -50,3 +50,20 @@ def test_the_window_binds_the_toggle_scripts_under_neutral_names():
         assert toggle.script == script and toggle.desktop_id == f"{script}.desktop"
         assert os.access(WINDOW / toggle.script, os.X_OK)
         assert "HAI" not in toggle.name + toggle.description  # a sidecar never spells the product's name
+
+
+def test_a_box_that_ran_the_old_window_ends_with_one_holder_per_key_on_the_new_names(tmp_path):
+    shared = load("shared_f4e2", WINDOW / "shared.py")
+    kde = load("kde_f4e", WINDOW / "kde.py")
+    sys.path.insert(0, str(REPO / "tests"))
+    from test_kde import FakeAccel  # noqa: E402
+
+    keys = {shared.VOICE_TOGGLE: ("F10", 0x01000039), shared.SUMMON_TOGGLE: ("SUPER + F10", 0x10000000 | 0x01000039)}
+    held = {qt: [(t.old_desktop_id, "_launch")] for t, (_, qt) in keys.items()}
+    fake = FakeAccel(held)
+    for toggle, (key, _) in keys.items():
+        (tmp_path / toggle.old_desktop_id).write_text(kde._desktop_text(str(WINDOW / toggle.old_script), toggle.old_name))
+        kde.bind(key, str(WINDOW / toggle.script), toggle.name, toggle.desktop_id, run=fake, apps_dir=tmp_path,
+                 legacy=kde.Retired(toggle.old_desktop_id, str(WINDOW / toggle.old_script), toggle.old_name))
+    assert {qt: fake.held[qt] for _, qt in keys.values()} == {qt: [(t.desktop_id, "_launch")] for t, (_, qt) in keys.items()}
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["voice-toggle.desktop", "window-toggle.desktop"]

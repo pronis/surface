@@ -25,19 +25,27 @@ TITLE = "HAI OS avatar"
 
 
 class Toggle(NamedTuple):
-    """A key's script and the names it is bound under."""
+    """A key's script and the names it is bound under; `old_*` is what a window before the F4e rename bound,
+    which KDE's binding retires (`kde.bind(legacy=...)`) until R7."""
 
     script: str
     name: str  # the KDE shortcut's display name
     description: str  # Hyprland's and Cinnamon's
+    old_script: str
+    old_name: str
 
     @property
     def desktop_id(self) -> str:
         return f"{self.script}.desktop"
 
+    @property
+    def old_desktop_id(self) -> str:
+        return f"{self.old_script}.desktop"
 
-VOICE_TOGGLE = Toggle("voice-toggle", "Voice toggle", "Toggle voice")
-SUMMON_TOGGLE = Toggle("window-toggle", "Window toggle", "Hide or show the window")
+
+VOICE_TOGGLE = Toggle("voice-toggle", "Voice toggle", "Toggle voice", "hai-voice-toggle", "HAI voice toggle")
+SUMMON_TOGGLE = Toggle("window-toggle", "Window toggle", "Hide or show the window",
+                       "hai-window-toggle", "HAI window toggle")
 # The longest focused-terminal label the title takes (`window_title`).
 PROJECT_MAX = 80
 # JavaScriptCore's thread-pause signal, moved off the SIGUSR1 the toggle owns (`main`).

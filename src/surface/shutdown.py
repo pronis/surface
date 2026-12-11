@@ -348,7 +348,7 @@ async def run(watch: Watch, on_poweroff: Callable[[], object] | None = None) -> 
 
 def now_state(now: float | None = None) -> dict:
     """The watch as `ARMED_FILE` last recorded it, for readers outside the gateway
-    (the composition `machine/system/status.py`, which the local model's system_status calls)."""
+    (the composition's `machine/system/status.py`, which the local model's system_status calls)."""
     now = time.time() if now is None else now
     saved = statefile.read_json(ARMED_FILE)
     out: dict = {"armed": saved is not None, "at": schedule()["at"]}

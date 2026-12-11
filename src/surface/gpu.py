@@ -95,7 +95,7 @@ def holders(dev: Path | None, proc: str | Path = "/proc", sysfs: str | Path = "/
 
 
 def backend_key() -> str:
-    """The key llama-server asks of every caller but /health (the composition machine/boot/llama-key.sh),
+    """The key llama-server asks of every caller but /health (the composition's machine/boot/llama-key.sh),
     or "" where none is minted. Read per call, like the port."""
     path = Path(read_env("PRONIS_LLAMA_KEY_FILE", "~/.config/pronis/credentials/llama"))
     try:
@@ -134,7 +134,7 @@ def model_busy(unit_active: bool, port: int | None = None, timeout: float = 0.5,
 
 
 #: Ports a model caller connects to without going through context: the backend proxy
-#: and the embedder (the composition SYSTEM.md). Watching them never sends anything to either.
+#: and the embedder (the composition's SYSTEM.md). Watching them never sends anything to either.
 _MODEL_PORTS = (18703, 18706)
 # The ledger keeps the headers each exchange arrived with, so a row written before the rename
 # still says `x-hai-task`: this reads both for as long as such rows are kept, F7b or not.
@@ -273,5 +273,5 @@ if __name__ == "__main__":
         _shown = subprocess.run(["systemctl", "--user", "show", "-p", "ActiveState", models.UNIT],
                                 capture_output=True, text=True, timeout=5, check=False).stdout
         print(json.dumps(now("ActiveState=active" in _shown)))
-    else:  # the polybar GPU label (the composition machine/install/polybar) asks this
+    else:  # the polybar GPU label (the composition's machine/install/polybar) asks this
         print(",".join(callers()))

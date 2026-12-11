@@ -106,3 +106,13 @@ async def test_read_adds_a_named_matrix_address(tmp_path, monkeypatch):
     rows = {r["who"]: r for r in (await tailnet.read(["cat", str(status)]))["others"]}
     assert rows["friend"]["matrix"] == "@friend:friend.tail-x.ts.net"
     assert "matrix" not in rows["eve"]
+
+
+def test_the_engine_and_an_older_setups_links_are_not_read_for_people(tmp_path):
+    # The engine is a fork: its other authors are upstream, nobody the owner works with.
+    from surface.tailnet import _repos
+    for name in ("surface", "engine", "memoryfield"):
+        (tmp_path / name / ".git").mkdir(parents=True)
+    (tmp_path / "docs").mkdir()
+    (tmp_path / "hai-memoryfield").symlink_to("memoryfield")
+    assert _repos(tmp_path) == [tmp_path, tmp_path / "memoryfield", tmp_path / "surface"]

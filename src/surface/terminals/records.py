@@ -390,7 +390,7 @@ VERSION_TIMEOUT_S = 10.0
 #: never added (Claude Code, omp), one installed that fails to start is broken.
 UP, MISSING, BROKEN = "up", "missing", "broken"
 _RANK = {BROKEN: 0, MISSING: 1, UP: 2}
-#: `--check`'s exit status per state, which the doctor's row reads (the composition `machine/doctor`).
+#: `--check`'s exit status per state, which the doctor's row reads (the composition's `machine/doctor`).
 CHECK_EXIT = {UP: 0, BROKEN: 1, MISSING: 3}
 
 
@@ -413,7 +413,7 @@ def _try_program(program: str, keys: list[str], env: dict[str, str]) -> tuple[st
 def check_launchers(table: dict[str, dict[str, Any]]) -> tuple[str, str]:
     """The worst state of the programs the agent launchers start (each found on the PATH
     its tab gets and answering `--version`), and one line, problems first: the doctor's
-    row for the tabs a person, or Talk's `code` tool, opens (the composition `machine/doctor`)."""
+    row for the tabs a person, or Talk's `code` tool, opens (the composition's `machine/doctor`)."""
     programs: dict[str, list[str]] = {}
     for key in launchers_taking_prefill(table):
         programs.setdefault(table[key]["argv"][0], []).append(key)

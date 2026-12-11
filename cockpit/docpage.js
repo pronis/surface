@@ -3,7 +3,7 @@
    without a frame.
 
    The fragment is one `<article class="doc">` of `<section data-label>` blocks
-   in a small vocabulary (the composition docs/plans/2026-11-25-native-doc-pages.md,
+   in a small vocabulary (the composition's docs/plans/2026-11-25-native-doc-pages.md,
    checked by tests/test_doc_pages.py). Its text came over the socket from a
    file on disk, so it is never put in the page as HTML: DOMParser parses it
    into an inert document, and each element of the allowed vocabulary is

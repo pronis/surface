@@ -678,7 +678,7 @@ def test_every_blueprint_slot_says_where_to_change_it():
 
 
 def _addon_page(box, monkeypatch, pages):
-    """An enabled addon's page as `addons.py contributions` lists it (`pages`, the composition machine/addons)."""
+    """An enabled addon's page as `addons.py contributions` lists it (`pages`, the composition's machine/addons)."""
     page = box / "hai-chat" / "docs" / "pages" / "chat.md"
     page.parent.mkdir(parents=True)
     page.write_text("# Chat\n\nThe addon's own page.\n")

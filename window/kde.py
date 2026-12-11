@@ -20,6 +20,7 @@ import pathlib
 import re
 import shutil
 import subprocess
+from typing import NamedTuple
 
 GDBUS = "gdbus"
 # Patched by the tests; the same seam as `cinnamon.DEFAULT_RUN`.
@@ -39,6 +40,15 @@ KEY_F1 = 0x01000030
 
 class KdeError(RuntimeError):
     """kglobalaccel refused, or the key is someone else's."""
+
+
+class Retired(NamedTuple):
+    """What an older window bound the same key under: its `.desktop` id, the script it ran, its display name.
+    Until R7 `bind` moves the key off it and removes the file it wrote, so no start leaves two holders."""
+
+    desktop_id: str
+    command: str
+    name: str
 
 
 def _call(run, method: str, *args: str, dest=(SERVICE, PATH, IFACE)) -> str:
@@ -155,6 +165,26 @@ def _apps_dir() -> pathlib.Path:
     return pathlib.Path(data) / "applications"
 
 
+def _exec_of(text: str) -> str | None:
+    """The command inside a `.desktop` file's `Exec="..."` line, the escapes `_desktop_text` adds undone."""
+    found = re.search(r'^Exec="((?:[^"\\]|\\.)*)"$', text, re.MULTILINE)
+    return re.sub(r'\\(["`$\\])', r"\1", found[1]) if found else None
+
+
+def _drop_retired_file(apps: pathlib.Path, old: Retired) -> None:
+    """Remove the old `.desktop` file when it is the one an older window wrote and nothing else: its text is
+    exactly what `_desktop_text` makes of its own Exec and the old display name. Someone else's file stays."""
+    path = apps / old.desktop_id
+    try:
+        text = path.read_text()
+    except OSError:
+        return
+    command = _exec_of(text)
+    if command is not None and os.path.basename(command) == os.path.basename(old.command) \
+            and text == _desktop_text(command, old.name):
+        path.unlink(missing_ok=True)
+
+
 def _take_key(run, qt: int, desktop_id: str, name: str) -> None:
     # kglobalaccel silently ignores keys for an action it does not know: a .desktop file written after it
     # started, or one `unregister` just dropped. Registering first is a no-op for one it knows.
@@ -163,10 +193,12 @@ def _take_key(run, qt: int, desktop_id: str, name: str) -> None:
 
 
 def bind(key: str, command: str, name: str, desktop_id: str, run=None,
-         apps_dir: pathlib.Path | None = None) -> None:
+         apps_dir: pathlib.Path | None = None, legacy: Retired | None = None) -> None:
     """Run *command* on *key* from anywhere: write `<desktop_id>` and bind its `_launch`.
 
-    A key held by anything but a dead khotkeys entry or this file is refused, never taken.
+    A key held by anything but a dead khotkeys entry, this file or the `legacy` component is refused, never
+    taken. The legacy component is released only once nothing else holds the key, and handed the key back when
+    kglobalaccel does not give it to the new one, so the key works before, during and after the move.
     """
     run = run or DEFAULT_RUN
     qt = qt_key(key)
@@ -185,14 +217,19 @@ def bind(key: str, command: str, name: str, desktop_id: str, run=None,
                 # Uncaught, a slow rebuild under load ended the window before it mapped.
                 raise KdeError(f"kbuildsycoca6: {exc}") from exc
     held = holders(qt, run)
+    old_id = legacy.desktop_id if legacy else None
     for component, action in held:
-        if component not in (desktop_id, DEAD_COMPONENT):
+        if component not in (desktop_id, DEAD_COMPONENT, old_id):
             raise KdeError(f"{key} is already {component}'s {action!r}")
     ours = (desktop_id, "_launch") in held
-    released = [h for h in held if h[0] == DEAD_COMPONENT]
+    released = [h for h in held if h[0] in (DEAD_COMPONENT, old_id)]
     for component, action in released:
         _call(run, "unregister", component, action)
     if not ours:
         _take_key(run, qt, desktop_id, name)
         if (desktop_id, "_launch") not in holders(qt, run):
+            if legacy and any(h[0] == old_id for h in released):
+                _take_key(run, qt, old_id, legacy.name)
             raise KdeError(f"kglobalaccel did not take {key} for {desktop_id}")
+    if legacy:
+        _drop_retired_file(apps, legacy)

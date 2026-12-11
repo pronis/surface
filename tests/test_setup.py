@@ -3,7 +3,7 @@
 What counts as a finished install belongs to `machine/install/setup_state.py`
 and is graded by its own suite there. What is under test here is only the pipe:
 a stand-in script through `PRONIS_SETUP_CLI`, the same shape `test_research.py`
-uses — so this suite runs on a box with no the composition checkout beside it at all.
+uses — so this suite runs on a box with no composition checkout beside it at all.
 """
 
 from __future__ import annotations

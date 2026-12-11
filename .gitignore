@@ -7,7 +7,7 @@ avatar/shots/
 window/shots/
 
 # The observability snapshot the cockpit reads: a runtime artifact
-# pronis-cockpit.service links in from ~/.local/state/pronis (the composition background/observe.py).
+# pronis-cockpit.service links in from ~/.local/state/pronis (the composition's background/observe.py).
 cockpit/data/
 
 # Custom terminals the cockpit's own "+" wrote (terminal.py's

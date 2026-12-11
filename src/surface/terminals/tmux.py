@@ -78,7 +78,7 @@ TITLE_FORMAT = "#{?#{==:#{pane_title},#{host}},,#{pane_title}}"
 SESSION_ID_OPTION = "@hai_session"
 
 #: The pane option an agent's hooks set to say what it is doing, and the only
-#: values the page is handed from it. The composition `machine/policy/pane_state.sh` is
+#: values the page is handed from it. The composition's `machine/policy/pane_state.sh` is
 #: the writer; anything else a program in the pane puts there reads as none.
 STATE_OPTION = "@hai_state"
 

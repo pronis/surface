@@ -5,7 +5,7 @@
 // what the system had already accumulated — the doctor's last board, the
 // KnowledgeStore, the audit trail, the agent transcripts, the day's windows,
 // the vault, the progress trail — so with the composition down the page was
-// blank, and with it up it was blank until something happened. the composition's
+// blank, and with it up it was blank until something happened. The composition's
 // `background/observe.py` writes that state to `data/snapshot.json` every
 // scheduler tick; this renders it.
 //

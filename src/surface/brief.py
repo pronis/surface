@@ -1020,7 +1020,7 @@ def work(token: str, now: datetime | None = None) -> dict:
     is its own summary and costs no call. Kept in this box's own file in
     `work_dir()`, which syncs; a repository the other box already summarised
     from the same commits takes its text, and the day's overall likewise. Run by the `work-summary` background job
-    (the composition `background/jobs.toml`), never by the page. Returns
+    (the composition's `background/jobs.toml`), never by the page. Returns
     {date, repos, overall, error?}.
     """
     now = (now or datetime.now()).astimezone()

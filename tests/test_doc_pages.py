@@ -15,7 +15,7 @@ from surface.library import LibraryError
 DOCS = Path(__file__).parents[2] / "docs"
 
 #: The vocabulary cockpit/docpage.js builds and cockpit/docpage.css styles; the
-#: plan's "The handbook fragment" contract (the composition docs/plans/2026-11-25-native-doc-pages.md).
+#: plan's "The handbook fragment" contract (the composition's docs/plans/2026-11-25-native-doc-pages.md).
 ALLOWED_TAGS = {
     "article", "section", "h2", "h3", "p", "ul", "ol", "li", "table", "thead", "tbody", "tr",
     "th", "td", "pre", "code", "figure", "figcaption", "div", "aside", "a", "strong", "em",

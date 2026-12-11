@@ -1169,7 +1169,7 @@ class Gateway:
             elif self._chat_mode() == choices.COMPLETION:
                 request = {**request, "model": choices.LOCAL}
         # A talk that read the owner's notes stays on this computer: a pick that would carry
-        # them off the box is dropped for the engine's own model (the composition D.129).
+        # them off the box is dropped for the engine's own model (the composition's D.129).
         kept_home = bool(self._talk_meta.get("secret")) and await _leaves_box(
             str(request.get("model") or ""), self.config)
         if kept_home:

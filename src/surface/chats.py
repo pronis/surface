@@ -1,6 +1,6 @@
 """Where the Messages addon plugs into core: chat history, the unread dot, `@jarvis` talks, `/matrix`.
 
-Core never imports the addon (the composition guard 1). The addon's surface handler module calls
+Core never imports the addon (the composition's guard 1). The addon's surface handler module calls
 `register` when surface imports it (`addon_seam.load_handlers`), the way `suggestions` works.
 With nothing registered every reader here answers as a box with no chats would, so the Inbox,
 the brief and the talk panel run and never fail: no history, no room, no `@jarvis` talk running,

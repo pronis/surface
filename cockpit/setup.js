@@ -14,7 +14,7 @@ const PLACE_KEY = "pronis.setup.place";
 // -- the setup notice --------------------------------------------------------
 /* The strip above says what is impaired right now; this says whether the box
    was ever finished being installed — a condition, not an event, so it draws
-   as a standing card in #notify-stack rather than a line in the strip. the composition
+   as a standing card in #notify-stack rather than a line in the strip. The composition
    grades it off disk (machine/install/setup_state.py) and the gateway relays
    it, so a box with nothing running still gets a straight answer — and the
    button re-runs the installer in the terminal panel, where step 4's key

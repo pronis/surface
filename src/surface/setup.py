@@ -51,7 +51,7 @@ KEY_ID = re.compile(r"[a-z][a-z_]{0,40}")
 #: Nothing here waits on the network or a model; a check that has not answered
 #: in this long is a hung process, not a slow one.
 TIMEOUT_S = 20.0
-#: The root commit install.sh writes as its last step (the composition git_sync.SETUP_HEAD): it moves when a run
+#: The root commit install.sh writes as its last step (the composition's git_sync.SETUP_HEAD): it moves when a run
 #: finishes, whoever started it — a cockpit tab, a terminal, or the sync's own setup run.
 SETUP_HEAD = Path("~/.local/state/pronis/setup-head")
 #: A run takes minutes; the card learning of its end a few seconds late costs nothing.

@@ -3005,6 +3005,7 @@ SUMMARY = """(() => {
     chips: [...document.querySelectorAll('#strip .chip.bad')].map(c => c.dataset.part || c.textContent),
     missing: [...document.querySelectorAll('#strip .chip.warn')].map(c => c.dataset.part),
     missingLabel: document.querySelector('#strip .chip-label.warn')?.textContent || null,
+    sensesDetail: document.querySelector('#strip .chip[data-part="senses"] i')?.textContent || null,
     voiceDetail: document.querySelector('#strip .chip[data-part="voice"] i')?.textContent || null,
     setup: {
       hidden: document.getElementById('setup').hidden,
@@ -7172,11 +7173,25 @@ def main() -> int:
         pick_in("#coder-planner", "tier:opus")
         pick_in("#coder-coder", "tier:sonnet")
         cdp.evaluate("(() => { document.getElementById('coder-goal').value = 'g';"
-                     " document.getElementById('coder-repo').value = '/r';"
                      " document.getElementById('coder-form').requestSubmit(); })()")
         until(lambda: model_frames, bool, 5)
         if [(f.get("planner"), f.get("coder"), f.get("web")) for f in model_frames] != [("opus", "sonnet", False)]:
             return fail(f"the Coder's picks did not leave as bare tier names: {model_frames}")
+        # No folder is asked for: the run starts where the terminal is, like any launcher.
+        if model_frames[0].get("repo") != TERMINAL_DIRS["cwd"]:
+            return fail(f"the coder run did not start in the terminal's folder: {model_frames}")
+        # Nothing hides past the form's edge, the refusal it now holds included, in a wide panel
+        # or a narrow one.
+        for width in ("", "560px"):
+            cut = until(lambda width=width: cdp.evaluate(
+                "(() => { const f = document.getElementById('coder-form'), was = f.style.maxWidth;"
+                f" f.style.maxWidth = '{width}'; const edge = f.getBoundingClientRect().right + 1;"
+                " const out = [...f.children].filter((c) => !c.getClientRects().length"
+                " || c.getBoundingClientRect().right > edge).map((c) => c.id || c.className);"
+                " if (f.scrollHeight > f.clientHeight + 1) out.push('cut below');"
+                " f.style.maxWidth = was; return out; })()"), lambda v: v == [], 5)
+            if cut != []:
+                return fail(f"the coder form cuts off {cut} at width {width or 'full'}")
         model_frames.clear()
         cdp.evaluate("(() => { const i = document.getElementById('trust-sub-limit');"
                      " i.value = '60'; i.dispatchEvent(new Event('change')); })()")
@@ -14363,7 +14378,7 @@ def main() -> int:
         # The duplicate panels folded away (2026-11-16): what they alone showed
         # is a line on the panel that kept the job, drawn from the snapshot,
         # and what another panel already shows is gone. The fixture is the
-        # producer's shape (the composition background/observe.py); every other leg runs
+        # producer's shape (the composition's background/observe.py); every other leg runs
         # with no snapshot, where those lines are left out.
         cdp.call("Page.navigate", url=f"http://127.0.0.1:{PORT}/index.html?gw=ws://127.0.0.1:{PORT}/ws"
                  "&token=selftest&mode=cockpit&snapshot=data/snapshot-gate.json")
@@ -14554,9 +14569,11 @@ def check_render(s: dict) -> list[str]:
     # The doctor marks a part nothing calls yet absent and unwired: expected, not impaired.
     if "research" in s["chips"]:
         bad.append(f"an unwired absent part is on the strip: {s['chips']}")
-    # Its status and the report's age: the doctor runs only by hand, so an old report must say so.
-    if not re.fullmatch(r"impaired · \d+d ago", s["voiceDetail"] or ""):
-        bad.append(f"the doctor chip does not say its status and age: {s['voiceDetail']!r}")
+    # Its status and the report's age, or its own when it was asked again since (two days later in the fixture).
+    voice = re.fullmatch(r"impaired · (\d+)d ago", s["voiceDetail"] or "")
+    senses = re.fullmatch(r"absent · (\d+)d ago", s["sensesDetail"] or "")
+    if not voice or not senses or int(voice[1]) - int(senses[1]) != 2:
+        bad.append(f"the doctor chips do not say their status and age: {s['voiceDetail']!r} {s['sensesDetail']!r}")
     setup = s["setup"]
     if setup["hidden"] or "bad" not in setup["cls"]:
         bad.append(f"setup banner not raised on an unfinished box: {setup}")

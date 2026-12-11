@@ -1,4 +1,4 @@
-"""A day's plan as plain text for the engine's `today` tool (the composition `background/plugin.py`).
+"""A day's plan as plain text for the engine's `today` tool (the composition's `background/plugin.py`).
 
 The engine runs on another venv and cannot import `agenda`, so its tool runs this module
 (`scripts/today.py`) here and repeats what it prints. It says the same things as the

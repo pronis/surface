@@ -41,6 +41,8 @@ ALLOWED: list[tuple[str, str, str]] = [
     ("window/*", r"haiPaste|cinny\[\"hai\"\]|\bhai = |\"hai\": None|HAI (view|account|base)|\(HAI|hai-cinny|hai-paste|hai-music|`hai` message handler|hai fullcheck|hai-\*", "window <-> texting contract (the `hai` Cinny view, haiPaste handler) and scratch names"),
     ("window/*", r"hai-[a-z]+-\"|hai-\{key\}|hai-fullscreen-1|hai-termcheck|hai\.window\.Frames", "scratch directory prefixes, tmux names an older surface minted, and the KWin script's D-Bus interface"),
     ("window/shared.py", r"\bhai\b", "the `hai` message handler named in a docstring"),
+    ("window/shared.py", r"hai-(voice|window)-toggle\"|HAI (voice|window) toggle", "what an older window bound its keys under: `kde.bind` moves a key off it, else KDE refuses the new one"),
+    ("tests/test_kde.py", r"hai-voice-toggle|HAI voice toggle|hai voice|\"HAI\"", "tests of that move"),
     ("integration/*", r"hai-integration", "scratch names"),
     ("tests/*", r"hai-[a-z]+-\"|hai-test-|hai-tmux-|hai-(shell|bg|cat|claude|CAT)|not-hai-prefixed|-L hai|tmux-1000/hai|\"hai\"\)?$|'hai'|profiles / \"hai\"|\"hai/~/x\"|`hai`|old `hai`", "tests of the names an older surface minted: sessions, socket and omp profile folder"),
     ("tests/*", r"hai/|\"hai\"|hai-chat|hai-demo|/hai/\"|\"remote\": \"hai\"|owned_by\": \"hai", "provider prefix kept until R7, fixture folders and tailnet node"),
@@ -55,7 +57,6 @@ ALLOWED: list[tuple[str, str, str]] = [
     ("tests/test_pronis_env.py", r"HAI", "asserts the old names are read by nothing"),
     ("tests/test_window_rename.py", r"HAI", "asserts the old name is absent"),
     ("tests/support/*", r"hai", "fixtures and the browser-storage migration check"),
-    ("addons/*", r"hai", "fixture"),
     ("src/surface/*", r"`hai`|hai/|\(\?:hai-\)\?|\(hai/\)|hai-os calendar|hai-\{slug\}|\"hai-\"", "provider prefix and profile link kept until R7; older tmux names; calendar collection path; travel agent string"),
     ("src/surface/*", r"hai-os calendar reminders", "user-agent string a calendar server may know"),
     ("omp-hai-*.yml", r"\"hai\"|`hai`", "the omp profile named `hai`, renamed with the root"),
@@ -75,34 +76,26 @@ def forgiven(path: str, line: str) -> bool:
     return any(fnmatch(path, glob) and re.search(rx, line) for glob, rx, _ in ALLOWED)
 
 
-def test_nothing_says_hai_beyond_the_allowed_rows() -> None:
-    files = tracked()
-    assert len(files) > 300
+def hits() -> list[tuple[str, int, str]]:
+    """Every place that says `hai`, as (file, line number, text); line 0 is the path itself."""
     found = []
-    for path in files:
-        if OLD.search(path) and not forgiven(path, path):
-            found.append(f"{path}: the path")
+    for path in tracked():
         try:
             text = (ROOT / path).read_text(encoding="utf-8")
         except (UnicodeDecodeError, FileNotFoundError, IsADirectoryError):
-            continue
-        found += [
-            f"{path}:{n}: {line.strip()[:110]}"
-            for n, line in enumerate(text.splitlines(), 1)
-            if OLD.search(line) and not forgiven(path, line)
-        ]
+            text = ""
+        found += [(path, n, line) for n, line in enumerate([path, *text.splitlines()]) if OLD.search(line)]
+    assert len(found) > 100  # an empty list would pass both tests
+    return found
+
+
+def test_nothing_says_hai_beyond_the_allowed_rows() -> None:
+    found = [f"{path}:{n}: {line.strip()[:110]}" for path, n, line in hits() if not forgiven(path, line)]
     assert not found, f"{len(found)} places still say hai:\n" + "\n".join(found[:60])
 
 
 def test_every_allowed_row_still_covers_something() -> None:
-    files = tracked()
-    covered = {
-        (glob, rx)
-        for glob, rx, _ in ALLOWED
-        for path in files
-        if fnmatch(path, glob)
-        and (ROOT / path).is_file()
-        and any(re.search(rx, line) for line in (ROOT / path).read_text(errors="replace").splitlines())
-    }
-    stale = {(g, r) for g, r, _ in ALLOWED} - covered
+    found = hits()
+    stale = [(glob, rx) for glob, rx, _ in ALLOWED
+             if not any(fnmatch(path, glob) and re.search(rx, line) for path, _, line in found)]
     assert not stale, f"a row that forgives nothing is stale: {stale}"

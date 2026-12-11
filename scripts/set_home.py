@@ -7,7 +7,7 @@ Nominatim, and writes `PRONIS_WEATHER_LAT`/`PRONIS_WEATHER_LON` (4 decimals, abo
 neither the address nor the coordinates. Restart surface afterwards:
 
     engine/.venv/bin/python surface/scripts/set_home.py
-    systemctl --user restart surface
+    systemctl --user restart pronis-surface
 """
 
 from __future__ import annotations

@@ -90,6 +90,34 @@ async def test_a_named_launcher_runs_and_its_output_comes_back(table):
     await served
 
 
+async def done_frame(table) -> dict:
+    """The row's entry for the `echo` launcher once its program has ended."""
+    conn = FakeConnection({"launch": "echo", "cols": 100, "rows": 30})
+    served = asyncio.ensure_future(terminal_serve.serve(conn, "token", table))
+    await conn.wait_for_text("hello-from-the-pty")
+    name = conn.of_type("started")[0]["session"]
+    async with asyncio.timeout(5):
+        while not (done := [s for s in terminal_serve._sessions_frame(table)["sessions"]
+                            if s["name"] == name and s["state"] == "done"]):
+            await asyncio.sleep(0.05)
+    conn.hang_up()
+    await served
+    return done[0]
+
+
+async def test_a_launcher_that_exits_non_zero_is_done_and_failed(table):
+    """A launcher that gave up (openjarvis-open's "engine did not answer", 2026-12-11)
+    showed the same green dot as one that succeeded: the row read only that the pane
+    was dead, never its exit status."""
+    assert (await done_frame(table))["failed"] is True
+
+
+async def test_a_launcher_that_exits_zero_is_done_and_not_failed(tmp_path):
+    path = tmp_path / "terminals.toml"
+    path.write_text(TABLE.replace("exit 3", "exit 0"))
+    assert (await done_frame(terminal_table.load_table(path)))["failed"] is False
+
+
 async def test_a_launch_works_with_no_TERM_in_the_environment(table, monkeypatch):
     """The gateway runs as a systemd user service, which has no TERM at all,
     and `tmux attach` under one dies with "open terminal failed: terminal does
@@ -257,7 +285,7 @@ def test_the_directory_row_counts_recent_sessions_under_each_hop(browsable, tmp_
 
 
 def test_a_renamed_folder_is_one_hop_and_keeps_the_sessions_that_ran_under_its_old_name(browsable, tmp_path):
-    """The folder rename (the composition D.180) leaves each old name as a link beside its folder: the
+    """The folder rename (the composition's D.180) leaves each old name as a link beside its folder: the
     row shows the folder once, and the sessions logged at the old path count for it. A link
     to a folder elsewhere stays a hop of its own."""
     github = tmp_path / "Documents/GitHub"

@@ -10,7 +10,7 @@ Beside it, the newest commit by each other author across the composition's
 repos (the root and its sidecars), read off the local refs `git_sync`
 keeps fetched, and the owner's own newest as the server's last commit. Another
 author is anyone whose name and email both lack the root's `user.name`;
-EvolveJarvis is left out, its other authors are upstream.
+`engine` is left out, its other authors are upstream.
 
 A Matrix address cannot be read off a tailnet login, so the owner may name it
 once in `people.json` (`PRONIS_PEOPLE_FILE`, default `~/.config/pronis/people.json`):
@@ -153,7 +153,9 @@ def named_people() -> dict[str, dict]:
 
 
 def _repos(root: Path) -> list[Path]:
-    return [root, *sorted(p for p in root.iterdir() if (p / ".git").exists())]
+    """The root and the checkouts in it, without the engine's, and without the links an older setup left."""
+    return [root, *sorted(p for p in root.iterdir()
+                          if p.name != "engine" and not p.is_symlink() and (p / ".git").exists())]
 
 
 async def read(argv: list[str] | None = None) -> dict:

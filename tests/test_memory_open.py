@@ -75,7 +75,7 @@ async def test_only_the_cockpit_opens_a_memory_store(monkeypatch, token, allowed
     async with gateway.serve() as server:
         port = next(iter(server.sockets)).getsockname()[1]
         async with connect(f"ws://127.0.0.1:{port}",
-                           additional_headers={"x-hai-token": token}) as ws:
+                           additional_headers={"x-pronis-token": token}) as ws:
             await read_until(ws, AG.MESSAGES_SNAPSHOT)
             await ws.send(json.dumps({"type": "memory.open", "tier": "facts"}))
             answer = json.loads(await asyncio.wait_for(ws.recv(), 5))

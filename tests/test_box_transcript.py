@@ -154,7 +154,7 @@ async def test_the_microphone_s_end_of_utterance_asks_the_box_first(box, tmp_pat
     gateway._stt = "box"
     async with gateway.serve() as server:
         url = f"ws://127.0.0.1:{server.sockets[0].getsockname()[1]}"
-        async with connect(url, additional_headers={"x-hai-token": "t"}) as ws:
+        async with connect(url, additional_headers={"x-pronis-token": "t"}) as ws:
             seen = set()
             while seen < {"STATE_SNAPSHOT", "MESSAGES_SNAPSHOT"}:
                 seen.add(json.loads(await ws.recv())["type"])

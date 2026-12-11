@@ -64,7 +64,7 @@ class Harness:
         await self._serve.__aexit__(*exc)
 
     def connect(self):
-        return connect(self.url, additional_headers={"x-hai-token": TOKEN})
+        return connect(self.url, additional_headers={"x-pronis-token": TOKEN})
 
 
 @pytest.fixture(autouse=True)

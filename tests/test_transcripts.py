@@ -452,7 +452,7 @@ async def test_a_note_answers_only_the_asker_and_never_the_session_log(vault, tm
     gateway = Gateway(Config(tokens={"cockpit": "t"}, host="127.0.0.1", port=0), log=log)
     async with gateway.serve() as server:
         url = f"ws://127.0.0.1:{server.sockets[0].getsockname()[1]}"
-        async with connect(url, additional_headers={"x-hai-token": "t"}) as ws:
+        async with connect(url, additional_headers={"x-pronis-token": "t"}) as ws:
             while json.loads(await ws.recv())["type"] != "STATE_SNAPSHOT":
                 pass
             await ws.send(json.dumps({"type": "note", "path": "Focus point.md"}))
@@ -482,7 +482,7 @@ async def test_a_refused_path_answers_with_an_error_rather_than_silence(vault, t
     )
     async with gateway.serve() as server:
         url = f"ws://127.0.0.1:{server.sockets[0].getsockname()[1]}"
-        async with connect(url, additional_headers={"x-hai-token": "t"}) as ws:
+        async with connect(url, additional_headers={"x-pronis-token": "t"}) as ws:
             while json.loads(await ws.recv())["type"] != "STATE_SNAPSHOT":
                 pass
             await ws.send(json.dumps({"type": "note", "path": "../../../etc/passwd"}))
@@ -517,7 +517,7 @@ async def test_the_socket_keeps_serving_while_a_transcript_is_read(stores, tmp_p
     )
     async with gateway.serve() as server:
         url = f"ws://127.0.0.1:{server.sockets[0].getsockname()[1]}"
-        async with connect(url, additional_headers={"x-hai-token": "t"}) as ws:
+        async with connect(url, additional_headers={"x-pronis-token": "t"}) as ws:
             while json.loads(await ws.recv())["type"] != "STATE_SNAPSHOT":
                 pass
             import surface.transcripts as module

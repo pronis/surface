@@ -551,7 +551,7 @@ async def test_the_gateway_routes_terminal_and_logs_the_launch(tmp_path, monkeyp
     )
     async with gateway.serve() as server:
         url = f"ws://127.0.0.1:{server.sockets[0].getsockname()[1]}"
-        headers = {"x-hai-token": "shared-local-token"}
+        headers = {"x-pronis-token": "shared-local-token"}
         async with connect(url + "/terminal", additional_headers=headers) as ws:
             # The table's own order, which is the order its buttons appear in.
             assert [c["key"] for c in json.loads(await ws.recv())["launchers"]] == ["echo", "cat"]

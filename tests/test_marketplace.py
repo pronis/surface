@@ -189,6 +189,7 @@ def test_switching_through_the_gateway_path_grows_and_restores_the_real_contribu
     contributions grow, disable returns them byte for byte. The apply that follows is a separate run
     (covered above), so it is stubbed here: it would link units and start services."""
     home, repos = tmp_path / "home", tmp_path / "repos"
+    (home / ".config/pronis").mkdir(parents=True)  # setup makes it before anything is switched on
     addon = repos / "hai-demo"
     addon.mkdir(parents=True)
     (addon / "p.js").write_text("")

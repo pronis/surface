@@ -91,7 +91,7 @@ async def gate(monkeypatch):
 
 
 async def ask(url: str, token: str, message: dict) -> dict:
-    async with connect(url, additional_headers={"x-hai-token": token}) as ws:
+    async with connect(url, additional_headers={"x-pronis-token": token}) as ws:
         await read_until(ws, AG.MESSAGES_SNAPSHOT)
         await ws.send(json.dumps(message))
         while True:

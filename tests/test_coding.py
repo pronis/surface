@@ -164,7 +164,7 @@ async def test_the_agents_token_cannot_start_a_run_or_write_the_soul(
     written: list = []
     monkeypatch.setattr(library, "write", lambda file_id, text: written.append(file_id) or {})
     monkeypatch.setattr(transcripts, "trash", lambda agent, sid: written.append(sid) or {})
-    async with connect(url, additional_headers={"x-hai-token": SURFACE_TOKEN}) as ws:
+    async with connect(url, additional_headers={"x-pronis-token": SURFACE_TOKEN}) as ws:
         await read_until(ws, AG.MESSAGES_SNAPSHOT)
         await ws.send(json.dumps({"type": "coding.run", "goal": "spend", "repo": str(repo)}))
         assert "may not send 'coding.run'" in (await until(ws, "refused"))["value"]["error"]
@@ -183,7 +183,7 @@ async def test_the_cockpit_deletes_a_session(gate, monkeypatch):
         return {"agent": agent, "id": sid}
 
     monkeypatch.setattr(transcripts, "trash", trash)
-    async with connect(url, additional_headers={"x-hai-token": COCKPIT_TOKEN}) as ws:
+    async with connect(url, additional_headers={"x-pronis-token": COCKPIT_TOKEN}) as ws:
         await read_until(ws, AG.MESSAGES_SNAPSHOT)
         await ws.send(json.dumps({"type": "transcript.delete", "agent": "claude-code", "id": "x"}))
         answer = await until(ws, "transcript.deleted")
@@ -193,7 +193,7 @@ async def test_the_cockpit_deletes_a_session(gate, monkeypatch):
 
 async def test_the_cockpit_starts_one_run_at_a_time_and_everyone_sees_it_land(gate):
     url, started, release, repo = gate
-    async with connect(url, additional_headers={"x-hai-token": COCKPIT_TOKEN}) as ws:
+    async with connect(url, additional_headers={"x-pronis-token": COCKPIT_TOKEN}) as ws:
         await read_until(ws, AG.MESSAGES_SNAPSHOT)
         run = {"type": "coding.run", "goal": "add a flag", "repo": str(repo), "check": "pytest -q",
                "planner": "opus", "coder": "ctx-local", "web": True}
@@ -216,7 +216,7 @@ async def test_the_runs_list_carries_the_tiers_a_run_may_be_given(gate, monkeypa
     monkeypatch.setattr(coding, "RUNS", tmp_path / "runs")
     opus = {"name": "opus", "runner": "claude", "plans": True}
     monkeypatch.setattr(coding, "tiers", lambda: [opus])
-    async with connect(url, additional_headers={"x-hai-token": COCKPIT_TOKEN}) as ws:
+    async with connect(url, additional_headers={"x-pronis-token": COCKPIT_TOKEN}) as ws:
         await read_until(ws, AG.MESSAGES_SNAPSHOT)
         await ws.send(json.dumps({"type": "coding.list"}))
         value = (await until(ws, "coding.list"))["value"]
@@ -225,7 +225,7 @@ async def test_the_runs_list_carries_the_tiers_a_run_may_be_given(gate, monkeypa
 
 async def test_a_goal_outside_the_repos_root_never_starts(gate):
     url, started, _, _ = gate
-    async with connect(url, additional_headers={"x-hai-token": COCKPIT_TOKEN}) as ws:
+    async with connect(url, additional_headers={"x-pronis-token": COCKPIT_TOKEN}) as ws:
         await read_until(ws, AG.MESSAGES_SNAPSHOT)
         await ws.send(json.dumps({"type": "coding.run", "goal": "x", "repo": "/etc"}))
         assert "only on a repository under" in (await until(ws, "coding.error"))["value"]["error"]
@@ -245,7 +245,7 @@ async def test_the_cockpit_still_writes_the_library(gate, monkeypatch):
         library, "write",
         lambda file_id, text, base: written.append((file_id, text, base)) or {"ok": True},
     )
-    async with connect(url, additional_headers={"x-hai-token": COCKPIT_TOKEN}) as ws:
+    async with connect(url, additional_headers={"x-pronis-token": COCKPIT_TOKEN}) as ws:
         await read_until(ws, AG.MESSAGES_SNAPSHOT)
         await ws.send(json.dumps({"type": "library.save", "id": "soul", "text": "mine"}))
         assert "error" not in (await until(ws, "library.saved"))["value"]

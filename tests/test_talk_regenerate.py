@@ -57,7 +57,7 @@ async def test_regenerate_replaces_the_last_answer_and_asks_once():
     gateway = Gateway(Config(tokens={"cockpit": TOKEN}, host="127.0.0.1", port=0), chat=chat)
     async with gateway.serve() as server:
         url = f"ws://127.0.0.1:{next(iter(server.sockets)).getsockname()[1]}"
-        async with connect(url, additional_headers={"x-hai-token": TOKEN}) as ws:
+        async with connect(url, additional_headers={"x-pronis-token": TOKEN}) as ws:
             asked = [{"role": "user", "content": "why?"}]
             await ws.send(json.dumps({"type": "chat", "messages": asked}))
             await recv_until(ws, turn_ended)
@@ -82,7 +82,7 @@ async def test_regenerate_with_nothing_asked_is_refused():
     gateway = Gateway(Config(tokens={"cockpit": TOKEN}, host="127.0.0.1", port=0), chat=chat)
     async with gateway.serve() as server:
         url = f"ws://127.0.0.1:{next(iter(server.sockets)).getsockname()[1]}"
-        async with connect(url, additional_headers={"x-hai-token": TOKEN}) as ws:
+        async with connect(url, additional_headers={"x-pronis-token": TOKEN}) as ws:
             await ws.send(json.dumps({"type": "chat.regenerate", "messages": []}))
             ev = await recv_until(ws, lambda e: e.get("name") == "refused")
     assert ev["value"]["type"] == "chat.regenerate"

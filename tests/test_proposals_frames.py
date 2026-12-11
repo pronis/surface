@@ -148,7 +148,7 @@ async def test_only_the_cockpit_lists_and_acts(tmp_path, monkeypatch, token, all
     async with gateway.serve() as server:
         port = next(iter(server.sockets)).getsockname()[1]
         url = f"ws://127.0.0.1:{port}"
-        async with connect(url, additional_headers={"x-hai-token": token}) as ws:
+        async with connect(url, additional_headers={"x-pronis-token": token}) as ws:
             await read_until(ws, AG.MESSAGES_SNAPSHOT)
             await ws.send(json.dumps(message))
             answer = json.loads(await asyncio.wait_for(ws.recv(), 5))

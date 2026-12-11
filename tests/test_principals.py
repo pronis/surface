@@ -86,7 +86,9 @@ class FakeConnection:
 async def test_the_socket_resolves_the_callers_name(peers):
     gateway, _ = peers
 
-    assert await gateway.principal(FakeConnection({"x-hai-token": TOKEN})) == GATEWAY
+    assert await gateway.principal(FakeConnection({"x-pronis-token": TOKEN})) == GATEWAY
+    assert await gateway.principal(FakeConnection({"x-pronis-token": SURFACE_TOKEN})) == SURFACE
+    # A caller not yet updated still sends the old spelling.
     assert await gateway.principal(FakeConnection({"x-hai-token": SURFACE_TOKEN})) == SURFACE
     assert await gateway.principal(FakeConnection({"authorization": "Bearer nope"})) is None
 
@@ -95,7 +97,7 @@ async def test_every_known_principal_is_admitted(peers):
     _, url = peers
 
     for secret in (TOKEN, SURFACE_TOKEN):
-        async with connect(url, additional_headers={"x-hai-token": secret}) as ws:
+        async with connect(url, additional_headers={"x-pronis-token": secret}) as ws:
             assert json.loads(await asyncio.wait_for(ws.recv(), 5))["type"]
 
 
@@ -103,7 +105,7 @@ async def test_an_unknown_token_is_still_refused(peers):
     _, url = peers
 
     with pytest.raises(ConnectionClosed):
-        async with connect(url, additional_headers={"x-hai-token": "not-a-token"}) as ws:
+        async with connect(url, additional_headers={"x-pronis-token": "not-a-token"}) as ws:
             await asyncio.wait_for(ws.recv(), 5)
 
 
@@ -173,7 +175,7 @@ async def test_an_agent_token_sends_nothing_but_the_open_kinds(who):
     async with gateway.serve() as server:
         port = next(iter(server.sockets)).getsockname()[1]
         async with connect(f"ws://127.0.0.1:{port}",
-                           additional_headers={"x-hai-token": secret}) as ws:
+                           additional_headers={"x-pronis-token": secret}) as ws:
             for kind in closed:
                 await ws.send(json.dumps({"type": kind, "id": "a1", "decision": "approve",
                                           "always": True}))
@@ -196,7 +198,7 @@ async def test_terminals_are_the_cockpits_alone(who):
         port = next(iter(server.sockets)).getsockname()[1]
         with pytest.raises(ConnectionClosed) as closed:
             async with connect(f"ws://127.0.0.1:{port}/terminal",
-                               additional_headers={"x-hai-token": secret}) as ws:
+                               additional_headers={"x-pronis-token": secret}) as ws:
                 await asyncio.wait_for(ws.recv(), 5)
     assert closed.value.rcvd.code == 1008
 
@@ -211,7 +213,7 @@ async def test_a_box_on_the_shared_token_alone_keeps_its_cockpit():
     async with gateway.serve() as server:
         port = next(iter(server.sockets)).getsockname()[1]
         async with connect(f"ws://127.0.0.1:{port}",
-                           additional_headers={"x-hai-token": TOKEN}) as ws:
+                           additional_headers={"x-pronis-token": TOKEN}) as ws:
             await ws.send(json.dumps({"type": "policy"}))
             while True:
                 frame = json.loads(await asyncio.wait_for(ws.recv(), 5))
@@ -250,7 +252,7 @@ async def test_the_phone_asks_in_talk_and_sends_nothing_else(monkeypatch):
     async with gateway.serve() as server:
         port = next(iter(server.sockets)).getsockname()[1]
         async with connect(f"ws://127.0.0.1:{port}",
-                           additional_headers={"x-hai-token": "phone-secret"}) as ws:
+                           additional_headers={"x-pronis-token": "phone-secret"}) as ws:
             for kind in closed:
                 await ws.send(json.dumps({"type": kind, "id": "a1", "decision": "approve",
                                           "always": True}))
@@ -266,7 +268,7 @@ async def test_the_phone_asks_in_talk_and_sends_nothing_else(monkeypatch):
                     listed = frame["value"]
         with pytest.raises(ConnectionClosed):
             async with connect(f"ws://127.0.0.1:{port}/terminal",
-                               additional_headers={"x-hai-token": "phone-secret"}) as ws:
+                               additional_headers={"x-pronis-token": "phone-secret"}) as ws:
                 await asyncio.wait_for(ws.recv(), 5)
 
     assert refused == closed

@@ -228,8 +228,8 @@ async def test_research_list_answers_only_the_asking_client(running, tmp_path, m
     script.write_text("import json\nprint(json.dumps({'pages': [{'slug': 'a'}]}))\n")
     monkeypatch.setenv("PRONIS_RESEARCH_CLI", f"{sys.executable} {script}")
     _, url = running
-    async with connect(url, additional_headers={"x-hai-token": TOKEN}) as asker, \
-            connect(url, additional_headers={"x-hai-token": TOKEN}) as bystander:
+    async with connect(url, additional_headers={"x-pronis-token": TOKEN}) as asker, \
+            connect(url, additional_headers={"x-pronis-token": TOKEN}) as bystander:
         await drain_snapshot(asker)
         await drain_snapshot(bystander)
         await asker.send(json.dumps({"type": "research.list"}))
@@ -248,7 +248,7 @@ async def test_research_read_passes_the_slug_and_reports_a_cli_error(
     )
     monkeypatch.setenv("PRONIS_RESEARCH_CLI", f"{sys.executable} {script}")
     _, url = running
-    async with connect(url, additional_headers={"x-hai-token": TOKEN}) as ws:
+    async with connect(url, additional_headers={"x-pronis-token": TOKEN}) as ws:
         await drain_snapshot(ws)
         await ws.send(json.dumps({"type": "research.read", "slug": "missing"}))
         ev = await next_named(ws, "research.read")
@@ -263,8 +263,8 @@ async def test_a_research_run_is_visible_to_every_attached_body(
     script.write_text(f"import json\nprint(json.dumps({page!r}))\n")
     monkeypatch.setenv("PRONIS_RESEARCH_CLI", f"{sys.executable} {script}")
     _, url = running
-    async with connect(url, additional_headers={"x-hai-token": TOKEN}) as asker, \
-            connect(url, additional_headers={"x-hai-token": TOKEN}) as bystander:
+    async with connect(url, additional_headers={"x-pronis-token": TOKEN}) as asker, \
+            connect(url, additional_headers={"x-pronis-token": TOKEN}) as bystander:
         await drain_snapshot(asker)
         await drain_snapshot(bystander)
 
@@ -300,7 +300,7 @@ async def test_a_finished_run_announces_itself_as_a_notification(
     script.write_text(f"import json\nprint(json.dumps({page!r}))\n")
     monkeypatch.setenv("PRONIS_RESEARCH_CLI", f"{sys.executable} {script}")
     _, url = running
-    async with connect(url, additional_headers={"x-hai-token": TOKEN}) as ws:
+    async with connect(url, additional_headers={"x-pronis-token": TOKEN}) as ws:
         await drain_snapshot(ws)
         await ws.send(json.dumps({"type": "research.run", "question": "why is the sky blue?"}))
         await next_named(ws, "research.done")
@@ -323,7 +323,7 @@ async def test_a_failed_run_says_so_on_the_surface_rather_than_only_in_the_log(
     )
     monkeypatch.setenv("PRONIS_RESEARCH_CLI", f"{sys.executable} {script}")
     _, url = running
-    async with connect(url, additional_headers={"x-hai-token": TOKEN}) as ws:
+    async with connect(url, additional_headers={"x-pronis-token": TOKEN}) as ws:
         await drain_snapshot(ws)
         await ws.send(json.dumps({"type": "research.run", "question": "why is the sky blue?"}))
         await next_named(ws, "research.error")
@@ -341,7 +341,7 @@ async def test_an_empty_or_overlong_question_is_refused_before_anything_is_spawn
     hang.write_text("import time\ntime.sleep(60)\n")
     monkeypatch.setenv("PRONIS_RESEARCH_CLI", f"{sys.executable} {hang}")
     _, url = running
-    async with connect(url, additional_headers={"x-hai-token": TOKEN}) as ws:
+    async with connect(url, additional_headers={"x-pronis-token": TOKEN}) as ws:
         await drain_snapshot(ws)
         await ws.send(json.dumps({"type": "research.run", "question": "  "}))
         ev = await asyncio.wait_for(next_named(ws, "research.error"), 2)
@@ -370,7 +370,7 @@ async def test_the_asker_chooses_how_many_sources_the_run_reads(running, tmp_pat
     script.write_text("import sys, json\nprint(json.dumps({'argv': sys.argv[1:]}))\n")
     monkeypatch.setenv("PRONIS_RESEARCH_CLI", f"{sys.executable} {script}")
     _, url = running
-    async with connect(url, additional_headers={"x-hai-token": TOKEN}) as ws:
+    async with connect(url, additional_headers={"x-pronis-token": TOKEN}) as ws:
         await drain_snapshot(ws)
         await ws.send(json.dumps({"type": "research.run", "question": "why?", "sources": 7}))
         done = await next_named(ws, "research.done")
@@ -385,7 +385,7 @@ async def test_deep_research_reaches_the_cli_and_the_started_frame(running, tmp_
     script.write_text("import sys, json\nprint(json.dumps({'argv': sys.argv[1:]}))\n")
     monkeypatch.setenv("PRONIS_RESEARCH_CLI", f"{sys.executable} {script}")
     _, url = running
-    async with connect(url, additional_headers={"x-hai-token": TOKEN}) as ws:
+    async with connect(url, additional_headers={"x-pronis-token": TOKEN}) as ws:
         await drain_snapshot(ws)
         await ws.send(json.dumps({"type": "research.run", "question": "why?", "depth": "extended"}))
         started = await next_named(ws, "research.started")
@@ -407,7 +407,7 @@ async def test_a_second_run_is_refused_while_one_is_in_flight(running, tmp_path,
     """))
     monkeypatch.setenv("PRONIS_RESEARCH_CLI", f"{sys.executable} {script}")
     _, url = running
-    async with connect(url, additional_headers={"x-hai-token": TOKEN}) as ws:
+    async with connect(url, additional_headers={"x-pronis-token": TOKEN}) as ws:
         await drain_snapshot(ws)
 
         await ws.send(json.dumps({"type": "research.run", "question": "first"}))
@@ -449,7 +449,7 @@ def echo_cli(tmp_path, monkeypatch):
 
 async def test_the_places_are_validated_deduped_and_passed_on(multi, tmp_path, monkeypatch):
     echo_cli(tmp_path, monkeypatch)
-    async with connect(multi, additional_headers={"x-hai-token": TOKEN}) as ws:
+    async with connect(multi, additional_headers={"x-pronis-token": TOKEN}) as ws:
         await drain_snapshot(ws)
         # `null` is no place named, as when the key is absent: not an error.
         for bad in ([], ["mars"], "web", ["web", 3], [True], {"web": 1}):
@@ -470,7 +470,7 @@ async def test_the_vault_is_refused_to_every_other_principal(
     hang = tmp_path / "hang.py"
     hang.write_text("import time\ntime.sleep(60)\n")
     monkeypatch.setenv("PRONIS_RESEARCH_CLI", f"{sys.executable} {hang}")
-    async with connect(multi, additional_headers={"x-hai-token": TOKENS[principal]}) as ws:
+    async with connect(multi, additional_headers={"x-pronis-token": TOKENS[principal]}) as ws:
         await drain_snapshot(ws)
         await ws.send(json.dumps(
             {"type": "research.run", "question": "q", "where": ["web", "vault"]}))
@@ -483,7 +483,7 @@ async def test_the_vault_is_searched_for_the_cockpit_and_the_engine(
     multi, tmp_path, monkeypatch, principal
 ):
     echo_cli(tmp_path, monkeypatch)
-    async with connect(multi, additional_headers={"x-hai-token": TOKENS[principal]}) as ws:
+    async with connect(multi, additional_headers={"x-pronis-token": TOKENS[principal]}) as ws:
         await drain_snapshot(ws)
         await ws.send(json.dumps({"type": "research.run", "question": "q", "where": ["vault"]}))
         assert (await next_named(ws, "research.started"))["value"]["where"] == ["vault"]
@@ -496,7 +496,7 @@ async def test_only_the_cockpit_marks_a_run_as_the_owners(multi, tmp_path, monke
     script = tmp_path / "ask.py"
     script.write_text("import sys, json\nprint(json.dumps({'argv': sys.argv[1:]}))\n")
     monkeypatch.setenv("PRONIS_RESEARCH_CLI", f"{sys.executable} {script}")
-    async with connect(multi, additional_headers={"x-hai-token": TOKENS[principal]}) as ws:
+    async with connect(multi, additional_headers={"x-pronis-token": TOKENS[principal]}) as ws:
         await drain_snapshot(ws)
         await ws.send(json.dumps({"type": "research.run", "question": "why?"}))
         done = await next_named(ws, "research.done")
@@ -505,8 +505,8 @@ async def test_only_the_cockpit_marks_a_run_as_the_owners(multi, tmp_path, monke
 
 async def test_a_vault_run_spreads_no_text_beyond_the_cockpit(multi, tmp_path, monkeypatch):
     echo_cli(tmp_path, monkeypatch)
-    async with connect(multi, additional_headers={"x-hai-token": TOKEN}) as cockpit, \
-            connect(multi, additional_headers={"x-hai-token": TOKENS["research"]}) as other:
+    async with connect(multi, additional_headers={"x-pronis-token": TOKEN}) as cockpit, \
+            connect(multi, additional_headers={"x-pronis-token": TOKENS["research"]}) as other:
         await drain_snapshot(cockpit)
         await drain_snapshot(other)
         await cockpit.send(json.dumps(
@@ -533,8 +533,8 @@ async def test_a_failed_vault_run_leaks_no_error_text(multi, tmp_path, monkeypat
         "import sys, json\nprint(json.dumps({'error': 'SECRET note text'}))\nsys.exit(1)\n"
     )
     monkeypatch.setenv("PRONIS_RESEARCH_CLI", f"{sys.executable} {script}")
-    async with connect(multi, additional_headers={"x-hai-token": TOKEN}) as cockpit, \
-            connect(multi, additional_headers={"x-hai-token": TOKENS["research"]}) as other:
+    async with connect(multi, additional_headers={"x-pronis-token": TOKEN}) as cockpit, \
+            connect(multi, additional_headers={"x-pronis-token": TOKENS["research"]}) as other:
         await drain_snapshot(cockpit)
         await drain_snapshot(other)
         await cockpit.send(json.dumps(
@@ -565,7 +565,7 @@ async def test_a_research_run_uses_the_model_the_owner_picked(
     monkeypatch.delenv("PRONIS_RESEARCH_MODEL", raising=False)
     gateway, url = running
     gateway._pick = pick
-    async with connect(url, additional_headers={"x-hai-token": TOKEN}) as ws:
+    async with connect(url, additional_headers={"x-pronis-token": TOKEN}) as ws:
         await drain_snapshot(ws)
         await ws.send(json.dumps({"type": "research.run", "question": "q"}))
         done = await next_named(ws, "research.done")
@@ -581,7 +581,7 @@ async def test_a_research_run_streams_each_step_to_the_window(running, tmp_path,
     )
     monkeypatch.setenv("PRONIS_RESEARCH_CLI", f"{sys.executable} {script}")
     gateway, url = running
-    async with connect(url, additional_headers={"x-hai-token": TOKEN}) as ws:
+    async with connect(url, additional_headers={"x-pronis-token": TOKEN}) as ws:
         await drain_snapshot(ws)
         await ws.send(json.dumps({"type": "research.run", "question": "q"}))
         step = await next_named(ws, "research.progress")
@@ -611,7 +611,7 @@ async def _retry_run(running, tmp_path, monkeypatch, replies):
     )
     monkeypatch.setenv("PRONIS_RESEARCH_CLI", f"{sys.executable} {script}")
     _, url = running
-    async with connect(url, additional_headers={"x-hai-token": TOKEN}) as ws:
+    async with connect(url, additional_headers={"x-pronis-token": TOKEN}) as ws:
         await drain_snapshot(ws)
         await ws.send(json.dumps({"type": "research.run", "question": "why is the sky blue?"}))
         names = []

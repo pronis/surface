@@ -131,7 +131,7 @@ async def test_the_gateway_transcribes_without_recording_any_of_it(tmp_path, mon
     )
     async with gateway.serve() as server:
         url = f"ws://127.0.0.1:{server.sockets[0].getsockname()[1]}"
-        async with connect(url, additional_headers={"x-hai-token": "shared-local-token"}) as ws:
+        async with connect(url, additional_headers={"x-pronis-token": "shared-local-token"}) as ws:
             while json.loads(await ws.recv())["type"] != "STATE_SNAPSHOT":
                 pass
             await ws.send(json.dumps({
@@ -167,7 +167,7 @@ async def test_a_broken_recording_answers_with_an_error_rather_than_silence(tmp_
     )
     async with gateway.serve() as server:
         url = f"ws://127.0.0.1:{server.sockets[0].getsockname()[1]}"
-        async with connect(url, additional_headers={"x-hai-token": "t"}) as ws:
+        async with connect(url, additional_headers={"x-pronis-token": "t"}) as ws:
             while json.loads(await ws.recv())["type"] != "STATE_SNAPSHOT":
                 pass
             await ws.send(
@@ -258,8 +258,8 @@ async def test_partials_reach_only_the_connection_recording_and_the_final_still_
     )
     async with gateway.serve() as server:
         url = f"ws://127.0.0.1:{server.sockets[0].getsockname()[1]}"
-        async with connect(url, additional_headers={"x-hai-token": "t"}) as speaker:
-            async with connect(url, additional_headers={"x-hai-token": "t"}) as bystander:
+        async with connect(url, additional_headers={"x-pronis-token": "t"}) as speaker:
+            async with connect(url, additional_headers={"x-pronis-token": "t"}) as bystander:
                 for ws in (speaker, bystander):
                     seen = set()
                     while seen < {"STATE_SNAPSHOT", "MESSAGES_SNAPSHOT"}:
@@ -315,9 +315,9 @@ async def test_the_wake_words_partials_reach_the_owners_pages_and_no_one_elses(
     async with gateway.serve() as server:
         url = f"ws://127.0.0.1:{server.sockets[0].getsockname()[1]}"
         async with (
-            connect(url, additional_headers={"x-hai-token": "t"}) as service,
-            connect(url, additional_headers={"x-hai-token": "t"}) as page,
-            connect(url, additional_headers={"x-hai-token": "n"}) as guest,
+            connect(url, additional_headers={"x-pronis-token": "t"}) as service,
+            connect(url, additional_headers={"x-pronis-token": "t"}) as page,
+            connect(url, additional_headers={"x-pronis-token": "n"}) as guest,
         ):
             for ws in (service, page, guest):
                 seen = set()
@@ -377,8 +377,8 @@ async def test_a_pages_mic_button_ends_the_wake_words_recording_instead_of_openi
     async with gateway.serve() as server:
         url = f"ws://127.0.0.1:{server.sockets[0].getsockname()[1]}"
         async with (
-            connect(url, additional_headers={"x-hai-token": "t"}) as service,
-            connect(url, additional_headers={"x-hai-token": "t"}) as page,
+            connect(url, additional_headers={"x-pronis-token": "t"}) as service,
+            connect(url, additional_headers={"x-pronis-token": "t"}) as page,
         ):
             for ws in (service, page):
                 seen = set()
@@ -423,7 +423,7 @@ async def test_an_oversized_streamed_utterance_is_refused(tmp_path, monkeypatch)
     )
     async with gateway.serve() as server:
         url = f"ws://127.0.0.1:{server.sockets[0].getsockname()[1]}"
-        async with connect(url, additional_headers={"x-hai-token": "t"}) as ws:
+        async with connect(url, additional_headers={"x-pronis-token": "t"}) as ws:
             seen = set()
             while seen < {"STATE_SNAPSHOT", "MESSAGES_SNAPSHOT"}:
                 seen.add(json.loads(await ws.recv())["type"])
@@ -462,7 +462,7 @@ async def test_a_missing_streaming_engine_still_yields_a_final_transcript(tmp_pa
     )
     async with gateway.serve() as server:
         url = f"ws://127.0.0.1:{server.sockets[0].getsockname()[1]}"
-        async with connect(url, additional_headers={"x-hai-token": "t"}) as ws:
+        async with connect(url, additional_headers={"x-pronis-token": "t"}) as ws:
             seen = set()
             while seen < {"STATE_SNAPSHOT", "MESSAGES_SNAPSHOT"}:
                 seen.add(json.loads(await ws.recv())["type"])
@@ -507,7 +507,7 @@ async def test_the_stream_has_the_last_word_when_double_shot_is_off(tmp_path, mo
     assert gateway.config.voice_double_shot is False, "the default under test moved"
     async with gateway.serve() as server:
         url = f"ws://127.0.0.1:{server.sockets[0].getsockname()[1]}"
-        async with connect(url, additional_headers={"x-hai-token": "t"}) as ws:
+        async with connect(url, additional_headers={"x-pronis-token": "t"}) as ws:
             seen = set()
             while seen < {"STATE_SNAPSHOT", "MESSAGES_SNAPSHOT"}:
                 seen.add(json.loads(await ws.recv())["type"])
@@ -550,7 +550,7 @@ async def test_a_streaming_process_that_falls_behind_never_stops_the_socket(tmp_
     )
     async with gateway.serve() as server:
         url = f"ws://127.0.0.1:{server.sockets[0].getsockname()[1]}"
-        async with connect(url, additional_headers={"x-hai-token": "t"}) as ws:
+        async with connect(url, additional_headers={"x-pronis-token": "t"}) as ws:
             seen = set()
             while seen < {"STATE_SNAPSHOT", "MESSAGES_SNAPSHOT"}:
                 seen.add(json.loads(await ws.recv())["type"])
@@ -624,8 +624,8 @@ async def test_the_hotkey_reaches_every_page_but_its_own_connection(tmp_path):
     gateway = Gateway(Config(tokens={"cockpit": "t"}, host="127.0.0.1", port=0), log=log)
     async with gateway.serve() as server:
         url = f"ws://127.0.0.1:{server.sockets[0].getsockname()[1]}"
-        async with connect(url, additional_headers={"x-hai-token": "t"}) as page:
-            async with connect(url, additional_headers={"x-hai-token": "t"}) as hotkey:
+        async with connect(url, additional_headers={"x-pronis-token": "t"}) as page:
+            async with connect(url, additional_headers={"x-pronis-token": "t"}) as hotkey:
                 for ws in (page, hotkey):
                     seen = set()
                     while seen < {"STATE_SNAPSHOT", "MESSAGES_SNAPSHOT"}:
@@ -710,7 +710,7 @@ async def test_a_spoken_ask_starts_one_turn_on_the_gateways_own_history(tmp_path
     gateway._chat = answers
     async with gateway.serve() as server:
         url = f"ws://127.0.0.1:{server.sockets[0].getsockname()[1]}"
-        async with connect(url, additional_headers={"x-hai-token": "t"}) as ws:
+        async with connect(url, additional_headers={"x-pronis-token": "t"}) as ws:
             seen = set()
             while seen < {"STATE_SNAPSHOT", "MESSAGES_SNAPSHOT"}:
                 seen.add(json.loads(await ws.recv())["type"])
@@ -760,7 +760,7 @@ async def test_a_spoken_ask_nobody_spoke_into_starts_no_turn(tmp_path, monkeypat
     gateway._chat = answers
     async with gateway.serve() as server:
         url = f"ws://127.0.0.1:{server.sockets[0].getsockname()[1]}"
-        async with connect(url, additional_headers={"x-hai-token": "t"}) as ws:
+        async with connect(url, additional_headers={"x-pronis-token": "t"}) as ws:
             seen = set()
             while seen < {"STATE_SNAPSHOT", "MESSAGES_SNAPSHOT"}:
                 seen.add(json.loads(await ws.recv())["type"])
@@ -797,8 +797,8 @@ async def test_every_page_sees_listening_while_an_utterance_records_and_no_repla
     gateway = Gateway(Config(tokens={"cockpit": "t"}, host="127.0.0.1", port=0), log=log)
     async with gateway.serve() as server:
         url = f"ws://127.0.0.1:{server.sockets[0].getsockname()[1]}"
-        async with connect(url, additional_headers={"x-hai-token": "t"}) as page:
-            async with connect(url, additional_headers={"x-hai-token": "t"}) as service:
+        async with connect(url, additional_headers={"x-pronis-token": "t"}) as page:
+            async with connect(url, additional_headers={"x-pronis-token": "t"}) as service:
                 for ws in (page, service):
                     seen = set()
                     while seen < {"STATE_SNAPSHOT", "MESSAGES_SNAPSHOT"}:

@@ -41,7 +41,7 @@ def home(tmp_path, monkeypatch):
 async def _cockpit(table, monkeypatch):
     """The `/terminal` path with the gateway's refusal of a wrong token."""
     async def handler(connection):
-        if connection.request.headers.get("x-hai-token") != SECRET:
+        if connection.request.headers.get("x-pronis-token") != SECRET:
             await connection.close(1008, "unauthorized")
             return
         await terminal_serve.serve(connection, "token", table)

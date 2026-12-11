@@ -85,7 +85,7 @@ async def test_the_gateway_answers_a_setup_frame_privately(tmp_path, monkeypatch
     async with gateway.serve() as server:
         port = next(iter(server.sockets)).getsockname()[1]
         async with connect(f"ws://127.0.0.1:{port}",
-                           additional_headers={"x-hai-token": "t" * 64}) as ws:
+                           additional_headers={"x-pronis-token": "t" * 64}) as ws:
             await ws.send(json.dumps({"type": "setup"}))
             while True:
                 frame = json.loads(await asyncio.wait_for(ws.recv(), 5))
@@ -145,7 +145,7 @@ async def test_only_the_cockpit_may_apply(tmp_path, monkeypatch):
 
     async def ask(token: str) -> dict:
         async with connect(f"ws://127.0.0.1:{port}",
-                           additional_headers={"x-hai-token": token}) as ws:
+                           additional_headers={"x-pronis-token": token}) as ws:
             await ws.send(json.dumps({"type": "setup.apply", "keys": ["sandboxed"]}))
             while True:
                 frame = json.loads(await asyncio.wait_for(ws.recv(), 5))
@@ -231,7 +231,7 @@ async def test_only_the_cockpit_may_choose_companions(tmp_path, monkeypatch):
 
     async def ask(token: str) -> dict:
         async with connect(f"ws://127.0.0.1:{port}",
-                           additional_headers={"x-hai-token": token}) as ws:
+                           additional_headers={"x-pronis-token": token}) as ws:
             await ws.send(json.dumps({"type": "setup.companions", "ids": ["obsidian"]}))
             while True:
                 frame = json.loads(await asyncio.wait_for(ws.recv(), 5))
@@ -275,7 +275,7 @@ async def test_companions_install_runs_on_the_gateway_not_in_a_terminal(tmp_path
     gateway = Gateway(Config(tokens=tokens, host="127.0.0.1", port=0))
     async with gateway.serve() as server:
         port = next(iter(server.sockets)).getsockname()[1]
-        async with connect(f"ws://127.0.0.1:{port}", additional_headers={"x-hai-token": "c" * 64}) as ws:
+        async with connect(f"ws://127.0.0.1:{port}", additional_headers={"x-pronis-token": "c" * 64}) as ws:
             await ws.send(json.dumps({"type": "setup.companions", "ids": ["obsidian"], "background": background}))
             while True:
                 frame = json.loads(await asyncio.wait_for(ws.recv(), 5))

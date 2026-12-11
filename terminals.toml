@@ -14,7 +14,7 @@
 # system is actually built with, and the terminal exists so starting it does not
 # mean leaving the page.
 #
-# There is deliberately no metered variant of this one. hai-context speaks the
+# There is deliberately no metered variant of this one. context speaks the
 # OpenAI shape on /v1, and Claude Code speaks the Anthropic Messages API, so
 # pointing it at the proxy would not route, it would fail — omp is the launcher
 # that carries the metered path (`omp-hai` below).
@@ -34,9 +34,9 @@
 title = "Claude Code — the agent this is built with"
 argv = [
   "~/.local/bin/claude",
-  "--settings", "~/.local/share/hai/root/machine/policy/claude_hooks.json",
+  "--settings", "~/.local/share/pronis/root/machine/policy/claude_hooks.json",
 ]
-cwd = "~/.local/share/hai/root"
+cwd = "~/.local/share/pronis/root"
 
 # The same agent with only this composition's configuration. Three flags and a
 # file, each doing a different half, because no one of them does the job:
@@ -52,28 +52,28 @@ cwd = "~/.local/share/hai/root"
 # `[terminals.claude]` above keeps `claude_hooks.json`, so nothing tried here
 # touches how the owner's own Claude Code starts.
 #
-# Not metered, and it cannot be: hai-context speaks the OpenAI shape on /v1 and
+# Not metered, and it cannot be: context speaks the OpenAI shape on /v1 and
 # Claude Code speaks the Anthropic Messages API, so this entry is the same
 # account and the same model traffic as `claude` — the difference is whose
 # configuration is loaded, not where the tokens go.
 #
 # It also carries the shared setup (D.168): `claude_profile` names the
-# `hai-memoryfield/claude` folder, and at every spawn `terminals/claude_profile.py`
+# `memoryfield/claude` folder, and at every spawn `terminals/claude_profile.py`
 # lays the settings file below over that folder's `settings.json` (plugins,
 # hooks, status line) and appends its `CLAUDE.md` with
 # `--append-system-prompt-file`. Same login and sessions as `claude`; no
 # `CLAUDE_CONFIG_DIR`, which would mean a second login.
 [terminals.claude-hai]
 title = "Claude Code — the shared Pronis setup, none of your own settings"
-claude_profile = "~/.local/share/hai/root/hai-memoryfield/claude"
+claude_profile = "~/.local/share/pronis/root/memoryfield/claude"
 argv = [
   "~/.local/bin/claude",
-  "--settings", "~/.local/share/hai/root/machine/policy/claude_hai_settings.json",
+  "--settings", "~/.local/share/pronis/root/machine/policy/claude_hai_settings.json",
   "--setting-sources", "project",
   "--strict-mcp-config",
-  "--mcp-config", "~/.local/share/hai/root/.mcp.json",
+  "--mcp-config", "~/.local/share/pronis/root/.mcp.json",
 ]
-cwd = "~/.local/share/hai/root"
+cwd = "~/.local/share/pronis/root"
 
 # The coding agent as the owner already runs it: his own omp profile, his own
 # models, his own keys. Nothing about that traffic is visible to this system.
@@ -89,14 +89,14 @@ cwd = "~/.local/share/hai/root"
 title = "omp — coding agent, as configured"
 argv = [
   "omp",
-  "--hook=~/.local/share/hai/root/machine/policy/omp_state_hook.js",
+  "--hook=~/.local/share/pronis/root/machine/policy/omp_state_hook.js",
 ]
-cwd = "~/.local/share/hai/root"
+cwd = "~/.local/share/pronis/root"
 
 # The same agent with its model traffic inside the composition: an isolated omp
 # profile (~/.omp/profiles/door/agent/models.yml) whose only provider is
-# hai-context, so every coding turn is metered, redacted and logged like any
-# other model call. That profile names HAI_TOKEN as its key rather than holding
+# context, so every coding turn is metered, redacted and logged like any
+# other model call. That profile names PRONIS_TOKEN as its key rather than holding
 # one, which is why the token is handed over as an environment variable here.
 #
 # The model behind it is RULES.md's decided default, installed 2026-09-08:
@@ -110,23 +110,23 @@ cwd = "~/.local/share/hai/root"
 # and answered either in the cockpit or in a dialog inside this terminal,
 # whichever comes first. It fails closed — a gate that is absent, unreachable,
 # unparsable or silent blocks the call instead of allowing it — so this
-# launcher needs the engine up and HAI_POLICY_URL naming it. Only this entry
+# launcher needs the engine up and PRONIS_POLICY_URL naming it. Only this entry
 # is gated: `omp` above is deliberately the agent as the owner already runs it.
 # The second `--hook` is the same tab-row state hook `omp` carries.
 [terminals.omp-hai]
 title = "omp — through hai-context, metered and gated"
 argv = [
   "omp",
-  "--hook=~/.local/share/hai/root/machine/policy/omp_hook.js",
-  "--hook=~/.local/share/hai/root/machine/policy/omp_state_hook.js",
-  # Follows hai-context's real window for the model now running, at launch and before
+  "--hook=~/.local/share/pronis/root/machine/policy/omp_hook.js",
+  "--hook=~/.local/share/pronis/root/machine/policy/omp_state_hook.js",
+  # Follows context's real window for the model now running, at launch and before
   # each prompt; the models file carries only a start value (machine/policy/omp_window_hook.js).
-  "--hook=~/.local/share/hai/root/machine/policy/omp_window_hook.js",
+  "--hook=~/.local/share/pronis/root/machine/policy/omp_window_hook.js",
   "--profile", "door",
   # Laid over the profile's own config.yml: the theme that sets the owner's messages apart.
-  "--config=~/.local/share/hai/root/hai-surface/omp-hai-config.yml",
+  "--config=~/.local/share/pronis/root/surface/omp-hai-config.yml",
   # `any-local`: a model a model box (the Tiiny) runs, on this box or another of the
-  # owner's, before this box's own llama-server (hai-context, D.120).
+  # owner's, before this box's own llama-server (context, D.120).
   "--model", "hai/any-local",
   # Thinking starts off (omp's own start is `high`); the tab's thinking selector turns it on.
   "--thinking=off",
@@ -136,23 +136,23 @@ argv = [
   "--no-skills", "--no-lsp", "--no-rules",
   "--tools=read,edit,write,bash,grep",
 ]
-cwd = "~/.local/share/hai/root"
+cwd = "~/.local/share/pronis/root"
 # Runs inside the bench sandbox, at the same paths: its folder writable, the internet
-# open, on loopback only hai-context and the gate, and none of the owner's other files
-# (~/.ssh, ~/.config/hai). `HAI_TAB_SANDBOX=0` on hai-surface.service turns it off on one box.
-sandbox = "~/.local/share/hai/root/machine/policy/tab_sandbox.py"
-# HAI_POLICY_URL is the engine the hook asks, and the only reason it is written
+# open, on loopback only context and the gate, and none of the owner's other files
+# (~/.ssh, ~/.config/pronis). `PRONIS_TAB_SANDBOX=0` on pronis-surface.service turns it off on one box.
+sandbox = "~/.local/share/pronis/root/machine/policy/tab_sandbox.py"
+# PRONIS_POLICY_URL is the engine the hook asks, and the only reason it is written
 # here rather than derived is that this table is where a launcher's environment
-# is declared. HAI_TOKEN below is what authenticates that call as `omp`, the
+# is declared. PRONIS_TOKEN below is what authenticates that call as `omp`, the
 # agents' own principal: it raises rows and may never answer them.
-# HAI_MEMORY_TOOLS reaches the hai-memory server omp starts from the project's
+# PRONIS_MEMORY_TOOLS reaches the hai-memory server omp starts from the project's
 # .mcp.json: the small model searches and reads pages and writes none, until
 # the owner decides it may (the gate's autonomous bar would let a write through).
-env = { OMP_SKIP_SETUP = "1", HAI_POLICY_URL = "http://127.0.0.1:8000", HAI_MEMORY_TOOLS = "memory_search,memory_read" }
-token_env = "HAI_TOKEN"
+env = { OMP_SKIP_SETUP = "1", PRONIS_POLICY_URL = "http://127.0.0.1:8000", PRONIS_MEMORY_TOOLS = "memory_search,memory_read" }
+token_env = "PRONIS_TOKEN"
 
 # omp on the owner's own ChatGPT subscription, through omp's ChatGPT (Codex)
-# login, direct to OpenAI: never through hai-context, since a subscription is
+# login, direct to OpenAI: never through context, since a subscription is
 # the owner's own plan and not the composition's to route. It sits right
 # after omp-hai, where the owner asked for its button.
 #
@@ -175,36 +175,36 @@ token_env = "HAI_TOKEN"
 title = "omp-cloud — your ChatGPT plan, direct to OpenAI, gated"
 argv = [
   "omp",
-  "--hook=~/.local/share/hai/root/machine/policy/omp_hook.js",
-  "--hook=~/.local/share/hai/root/machine/policy/omp_state_hook.js",
-  "-e", "~/.local/share/hai/root/machine/policy/omp-hooks/src/omp-hooks.ts",
+  "--hook=~/.local/share/pronis/root/machine/policy/omp_hook.js",
+  "--hook=~/.local/share/pronis/root/machine/policy/omp_state_hook.js",
+  "-e", "~/.local/share/pronis/root/machine/policy/omp-hooks/src/omp-hooks.ts",
   "--profile", "cloud",
-  "--config=~/.local/share/hai/root/hai-surface/omp-cloud-config.yml",
+  "--config=~/.local/share/pronis/root/surface/omp-cloud-config.yml",
 ]
-cwd = "~/.local/share/hai/root"
-env = { OMP_SKIP_SETUP = "1", HAI_POLICY_URL = "http://127.0.0.1:8000", HAI_POLICY_AGENT = "omp-cloud", OMP_HOOKS_SETTINGS = "~/.claude/settings.json" }
-token_env = "HAI_TOKEN"
+cwd = "~/.local/share/pronis/root"
+env = { OMP_SKIP_SETUP = "1", PRONIS_POLICY_URL = "http://127.0.0.1:8000", PRONIS_POLICY_AGENT = "omp-cloud", OMP_HOOKS_SETTINGS = "~/.claude/settings.json" }
+token_env = "PRONIS_TOKEN"
 
 [terminals.doctor]
 title = "hai-doctor — what every part says about itself"
-argv = ["~/.local/share/hai/root/machine/doctor/hai-doctor"]
-cwd = "~/.local/share/hai/root"
+argv = ["~/.local/share/pronis/root/machine/doctor/hai-doctor"]
+cwd = "~/.local/share/pronis/root"
 
 [terminals.status]
 title = "pronis status — what is actually up"
 argv = [
-  "~/.local/share/hai/root/EvolveJarvis/.venv/bin/python",
-  "~/.local/share/hai/root/machine/boot/haictl.py",
+  "~/.local/share/pronis/root/engine/.venv/bin/python",
+  "~/.local/share/pronis/root/machine/boot/haictl.py",
   "status",
 ]
-cwd = "~/.local/share/hai/root"
+cwd = "~/.local/share/pronis/root"
 
 [terminals.smoke]
 title = "hai-smoke — end to end, once"
-argv = ["~/.local/share/hai/root/machine/doctor/hai-smoke"]
-cwd = "~/.local/share/hai/root"
+argv = ["~/.local/share/pronis/root/machine/doctor/hai-smoke"]
+cwd = "~/.local/share/pronis/root"
 
-# A login shell — inert unless HAI_TERMINAL_SHELL=1 is set in the gateway's own
+# A login shell — inert unless PRONIS_TERMINAL_SHELL=1 is set in the gateway's own
 # environment; terminal.py's load_table drops this entry whenever it is not.
 # Every other launcher above is a program that asks the owner before each
 # command (claude, omp): a stolen token can start one but still needs him in
@@ -235,21 +235,21 @@ cwd = "~"
 # board, and both are meant to be read while they happen.
 [terminals.install]
 title = "install.sh — finish or re-run the setup"
-argv = ["~/.local/share/hai/root/machine/install/install.sh"]
-cwd = "~/.local/share/hai/root"
+argv = ["~/.local/share/pronis/root/machine/install/install.sh"]
+cwd = "~/.local/share/pronis/root"
 
 # The setup card's Update: the code updates the daily sync fetched and left waiting, pulled into
 # each checkout, then the restarts of what changed (pronis's git_sync.py --update, D.192). No
 # argument reaches it from the page, and it never runs the installer.
 [terminals.update]
 title = "pronis update — take the code updates waiting"
-argv = ["~/.local/share/hai/root/EvolveJarvis/.venv/bin/python", "~/.local/share/hai/root/machine/sync/git_sync.py", "--update"]
-cwd = "~/.local/share/hai/root"
+argv = ["~/.local/share/pronis/root/engine/.venv/bin/python", "~/.local/share/pronis/root/machine/sync/git_sync.py", "--update"]
+cwd = "~/.local/share/pronis/root"
 
 # Start the engine if it is down and open OpenJarvis's own web UI in the
 # browser (building that UI the first time, since a checkout ships without it).
 # Run in a terminal so the wait and a first build are visible while they happen.
 [terminals.openjarvis]
 title = "OpenJarvis — start the engine and open its page"
-argv = ["~/.local/share/hai/root/machine/boot/openjarvis-open.sh"]
-cwd = "~/.local/share/hai/root"
+argv = ["~/.local/share/pronis/root/machine/boot/openjarvis-open.sh"]
+cwd = "~/.local/share/pronis/root"

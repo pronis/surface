@@ -16,7 +16,7 @@
 # that is not there.
 set -eu
 
-if systemctl --user is-active --quiet hai-window.service; then
-    exec systemctl --user kill --kill-whom=main --signal=USR1 hai-window.service
+if systemctl --user is-active --quiet pronis-window.service; then
+    exec systemctl --user kill --kill-whom=main --signal=USR1 pronis-window.service
 fi
-exec systemctl --user start hai-window.service
+exec systemctl --user start pronis-window.service

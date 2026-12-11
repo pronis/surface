@@ -19,7 +19,7 @@ from surface.pronis_env import env as read_env
 
 from .setup import COMPANION_ID, COMPANIONS_COMMAND, SetupError, _json, command, kill_group
 
-#: hai-os's addon CLI, beside this repo. `HAI_ADDONS_CLI` replaces it whole (a test's stand-in).
+#: hai-os's addon CLI, beside this repo. `PRONIS_ADDONS_CLI` replaces it whole (a test's stand-in).
 ADDONS_COMMAND = "../machine/addons/addons.py"
 #: Same shape as an addon id in the manifest schema, bounded; one starting `-` would be read as a flag.
 ADDON_ID = re.compile(r"[a-z][a-z-]{0,40}")
@@ -33,7 +33,7 @@ RUN_TIMEOUT_S = 300.0
 LOG_TAIL_BYTES = 8000
 #: How often a run waiting on the companions lock tries it again.
 LOCK_POLL_S = 1.0
-#: companions.sh beside the CLI that stores the ticks; `HAI_SETUP_COMPANIONS_SCRIPT` replaces it (a test's stand-in).
+#: companions.sh beside the CLI that stores the ticks; `PRONIS_SETUP_COMPANIONS_SCRIPT` replaces it (a test's stand-in).
 COMPANIONS_SCRIPT = "../machine/install/companions.sh"
 #: The background runs in this process, one per kind: `state` is idle, running, done or failed. A start
 #: while one runs sets `again`, so the run that follows sees the newest choice. The companions run also
@@ -44,14 +44,14 @@ _tasks: set[asyncio.Task] = set()
 
 
 def _base() -> list[str]:
-    return command(env="HAI_ADDONS_CLI", default=ADDONS_COMMAND)
+    return command(env="PRONIS_ADDONS_CLI", default=ADDONS_COMMAND)
 
 
 def lock_path() -> Path:
     """companions.sh's lock, the same file git_sync's heal and every hand-run script take
-    (`HAI_COMPANIONS_LOCK`, else `companions.lock` under the state dir)."""
+    (`PRONIS_COMPANIONS_LOCK`, else `companions.lock` under the state dir)."""
     state = Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state")
-    return Path(read_env("HAI_COMPANIONS_LOCK") or state / "hai/companions.lock")
+    return Path(read_env("PRONIS_COMPANIONS_LOCK") or state / "hai/companions.lock")
 
 
 async def _hold_lock():
@@ -80,8 +80,8 @@ async def _hold_lock():
 
 
 def log_path(kind: str = "addons") -> Path:
-    """`HAI_MARKETPLACE_LOG_DIR`, else `~/.cache/hai`, then `marketplace-<kind>.log`: that run's last output."""
-    return Path(read_env("HAI_MARKETPLACE_LOG_DIR") or Path.home() / ".cache/hai") / f"marketplace-{kind}.log"
+    """`PRONIS_MARKETPLACE_LOG_DIR`, else `~/.cache/pronis`, then `marketplace-<kind>.log`: that run's last output."""
+    return Path(read_env("PRONIS_MARKETPLACE_LOG_DIR") or Path.home() / ".cache/pronis") / f"marketplace-{kind}.log"
 
 
 def run_state(kind: str, *, log: bool = False) -> dict:
@@ -102,7 +102,7 @@ def run_state(kind: str, *, log: bool = False) -> dict:
 
 
 def progress_path() -> Path:
-    """Where companions.sh writes its phase (`HAI_COMPANIONS_PROGRESS`): beside the run's log."""
+    """Where companions.sh writes its phase (`PRONIS_COMPANIONS_PROGRESS`): beside the run's log."""
     return log_path("companions").with_suffix(".progress")
 
 
@@ -136,7 +136,7 @@ def _steps(kind: str, item: tuple[str | None, bool] = (None, False)) -> list[tup
     """The commands of a run: what `apply.sh` / `companions.sh` do, minus the questions a terminal would ask.
     A companions `item` with an id installs that app alone; its id was matched against the catalogue when queued."""
     if kind == "companions":
-        script = command(env="HAI_SETUP_COMPANIONS_SCRIPT", default=COMPANIONS_SCRIPT)
+        script = command(env="PRONIS_SETUP_COMPANIONS_SCRIPT", default=COMPANIONS_SCRIPT)
         if item[0]:
             return [(f"companions.sh --only {item[0]}", [*script, "--only", item[0], *(["--update"] if item[1] else [])])]
         return [("companions.sh", script)]
@@ -178,7 +178,7 @@ async def _drain(kind: str) -> None:
     run = _RUNS[kind]
     # companions: every queued entry runs here, one at a time; one that fails does not stop the rest.
     queued = kind == "companions"
-    env = ({**os.environ, "HAI_COMPANIONS_PROGRESS": str(progress_path()), "HAI_COMPANIONS_LOCK_HELD": "1"}
+    env = ({**os.environ, "PRONIS_COMPANIONS_PROGRESS": str(progress_path()), "PRONIS_COMPANIONS_LOCK_HELD": "1"}
            if queued else None)
     first_error = None
     fresh = True
@@ -189,7 +189,7 @@ async def _drain(kind: str) -> None:
     except OSError as exc:
         # no lock to take: the scripts still serialise on their own flock, so run on without ours
         first_error = f"could not take the companions lock: {exc}"
-        env.pop("HAI_COMPANIONS_LOCK_HELD")
+        env.pop("PRONIS_COMPANIONS_LOCK_HELD")
     try:
         await _run_loop(kind, run, queued, env, first_error, fresh)
     finally:
@@ -295,7 +295,7 @@ async def install_companion(app: object, update: object, argv: list[str] | None 
     first (`companions.py add`), so the installer's plan includes it."""
     if not isinstance(app, str) or not COMPANION_ID.fullmatch(app) or not isinstance(update, bool):
         raise SetupError("companions.install needs an app id and update true or false")
-    base = argv or command(env="HAI_SETUP_COMPANIONS_CLI", default=COMPANIONS_COMMAND)
+    base = argv or command(env="PRONIS_SETUP_COMPANIONS_CLI", default=COMPANIONS_COMMAND)
     if app not in [r["id"] for r in (await _json([*base, "read"])).get("companions", [])]:
         raise SetupError(f"companions.install: no companion app {app!r}")
     if not update:

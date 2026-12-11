@@ -28,9 +28,9 @@ from pathlib import Path
 from surface import stages, statefile
 from surface.pronis_env import env as read_env
 
-#: Resolved against the composition root (the directory above `hai-surface/`);
-#: `HAI_PROPOSALS_CLI` replaces the whole argv, which is how a test points this at a stand-in.
-DEFAULT_PYTHON = "EvolveJarvis/.venv/bin/python"
+#: Resolved against the composition root (the directory above `surface/`);
+#: `PRONIS_PROPOSALS_CLI` replaces the whole argv, which is how a test points this at a stand-in.
+DEFAULT_PYTHON = "engine/.venv/bin/python"
 DEFAULT_SCRIPT = "machine/proposals.py"
 #: `proposals.py`'s own id shape: kind, UTC stamp, eight hex digits.
 ID = re.compile(r"[a-z]+-\d{8}T\d{6}-[0-9a-f]{8}")
@@ -64,7 +64,7 @@ def _root() -> Path:
 
 
 def command(root: Path | None = None) -> list[str]:
-    override = read_env("HAI_PROPOSALS_CLI")
+    override = read_env("PRONIS_PROPOSALS_CLI")
     if override:
         return shlex.split(override)
     base = root or _root()
@@ -72,9 +72,9 @@ def command(root: Path | None = None) -> list[str]:
 
 
 def memory_cli() -> list[str]:
-    """`hai-memory`, as hai-os `machine/proposals.py` finds it; `HAI_MEMORY_CLI` replaces it."""
-    override = read_env("HAI_MEMORY_CLI")
-    return shlex.split(override) if override else [str(_root() / "hai-context/.venv/bin/hai-memory")]
+    """`hai-memory`, as hai-os `machine/proposals.py` finds it; `PRONIS_MEMORY_CLI` replaces it."""
+    override = read_env("PRONIS_MEMORY_CLI")
+    return shlex.split(override) if override else [str(_root() / "context/.venv/bin/hai-memory")]
 
 
 def nearest(p: dict) -> list[dict]:
@@ -83,7 +83,7 @@ def nearest(p: dict) -> list[dict]:
     why = "" if p.get("why") == NO_REASON else str(p.get("why") or "")
     query = f"{p.get('title')}\n{why}\n{str(p.get('diff') or '')[:500]}"
     # hai-memory opens only the field it is named; the default is the one every unit names.
-    env = {"HAI_MEMORYFIELD_ROOT": str(_root() / ".hai-shared" / "memoryfield"), **os.environ}
+    env = {"PRONIS_MEMORYFIELD_ROOT": str(_root() / ".hai-shared" / "memoryfield"), **os.environ}
     try:
         proc = subprocess.run(
             [*memory_cli(), "search", query, "--top-k", str(NEIGHBOURS + 1)],
@@ -120,7 +120,7 @@ def _run(*args: str) -> dict:
 
 def reviews_path() -> Path:
     base = os.environ.get("XDG_STATE_HOME") or "~/.local/state"
-    return Path(base).expanduser() / "hai" / "proposals-reviewed.json"
+    return Path(base).expanduser() / "pronis" / "proposals-reviewed.json"
 
 
 def _material(p: dict) -> str:

@@ -85,7 +85,7 @@ async function mount(panel) {
 async function load() {
   let panels;
   try {
-    const res = await fetch("/addons/panels.json", { cache: "no-store", headers: { "x-hai-token": token() } });
+    const res = await fetch("/addons/panels.json", { cache: "no-store", headers: { "x-pronis-token": token() } });
     if (!res.ok) throw new Error(String(res.status));
     panels = await res.json();
   } catch (err) {

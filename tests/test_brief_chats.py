@@ -48,7 +48,7 @@ class Seams:
 
 def switch(tmp_path, settings):
     """The Morning settings file as the page's ticks leave it."""
-    path = tmp_path / "state" / "hai" / "brief" / "settings.json"
+    path = tmp_path / "state" / "pronis" / "brief" / "settings.json"
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(settings))
 

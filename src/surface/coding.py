@@ -31,16 +31,16 @@ from surface.pronis_env import env as read_env
 from .terminal import USER_BIN
 
 #: The interpreter and script, resolved against the composition root (the directory
-#: above `hai-surface/`). `HAI_CODER_CLI` replaces the whole argv, which is how a
+#: above `surface/`). `PRONIS_CODER_CLI` replaces the whole argv, which is how a
 #: test points this at a stand-in.
-DEFAULT_PYTHON = "EvolveJarvis/.venv/bin/python"
+DEFAULT_PYTHON = "engine/.venv/bin/python"
 DEFAULT_SCRIPT = "background/coder.py"
 #: Every repository a run may be pointed at sits under here (the owner's choice,
 #: 2026-09-27): his projects, the composition and its sidecars. It is the folder the
 #: hai-os checkout sits in, wherever that is.
 REPOS_ROOT = Path(__file__).resolve().parents[4]
 #: `coder.GOAL_RUNS`, restated: each run's `result.json` is read from here.
-RUNS = Path.home() / ".local" / "state" / "hai" / "coder" / "runs"
+RUNS = Path.home() / ".local" / "state" / "pronis" / "coder" / "runs"
 MAX_GOAL = 4000
 MAX_CHECK = 300
 #: A plan holds up to eight tasks of up to fifteen minutes each, plus the clean-up;
@@ -60,7 +60,7 @@ class CodingError(RuntimeError):
 
 
 def command(root: Path | None = None) -> list[str]:
-    override = read_env("HAI_CODER_CLI")
+    override = read_env("PRONIS_CODER_CLI")
     if override:
         return shlex.split(override)
     base = root or Path(__file__).resolve().parent.parent.parent.parent
@@ -135,7 +135,7 @@ async def run(
 ) -> dict:
     """One `coder.py --goal` run; its JSON object back, or `CodingError`.
 
-    `token` is the agents' own credential (principal `omp`), handed over as `HAI_TOKEN`: the omp
+    `token` is the agents' own credential (principal `omp`), handed over as `PRONIS_TOKEN` and `HAI_TOKEN`: the omp
     executor reaches its model through hai-context and asks the engine's gate
     before each tool call, and both authenticate it by that variable, exactly as
     the `omp-hai` terminal does. `planner` and `coder` are tier names the owner picked;
@@ -146,7 +146,7 @@ async def run(
         *([f"--planner={planner}"] if planner else []),
         *([f"--coder={coder}"] if coder else []), *(["--web"] if web else []),
     ]
-    env = {**os.environ, **({"HAI_TOKEN": token} if token else {})}
+    env = {**os.environ, **({"PRONIS_TOKEN": token, "HAI_TOKEN": token} if token else {})}  # F7b: drop HAI_TOKEN
     # A service's PATH holds system directories only; omp is found under the owner's
     # home on one box (`coder._omp_binary` falls back to PATH), as in `terminal._child_env`.
     env["PATH"] = os.pathsep.join([*(str(d) for d in USER_BIN), env.get("PATH") or os.defpath])

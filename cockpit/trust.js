@@ -172,14 +172,14 @@ export function renderTrust() {
     : b.unlimited
       ? `${tokens.toLocaleString()} tokens, no daily limit`
       : `${tokens.toLocaleString()} tokens, no allowance for this dial`;
-  el.trustTokens.title = "Tokens through hai-context today, local and cloud together."
+  el.trustTokens.title = "Tokens through context today, local and cloud together."
     + " A count, not money.";
   const c = b.cloud || {};
   el.trustCloud.textContent = c.configured === false
     ? "no cloud route"
     : `cloud ${usd(c.spent_today_usd)} billed today, ${usd(c.spent_this_month_usd)} month · `
       + (c.allow_auto ? "auto allowed" : "asks first");
-  el.trustCloud.title = "What OpenRouter billed for calls through hai-context's egress fence,"
+  el.trustCloud.title = "What OpenRouter billed for calls through context's egress fence,"
     + " the coder lane's omp (Qwen) runs included. The only figure the caps refuse on.";
   // Only the part of the lane's runs the cloud line does not already hold (claude
   // tiers are subscription and never money here, `run_totals`), so
@@ -196,10 +196,10 @@ export function renderTrust() {
   el.trustRuns.title = r.spent_today_usd === undefined
     ? ""
     : "Coder-lane and bench runs that paid OpenRouter without going through"
-      + " hai-context (before D.43), so the cloud line does not hold them. Claude"
+      + " context (before D.43), so the cloud line does not hold them. Claude"
       + " tiers run on the subscription and add nothing here; the count includes them."
       + ` Today's omp runs by omp's own estimate: ${usd(r.spent_today_usd)}`
-      + " (~/.local/state/hai/coder/runs.jsonl).";
+      + " (~/.local/state/pronis/coder/runs.jsonl).";
   const a = b.agents || {};
   const agentsUsd = Number(a.spent_today_usd) || 0;
   // An empty block means this build polled a gateway that does not send the

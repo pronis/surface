@@ -82,7 +82,7 @@ async def test_audio_that_cannot_be_transcribed_is_refused_before_anything_is_sp
 
 async def test_a_missing_transcriber_says_so_rather_than_hanging():
     with pytest.raises(voice.VoiceError, match="tick Voice on the cockpit's setup card"):
-        await voice.transcribe(tone(), voice.RATE, ["/nonexistent/python", "-m", "hai_voice"])
+        await voice.transcribe(tone(), voice.RATE, ["/nonexistent/python", "-m", "voice"])
 
 
 def test_the_default_command_keeps_the_venv_it_names(tmp_path, monkeypatch):
@@ -91,18 +91,18 @@ def test_the_default_command_keeps_the_venv_it_names(tmp_path, monkeypatch):
     Resolving that link was a real bug here — it produced the base interpreter,
     which imports none of what the transcriber needs.
     """
-    monkeypatch.delenv("HAI_VOICE_TRANSCRIBE", raising=False)
-    venv = tmp_path / "hai-voice/.venv-live/bin"
+    monkeypatch.delenv("PRONIS_VOICE_TRANSCRIBE", raising=False)
+    venv = tmp_path / "voice/.venv-live/bin"
     venv.mkdir(parents=True)
     (venv / "python").symlink_to(sys.executable)
 
     argv = voice.command(repo_root=tmp_path / "hai-surface")
     assert argv[0] == str(venv / "python"), "the venv's own interpreter was not the one called"
-    assert argv[1:] == ["-m", "hai_voice", "--transcribe"]
+    assert argv[1:] == ["-m", "voice", "--transcribe"]
 
 
 def test_an_override_is_taken_whole(monkeypatch):
-    monkeypatch.setenv("HAI_VOICE_TRANSCRIBE", "/opt/stt/bin/listen --json")
+    monkeypatch.setenv("PRONIS_VOICE_TRANSCRIBE", "/opt/stt/bin/listen --json")
     assert voice.command() == ["/opt/stt/bin/listen", "--json"]
 
 
@@ -124,14 +124,14 @@ async def test_the_gateway_transcribes_without_recording_any_of_it(tmp_path, mon
     # quoted one-liner would be testing the quoting rather than the path.
     stub = tmp_path / "stt.py"
     stub.write_text("print('hello from the microphone')\n")
-    monkeypatch.setenv("HAI_VOICE_TRANSCRIBE", f"{sys.executable} {stub}")
+    monkeypatch.setenv("PRONIS_VOICE_TRANSCRIBE", f"{sys.executable} {stub}")
     log = SessionLog(str(tmp_path / "sessions.db"))
     gateway = Gateway(
         Config(tokens={"cockpit": "shared-local-token"}, host="127.0.0.1", port=0), log=log
     )
     async with gateway.serve() as server:
         url = f"ws://127.0.0.1:{server.sockets[0].getsockname()[1]}"
-        async with connect(url, additional_headers={"x-hai-token": "shared-local-token"}) as ws:
+        async with connect(url, additional_headers={"x-pronis-token": "shared-local-token"}) as ws:
             while json.loads(await ws.recv())["type"] != "STATE_SNAPSHOT":
                 pass
             await ws.send(json.dumps({
@@ -167,7 +167,7 @@ async def test_a_broken_recording_answers_with_an_error_rather_than_silence(tmp_
     )
     async with gateway.serve() as server:
         url = f"ws://127.0.0.1:{server.sockets[0].getsockname()[1]}"
-        async with connect(url, additional_headers={"x-hai-token": "t"}) as ws:
+        async with connect(url, additional_headers={"x-pronis-token": "t"}) as ws:
             while json.loads(await ws.recv())["type"] != "STATE_SNAPSHOT":
                 pass
             await ws.send(
@@ -197,7 +197,7 @@ def test_the_wav_written_is_the_one_the_samples_describe(tmp_path):
 # Reads raw PCM16 off stdin like the real `--stream` contract and reports how
 # much it has heard, so the pipe is what is under test and not a model. Its own
 # `{"final": ...}` is the transcript by default and ignored under
-# `HAI_VOICE_DOUBLE_SHOT`, so it is worded to tell the two apart.
+# `PRONIS_VOICE_DOUBLE_SHOT`, so it is worded to tell the two apart.
 STREAMS_PARTIALS = (
     "import sys, json\n"
     "print(json.dumps({'ready': True}), flush=True)\n"
@@ -211,24 +211,24 @@ STREAMS_PARTIALS = (
     "print(json.dumps({'final': 'the streamed transcript'}), flush=True)\n"
 )
 # Not a real path: `LiveTranscriber.start()` must fail the same way a missing
-# `HAI_VOICE_TRANSCRIBE` does, without a model installed anywhere on this box.
-NO_STREAMING_ENGINE = "/nonexistent/python -m hai_voice --stream"
+# `PRONIS_VOICE_TRANSCRIBE` does, without a model installed anywhere on this box.
+NO_STREAMING_ENGINE = "/nonexistent/python -m voice --stream"
 
 
 def test_the_default_stream_command_keeps_the_venv_it_names(tmp_path, monkeypatch):
     """Same venv-symlink rule as `command()`, for the streaming sibling."""
-    monkeypatch.delenv("HAI_VOICE_STREAM", raising=False)
-    venv = tmp_path / "hai-voice/.venv-live/bin"
+    monkeypatch.delenv("PRONIS_VOICE_STREAM", raising=False)
+    venv = tmp_path / "voice/.venv-live/bin"
     venv.mkdir(parents=True)
     (venv / "python").symlink_to(sys.executable)
 
     argv = voice.stream_command(repo_root=tmp_path / "hai-surface")
     assert argv[0] == str(venv / "python"), "the venv's own interpreter was not the one called"
-    assert argv[1:] == ["-m", "hai_voice", "--stream"]
+    assert argv[1:] == ["-m", "voice", "--stream"]
 
 
 def test_a_stream_override_is_taken_whole(monkeypatch):
-    monkeypatch.setenv("HAI_VOICE_STREAM", "/opt/stt/bin/listen --json-stream")
+    monkeypatch.setenv("PRONIS_VOICE_STREAM", "/opt/stt/bin/listen --json-stream")
     assert voice.stream_command() == ["/opt/stt/bin/listen", "--json-stream"]
 
 
@@ -249,8 +249,8 @@ async def test_partials_reach_only_the_connection_recording_and_the_final_still_
     stream.write_text(STREAMS_PARTIALS)
     final = tmp_path / "final.py"
     final.write_text("print('the accurate transcript')\n")
-    monkeypatch.setenv("HAI_VOICE_STREAM", f"{sys.executable} {stream}")
-    monkeypatch.setenv("HAI_VOICE_TRANSCRIBE", f"{sys.executable} {final}")
+    monkeypatch.setenv("PRONIS_VOICE_STREAM", f"{sys.executable} {stream}")
+    monkeypatch.setenv("PRONIS_VOICE_TRANSCRIBE", f"{sys.executable} {final}")
 
     gateway = Gateway(
         Config(tokens={"cockpit": "t"}, host="127.0.0.1", port=0, voice_double_shot=True),
@@ -258,8 +258,8 @@ async def test_partials_reach_only_the_connection_recording_and_the_final_still_
     )
     async with gateway.serve() as server:
         url = f"ws://127.0.0.1:{server.sockets[0].getsockname()[1]}"
-        async with connect(url, additional_headers={"x-hai-token": "t"}) as speaker:
-            async with connect(url, additional_headers={"x-hai-token": "t"}) as bystander:
+        async with connect(url, additional_headers={"x-pronis-token": "t"}) as speaker:
+            async with connect(url, additional_headers={"x-pronis-token": "t"}) as bystander:
                 for ws in (speaker, bystander):
                     seen = set()
                     while seen < {"STATE_SNAPSHOT", "MESSAGES_SNAPSHOT"}:
@@ -307,7 +307,7 @@ async def test_the_wake_words_partials_reach_the_owners_pages_and_no_one_elses(
 
     stream = tmp_path / "stream.py"
     stream.write_text(STREAMS_PARTIALS)
-    monkeypatch.setenv("HAI_VOICE_STREAM", f"{sys.executable} {stream}")
+    monkeypatch.setenv("PRONIS_VOICE_STREAM", f"{sys.executable} {stream}")
     log = SessionLog(str(tmp_path / "s.db"))
     gateway = Gateway(
         Config(tokens={"cockpit": "t", "notes": "n"}, host="127.0.0.1", port=0), log=log
@@ -315,9 +315,9 @@ async def test_the_wake_words_partials_reach_the_owners_pages_and_no_one_elses(
     async with gateway.serve() as server:
         url = f"ws://127.0.0.1:{server.sockets[0].getsockname()[1]}"
         async with (
-            connect(url, additional_headers={"x-hai-token": "t"}) as service,
-            connect(url, additional_headers={"x-hai-token": "t"}) as page,
-            connect(url, additional_headers={"x-hai-token": "n"}) as guest,
+            connect(url, additional_headers={"x-pronis-token": "t"}) as service,
+            connect(url, additional_headers={"x-pronis-token": "t"}) as page,
+            connect(url, additional_headers={"x-pronis-token": "n"}) as guest,
         ):
             for ws in (service, page, guest):
                 seen = set()
@@ -359,8 +359,8 @@ async def test_a_pages_mic_button_ends_the_wake_words_recording_instead_of_openi
     from surface.gateway import Gateway
     from surface.sessionlog import SessionLog
 
-    monkeypatch.setenv("HAI_VOICE_STREAM", NO_STREAMING_ENGINE)
-    monkeypatch.setenv("HAI_VOICE_TRANSCRIBE", f"{sys.executable} -c pass")  # hears nothing
+    monkeypatch.setenv("PRONIS_VOICE_STREAM", NO_STREAMING_ENGINE)
+    monkeypatch.setenv("PRONIS_VOICE_TRANSCRIBE", f"{sys.executable} -c pass")  # hears nothing
     gateway = Gateway(
         Config(tokens={"cockpit": "t"}, host="127.0.0.1", port=0),
         log=SessionLog(str(tmp_path / "s.db")),
@@ -377,8 +377,8 @@ async def test_a_pages_mic_button_ends_the_wake_words_recording_instead_of_openi
     async with gateway.serve() as server:
         url = f"ws://127.0.0.1:{server.sockets[0].getsockname()[1]}"
         async with (
-            connect(url, additional_headers={"x-hai-token": "t"}) as service,
-            connect(url, additional_headers={"x-hai-token": "t"}) as page,
+            connect(url, additional_headers={"x-pronis-token": "t"}) as service,
+            connect(url, additional_headers={"x-pronis-token": "t"}) as page,
         ):
             for ws in (service, page):
                 seen = set()
@@ -416,14 +416,14 @@ async def test_an_oversized_streamed_utterance_is_refused(tmp_path, monkeypatch)
     from surface.gateway import Gateway
     from surface.sessionlog import SessionLog
 
-    monkeypatch.setenv("HAI_VOICE_STREAM", NO_STREAMING_ENGINE)
+    monkeypatch.setenv("PRONIS_VOICE_STREAM", NO_STREAMING_ENGINE)
     gateway = Gateway(
         Config(tokens={"cockpit": "t"}, host="127.0.0.1", port=0),
         log=SessionLog(str(tmp_path / "s.db")),
     )
     async with gateway.serve() as server:
         url = f"ws://127.0.0.1:{server.sockets[0].getsockname()[1]}"
-        async with connect(url, additional_headers={"x-hai-token": "t"}) as ws:
+        async with connect(url, additional_headers={"x-pronis-token": "t"}) as ws:
             seen = set()
             while seen < {"STATE_SNAPSHOT", "MESSAGES_SNAPSHOT"}:
                 seen.add(json.loads(await ws.recv())["type"])
@@ -453,8 +453,8 @@ async def test_a_missing_streaming_engine_still_yields_a_final_transcript(tmp_pa
 
     stub = tmp_path / "stt.py"
     stub.write_text("print('hello from the microphone')\n")
-    monkeypatch.setenv("HAI_VOICE_STREAM", NO_STREAMING_ENGINE)
-    monkeypatch.setenv("HAI_VOICE_TRANSCRIBE", f"{sys.executable} {stub}")
+    monkeypatch.setenv("PRONIS_VOICE_STREAM", NO_STREAMING_ENGINE)
+    monkeypatch.setenv("PRONIS_VOICE_TRANSCRIBE", f"{sys.executable} {stub}")
 
     gateway = Gateway(
         Config(tokens={"cockpit": "t"}, host="127.0.0.1", port=0),
@@ -462,7 +462,7 @@ async def test_a_missing_streaming_engine_still_yields_a_final_transcript(tmp_pa
     )
     async with gateway.serve() as server:
         url = f"ws://127.0.0.1:{server.sockets[0].getsockname()[1]}"
-        async with connect(url, additional_headers={"x-hai-token": "t"}) as ws:
+        async with connect(url, additional_headers={"x-pronis-token": "t"}) as ws:
             seen = set()
             while seen < {"STATE_SNAPSHOT", "MESSAGES_SNAPSHOT"}:
                 seen.add(json.loads(await ws.recv())["type"])
@@ -497,8 +497,8 @@ async def test_the_stream_has_the_last_word_when_double_shot_is_off(tmp_path, mo
     stream.write_text(STREAMS_PARTIALS)
     batch = tmp_path / "batch.py"
     batch.write_text("print('the batch transcript')\n")
-    monkeypatch.setenv("HAI_VOICE_STREAM", f"{sys.executable} {stream}")
-    monkeypatch.setenv("HAI_VOICE_TRANSCRIBE", f"{sys.executable} {batch}")
+    monkeypatch.setenv("PRONIS_VOICE_STREAM", f"{sys.executable} {stream}")
+    monkeypatch.setenv("PRONIS_VOICE_TRANSCRIBE", f"{sys.executable} {batch}")
 
     gateway = Gateway(
         Config(tokens={"cockpit": "t"}, host="127.0.0.1", port=0),
@@ -507,7 +507,7 @@ async def test_the_stream_has_the_last_word_when_double_shot_is_off(tmp_path, mo
     assert gateway.config.voice_double_shot is False, "the default under test moved"
     async with gateway.serve() as server:
         url = f"ws://127.0.0.1:{server.sockets[0].getsockname()[1]}"
-        async with connect(url, additional_headers={"x-hai-token": "t"}) as ws:
+        async with connect(url, additional_headers={"x-pronis-token": "t"}) as ws:
             seen = set()
             while seen < {"STATE_SNAPSHOT", "MESSAGES_SNAPSHOT"}:
                 seen.add(json.loads(await ws.recv())["type"])
@@ -540,8 +540,8 @@ async def test_a_streaming_process_that_falls_behind_never_stops_the_socket(tmp_
     stalls.write_text("import time; time.sleep(60)\n")
     batch = tmp_path / "batch.py"
     batch.write_text("print('the batch transcript')\n")
-    monkeypatch.setenv("HAI_VOICE_STREAM", f"{sys.executable} {stalls}")
-    monkeypatch.setenv("HAI_VOICE_TRANSCRIBE", f"{sys.executable} {batch}")
+    monkeypatch.setenv("PRONIS_VOICE_STREAM", f"{sys.executable} {stalls}")
+    monkeypatch.setenv("PRONIS_VOICE_TRANSCRIBE", f"{sys.executable} {batch}")
     monkeypatch.setattr(speech_area, "STREAM_DRAIN_S", 0.5)
 
     gateway = Gateway(
@@ -550,7 +550,7 @@ async def test_a_streaming_process_that_falls_behind_never_stops_the_socket(tmp_
     )
     async with gateway.serve() as server:
         url = f"ws://127.0.0.1:{server.sockets[0].getsockname()[1]}"
-        async with connect(url, additional_headers={"x-hai-token": "t"}) as ws:
+        async with connect(url, additional_headers={"x-pronis-token": "t"}) as ws:
             seen = set()
             while seen < {"STATE_SNAPSHOT", "MESSAGES_SNAPSHOT"}:
                 seen.add(json.loads(await ws.recv())["type"])
@@ -583,7 +583,7 @@ async def test_prewarm_loads_the_next_streaming_process_before_it_is_needed(tmp_
 
     stream = tmp_path / "stream.py"
     stream.write_text(STREAMS_PARTIALS)
-    monkeypatch.setenv("HAI_VOICE_STREAM", f"{sys.executable} {stream}")
+    monkeypatch.setenv("PRONIS_VOICE_STREAM", f"{sys.executable} {stream}")
 
     cold = Gateway(
         Config(tokens={"cockpit": "t"}, host="127.0.0.1", port=0),
@@ -624,8 +624,8 @@ async def test_the_hotkey_reaches_every_page_but_its_own_connection(tmp_path):
     gateway = Gateway(Config(tokens={"cockpit": "t"}, host="127.0.0.1", port=0), log=log)
     async with gateway.serve() as server:
         url = f"ws://127.0.0.1:{server.sockets[0].getsockname()[1]}"
-        async with connect(url, additional_headers={"x-hai-token": "t"}) as page:
-            async with connect(url, additional_headers={"x-hai-token": "t"}) as hotkey:
+        async with connect(url, additional_headers={"x-pronis-token": "t"}) as page:
+            async with connect(url, additional_headers={"x-pronis-token": "t"}) as hotkey:
                 for ws in (page, hotkey):
                     seen = set()
                     while seen < {"STATE_SNAPSHOT", "MESSAGES_SNAPSHOT"}:
@@ -692,10 +692,10 @@ async def test_a_spoken_ask_starts_one_turn_on_the_gateways_own_history(tmp_path
     from surface.sessionlog import SessionLog
     from tests.fakes import chunk
 
-    monkeypatch.setenv("HAI_VOICE_STREAM", NO_STREAMING_ENGINE)
+    monkeypatch.setenv("PRONIS_VOICE_STREAM", NO_STREAMING_ENGINE)
     stub = tmp_path / "stt.py"
     stub.write_text("print('hello from the microphone')\n")
-    monkeypatch.setenv("HAI_VOICE_TRANSCRIBE", f"{sys.executable} {stub}")
+    monkeypatch.setenv("PRONIS_VOICE_TRANSCRIBE", f"{sys.executable} {stub}")
     asked: list[list[dict]] = []
 
     async def answers(request, **_):
@@ -710,7 +710,7 @@ async def test_a_spoken_ask_starts_one_turn_on_the_gateways_own_history(tmp_path
     gateway._chat = answers
     async with gateway.serve() as server:
         url = f"ws://127.0.0.1:{server.sockets[0].getsockname()[1]}"
-        async with connect(url, additional_headers={"x-hai-token": "t"}) as ws:
+        async with connect(url, additional_headers={"x-pronis-token": "t"}) as ws:
             seen = set()
             while seen < {"STATE_SNAPSHOT", "MESSAGES_SNAPSHOT"}:
                 seen.add(json.loads(await ws.recv())["type"])
@@ -743,10 +743,10 @@ async def test_a_spoken_ask_nobody_spoke_into_starts_no_turn(tmp_path, monkeypat
     from surface.gateway import Gateway
     from surface.sessionlog import SessionLog
 
-    monkeypatch.setenv("HAI_VOICE_STREAM", NO_STREAMING_ENGINE)
+    monkeypatch.setenv("PRONIS_VOICE_STREAM", NO_STREAMING_ENGINE)
     stub = tmp_path / "stt.py"
     stub.write_text("print()\n")
-    monkeypatch.setenv("HAI_VOICE_TRANSCRIBE", f"{sys.executable} {stub}")
+    monkeypatch.setenv("PRONIS_VOICE_TRANSCRIBE", f"{sys.executable} {stub}")
     asked: list = []
 
     async def answers(request, **_):
@@ -760,7 +760,7 @@ async def test_a_spoken_ask_nobody_spoke_into_starts_no_turn(tmp_path, monkeypat
     gateway._chat = answers
     async with gateway.serve() as server:
         url = f"ws://127.0.0.1:{server.sockets[0].getsockname()[1]}"
-        async with connect(url, additional_headers={"x-hai-token": "t"}) as ws:
+        async with connect(url, additional_headers={"x-pronis-token": "t"}) as ws:
             seen = set()
             while seen < {"STATE_SNAPSHOT", "MESSAGES_SNAPSHOT"}:
                 seen.add(json.loads(await ws.recv())["type"])
@@ -791,14 +791,14 @@ async def test_every_page_sees_listening_while_an_utterance_records_and_no_repla
 
     stub = tmp_path / "stt.py"
     stub.write_text("print('hello')\n")
-    monkeypatch.setenv("HAI_VOICE_STREAM", NO_STREAMING_ENGINE)
-    monkeypatch.setenv("HAI_VOICE_TRANSCRIBE", f"{sys.executable} {stub}")
+    monkeypatch.setenv("PRONIS_VOICE_STREAM", NO_STREAMING_ENGINE)
+    monkeypatch.setenv("PRONIS_VOICE_TRANSCRIBE", f"{sys.executable} {stub}")
     log = SessionLog(str(tmp_path / "s.db"))
     gateway = Gateway(Config(tokens={"cockpit": "t"}, host="127.0.0.1", port=0), log=log)
     async with gateway.serve() as server:
         url = f"ws://127.0.0.1:{server.sockets[0].getsockname()[1]}"
-        async with connect(url, additional_headers={"x-hai-token": "t"}) as page:
-            async with connect(url, additional_headers={"x-hai-token": "t"}) as service:
+        async with connect(url, additional_headers={"x-pronis-token": "t"}) as page:
+            async with connect(url, additional_headers={"x-pronis-token": "t"}) as service:
                 for ws in (page, service):
                     seen = set()
                     while seen < {"STATE_SNAPSHOT", "MESSAGES_SNAPSHOT"}:

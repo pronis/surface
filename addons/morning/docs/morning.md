@@ -14,7 +14,7 @@ What counts as important is written in plain words in your vault, in the note `P
 
 ## What it stores and where it stays
 
-Mail is read from the accounts you connected to the engine and from Thunderbird's offline copy for any address the engine does not hold, and it is only read, never changed or marked read. The model that rates it is the one you pick for the job in the Background panel, by default the local model on your own computers. The model is asked only for a score from 0 to 10 per message, and only that number is taken from its answer. The scores, the picks and a short extract of each picked mail's text are kept in a state folder in your home (under `~/.local/state/hai/brief`) for up to 60 days, or until you read the mail. If you pick a cloud model for the job, the mail text it rates goes to that service, so keep it on a local model if the mail is private.
+Mail is read from the accounts you connected to the engine and from Thunderbird's offline copy for any address the engine does not hold, and it is only read, never changed or marked read. The model that rates it is the one you pick for the job in the Background panel, by default the local model on your own computers. The model is asked only for a score from 0 to 10 per message, and only that number is taken from its answer. The scores, the picks and a short extract of each picked mail's text are kept in a state folder in your home (under `~/.local/state/pronis/brief`) for up to 60 days, or until you read the mail. If you pick a cloud model for the job, the mail text it rates goes to that service, so keep it on a local model if the mail is private.
 
 ## Turning it off
 

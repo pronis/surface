@@ -11,7 +11,7 @@ from surface import agenda, calendars, reminders, travel
 
 @pytest.fixture(autouse=True)
 def _no_trips(monkeypatch):
-    """Trip times follow the shell's HAI_TRAVEL; a box that turned them on must not route these events."""
+    """Trip times follow the shell's PRONIS_TRAVEL; a box that turned them on must not route these events."""
     monkeypatch.delenv(travel.ENV, raising=False)
 
 

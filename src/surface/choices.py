@@ -27,15 +27,15 @@ from pathlib import Path
 from surface import models, statefile
 
 TIER = "tier:"
-#: A model a friend's box lends: `shared/<remote>/<model>`, hai-context's own id for it.
+#: A model a friend's box lends: `shared/<remote>/<model>`, context's own id for it.
 SHARED = "shared/"
-#: A model on the owner's own box, plugged in by USB: `box/<box>/<model>` (hai-context boxes.py).
+#: A model on the owner's own box, plugged in by USB: `box/<box>/<model>` (context boxes.py).
 BOX = "box/"
 #: The header's switch for lending this box's model, beside "load when needed".
 SHARING = "sharing"
 #: The header's switch for transcribing the microphone on the owner's own box (`voice.stt`).
 STT = "stt"
-#: The local model through hai-context, one completion: Morning's default, and the chat's
+#: The local model through context, one completion: Morning's default, and the chat's
 #: turn on the loaded GGUF when the switch says "one completion".
 LOCAL = "local"
 CONSUMERS = ("header", "planner", "coder", "jobs", "morning")
@@ -43,7 +43,7 @@ KINDS = ("subscription", "local", "cloud")
 AGENT, COMPLETION = "agent", "completion"
 #: `own-local` is the plain name of the card's alias (plan F4b); `hai-local` stays until R7.
 _LOCAL_MODEL = re.compile(r"^(hai/)?(own-|hai-)?local$")
-#: hai-context's "whichever local model is loaded": the owner's box's when one runs there
+#: context's "whichever local model is loaded": the owner's box's when one runs there
 #: (boxes.ANY_LOCAL), else the loaded GGUF. Local too, but not the GGUF a label can name.
 _ANY_LOCAL = re.compile(r"^(hai/)?any-local$")
 #: An embedding GGUF sits beside the chat models (hai-llama-embed serves it) and cannot chat.
@@ -132,7 +132,7 @@ def runs(consumer: str, tier: dict, cloud: dict) -> bool:
     if cloud.get("local_only"):
         return False
     if kind == "cloud":
-        # The brief may not escalate: hai-context lets only the chat drive a cloud model.
+        # The brief may not escalate: context lets only the chat drive a cloud model.
         return consumer == "header" and bool(cloud.get("configured")) and bool(
             route_for(tier, cloud))
     return True
@@ -452,7 +452,7 @@ def model_options(consumer: str, *, local: list[dict], cloud: dict, tiers: list[
 
 def state_file(consumer: str) -> Path:
     """Where one picker's choice lives. Read at call time: a test aims `XDG_STATE_HOME`."""
-    base = Path(os.environ.get("XDG_STATE_HOME") or "~/.local/state").expanduser() / "hai"
+    base = Path(os.environ.get("XDG_STATE_HOME") or "~/.local/state").expanduser() / "pronis"
     return base / ("brief/settings.json" if consumer == "morning" else "surface/model.json")
 
 

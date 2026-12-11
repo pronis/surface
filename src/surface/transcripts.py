@@ -96,8 +96,8 @@ def roots(profile_launchers: dict[str, str] | None = None) -> dict[str, list[Roo
     # Lazy: records imports this module, and STATE_DIR has one definition there.
     from surface.terminals import records, tmux
 
-    profiles = Path(read_env("HAI_OMP_PROFILES") or HOME / ".omp/profiles")
-    omp = [Root(Path(read_env("HAI_OMP_SESSIONS") or HOME / ".omp/agent/sessions"), "omp")]
+    profiles = Path(read_env("PRONIS_OMP_PROFILES") or HOME / ".omp/profiles")
+    omp = [Root(Path(read_env("PRONIS_OMP_SESSIONS") or HOME / ".omp/agent/sessions"), "omp")]
     # A profile renamed on this box keeps a link at its old name (`hai` -> `door`): the link is no second
     # root, and its real folder answers to the launcher that names either spelling.
     launchers = profile_launchers or {}
@@ -109,7 +109,7 @@ def roots(profile_launchers: dict[str, str] | None = None) -> dict[str, list[Roo
     omp += [Root(d, m["key"]) for d in sorted((records.STATE_DIR / "omp").glob("*"))
             if (m := tmux.SESSION_RE.match(d.name))]
     return {
-        "claude-code": [Root(Path(read_env("HAI_CLAUDE_PROJECTS")
+        "claude-code": [Root(Path(read_env("PRONIS_CLAUDE_PROJECTS")
                                   or HOME / ".claude/projects"), "claude")],
         "oh-my-pi": omp,
     }
@@ -368,10 +368,10 @@ def _stamps(path: Path) -> tuple[float, float]:
 
 
 def saved_path() -> Path:
-    """`HAI_SAVED_SESSIONS_FILE`, else `.hai-shared/saved-sessions.json` in the
+    """`PRONIS_SAVED_SESSIONS_FILE`, else `.hai-shared/saved-sessions.json` in the
     composition root: a Syncthing folder, so both boxes keep one list, as they
     already share the sessions it names. Read at call time."""
-    return Path(read_env("HAI_SAVED_SESSIONS_FILE")
+    return Path(read_env("PRONIS_SAVED_SESSIONS_FILE")
                 or Path(__file__).resolve().parents[3] / ".hai-shared" / "saved-sessions.json")
 
 

@@ -577,8 +577,8 @@
 
   // A tab row entry: `name` is null until a launch's `started` names it, so
   // a `sessions` push racing that ack neither matches nor doubles it.
-  function makeTab(name, key, title, task = "", state = "", shells = false, since = "") {
-    const tab = { name, key, title, task, state, shells, since, term: null, refit: null, host: null, socket: null };
+  function makeTab(name, key, title, task = "", state = "", shells = false, since = "", failed = false) {
+    const tab = { name, key, title, task, state, shells, since, failed, term: null, refit: null, host: null, socket: null };
     tab.btn = mkEl("button", "", "", () => select(tab));
     paint(tab);
     tabbar.append(tab.btn);
@@ -591,7 +591,7 @@
   // tooltip, not on a tab.
   function paint(tab) {
     tab.btn.textContent = tab.task || tab.title?.split(" — ")[0] || tab.name || tab.key;
-    tab.btn.title = [tab.name, tab.title, tab.task, tab.state, tab.shells && "command running"]
+    tab.btn.title = [tab.name, tab.title, tab.task, tab.failed ? "failed" : tab.state, tab.shells && "command running"]
       .filter(Boolean).join(" — ");
     // The dot before the name (style.css): working, waiting on the owner, done.
     if (tab.state) tab.btn.dataset.state = tab.state;
@@ -615,6 +615,7 @@
     }
     tab.btn.toggleAttribute("data-seen", seen && !tab.shells);
     tab.btn.toggleAttribute("data-shells", tab.state === "done" && !!tab.shells);
+    tab.btn.toggleAttribute("data-failed", tab.state === "done" && !!tab.failed);
   }
   document.addEventListener("visibilitychange", () => { if (activeTab) paint(activeTab); });
 
@@ -719,6 +720,7 @@
         if (s.state && s.state !== known.state) document.dispatchEvent(new CustomEvent("pronis:terminal-state"));
         known.state = s.state ?? known.state;
         known.shells = !!s.shells;
+        known.failed = !!s.failed;
         known.since = s.since ?? "";
         known.cwd = s.cwd;
         paint(known);
@@ -731,7 +733,7 @@
       // instead puts two entries on the row for a single terminal, and the
       // second one never goes away because both carry the same name.
       if (openTabs.some((t) => !t.name && t.key === s.key)) continue;
-      makeTab(s.name, s.key, s.title, s.task, s.state, s.shells, s.since ?? "").cwd = s.cwd;
+      makeTab(s.name, s.key, s.title, s.task, s.state, s.shells, s.since ?? "", !!s.failed).cwd = s.cwd;
     }
     // The row reads in the gateway's order — oldest session first — however the tabs
     // got here. Appending each new one instead put a tab launched into a gap in
@@ -779,7 +781,7 @@
     "in place of your own settings, MCP servers and CLAUDE.md. Same login, same cost.";
   const VARIANTS = {
     "claude-hai": ["claude", claudeHaiNote("this system")],
-    "omp-hai": ["omp", "omp through hai-context, on your own local model (the Tiiny, or this computer's): " +
+    "omp-hai": ["omp", "omp through context, on your own local model (the Tiiny, or this computer's): " +
       "every turn counted, redacted and logged, every tool call checked by the permission gate first."],
     "omp-cloud": ["omp", "omp on your ChatGPT plan, straight to OpenAI, its tool calls still checked by the gate. " +
       "Sign in once per computer: omp --profile cloud login openai-codex."],
@@ -1207,7 +1209,7 @@
       }
     };
     // The gateway restarts under an open page — git_sync restarts
-    // hai-surface whenever its code changes — and the tmux session behind the
+    // pronis-surface whenever its code changes — and the tmux session behind the
     // tab lives through that. Unanswered, the xterm froze on its last frame
     // until the cockpit was reopened, so a named tab still on the row
     // re-attaches instead. A removed tab (stopped, or gone from `sessions`)

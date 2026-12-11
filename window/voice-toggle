@@ -6,5 +6,5 @@
 # does not. It connects to the gateway that is already running, asks it to
 # toggle recording, and exits.
 set -eu
-cd "$HOME/.local/share/hai/root/hai-surface"
+cd "$HOME/.local/share/pronis/root/surface"
 exec .venv/bin/python -m surface --voice-toggle

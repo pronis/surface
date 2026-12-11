@@ -63,7 +63,7 @@ TARGET = "#market-addons" if PAGE == "market" else "#jobs-list"
 def market_rows() -> list[dict]:
     """Each addon's card picture beside this repo (hai-os/hai-*/docs), inlined, three times over."""
     root = COCKPIT.parent.parent
-    pics = sorted(root.glob("hai-*/docs/marketplace-card.png")) + sorted(root.glob("hai-surface/addons/*/docs/marketplace-card.png"))
+    pics = sorted(root.glob("hai-*/docs/marketplace-card.png")) + sorted(root.glob("surface/addons/*/docs/marketplace-card.png"))
     assert pics, f"no card pictures under {root}"
     rows = []
     for n in range(3):

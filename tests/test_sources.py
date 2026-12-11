@@ -472,3 +472,13 @@ async def test_a_model_row_in_the_new_field_spelling_reads_as_the_old():
     assert [m["id"] for m in got] == ["box/tiiny/q", "shared/friend/m"]
     assert got[0]["hai_box"]["loaded"] is True
     assert got[0]["hai_load"] == {"running": 1, "queued": 0}
+
+
+async def test_a_row_carrying_both_spellings_reads_as_the_new_one():
+    rows = [{"id": "shared/friend/m", "hai_shared": {"remote": "old", "available": True},
+             "pronis_shared": {"remote": "new", "available": True}}]
+    transport = httpx.MockTransport(lambda request: httpx.Response(200, json={"data": rows}))
+
+    got = await sources.shared_models(Config(tokens={"surface": TOKEN}), transport=transport)
+
+    assert got[0]["hai_shared"]["remote"] == "new"

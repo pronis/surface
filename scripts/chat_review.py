@@ -1,7 +1,7 @@
 """The `chat-review` background job: write the Morning page's "How you chatted" for today.
 
 Run by hai-os's `background/runner.py` (`background/jobs.toml`) in this repo's venv, on the
-model the Jobs panel picks for it (`HAI_JOB_MODEL`). `brief.read(token, "conduct")` reads
+model the Jobs panel picks for it (`PRONIS_JOB_MODEL`). `brief.read(token, "conduct")` reads
 nothing while the owner has not ticked it on, refuses unless the model is local, and keeps
 only the final text, for `brief.CHAT_KEEP_DAYS` days; once written, every later run of the
 day asks the model nothing. Prints one line without any chat text, exits 1 on an error.

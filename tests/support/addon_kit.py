@@ -31,12 +31,12 @@ def make_box(tmp: Path, monkeypatch) -> Path:
     (root / "background").mkdir()
     (root / "background/jobs.toml").write_text(
         '[jobs.core-job]\nrepo = "hai-os"\nentrypoint = "x.py"\ntrigger = "idle"\n')
-    (tmp / "home/.config/hai").mkdir(parents=True)
+    (tmp / "home/.config/pronis").mkdir(parents=True)
     (tmp / "repos").mkdir()
     (tmp / "catalogue.toml").write_text("[addons]\n")
     monkeypatch.setenv("HOME", str(tmp / "home"))
-    monkeypatch.setenv("HAI_ADDONS_CATALOGUE", str(tmp / "catalogue.toml"))
-    monkeypatch.setenv("HAI_REPOS", str(tmp / "repos"))
+    monkeypatch.setenv("PRONIS_ADDONS_CATALOGUE", str(tmp / "catalogue.toml"))
+    monkeypatch.setenv("PRONIS_REPOS", str(tmp / "repos"))
     monkeypatch.delenv("XDG_CONFIG_HOME", raising=False)
     addon_seam.clear_cache()
     return root
@@ -45,7 +45,7 @@ def make_box(tmp: Path, monkeypatch) -> Path:
 def add_addon(tmp: Path, aid: str, *, jobs: str | None = None, override_job: str | None = None,
               panel: bool = True, handlers: dict[str, str] | None = None, image: bool = False) -> Path:
     """An addon checkout in the catalogue; `enable` turns it on."""
-    d = tmp / "repos" / f"hai-{aid}"
+    d = tmp / "repos" / aid
     (d / "cockpit").mkdir(parents=True)
     m = f'id = "{aid}"\ncore_api = 1\nname = "{aid}"\nslots = ["surface"]\ntier = "supported"\n'
     if image:  # a top-level key: it goes before any table
@@ -70,10 +70,10 @@ def add_addon(tmp: Path, aid: str, *, jobs: str | None = None, override_job: str
     (d / "addon.toml").write_text(m)
     with open(tmp / "catalogue.toml", "a") as f:
         f.write(f'[addons.{aid}]\nrepo = "https://x/{aid}.git"\ncommit = "abc123"\n'
-                f'dir = "hai-{aid}"\ndefault = false\n')
+                f'dir = "{aid}"\ndefault = false\n')
     return d
 
 
 def enable(tmp: Path, *ids: str) -> None:
-    (tmp / "home/.config/hai/addons").write_text(" ".join(ids))
+    (tmp / "home/.config/pronis/addons").write_text(" ".join(ids))
     addon_seam.clear_cache()

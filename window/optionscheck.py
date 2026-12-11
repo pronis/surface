@@ -129,7 +129,7 @@ def tray_leg(proc, wid):
     import gi
     gi.require_version("Gio", "2.0")
     from gi.repository import Gio, GLib
-    st.check(read_env("HAI_CHECK_PRIVATE_BUS") == "1", "the tray leg runs on a private bus")
+    st.check(read_env("PRONIS_CHECK_PRIVATE_BUS") == "1", "the tray leg runs on a private bus")
     bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
     seen = []
     xml = Gio.DBusNodeInfo.new_for_xml(
@@ -189,7 +189,7 @@ def launch(state_file, port, gw_port, extra=()):
          "--token-file", str(token), *extra],
         stdout=log, stderr=subprocess.STDOUT,
         env=dict(os.environ, GDK_BACKEND="x11", WEBKIT_DISABLE_COMPOSITING_MODE="1",
-                 WEBKIT_DISABLE_DMABUF_RENDERER="1", HAI_WINDOW_STATE=str(state_file),
+                 WEBKIT_DISABLE_DMABUF_RENDERER="1", PRONIS_WINDOW_STATE=str(state_file),
                  XDG_DATA_HOME=str(state_file.parent / "data"),
                  XDG_CACHE_HOME=str(state_file.parent / "cache")))
     return proc, log

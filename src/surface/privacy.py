@@ -1,7 +1,7 @@
 """Privacy mode's switch (pronis D.199): off, the cloud only, or strict (friends' boxes too).
 
-hai-context reads `HAI_CONTEXT_LOCAL_ONLY` once, at start, from the file its unit names
-(`EnvironmentFile=-%h/.config/hai/privacy.env`, written by install.sh on a first install).
+hai-context reads `PRONIS_CONTEXT_LOCAL_ONLY` once, at start, from the file its unit names
+(`EnvironmentFile=-%h/.config/pronis/privacy.env`, written by install.sh on a first install).
 So a switch writes that file and restarts the unit; the panel then shows what the running
 proxy reports (`/v1/cloud/ledger` `local_only`, `strict`) beside what the file says, and a
 restart that did not land shows as the two disagreeing.
@@ -16,7 +16,7 @@ from pathlib import Path
 
 from surface.pronis_env import env as read_env
 
-PRIVACY_FILE = Path(read_env("HAI_PRIVACY_FILE") or Path.home() / ".config/hai/privacy.env")
+PRIVACY_FILE = Path(read_env("PRONIS_PRIVACY_FILE") or Path.home() / ".config/pronis/privacy.env")
 CONTEXT_UNIT = "pronis-context.service"
 #: The panel's positions and the value hai-context reads for each (context `Privacy.from_env`).
 VALUES = {"off": "0", "cloud": "cloud", "strict": "1"}
@@ -39,7 +39,7 @@ def chosen(path: Path | None = None) -> str:
     value = ""
     for line in lines:
         name, _, raw = line.strip().partition("=")
-        if name in ("HAI_CONTEXT_LOCAL_ONLY", "PRONIS_CONTEXT_LOCAL_ONLY"):
+        if name in ("PRONIS_CONTEXT_LOCAL_ONLY", "HAI_CONTEXT_LOCAL_ONLY"):
             value = raw.strip().strip("'\"").lower()
     if value in ("", "0"):
         return "off"
@@ -68,7 +68,7 @@ def switch(mode: str, *, path: Path | None = None,
         tmp = target.with_suffix(".env.tmp")
         fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
         with os.fdopen(fd, "w") as out:
-            out.write(f"HAI_CONTEXT_LOCAL_ONLY={VALUES[mode]}\n")
+            out.write(f"PRONIS_CONTEXT_LOCAL_ONLY={VALUES[mode]}\n")
         tmp.replace(target)
     except OSError as exc:
         raise PrivacyError(f"can't write {target}: {exc}") from exc

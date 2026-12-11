@@ -97,7 +97,7 @@ def failing_approval_resolver(reason: str):
     return resolve
 
 
-#: hai-context's two budget bodies, measured live 2026-09-07 (`:18701`).
+#: context's two budget bodies, measured live 2026-09-07 (`:18701`).
 TOKENS_SPENT_BODY = {
     "day": "2026-09-07",
     "since": "2026-09-06T22:00:00+00:00",

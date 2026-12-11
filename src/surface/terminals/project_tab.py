@@ -39,14 +39,14 @@ STEP_S = 15.0
 
 
 def _url() -> str:
-    host = read_env("HAI_SURFACE_HOST", "127.0.0.1")
-    return f"ws://{host}:{read_env('HAI_SURFACE_PORT', DEFAULT_PORT)}/terminal"
+    host = read_env("PRONIS_SURFACE_HOST", "127.0.0.1")
+    return f"ws://{host}:{read_env('PRONIS_SURFACE_PORT', DEFAULT_PORT)}/terminal"
 
 
 def _token() -> str:
     tokens = read_tokens(
-        Path(read_env("HAI_TOKEN_DIR", DEFAULT_TOKEN_DIR)).expanduser(),
-        Path(read_env("HAI_TOKEN_FILE", DEFAULT_TOKEN_FILE)).expanduser(),
+        Path(read_env("PRONIS_TOKEN_DIR", DEFAULT_TOKEN_DIR)).expanduser(),
+        Path(read_env("PRONIS_TOKEN_FILE", DEFAULT_TOKEN_FILE)).expanduser(),
     )
     return token_for(tokens, COCKPIT)
 
@@ -82,7 +82,7 @@ async def _open(launcher: str, folder: Path) -> str:
 
     size = shutil.get_terminal_size()
     async with websockets.connect(
-        _url(), additional_headers={"x-hai-token": _token()}, max_size=None,
+        _url(), additional_headers={"x-pronis-token": _token()}, max_size=None,
     ) as connection:
         return await open_tab(connection, launcher, folder, size.columns, size.lines)
 

@@ -6,7 +6,7 @@ timer that lived there would die with it.
 
 A terminal is busy when its agent says it is `working`, when it is `waiting`
 on the owner (a permission prompt, a question: the owner would come back to
-that, not to a dark screen) for at most `HAI_SHUTDOWN_WAITING_MINUTES` (default 60)
+that, not to a dark screen) for at most `PRONIS_SHUTDOWN_WAITING_MINUTES` (default 60)
 of the armed watch, after which the box powers off and the prompt waits for the
 morning, when its agent has work left running after its
 turn ended (`terminal.background_sessions`: a subagent between its start and
@@ -19,13 +19,13 @@ restarts on every busy reading, and the box powers off once it has run for the
 armed number of minutes. Someone using the desktop holds it too: input within
 `desk_idle.IDLE_S` on the compositor's idle clock, a Moonlight stream's included.
 
-The minutes come from `HAI_SHUTDOWN_IDLE_MINUTES` and `HAI_SHUTDOWN_WAITING_MINUTES`
+The minutes come from `PRONIS_SHUTDOWN_IDLE_MINUTES` and `PRONIS_SHUTDOWN_WAITING_MINUTES`
 in the composition root's `local.env`, re-read at every arm and every reading so an edit needs no restart. That one line is
 parsed out of the file rather than the file handed to the unit as an
 `EnvironmentFile`: the unit's environment is every terminal's, and the file
 also holds cloud keys.
 
-Being armed is written to `ARMED_FILE`, under `~/.local/state/hai` — this box's
+Being armed is written to `ARMED_FILE`, under `~/.local/state/pronis` — this box's
 own, never Syncthing's, so arming one box never powers off the other — because
 `git_sync` restarts this gateway whenever its code changes, and an evening of
 agents committing here would otherwise disarm it silently. Only an arming from
@@ -51,14 +51,14 @@ from surface import boxes, desk_idle, statefile, terminal
 
 logger = logging.getLogger(__name__)
 
-ENV_KEY = "HAI_SHUTDOWN_IDLE_MINUTES"
+ENV_KEY = "PRONIS_SHUTDOWN_IDLE_MINUTES"
 DEFAULT_MINUTES = 5.0
-WAIT_KEY = "HAI_SHUTDOWN_WAITING_MINUTES"
+WAIT_KEY = "PRONIS_SHUTDOWN_WAITING_MINUTES"
 DEFAULT_WAIT_MINUTES = 60.0
 ENV_FILE = Path(__file__).resolve().parents[3] / "local.env"
-ARMED_FILE = Path.home() / ".local" / "state" / "hai" / "shutdown.json"
-SCHEDULE_FILE = Path.home() / ".config" / "hai" / "shutdown.json"
-FIRED_FILE = Path.home() / ".local" / "state" / "hai" / "shutdown-fired.json"
+ARMED_FILE = Path.home() / ".local" / "state" / "pronis" / "shutdown.json"
+SCHEDULE_FILE = Path.home() / ".config" / "pronis" / "shutdown.json"
+FIRED_FILE = Path.home() / ".local" / "state" / "pronis" / "shutdown-fired.json"
 WAKEALARM = Path("/sys/class/rtc/rtc0/wakealarm")
 DEFAULT_AT = None  # off unless this box's owner sets a time: a default would power off other people's boxes
 CLOCK = re.compile(r"([01]\d|2[0-3]):[0-5]\d")
@@ -67,7 +67,7 @@ POWEROFF = ("systemctl", "poweroff")
 
 
 def idle_minutes(path: Path | None = None, key: str = ENV_KEY, default: float = DEFAULT_MINUTES) -> float:
-    """`key` (`HAI_SHUTDOWN_IDLE_MINUTES`) from `local.env`; the default when absent or not positive."""
+    """`key` (`PRONIS_SHUTDOWN_IDLE_MINUTES`) from `local.env`; the default when absent or not positive."""
     try:
         lines = (path or ENV_FILE).read_text(encoding="utf-8").splitlines()
     except OSError:
@@ -77,7 +77,8 @@ def idle_minutes(path: Path | None = None, key: str = ENV_KEY, default: float = 
         name, _, value = line.strip().removeprefix("export ").partition("=")
         found[name.strip()] = value
     # The new spelling wins, as `pronis_env.env` reads it.
-    for name in ("PRONIS_" + key.removeprefix("HAI_"), key):
+    suffix = key.removeprefix("PRONIS_").removeprefix("HAI_")
+    for name in ("PRONIS_" + suffix, "HAI_" + suffix):
         if name in found:
             try:
                 minutes = float(found[name].strip().strip("'\""))

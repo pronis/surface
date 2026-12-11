@@ -214,7 +214,7 @@ def main():
             GDK_BACKEND="x11",
             WEBKIT_DISABLE_COMPOSITING_MODE="1",
             WEBKIT_DISABLE_DMABUF_RENDERER="1",
-            HAI_WINDOW_STATE=str(tmp / "w.json"),
+            PRONIS_WINDOW_STATE=str(tmp / "w.json"),
             # WebKit keeps page storage under these; the live window's are left alone
             XDG_DATA_HOME=str(tmp / "data"),
             XDG_CACHE_HOME=str(tmp / "cache"),

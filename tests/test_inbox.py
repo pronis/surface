@@ -128,7 +128,7 @@ def test_a_messages_notice_without_its_text_is_not_a_conversation(box):
 def bridges(tmp_path, monkeypatch):
     path = tmp_path / "bridges"
     path.write_text("signal whatsapp\n", encoding="utf-8")
-    monkeypatch.setenv("HAI_BRIDGES_FILE", str(path))
+    monkeypatch.setenv("PRONIS_BRIDGES_FILE", str(path))
 
 
 def bridged(who: str, text: str, sender: str = "signal_abc123", room: str = "/direct/!r") -> dict:
@@ -548,7 +548,7 @@ async def frame(ws, match) -> dict:
 async def test_a_coding_agent_cannot_read_or_answer_the_owners_conversations(url):
     gateway, address = url
     await gateway.ingest_bus({"type": "notification", "data": note("Signal", "Ana", "hi")})
-    async with connect(address, additional_headers={"x-hai-token": SURFACE_TOKEN}) as ws:
+    async with connect(address, additional_headers={"x-pronis-token": SURFACE_TOKEN}) as ws:
         await read_until(ws, AG.MESSAGES_SNAPSHOT)
         for ask in ({"type": "inbox"}, {"type": "inbox.done", "id": 1, "how": "dismissed"}):
             await ws.send(json.dumps(ask))
@@ -562,7 +562,7 @@ async def test_a_coding_agent_cannot_read_or_answer_the_owners_conversations(url
 
 async def test_the_cockpit_is_told_what_waits_and_reads_it(url):
     gateway, address = url
-    async with connect(address, additional_headers={"x-hai-token": COCKPIT_TOKEN}) as ws:
+    async with connect(address, additional_headers={"x-pronis-token": COCKPIT_TOKEN}) as ws:
         await read_until(ws, AG.MESSAGES_SNAPSHOT)
         await gateway.ingest_bus({"type": "notification", "data": note("Signal", "Ana", "hi")})
         assert (await frame(ws, lambda f: f.get("type") == "inbox.changed"))["waiting"] == 1
@@ -578,7 +578,7 @@ async def test_the_cockpit_is_told_what_waits_and_reads_it(url):
             await asyncio.sleep(0.05)
         assert "no local model" in view["threads"][0]["draft_error"]
     # A page that connects while something waits is told at once.
-    async with connect(address, additional_headers={"x-hai-token": COCKPIT_TOKEN}) as ws:
+    async with connect(address, additional_headers={"x-pronis-token": COCKPIT_TOKEN}) as ws:
         assert (await frame(ws, lambda f: f.get("type") == "inbox.changed"))["waiting"] == 1
 
 
@@ -586,7 +586,7 @@ async def test_a_plain_read_is_not_answered_by_a_change(url):
     """The page reads again on every inbox.changed: a change sent after a read looped the
     gateway at a full core while the cockpit was open."""
     _, address = url
-    async with connect(address, additional_headers={"x-hai-token": COCKPIT_TOKEN}) as ws:
+    async with connect(address, additional_headers={"x-pronis-token": COCKPIT_TOKEN}) as ws:
         await read_until(ws, AG.MESSAGES_SNAPSHOT)
         await ws.send(json.dumps({"type": "inbox"}))
         await frame(ws, lambda f: f.get("name") == "inbox.read")
@@ -883,9 +883,9 @@ def test_a_thread_that_moved_on_meanwhile_is_not_closed(box, clock):
 
 def test_the_reply_check_interval_is_a_setting(monkeypatch):
     assert inbox.reply_check_s() == 60.0
-    monkeypatch.setenv("HAI_INBOX_REPLY_CHECK_S", "90")
+    monkeypatch.setenv("PRONIS_INBOX_REPLY_CHECK_S", "90")
     assert inbox.reply_check_s() == 90.0
-    monkeypatch.setenv("HAI_INBOX_REPLY_CHECK_S", "soon")
+    monkeypatch.setenv("PRONIS_INBOX_REPLY_CHECK_S", "soon")
     assert inbox.reply_check_s() == 60.0
 
 

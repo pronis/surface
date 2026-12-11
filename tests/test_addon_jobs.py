@@ -7,7 +7,7 @@ import pytest
 from surface import addon_seam, dreamfile, jobs
 from tests.support.addon_kit import add_addon, enable, make_box
 
-JOB = '[jobs.prospect-scan]\nrepo = "hai-prospects"\nentrypoint = "scan.py"\ntrigger = "idle"\n'
+JOB = '[jobs.prospect-scan]\nrepo = "prospects"\nentrypoint = "scan.py"\ntrigger = "idle"\n'
 
 
 @pytest.fixture
@@ -59,7 +59,7 @@ def test_a_failing_addons_py_shows_the_error_and_never_drops_the_jobs(box):
     tmp, root = box
     add_addon(tmp, "prospects", jobs=JOB)
     enable(tmp, "prospects")
-    (tmp / "repos/hai-prospects/addon.toml").write_text("id = 'prospects'\ncore_api = 99\n")
+    (tmp / "repos/prospects/addon.toml").write_text("id = 'prospects'\ncore_api = 99\n")
     with pytest.raises(dreamfile.DreamFileError, match="core_api"):
         dreamfile.load_jobs_table(root / "background/jobs.toml")
     with pytest.raises(addon_seam.AddonSeamError):

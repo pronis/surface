@@ -41,9 +41,9 @@ PRESETS: dict[str, dict[str, float]] = {
 #: `trust.MAX_CAP_USD`: a fat-finger guard, not a spending policy.
 MAX_CAP_USD = 1_000.0
 
-#: Where hai-context reads the caps in force. Its own `HAI_CLOUD_CAPS_FILE`.
+#: Where context reads the caps in force. Its own `PRONIS_CLOUD_CAPS_FILE`.
 CAPS_FILE = Path(
-    read_env("HAI_CLOUD_CAPS_FILE") or Path.home() / ".config/hai/cloud-caps.json"
+    read_env("PRONIS_CLOUD_CAPS_FILE") or Path.home() / ".config/pronis/cloud-caps.json"
 )
 
 

@@ -9,7 +9,7 @@ runs the agents made, and what the owner browsed in Brave: the tabs by time
 source that is missing (no ActivityWatch, no git, no Brave) is left out rather
 than failing the page.
 
-`save()` writes the owner's journal entry into `HAI_JOURNAL_DIR` (one
+`save()` writes the owner's journal entry into `PRONIS_JOURNAL_DIR` (one
 `YYYY-MM-DD.md` per day, the vault's "Daily Journal" folder on the owner's
 box). The owner's `## Objective`, written in the morning (`save_objective`),
 opens the note, the owner's `## Journal` follows it, and then the machine's
@@ -49,7 +49,7 @@ from surface.pronis_env import env as read_env
 MAX_ENTRY = 20_000
 AW_URL = "http://127.0.0.1:5600/api/0"
 AGENT_LANES = ("coder", "research")
-#: Brave's History database; `HAI_BRAVE_HISTORY` points elsewhere (another profile).
+#: Brave's History database; `PRONIS_BRAVE_HISTORY` points elsewhere (another profile).
 BRAVE_HISTORY = "~/.config/BraveSoftware/Brave-Browser/Default/History"
 INTERNAL = ("chrome:", "brave:", "about:", "file:", "chrome-extension:", "devtools:", "data:")
 MAX_SITES, MAX_TITLES, MAX_TABS = 8, 15, 12
@@ -71,13 +71,13 @@ STAMP = re.compile(r" · ((?:\d{1,2} \S+ )?\d{1,2}:\d{2})$")
 
 
 def code_root() -> Path:
-    """`HAI_CODE_ROOT`, else the directory hai-os is checked out in."""
-    env = read_env("HAI_CODE_ROOT")
+    """`PRONIS_CODE_ROOT`, else the directory hai-os is checked out in."""
+    env = read_env("PRONIS_CODE_ROOT")
     return Path(env).expanduser() if env else Path(__file__).resolve().parents[4]
 
 
 def journal_dir() -> Path | None:
-    env = read_env("HAI_JOURNAL_DIR")
+    env = read_env("PRONIS_JOURNAL_DIR")
     return Path(env).expanduser() if env else None
 
 
@@ -238,10 +238,10 @@ def commits(root: Path, since: datetime, until: datetime | None = None) -> list[
     newest first, by whoever this checkout commits as. Each repository carries its
     `subjects`, the first line of each commit's `notes` (body, "" when none) and
     the `changed` totals {files, added, removed}. Repositories with none are left out.
-    `HAI_GIT_AUTHORS` (comma-separated emails) replaces that checkout's own email
+    `PRONIS_GIT_AUTHORS` (comma-separated emails) replaces that checkout's own email
     when the owner commits under more than one, as from each of two boxes."""
     repos = repositories(root)
-    authors = [a.strip() for a in read_env("HAI_GIT_AUTHORS", "").split(",") if a.strip()]
+    authors = [a.strip() for a in read_env("PRONIS_GIT_AUTHORS", "").split(",") if a.strip()]
     with ThreadPoolExecutor(max_workers=8) as pool:
         found = list(pool.map(lambda repo: _repo_commits(root, repo, since, until, authors), repos))
     out = [r for r in found if r]
@@ -357,7 +357,7 @@ def _tabs(start: datetime, end: datetime | None = None) -> list[list]:
 def _history(start: datetime, end: datetime | None = None) -> dict | None:
     """Brave's History since `start`. Brave holds the file locked, so a copy
     (with its -wal) is read and dropped. None when there is no such file."""
-    source = Path(read_env("HAI_BRAVE_HISTORY") or BRAVE_HISTORY).expanduser()
+    source = Path(read_env("PRONIS_BRAVE_HISTORY") or BRAVE_HISTORY).expanduser()
     if not source.is_file():
         return None
     since = int((start.timestamp() + CHROME_EPOCH_S) * 1_000_000)
@@ -565,7 +565,7 @@ def _entry(text: str, now: datetime | None) -> tuple[str, datetime, Path]:
     # What every save from the page checks first; the day's note may not exist yet.
     folder = journal_dir()
     if folder is None:
-        raise ValueError("no journal folder: set HAI_JOURNAL_DIR in ~/.config/hai/surface.env")
+        raise ValueError("no journal folder: set PRONIS_JOURNAL_DIR in ~/.config/pronis/surface.env")
     text = (text or "").strip()
     if not text:
         raise ValueError("the entry is empty")
@@ -635,7 +635,7 @@ def _load(note: Path) -> tuple[str, str, dict[str, str], dict[str, str]]:
 def _kept_file(note: Path) -> Path:
     # This box's own state, never the vault, which is what the sync overwrites.
     base = Path(os.environ.get("XDG_STATE_HOME") or "~/.local/state").expanduser()
-    return base / "hai" / "journal" / f"{note.stem}.json"
+    return base / "pronis" / "journal" / f"{note.stem}.json"
 
 
 def _front(now: datetime, folder: Path) -> str:

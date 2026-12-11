@@ -25,12 +25,12 @@
 cockpit ../NAME
 cockpit ../docs/hai-os-blueprint.json
 cockpit ../machine/addons/catalogue.toml
-cockpit ../hai-texting/addon.toml
-cockpit ../hai-texting/hai-addon.toml
-cockpit ../hai-texting/cockpit
-cockpit ../hai-prospects/addon.toml
-cockpit ../hai-prospects/hai-addon.toml
-cockpit ../hai-prospects/cockpit
+cockpit ../texting/addon.toml
+cockpit ../texting/hai-addon.toml
+cockpit ../texting/cockpit
+cockpit ../prospects/addon.toml
+cockpit ../prospects/hai-addon.toml
+cockpit ../prospects/cockpit
 window ../NAME
 window ../background/dream.toml
 # the Health panel reads hai-doctor's last run through cockpit/data/doctor.json, a link into the root

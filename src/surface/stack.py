@@ -3,9 +3,9 @@
 `pronis down` stops the window, the cockpit, the gateway (this process's own
 parent unit among them) and the background jobs, and closes the terminals. It
 runs as its own transient user unit, never as a child of the gateway, which
-would die with `hai-surface.service` before it reached the units after it, and
-after a short pause so the page is answered first. `HAI_STACK_DOWN_CLI` replaces
-the whole argv (a test's stand-in), as `HAI_RUNNER_CLI` does for jobs.
+would die with `pronis-surface.service` before it reached the units after it, and
+after a short pause so the page is answered first. `PRONIS_STACK_DOWN_CLI` replaces
+the whole argv (a test's stand-in), as `PRONIS_RUNNER_CLI` does for jobs.
 """
 
 from __future__ import annotations
@@ -31,7 +31,7 @@ class StackError(Exception):
 
 
 def down() -> None:
-    argv = shlex.split(read_env("HAI_STACK_DOWN_CLI", ""))
+    argv = shlex.split(read_env("PRONIS_STACK_DOWN_CLI", ""))
     if not argv:
         found = [shutil.which(p.name) or str(p.expanduser()) for p in HAICTL_FALLBACKS]
         haictl = next((f for f in found if Path(f).exists()), "")
@@ -48,9 +48,9 @@ def down() -> None:
     threading.Thread(target=child.wait, daemon=True).start()
 
 
-#: git_sync, resolved against the composition root (the directory above `hai-surface/`)
-#: and run with the interpreter its own unit uses. `HAI_STACK_REFRESH_CLI` replaces it.
-SYNC_PYTHON = "EvolveJarvis/.venv/bin/python"
+#: git_sync, resolved against the composition root (the directory above `surface/`)
+#: and run with the interpreter its own unit uses. `PRONIS_STACK_REFRESH_CLI` replaces it.
+SYNC_PYTHON = "engine/.venv/bin/python"
 SYNC_SCRIPT = "machine/sync/git_sync.py"
 #: The dry run reads each unit's start time and diffs the checkouts; past this it is stuck.
 SYNC_TIMEOUT_S = 60
@@ -61,8 +61,8 @@ WOULD_CUT = re.compile(r"; would cut off: (.+)$")
 
 
 def _sync_argv() -> tuple[list[str], bool]:
-    """git_sync's argv, and whether it is a test's stand-in (`HAI_STACK_REFRESH_CLI`)."""
-    override = shlex.split(read_env("HAI_STACK_REFRESH_CLI", ""))
+    """git_sync's argv, and whether it is a test's stand-in (`PRONIS_STACK_REFRESH_CLI`)."""
+    override = shlex.split(read_env("PRONIS_STACK_REFRESH_CLI", ""))
     base = Path(__file__).resolve().parent.parent.parent.parent
     return override or [str(base / SYNC_PYTHON), str(base / SYNC_SCRIPT)], bool(override)
 

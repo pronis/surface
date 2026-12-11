@@ -30,11 +30,11 @@ def test_save_list_load_round_trip():
 
 
 def test_a_shared_folder_takes_the_talks_saved_before_it(tmp_path, monkeypatch):
-    local = tmp_path / "xdg" / "hai" / "talks"
+    local = tmp_path / "xdg" / "pronis" / "talks"
     local.mkdir(parents=True)
     (local / "0123456789ab.json").write_text("{}")
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "xdg"))
-    monkeypatch.setenv("HAI_TALKS_DIR", str(tmp_path / "shared"))
+    monkeypatch.setenv("PRONIS_TALKS_DIR", str(tmp_path / "shared"))
     assert REAL_TALKS_DIR() == tmp_path / "shared"
     assert (tmp_path / "shared" / "0123456789ab.json").read_text() == "{}"
     assert list(local.iterdir()) == []
@@ -126,7 +126,7 @@ async def gateway_url():
 
 
 async def test_new_talk_saves_the_old_one_and_open_brings_it_back(gateway_url):
-    async with connect(gateway_url, additional_headers={"x-hai-token": TOKEN}) as ws:
+    async with connect(gateway_url, additional_headers={"x-pronis-token": TOKEN}) as ws:
         await recv_until(ws, lambda ev: ev["type"] == AG.MESSAGES_SNAPSHOT)
         await ws.send(json.dumps({"type": "chat",
                                   "messages": [{"role": "user", "content": "first talk"}]}))
@@ -162,7 +162,7 @@ async def test_a_talk_opened_during_an_answer_is_read_and_the_live_thread_stays(
     talks.save("0123456789ab", [{"role": "user", "content": "older question"}])
     async with gateway.serve() as server:
         port = next(iter(server.sockets)).getsockname()[1]
-        async with connect(f"ws://127.0.0.1:{port}", additional_headers={"x-hai-token": TOKEN}) as ws:
+        async with connect(f"ws://127.0.0.1:{port}", additional_headers={"x-pronis-token": TOKEN}) as ws:
             await recv_until(ws, lambda ev: ev["type"] == AG.MESSAGES_SNAPSHOT)
             await ws.send(json.dumps({"type": "chat", "messages": [{"role": "user", "content": "now"}]}))
             await recv_until(ws, lambda ev: ev["type"] == AG.TEXT_MESSAGE_END)
@@ -218,8 +218,8 @@ async def _research_during_a_turn(monkeypatch, outcome, *, where=None, switch=Fa
     async with gateway.serve() as server:
         port = next(iter(server.sockets)).getsockname()[1]
         url = f"ws://127.0.0.1:{port}"
-        async with connect(url, additional_headers={"x-hai-token": TOKEN}) as page, \
-                connect(url, additional_headers={"x-hai-token": "engine-secret"},
+        async with connect(url, additional_headers={"x-pronis-token": TOKEN}) as page, \
+                connect(url, additional_headers={"x-pronis-token": "engine-secret"},
                         # never read: a full queue stops it reading the close, a 10 s wait
                         max_queue=None) as tool:
             await recv_until(page, lambda ev: ev["type"] == AG.MESSAGES_SNAPSHOT)
@@ -274,7 +274,7 @@ async def test_a_run_started_from_the_panel_adds_nothing_to_a_talk(monkeypatch):
                       chat=chat_source([chunk("c")]))
     async with gateway.serve() as server:
         port = next(iter(server.sockets)).getsockname()[1]
-        async with connect(f"ws://127.0.0.1:{port}", additional_headers={"x-hai-token": TOKEN}) as ws:
+        async with connect(f"ws://127.0.0.1:{port}", additional_headers={"x-pronis-token": TOKEN}) as ws:
             await recv_until(ws, lambda ev: ev["type"] == AG.MESSAGES_SNAPSHOT)
             await ws.send(json.dumps({"type": "research.run", "question": "why"}))
             await recv_until(ws, lambda ev: ev.get("name") == "research.done")
@@ -307,8 +307,8 @@ async def _code_run_during_a_turn(*, switch=False, started=True, jarvis=False):
         async with gateway.serve() as server:
             port = next(iter(server.sockets)).getsockname()[1]
             url = f"ws://127.0.0.1:{port}"
-            async with connect(url, additional_headers={"x-hai-token": TOKEN}) as page, \
-                    connect(url, additional_headers={"x-hai-token": "engine-secret"},
+            async with connect(url, additional_headers={"x-pronis-token": TOKEN}) as page, \
+                    connect(url, additional_headers={"x-pronis-token": "engine-secret"},
                         # never read: a full queue stops it reading the close, a 10 s wait
                         max_queue=None) as tool:
                 await recv_until(page, lambda ev: ev["type"] == AG.MESSAGES_SNAPSHOT)
@@ -368,7 +368,7 @@ async def test_opening_talks_keeps_their_order(gateway_url):
     talks.save("bbbbbbbbbbbb", new)
     before = [t["id"] for t in talks.listing()["talks"]]
     assert before == ["bbbbbbbbbbbb", "aaaaaaaaaaaa"]
-    async with connect(gateway_url, additional_headers={"x-hai-token": TOKEN}) as ws:
+    async with connect(gateway_url, additional_headers={"x-pronis-token": TOKEN}) as ws:
         await recv_until(ws, lambda ev: ev["type"] == AG.MESSAGES_SNAPSHOT)
         for talk_id in ("aaaaaaaaaaaa", "bbbbbbbbbbbb", "aaaaaaaaaaaa"):
             await ws.send(json.dumps({"type": "talk.open", "id": talk_id}))
@@ -387,7 +387,7 @@ async def test_a_question_is_saved_before_its_reply_ends():
                       chat=never_answers)
     async with gateway.serve() as server:
         url = f"ws://127.0.0.1:{next(iter(server.sockets)).getsockname()[1]}"
-        async with connect(url, additional_headers={"x-hai-token": TOKEN}) as ws:
+        async with connect(url, additional_headers={"x-pronis-token": TOKEN}) as ws:
             await recv_until(ws, lambda ev: ev["type"] == AG.MESSAGES_SNAPSHOT)
             await ws.send(json.dumps({"type": "chat", "messages": [
                 {"role": "user", "content": "what is the sync situation?"}]}))
@@ -401,7 +401,7 @@ async def test_delete_trashes_a_past_talk_and_the_one_on_screen(
         gateway_url, tmp_path, monkeypatch):
     monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "data"))
     talks.save("aaaaaaaaaaaa", [{"id": "u1", "role": "user", "content": "old"}])
-    async with connect(gateway_url, additional_headers={"x-hai-token": TOKEN}) as ws:
+    async with connect(gateway_url, additional_headers={"x-pronis-token": TOKEN}) as ws:
         await recv_until(ws, lambda ev: ev["type"] == AG.MESSAGES_SNAPSHOT)
         await ws.send(json.dumps({"type": "talk.delete", "id": "aaaaaaaaaaaa"}))
         listed = (await recv_until(ws, is_custom("talk.list")))["value"]
@@ -431,7 +431,7 @@ async def test_delete_trashes_a_past_talk_and_the_one_on_screen(
                                      {"type": "talk.delete", "id": "0123456789ab"}])
 async def test_a_coding_agent_neither_reads_nor_switches_the_talks(gateway_url, message):
     async with connect(gateway_url,
-                       additional_headers={"x-hai-token": "surface-secret"}) as ws:
+                       additional_headers={"x-pronis-token": "surface-secret"}) as ws:
         await recv_until(ws, lambda ev: ev["type"] == AG.MESSAGES_SNAPSHOT)
         await ws.send(json.dumps(message))
         answer = await recv_until(ws, is_custom("refused"))

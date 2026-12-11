@@ -29,21 +29,21 @@ logger = logging.getLogger(__name__)
 
 RECONNECT_DELAY = 2.0
 #: Names a chat turn to the engine, for `/v1/chat/stop`.
-TURN_HEADER = "x-hai-turn"
+TURN_HEADER = "x-pronis-turn"
 #: The cockpit talk a turn belongs to, and its saved mark that the talk read the owner's
 #: notes; the engine keys the talk's taint and its one-approval note reads on them
 #: (EvolveJarvis `security/talk_scope.py`).
-TALK_HEADER = "x-hai-talk"
-TALK_SECRET_HEADER = "x-hai-talk-secret"
+TALK_HEADER = "x-pronis-talk"
+TALK_SECRET_HEADER = "x-pronis-talk-secret"
 #: Tools the owner switched off in Talk's tools menu, comma-separated (EvolveJarvis
 #: `talk_scope.TOOLS_OFF_HEADER`): the engine neither offers nor runs them this turn.
-TOOLS_OFF_HEADER = "x-hai-tools-off"
+TOOLS_OFF_HEADER = "x-pronis-tools-off"
 STOP_TIMEOUT_S = 5.0
 POLL_INTERVAL = 2.0
 
 # hai-os/RULES.md fixes the context proxy's port; it is not an owner knob.
 CONTEXT_URL = "http://127.0.0.1:18701"
-#: The `HAI_RUN_PARENT` a cockpit subscription turn runs under, which tags its
+#: The `PRONIS_RUN_PARENT` a cockpit subscription turn runs under, which tags its
 #: `runs.jsonl` row so the Trust panel can count chat apart from coding runs.
 SUBSCRIPTION_PARENT = "surface-chat"
 
@@ -168,7 +168,7 @@ def unsafe_unlocked() -> bool:
 
     The path restates `background/trust.py`'s `unsafe_flag` (this venv has no hai-os package).
     """
-    return Path(read_env("HAI_UNSAFE_UNLOCK_FILE", "~/.config/hai/unsafe-unlocked")).expanduser().exists()
+    return Path(read_env("PRONIS_UNSAFE_UNLOCK_FILE", "~/.config/pronis/unsafe-unlocked")).expanduser().exists()
 
 
 def read_dial(path: str) -> str | None:
@@ -258,7 +258,7 @@ def budget_frame(
     in_force = money["caps"] or {}
     daily_usd = in_force.get("per_day_usd")
     runs = runs or {}
-    # A ledger hai-context could not answer leaves `spent_today_usd` missing,
+    # A ledger context could not answer leaves `spent_today_usd` missing,
     # and a missing figure must stay missing rather than become the runs alone:
     # the panel says "stale", never a total that is short by the fenced half.
     fenced_today = ledger.get("spent_today_usd")
@@ -789,7 +789,7 @@ async def guest_queue(
         return response.json()
 
 
-#: What a refused shared turn says to the owner, by the status hai-context answers with:
+#: What a refused shared turn says to the owner, by the status context answers with:
 #: the friend's box is a different machine, so each way it can fail has its own sentence.
 _SHARED_REFUSALS = {
     404: "the friend's box no longer shares that model",
@@ -840,8 +840,8 @@ async def cloud_frames(
     """
     headers = {
         "Authorization": f"Bearer {token_for(config.tokens, GATEWAY)}",
-        "x-hai-escalate": purpose,
-        "x-hai-escalate-reason": "the owner picked this model in the cockpit",
+        "x-pronis-escalate": purpose,
+        "x-pronis-escalate-reason": "the owner picked this model in the cockpit",
     }
     body = {
         "model": CLOUD_PREFIX + purpose,

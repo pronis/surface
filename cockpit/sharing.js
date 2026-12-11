@@ -1,5 +1,5 @@
 /* Sharing: lending the loaded model to friends on the tailnet. This module owns the DOM inside
-   `[data-surface="sharing"]`; the file it edits is hai-context's switchboard
+   `[data-surface="sharing"]`; the file it edits is context's switchboard
    (src/surface/handlers/sharing.py), so the panel only asks and shows what the box answers.
 
      -> {"type":"sharing"}                                   re-asked every minute

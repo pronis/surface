@@ -95,7 +95,7 @@ async def test_a_connect_with_no_credential_is_refused(running):
 
 async def test_a_connect_with_the_wrong_token_is_refused(running):
     _, url = running
-    async with connect(url, additional_headers={"x-hai-token": "guess"}) as ws:
+    async with connect(url, additional_headers={"x-pronis-token": "guess"}) as ws:
         with pytest.raises(ConnectionClosed):
             await asyncio.wait_for(ws.recv(), 5)
     assert ws.close_code == 1008
@@ -133,7 +133,7 @@ async def test_a_bearer_header_authenticates_too(running):
 
 async def test_connect_opens_with_both_snapshots(running):
     _, url = running
-    async with connect(url, additional_headers={"x-hai-token": TOKEN}) as ws:
+    async with connect(url, additional_headers={"x-pronis-token": TOKEN}) as ws:
         first = json.loads(await asyncio.wait_for(ws.recv(), 5))
         second = json.loads(await asyncio.wait_for(ws.recv(), 5))
     assert [first["type"], second["type"]] == [AG.STATE_SNAPSHOT, AG.MESSAGES_SNAPSHOT]
@@ -142,7 +142,7 @@ async def test_connect_opens_with_both_snapshots(running):
 
 async def test_live_events_reach_a_connected_client_numbered_per_thread(running):
     gateway, url = running
-    async with connect(url, additional_headers={"x-hai-token": TOKEN}) as ws:
+    async with connect(url, additional_headers={"x-pronis-token": TOKEN}) as ws:
         await read_until(ws, AG.MESSAGES_SNAPSHOT)
         await gateway.ingest_bus(bus("agent_tick_start", agent_id=AGENT))
         await gateway.ingest_bus(bus("tool_call_start", agent_id=AGENT, tool="search"))
@@ -153,13 +153,13 @@ async def test_live_events_reach_a_connected_client_numbered_per_thread(running)
 
 async def test_a_reconnect_gets_the_state_built_while_it_was_away(running):
     gateway, url = running
-    async with connect(url, additional_headers={"x-hai-token": TOKEN}) as ws:
+    async with connect(url, additional_headers={"x-pronis-token": TOKEN}) as ws:
         await read_until(ws, AG.MESSAGES_SNAPSHOT)
     # Everything below happens with no client attached: nothing is replayed later.
     await gateway.ingest_bus(bus("agent_tick_start", agent_id=AGENT))
     await gateway.ingest_bus(bus("tool_call_start", agent_id=AGENT, tool="search"))
     await gateway.ingest_bus(bus("security_alert", agent=AGENT, detail="prompt injection"))
-    async with connect(url, additional_headers={"x-hai-token": TOKEN}) as ws:
+    async with connect(url, additional_headers={"x-pronis-token": TOKEN}) as ws:
         state = json.loads(await asyncio.wait_for(ws.recv(), 5))
         messages = json.loads(await asyncio.wait_for(ws.recv(), 5))
     assert state["snapshot"]["avatar"]["mode"] == "working"
@@ -172,7 +172,7 @@ async def test_a_reconnect_gets_the_state_built_while_it_was_away(running):
 async def test_a_finished_chat_turn_is_in_the_messages_snapshot(running):
     gateway, url = running
     await gateway.run_chat({"type": "chat", "messages": [{"role": "user", "content": "hey"}]})
-    async with connect(url, additional_headers={"x-hai-token": TOKEN}) as ws:
+    async with connect(url, additional_headers={"x-pronis-token": TOKEN}) as ws:
         await asyncio.wait_for(ws.recv(), 5)
         messages = json.loads(await asyncio.wait_for(ws.recv(), 5))["messages"]
     assert [(m["role"], m["content"]) for m in messages] == [
@@ -309,7 +309,7 @@ async def test_a_replayed_session_has_the_user_prompt_before_the_reply():
 async def test_a_client_asking_to_resync_is_snapshotted_not_replayed(running):
     gateway, url = running
     await gateway.ingest_bus(bus("agent_tick_start", agent_id=AGENT))
-    async with connect(url, additional_headers={"x-hai-token": TOKEN}) as ws:
+    async with connect(url, additional_headers={"x-pronis-token": TOKEN}) as ws:
         # Through the connect's own feed replay, so what follows is only the resync.
         await read_until(ws, AG.RUN_STARTED)
         await ws.send(json.dumps({"type": "resync"}))
@@ -326,7 +326,7 @@ async def test_a_connecting_client_gets_the_activity_feed_back(running):
     await gateway.ingest_bus(bus("agent_tick_start", agent_id=AGENT))
     thread = gateway.translator.session_id
     await gateway.emit([event(AG.CUSTOM, thread, name="voice.partial", value={"text": "hel"})])
-    async with connect(url, additional_headers={"x-hai-token": TOKEN}) as ws:
+    async with connect(url, additional_headers={"x-pronis-token": TOKEN}) as ws:
         seen = await read_until(ws, AG.RUN_STARTED)
     assert [e["type"] for e in seen[:2]] == [AG.STATE_SNAPSHOT, AG.MESSAGES_SNAPSHOT]
     # A partial transcript belongs to the one client that was dictating; handing
@@ -354,7 +354,7 @@ async def test_a_denial_carries_the_owners_message_to_the_resolver(running):
 async def test_an_approval_answer_that_fails_reaches_the_client_as_an_event(running):
     gateway, url = running
     gateway._approvals = failing_approval_resolver("upstream exploded")
-    async with connect(url, additional_headers={"x-hai-token": TOKEN}) as ws:
+    async with connect(url, additional_headers={"x-pronis-token": TOKEN}) as ws:
         await read_until(ws, AG.MESSAGES_SNAPSHOT)
         await chat_area.resolve_approval(gateway, {"id": "a1", "decision": "approve"})
         failed = json.loads(await asyncio.wait_for(ws.recv(), 5))
@@ -380,7 +380,7 @@ async def test_a_client_approval_message_reaches_the_resolver(running):
     gateway, url = running
     calls = []
     gateway._approvals = approval_resolver(calls)
-    async with connect(url, additional_headers={"x-hai-token": TOKEN}) as ws:
+    async with connect(url, additional_headers={"x-pronis-token": TOKEN}) as ws:
         await read_until(ws, AG.MESSAGES_SNAPSHOT)
         await ws.send(json.dumps({"type": "approval", "id": "a1", "decision": "deny"}))
         # The owner's desk may remember the answer; the phone may not (test_principals).
@@ -399,7 +399,7 @@ async def test_the_session_log_replays_the_exact_sequence_a_live_client_saw():
     async with gateway.serve() as server:
         port = next(iter(server.sockets)).getsockname()[1]
         url = f"ws://127.0.0.1:{port}"
-        async with connect(url, additional_headers={"x-hai-token": TOKEN}) as ws:
+        async with connect(url, additional_headers={"x-pronis-token": TOKEN}) as ws:
             live = [json.loads(await asyncio.wait_for(ws.recv(), 5)) for _ in range(2)]
             await gateway.ingest_bus(bus("agent_tick_start", agent_id=AGENT))
             await gateway.ingest_bus(bus("tool_call_start", agent_id=AGENT, tool="search"))
@@ -414,7 +414,7 @@ async def test_a_client_can_list_and_replay_a_past_session():
     async with gateway.serve() as server:
         port = next(iter(server.sockets)).getsockname()[1]
         url = f"ws://127.0.0.1:{port}"
-        async with connect(url, additional_headers={"x-hai-token": TOKEN}) as ws:
+        async with connect(url, additional_headers={"x-pronis-token": TOKEN}) as ws:
             await read_until(ws, AG.MESSAGES_SNAPSHOT)
             await ws.send(json.dumps({"type": "sessions"}))
             listing = json.loads(await asyncio.wait_for(ws.recv(), 5))
@@ -458,16 +458,16 @@ async def test_a_layout_saved_by_one_client_is_read_back_and_never_broadcast(
     window nobody touched, and putting it in the session log would make the
     replay view redraw it later.
     """
-    monkeypatch.setenv("HAI_COCKPIT_LAYOUT", str(tmp_path / "cockpit-layout.json"))
+    monkeypatch.setenv("PRONIS_COCKPIT_LAYOUT", str(tmp_path / "cockpit-layout.json"))
     gateway, url = running
     document = {
         "version": 1, "columns": 12,
         "pages": [{"id": "cockpit", "title": "Cockpit", "rows": 12, "cellHeight": 38,
                    "items": [{"surface": "talk", "x": 0, "y": 0, "w": 12, "h": 12}]}],
     }
-    async with connect(url, additional_headers={"x-hai-token": TOKEN}) as ws:
+    async with connect(url, additional_headers={"x-pronis-token": TOKEN}) as ws:
         await read_until(ws, AG.MESSAGES_SNAPSHOT)
-        async with connect(url, additional_headers={"x-hai-token": TOKEN}) as other:
+        async with connect(url, additional_headers={"x-pronis-token": TOKEN}) as other:
             await read_until(other, AG.MESSAGES_SNAPSHOT)
             await ws.send(json.dumps({"type": "layout.save", "layout": document}))
             saved = json.loads(await asyncio.wait_for(ws.recv(), 5))
@@ -492,9 +492,9 @@ async def test_a_layout_saved_by_one_client_is_read_back_and_never_broadcast(
 
 async def test_a_layout_the_page_got_wrong_is_refused_not_stored(running, tmp_path, monkeypatch):
     target = tmp_path / "cockpit-layout.json"
-    monkeypatch.setenv("HAI_COCKPIT_LAYOUT", str(target))
+    monkeypatch.setenv("PRONIS_COCKPIT_LAYOUT", str(target))
     _, url = running
-    async with connect(url, additional_headers={"x-hai-token": TOKEN}) as ws:
+    async with connect(url, additional_headers={"x-pronis-token": TOKEN}) as ws:
         await read_until(ws, AG.MESSAGES_SNAPSHOT)
         await ws.send(json.dumps({"type": "layout.save", "layout": {"pages": [
             {"id": "cockpit", "title": "Cockpit", "rows": 12,
@@ -524,7 +524,7 @@ async def test_a_dial_click_lands_in_the_overlay_not_dream_toml(tmp_path, engine
     async with gateway.serve() as server:
         port = next(iter(server.sockets)).getsockname()[1]
         async with connect(
-            f"ws://127.0.0.1:{port}", additional_headers={"x-hai-token": TOKEN}
+            f"ws://127.0.0.1:{port}", additional_headers={"x-pronis-token": TOKEN}
         ) as ws:
             await read_until(ws, AG.MESSAGES_SNAPSHOT)
             await ws.send(json.dumps({"type": "dial", "dial": "experimental"}))
@@ -553,7 +553,7 @@ async def test_a_dial_click_on_unsafe_is_refused_on_a_box_that_never_unlocked_it
     async with gateway.serve() as server:
         port = next(iter(server.sockets)).getsockname()[1]
         async with connect(
-            f"ws://127.0.0.1:{port}", additional_headers={"x-hai-token": TOKEN}
+            f"ws://127.0.0.1:{port}", additional_headers={"x-pronis-token": TOKEN}
         ) as ws:
             await read_until(ws, AG.MESSAGES_SNAPSHOT)
             await ws.send(json.dumps({"type": "dial", "dial": "experimental"}))
@@ -576,7 +576,7 @@ async def test_the_jobs_panel_reads_and_switches_a_job_off_privately(tmp_path):
     async with gateway.serve() as server:
         port = next(iter(server.sockets)).getsockname()[1]
         async with connect(
-            f"ws://127.0.0.1:{port}", additional_headers={"x-hai-token": TOKEN}
+            f"ws://127.0.0.1:{port}", additional_headers={"x-pronis-token": TOKEN}
         ) as ws:
             await read_until(ws, AG.MESSAGES_SNAPSHOT)
             await ws.send(json.dumps({"type": "jobs"}))
@@ -611,7 +611,7 @@ async def test_past_sessions_list_50_or_100_and_nothing_else(monkeypatch):
     async with gateway.serve() as server:
         port = next(iter(server.sockets)).getsockname()[1]
         async with connect(
-            f"ws://127.0.0.1:{port}", additional_headers={"x-hai-token": TOKEN}
+            f"ws://127.0.0.1:{port}", additional_headers={"x-pronis-token": TOKEN}
         ) as ws:
             await read_until(ws, AG.MESSAGES_SNAPSHOT)
             for ask in ({}, {"limit": 100}, {"limit": 100_000}, {"limit": "100"},
@@ -647,7 +647,7 @@ async def test_a_dial_click_republishes_the_allowance_without_waiting_for_the_po
     async with gateway.serve() as server:
         port = next(iter(server.sockets)).getsockname()[1]
         async with connect(
-            f"ws://127.0.0.1:{port}", additional_headers={"x-hai-token": TOKEN}
+            f"ws://127.0.0.1:{port}", additional_headers={"x-pronis-token": TOKEN}
         ) as ws:
             await read_until(ws, AG.MESSAGES_SNAPSHOT)
             await ws.send(json.dumps({"type": "dial", "dial": "partner"}))
@@ -684,7 +684,7 @@ async def test_a_dial_click_moves_the_dollar_cap_the_loop_is_held_to(tmp_path):
     async with gateway.serve() as server:
         port = next(iter(server.sockets)).getsockname()[1]
         async with connect(
-            f"ws://127.0.0.1:{port}", additional_headers={"x-hai-token": TOKEN}
+            f"ws://127.0.0.1:{port}", additional_headers={"x-pronis-token": TOKEN}
         ) as ws:
             await read_until(ws, AG.MESSAGES_SNAPSHOT)
             await ws.send(json.dumps({"type": "ceiling", "per_tick_usd": 0.33}))
@@ -723,7 +723,7 @@ async def test_a_cap_edit_moves_the_lit_levels_money_and_publishes_it(tmp_path):
     async with gateway.serve() as server:
         port = next(iter(server.sockets)).getsockname()[1]
         async with connect(
-            f"ws://127.0.0.1:{port}", additional_headers={"x-hai-token": TOKEN}
+            f"ws://127.0.0.1:{port}", additional_headers={"x-pronis-token": TOKEN}
         ) as ws:
             await read_until(ws, AG.MESSAGES_SNAPSHOT)
             await ws.send(json.dumps({"type": "cap", "field": "per_day_usd", "usd": 4.0}))
@@ -775,7 +775,7 @@ async def test_the_privacy_switch_writes_restarts_and_lights_what_the_proxy_repo
     async with gateway.serve() as server:
         port = next(iter(server.sockets)).getsockname()[1]
         async with connect(f"ws://127.0.0.1:{port}",
-                           additional_headers={"x-hai-token": TOKEN}) as ws:
+                           additional_headers={"x-pronis-token": TOKEN}) as ws:
             await read_until(ws, AG.MESSAGES_SNAPSHOT)
             await ws.send(json.dumps({"type": "privacy.set", "mode": "strict"}))
             saved = json.loads(await asyncio.wait_for(ws.recv(), 5))
@@ -785,7 +785,7 @@ async def test_the_privacy_switch_writes_restarts_and_lights_what_the_proxy_repo
 
     assert saved["name"] == "privacy.saved" and saved["value"] == {"mode": "strict"}
     assert restarted == [privacy.CONTEXT_UNIT]
-    assert (tmp_path / "privacy.env").read_text() == "HAI_CONTEXT_LOCAL_ONLY=1\n"
+    assert (tmp_path / "privacy.env").read_text() == "PRONIS_CONTEXT_LOCAL_ONLY=1\n"
     assert budget["privacy"] == "strict"
     assert len(asks) >= 2
     assert (budget["cloud"]["local_only"], budget["cloud"]["strict"]) == (True, True)
@@ -808,7 +808,7 @@ async def test_an_unknown_dial_is_refused_not_written(tmp_path):
     async with gateway.serve() as server:
         port = next(iter(server.sockets)).getsockname()[1]
         async with connect(
-            f"ws://127.0.0.1:{port}", additional_headers={"x-hai-token": TOKEN}
+            f"ws://127.0.0.1:{port}", additional_headers={"x-pronis-token": TOKEN}
         ) as ws:
             await read_until(ws, AG.MESSAGES_SNAPSHOT)
             await ws.send(json.dumps({"type": "dial", "dial": "root"}))
@@ -828,7 +828,7 @@ async def dial_answer(tmp_path, token: str, tokens: dict) -> tuple[dict, str]:
     async with gateway.serve() as server:
         port = next(iter(server.sockets)).getsockname()[1]
         async with connect(
-            f"ws://127.0.0.1:{port}", additional_headers={"x-hai-token": token}
+            f"ws://127.0.0.1:{port}", additional_headers={"x-pronis-token": token}
         ) as ws:
             await read_until(ws, AG.MESSAGES_SNAPSHOT)
             await ws.send(json.dumps({"type": "dial", "dial": "partner"}))
@@ -877,7 +877,7 @@ async def test_the_agents_own_token_cannot_set_a_cap(tmp_path):
     async with gateway.serve() as server:
         port = next(iter(server.sockets)).getsockname()[1]
         async with connect(
-            f"ws://127.0.0.1:{port}", additional_headers={"x-hai-token": "surface-secret"}
+            f"ws://127.0.0.1:{port}", additional_headers={"x-pronis-token": "surface-secret"}
         ) as ws:
             await read_until(ws, AG.MESSAGES_SNAPSHOT)
             await ws.send(json.dumps({"type": "cap", "field": "per_day_usd", "usd": 900}))
@@ -910,7 +910,7 @@ async def test_only_the_cockpit_stops_a_running_job(tmp_path):
 
             async def ask(token):
                 async with connect(f"ws://127.0.0.1:{port}",
-                                   additional_headers={"x-hai-token": token}) as ws:
+                                   additional_headers={"x-pronis-token": token}) as ws:
                     await read_until(ws, AG.MESSAGES_SNAPSHOT)
                     await ws.send(json.dumps({"type": "jobs.stop", "job": "work-summary"}))
                     return json.loads(await asyncio.wait_for(ws.recv(), 5))["value"]
@@ -939,7 +939,7 @@ async def test_only_the_cockpit_starts_a_job(tmp_path, monkeypatch):
     out = tmp_path / "argv.json"
     stub = tmp_path / "stub.py"
     stub.write_text(f"import json, sys\njson.dump(sys.argv[1:], open({str(out)!r}, 'w'))\n")
-    monkeypatch.setenv("HAI_RUNNER_CLI", f"{sys.executable} {stub}")
+    monkeypatch.setenv("PRONIS_RUNNER_CLI", f"{sys.executable} {stub}")
     gateway = Gateway(Config(tokens={"cockpit": TOKEN, "surface": "surface-secret"},
                              host="127.0.0.1", port=0, jobs_toml=str(jobs_toml),
                              dream_toml=str(tmp_path / "dream.toml"),
@@ -949,7 +949,7 @@ async def test_only_the_cockpit_starts_a_job(tmp_path, monkeypatch):
 
         async def ask(token):
             async with connect(f"ws://127.0.0.1:{port}",
-                               additional_headers={"x-hai-token": token}) as ws:
+                               additional_headers={"x-pronis-token": token}) as ws:
                 await read_until(ws, AG.MESSAGES_SNAPSHOT)
                 await ws.send(json.dumps({"type": "jobs.start", "job": "work-summary"}))
                 return json.loads(await asyncio.wait_for(ws.recv(), 5))["value"]
@@ -983,7 +983,7 @@ async def test_only_the_cockpit_adds_or_removes_a_job(tmp_path):
 
         async def ask(token, message):
             async with connect(f"ws://127.0.0.1:{port}",
-                               additional_headers={"x-hai-token": token}) as ws:
+                               additional_headers={"x-pronis-token": token}) as ws:
                 await read_until(ws, AG.MESSAGES_SNAPSHOT)
                 await ws.send(json.dumps(message))
                 return json.loads(await asyncio.wait_for(ws.recv(), 5))["value"]
@@ -1008,7 +1008,7 @@ async def test_only_the_cockpit_shuts_the_stack_down(tmp_path, monkeypatch):
     out = tmp_path / "argv.json"
     stub = tmp_path / "stub.py"
     stub.write_text(f"import json, sys\njson.dump(sys.argv[1:], open({str(out)!r}, 'w'))\n")
-    monkeypatch.setenv("HAI_STACK_DOWN_CLI", f"{sys.executable} {stub} down")
+    monkeypatch.setenv("PRONIS_STACK_DOWN_CLI", f"{sys.executable} {stub} down")
     gateway = Gateway(Config(tokens={"cockpit": TOKEN, "surface": "surface-secret"},
                              host="127.0.0.1", port=0))
     async with gateway.serve() as server:
@@ -1016,7 +1016,7 @@ async def test_only_the_cockpit_shuts_the_stack_down(tmp_path, monkeypatch):
 
         async def ask(token):
             async with connect(f"ws://127.0.0.1:{port}",
-                               additional_headers={"x-hai-token": token}) as ws:
+                               additional_headers={"x-pronis-token": token}) as ws:
                 await read_until(ws, AG.MESSAGES_SNAPSHOT)
                 await ws.send(json.dumps({"type": "stack.down"}))
                 return json.loads(await asyncio.wait_for(ws.recv(), 5))["value"]
@@ -1045,7 +1045,7 @@ async def test_refresh_restarts_only_what_git_sync_names(tmp_path, monkeypatch):
         "if '--dry-run' in sys.argv:\n"
         f"    print(pathlib.Path({str(stale)!r}).read_text(), end='')\n"
         f"else:\n    json.dump(sys.argv[1:], open({str(out)!r}, 'w'))\n")
-    monkeypatch.setenv("HAI_STACK_REFRESH_CLI", f"{sys.executable} {stub}")
+    monkeypatch.setenv("PRONIS_STACK_REFRESH_CLI", f"{sys.executable} {stub}")
     gateway = Gateway(Config(tokens={"cockpit": TOKEN, "surface": "surface-secret"},
                              host="127.0.0.1", port=0))
     async with gateway.serve() as server:
@@ -1053,7 +1053,7 @@ async def test_refresh_restarts_only_what_git_sync_names(tmp_path, monkeypatch):
 
         async def ask(token):
             async with connect(f"ws://127.0.0.1:{port}",
-                               additional_headers={"x-hai-token": token}) as ws:
+                               additional_headers={"x-pronis-token": token}) as ws:
                 await read_until(ws, AG.MESSAGES_SNAPSHOT)
                 await ws.send(json.dumps({"type": "stack.refresh"}))
                 return json.loads(await asyncio.wait_for(ws.recv(), 10))["value"]
@@ -1086,13 +1086,13 @@ async def test_stack_check_names_what_the_forced_button_would_cut(tmp_path, monk
         "          ' would cut off: a research run is live; an @jarvis turn is running')\n"
         "    print('hai-window: would restart — hai-surface changed since it started')\n"
         f"else:\n    json.dump(sys.argv[1:], open({str(out)!r}, 'w'))\n")
-    monkeypatch.setenv("HAI_STACK_REFRESH_CLI", f"{sys.executable} {stub}")
+    monkeypatch.setenv("PRONIS_STACK_REFRESH_CLI", f"{sys.executable} {stub}")
     gateway = Gateway(Config(tokens={"cockpit": TOKEN, "surface": "surface-secret"},
                              host="127.0.0.1", port=0))
     async with gateway.serve() as server:
         port = next(iter(server.sockets)).getsockname()[1]
         async with connect(f"ws://127.0.0.1:{port}",
-                           additional_headers={"x-hai-token": TOKEN}) as ws:
+                           additional_headers={"x-pronis-token": TOKEN}) as ws:
             await read_until(ws, AG.MESSAGES_SNAPSHOT)
             await ws.send(json.dumps({"type": "stack.check"}))
             value = json.loads(await asyncio.wait_for(ws.recv(), 10))["value"]
@@ -1109,7 +1109,7 @@ async def test_a_notify_message_reaches_every_surface_once(running, monkeypatch)
     monkeypatch.setattr(dbus_daemon, "pane_sessions", lambda: {})
     _, url = running
     # The hooks that send notify hold the agent's token, not the cockpit's.
-    headers = {"x-hai-token": "surface-secret"}
+    headers = {"x-pronis-token": "surface-secret"}
     async with connect(url, additional_headers=headers) as watcher:
         await read_until(watcher, AG.STATE_SNAPSHOT)
         async with connect(url, additional_headers=headers) as sender:
@@ -1132,7 +1132,7 @@ async def test_a_notify_carries_its_job_key_to_the_row(running, monkeypatch):
     # the Claude a target-less notice opens (stream.js askAbout).
     monkeypatch.setattr(dbus_daemon, "pane_sessions", lambda: {})
     _, url = running
-    headers = {"x-hai-token": "surface-secret"}
+    headers = {"x-pronis-token": "surface-secret"}
     async with connect(url, additional_headers=headers) as watcher:
         await read_until(watcher, AG.STATE_SNAPSHOT)
         async with connect(url, additional_headers=headers) as sender:
@@ -1151,7 +1151,7 @@ async def test_a_quiet_notify_stays_in_activity(running, monkeypatch):
     # avatar and the orange line both skip a `quiet` notification.
     monkeypatch.setattr(dbus_daemon, "pane_sessions", lambda: {})
     _, url = running
-    headers = {"x-hai-token": "surface-secret"}
+    headers = {"x-pronis-token": "surface-secret"}
     async with connect(url, additional_headers=headers) as watcher:
         await read_until(watcher, AG.STATE_SNAPSHOT)
         async with connect(url, additional_headers=headers) as sender:
@@ -1173,7 +1173,7 @@ async def test_a_notify_names_the_terminal_its_sender_runs_in(running, monkeypat
     monkeypatch.setattr(dbus_daemon, "pane_sessions", lambda: {os.getpid(): "hai-claude-9"})
     _, url = running
     # The hooks that send notify hold the agent's token, not the cockpit's.
-    headers = {"x-hai-token": "surface-secret"}
+    headers = {"x-pronis-token": "surface-secret"}
     async with connect(url, additional_headers=headers) as watcher:
         await read_until(watcher, AG.STATE_SNAPSHOT)
         async with connect(url, additional_headers=headers) as sender:
@@ -1196,11 +1196,11 @@ async def test_a_notify_its_sender_calls_done_is_seen(monkeypatch):
                                      "evals": "evals-secret"}, host="127.0.0.1", port=0))
     async with gateway.serve() as server:
         url = f"ws://127.0.0.1:{next(iter(server.sockets)).getsockname()[1]}"
-        async with connect(url, additional_headers={"x-hai-token": TOKEN}) as watcher:
+        async with connect(url, additional_headers={"x-pronis-token": TOKEN}) as watcher:
             await read_until(watcher, AG.STATE_SNAPSHOT)
 
             async def send(token: str, frame: dict) -> None:
-                async with connect(url, additional_headers={"x-hai-token": token}) as ws:
+                async with connect(url, additional_headers={"x-pronis-token": token}) as ws:
                     await read_until(ws, AG.STATE_SNAPSHOT)
                     await ws.send(json.dumps(frame))
 
@@ -1231,7 +1231,7 @@ async def test_only_the_cockpit_reads_the_mail(tmp_path, monkeypatch, token, all
     async with gateway.serve() as server:
         port = next(iter(server.sockets)).getsockname()[1]
         async with connect(f"ws://127.0.0.1:{port}",
-                           additional_headers={"x-hai-token": token}) as ws:
+                           additional_headers={"x-pronis-token": token}) as ws:
             await read_until(ws, AG.MESSAGES_SNAPSHOT)
             await ws.send(json.dumps({"type": "morning"}))
             answer = json.loads(await asyncio.wait_for(ws.recv(), 5))
@@ -1253,7 +1253,7 @@ async def test_only_the_cockpit_adds_a_mail_account(monkeypatch, token, allowed)
     async with gateway.serve() as server:
         port = next(iter(server.sockets)).getsockname()[1]
         async with connect(f"ws://127.0.0.1:{port}",
-                           additional_headers={"x-hai-token": token}) as ws:
+                           additional_headers={"x-pronis-token": token}) as ws:
             await read_until(ws, AG.MESSAGES_SNAPSHOT)
             await ws.send(json.dumps({"type": "mail.connect", "email": "me@x.org",
                                       "password": "pw"}))
@@ -1278,7 +1278,7 @@ async def test_only_the_cockpit_marks_mail_read(monkeypatch, token, allowed):
     async with gateway.serve() as server:
         port = next(iter(server.sockets)).getsockname()[1]
         async with connect(f"ws://127.0.0.1:{port}",
-                           additional_headers={"x-hai-token": token}) as ws:
+                           additional_headers={"x-pronis-token": token}) as ws:
             await read_until(ws, AG.MESSAGES_SNAPSHOT)
             await ws.send(json.dumps({"type": "mail.seen", "uid": "41"}))
             answer = json.loads(await asyncio.wait_for(ws.recv(), 5))
@@ -1306,7 +1306,7 @@ async def test_only_the_cockpit_reads_the_day_and_writes_the_journal(
     async with gateway.serve() as server:
         port = next(iter(server.sockets)).getsockname()[1]
         async with connect(f"ws://127.0.0.1:{port}",
-                           additional_headers={"x-hai-token": token}) as ws:
+                           additional_headers={"x-pronis-token": token}) as ws:
             await read_until(ws, AG.MESSAGES_SNAPSHOT)
             await ws.send(json.dumps(message))
             answer = json.loads(await asyncio.wait_for(ws.recv(), 5))
@@ -1329,13 +1329,13 @@ async def test_only_the_cockpit_reviews_and_archives_facts(
     store = tmp_path / "memory_facts.jsonl"
     line = json.dumps({"text": "likes tea", "created_at": 1.0, "trust": "auto"}) + "\n"
     store.write_text(line)
-    monkeypatch.setenv("HAI_FACTS_PATH", str(store))
+    monkeypatch.setenv("PRONIS_FACTS_PATH", str(store))
     gateway = Gateway(Config(tokens={"cockpit": TOKEN, "surface": "surface-secret"},
                              host="127.0.0.1", port=0))
     async with gateway.serve() as server:
         port = next(iter(server.sockets)).getsockname()[1]
         async with connect(f"ws://127.0.0.1:{port}",
-                           additional_headers={"x-hai-token": token}) as ws:
+                           additional_headers={"x-pronis-token": token}) as ws:
             await read_until(ws, AG.MESSAGES_SNAPSHOT)
             await ws.send(json.dumps(message))
             answer = json.loads(await asyncio.wait_for(ws.recv(), 5))
@@ -1350,12 +1350,12 @@ async def test_only_the_cockpit_reviews_and_archives_facts(
 
 @pytest.mark.parametrize("texts", [None, "likes tea", [], [1], ["x"] * (facts.MAX_PICK + 1)])
 async def test_memory_archive_refuses_a_bad_list(monkeypatch, tmp_path, texts):
-    monkeypatch.setenv("HAI_FACTS_PATH", str(tmp_path / "memory_facts.jsonl"))
+    monkeypatch.setenv("PRONIS_FACTS_PATH", str(tmp_path / "memory_facts.jsonl"))
     gateway = Gateway(Config(tokens={"cockpit": TOKEN}, host="127.0.0.1", port=0))
     async with gateway.serve() as server:
         port = next(iter(server.sockets)).getsockname()[1]
         async with connect(f"ws://127.0.0.1:{port}",
-                           additional_headers={"x-hai-token": TOKEN}) as ws:
+                           additional_headers={"x-pronis-token": TOKEN}) as ws:
             await read_until(ws, AG.MESSAGES_SNAPSHOT)
             await ws.send(json.dumps({"type": "memory.archive", "texts": texts}))
             answer = json.loads(await asyncio.wait_for(ws.recv(), 5))
@@ -1372,7 +1372,7 @@ async def test_only_the_cockpit_reads_the_brief(monkeypatch, token, allowed):
     async with gateway.serve() as server:
         port = next(iter(server.sockets)).getsockname()[1]
         async with connect(f"ws://127.0.0.1:{port}",
-                           additional_headers={"x-hai-token": token}) as ws:
+                           additional_headers={"x-pronis-token": token}) as ws:
             await read_until(ws, AG.MESSAGES_SNAPSHOT)
             await ws.send(json.dumps({"type": "brief", "part": "dawn", "force": True}))
             answer = json.loads(await asyncio.wait_for(ws.recv(), 5))
@@ -1396,7 +1396,7 @@ async def test_only_the_cockpit_edits_the_brief(monkeypatch, token, allowed):
     async with gateway.serve() as server:
         port = next(iter(server.sockets)).getsockname()[1]
         async with connect(f"ws://127.0.0.1:{port}",
-                           additional_headers={"x-hai-token": token}) as ws:
+                           additional_headers={"x-pronis-token": token}) as ws:
             await read_until(ws, AG.MESSAGES_SNAPSHOT)
             await ws.send(json.dumps({"type": "brief.edit", "part": "dusk", "text": "Mine."}))
             answer = json.loads(await asyncio.wait_for(ws.recv(), 5))
@@ -1424,7 +1424,7 @@ async def test_the_done_button_logs_the_mail_and_marks_it_read_on_its_server(mon
     async with gateway.serve() as server:
         port = next(iter(server.sockets)).getsockname()[1]
         async with connect(f"ws://127.0.0.1:{port}",
-                           additional_headers={"x-hai-token": token}) as ws:
+                           additional_headers={"x-pronis-token": token}) as ws:
             await read_until(ws, AG.MESSAGES_SNAPSHOT)
             await ws.send(json.dumps({"type": "mail.dismiss", "key": "d|f|s", "how": "opened"}))
             answer = json.loads(await asyncio.wait_for(ws.recv(), 5))
@@ -1447,7 +1447,7 @@ async def test_only_the_cockpit_ranks_the_mail(monkeypatch, token, allowed):
     async with gateway.serve() as server:
         port = next(iter(server.sockets)).getsockname()[1]
         async with connect(f"ws://127.0.0.1:{port}",
-                           additional_headers={"x-hai-token": token}) as ws:
+                           additional_headers={"x-pronis-token": token}) as ws:
             await read_until(ws, AG.MESSAGES_SNAPSHOT)
             await ws.send(json.dumps({"type": "mail.rank"}))
             answer = json.loads(await asyncio.wait_for(ws.recv(), 5))
@@ -1478,7 +1478,7 @@ async def test_only_the_cockpit_reads_the_work_cache(monkeypatch, token, allowed
     async with gateway.serve() as server:
         port = next(iter(server.sockets)).getsockname()[1]
         async with connect(f"ws://127.0.0.1:{port}",
-                           additional_headers={"x-hai-token": token}) as ws:
+                           additional_headers={"x-pronis-token": token}) as ws:
             await read_until(ws, AG.MESSAGES_SNAPSHOT)
             await ws.send(json.dumps({"type": "work"}))
             answer = json.loads(await asyncio.wait_for(ws.recv(), 5))
@@ -1508,7 +1508,7 @@ async def test_a_slow_read_on_load_does_not_hold_up_the_asks_behind_it(monkeypat
     async with gateway.serve() as server:
         port = next(iter(server.sockets)).getsockname()[1]
         async with connect(f"ws://127.0.0.1:{port}",
-                           additional_headers={"x-hai-token": TOKEN}) as ws:
+                           additional_headers={"x-pronis-token": TOKEN}) as ws:
             await read_until(ws, AG.MESSAGES_SNAPSHOT)
             for kind in ("research.list", "tailnet", "shutdown"):
                 await ws.send(json.dumps({"type": kind}))
@@ -1523,7 +1523,7 @@ async def ask_over_the_socket(message, token=TOKEN):
     async with gateway.serve() as server:
         port = next(iter(server.sockets)).getsockname()[1]
         async with connect(f"ws://127.0.0.1:{port}",
-                           additional_headers={"x-hai-token": token}) as ws:
+                           additional_headers={"x-pronis-token": token}) as ws:
             await read_until(ws, AG.MESSAGES_SNAPSHOT)
             await ws.send(json.dumps(message))
             return json.loads(await asyncio.wait_for(ws.recv(), 5))
@@ -1547,7 +1547,7 @@ async def test_a_bad_date_is_refused_before_anything_is_read(monkeypatch, kind, 
 
 async def test_a_past_day_is_read_from_the_cache_and_asks_no_model(monkeypatch, tmp_path):
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
-    monkeypatch.setenv("HAI_JOURNAL_DIR", str(tmp_path / "Daily Journal"))  # never the owner's notes
+    monkeypatch.setenv("PRONIS_JOURNAL_DIR", str(tmp_path / "Daily Journal"))  # never the owner's notes
     brief._put("2026-10-07", "dusk", {"text": "Kept.", "at": "2026-10-07T22:00:00+00:00"})
 
     def never(*args, **kwargs):

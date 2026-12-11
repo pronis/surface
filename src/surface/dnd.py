@@ -5,7 +5,7 @@ none gets a popup card or an orange line, and each keeps its Activity row. The
 owner flips it from the cockpit's header and it stays until flipped back.
 
 It is the gateway's, not the page's, so the orb and every open cockpit agree and a
-reload or a restart keeps it. It is written to `DND_FILE` under `~/.local/state/hai`
+reload or a restart keeps it. It is written to `DND_FILE` under `~/.local/state/pronis`
 (this box's own, never Syncthing's), atomically: temp file, then rename.
 """
 
@@ -15,7 +15,7 @@ import json
 import os
 from pathlib import Path
 
-DND_FILE = Path.home() / ".local" / "state" / "hai" / "dnd.json"
+DND_FILE = Path.home() / ".local" / "state" / "pronis" / "dnd.json"
 
 
 def read() -> bool:

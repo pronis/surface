@@ -89,9 +89,9 @@ async def on_tour_say(
 
 
 def tour_marker() -> Path:
-    """`HAI_TOUR_FILE`, else `~/.config/hai/tour-done`: its existence means the welcome tour
+    """`PRONIS_TOUR_FILE`, else `~/.config/pronis/tour-done`: its existence means the welcome tour
     was taken or dismissed on this box, in any browser."""
-    return Path(read_env("HAI_TOUR_FILE") or Path.home() / ".config/hai/tour-done")
+    return Path(read_env("PRONIS_TOUR_FILE") or Path.home() / ".config/pronis/tour-done")
 
 
 @handles("tour.state", principal=COCKPIT_ONLY)
@@ -238,7 +238,7 @@ async def voice_end(
     `ask` makes the transcript the live talk's next question as well: the wake word's
     service has no compose box to put it in. Nothing heard asks nothing.
 
-    Which process answers is `HAI_VOICE_DOUBLE_SHOT` (`voice.py` says why).
+    Which process answers is `PRONIS_VOICE_DOUBLE_SHOT` (`voice.py` says why).
     The batch engine is also the fallback whenever the streaming one never
     started or never reached its closing line, so a transcript still arrives
     when the stream has died rather than nothing at all.

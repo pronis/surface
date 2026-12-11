@@ -15,9 +15,9 @@ def privacy_file(tmp_path, monkeypatch):
     return path
 
 
-@pytest.mark.parametrize("mode, line", [("off", "HAI_CONTEXT_LOCAL_ONLY=0"),
-                                        ("cloud", "HAI_CONTEXT_LOCAL_ONLY=cloud"),
-                                        ("strict", "HAI_CONTEXT_LOCAL_ONLY=1")])
+@pytest.mark.parametrize("mode, line", [("off", "PRONIS_CONTEXT_LOCAL_ONLY=0"),
+                                        ("cloud", "PRONIS_CONTEXT_LOCAL_ONLY=cloud"),
+                                        ("strict", "PRONIS_CONTEXT_LOCAL_ONLY=1")])
 def test_each_position_writes_the_line_context_reads_and_restarts_it(privacy_file, mode, line):
     restarted = []
     assert privacy.switch(mode, restart=restarted.append) == mode
@@ -29,10 +29,10 @@ def test_each_position_writes_the_line_context_reads_and_restarts_it(privacy_fil
 
 @pytest.mark.parametrize("raw, mode", [
     (None, "off"),  # no file: a box installed before the setting, off
-    ("HAI_CONTEXT_LOCAL_ONLY=cloud\n", "cloud"),
-    ("HAI_CONTEXT_LOCAL_ONLY=1\n", "strict"),
-    ("# a comment\nHAI_CONTEXT_LOCAL_ONLY=yes\n", "strict"),  # as context reads it: never off
-    ("HAI_CONTEXT_LOCAL_ONLY=0\n", "off"),
+    ("PRONIS_CONTEXT_LOCAL_ONLY=cloud\n", "cloud"),
+    ("PRONIS_CONTEXT_LOCAL_ONLY=1\n", "strict"),
+    ("# a comment\nPRONIS_CONTEXT_LOCAL_ONLY=yes\n", "strict"),  # as context reads it: never off
+    ("PRONIS_CONTEXT_LOCAL_ONLY=0\n", "off"),
     ("PRONIS_CONTEXT_LOCAL_ONLY=cloud\n", "cloud"),
 ])
 def test_the_file_reads_as_context_reads_it(privacy_file, raw, mode):
@@ -57,7 +57,7 @@ def test_a_failed_restart_says_so_and_keeps_the_choice_for_the_next_start(privac
 
 
 def test_the_budget_frame_carries_what_is_chosen_and_what_is_in_force(privacy_file):
-    privacy_file.write_text("HAI_CONTEXT_LOCAL_ONLY=cloud\n")
+    privacy_file.write_text("PRONIS_CONTEXT_LOCAL_ONLY=cloud\n")
     frame = sources.budget_frame({"day": "2026-12-11", "tokens_spent": 0},
                                  {"local_only": False, "strict": False}, "partner")
     cloud = frame["data"]["cloud"]

@@ -10,7 +10,7 @@ unset DISPLAY WAYLAND_DISPLAY
 unset HYPRLAND_INSTANCE_SIGNATURE GDK_SCALE GDK_DPI_SCALE
 # A test window binds no global key: on Plasma the session bus is the desktop's, and
 # binding F10 there rewrote the live shortcut and ran kbuildsycoca6 (slow under load).
-export HAI_VOICE_KEY= HAI_SUMMON_KEY=
+export PRONIS_VOICE_KEY= PRONIS_SUMMON_KEY=
 export GDK_BACKEND=x11
 cd "$(dirname "$0")"
 . ../gpu-quiet.sh
@@ -45,7 +45,7 @@ fi
 # nothing here needs it — the page renders in software.
 sub window xvfb-run -a -n 110 -s "-screen 0 1280x900x24 -extension GLX" python3 selftest.py
 # Messages (Cinny) storage across a window restart is the messages addon's check, hand-run from
-# hai-texting (integration/cinnycheck.py): core's gate does not depend on an addon.
+# texting (integration/cinnycheck.py): core's gate does not depend on an addon.
 # The cockpit page staying loaded, and seeing itself hidden, while the window is
 # closed to the orb (keepcheck.py).
 sub keep env XVFB_FROM=150 ./keepcheck.sh

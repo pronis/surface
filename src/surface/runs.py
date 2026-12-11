@@ -8,7 +8,7 @@ run (or a `running` line, then a finished one under the same id):
 * coder — `background/coder.py`'s `record_run`, one line per agent run;
 * job — `background/runner.py`'s `run_job`, one pair per job run, shown as one
   row per job that its latest run replaces;
-* research — hai-research's `cli.cmd_ask`, one pair per question;
+* research — research's `cli.cmd_ask`, one pair per question;
 * goal — `background/coder.py`'s `run_goal`, one pair per goal run (`goals.jsonl`, not
   the coder lane's spend record), alive for the minutes between agent steps;
 
@@ -19,7 +19,7 @@ This module is the one place that knows where those records live and turns each
 into the same row. The shape is restated in every writer rather than imported
 (RULES.md keeps a lane out of another lane's imports): `id`, `at`, `status`,
 `seconds`, optional `cost_usd` and `parent`, where `parent` is the job run that
-launched it (`HAI_RUN_PARENT`), so a coder run a dream tick started says so.
+launched it (`PRONIS_RUN_PARENT`), so a coder run a dream tick started says so.
 A `running` line also carries `pid` and `argv`, the process doing the work, so
 a run killed before it wrote its closing line reads as `lost` (`alive`).
 
@@ -42,14 +42,14 @@ from surface.pronis_env import env as read_env
 
 log = logging.getLogger("surface.runs")
 
-STATE = Path.home() / ".local" / "state" / "hai"
+STATE = Path.home() / ".local" / "state" / "pronis"
 
 
 def report(line: str) -> None:
     """One line for hai-os's runner to announce as a quiet Activity row when the job
-    exits cleanly (`HAI_JOB_REPORT`, restated from `background/runner.py`); nothing
+    exits cleanly (`PRONIS_JOB_REPORT`, restated from `background/runner.py`); nothing
     when the script runs by hand."""
-    path = read_env("HAI_JOB_REPORT")
+    path = read_env("PRONIS_JOB_REPORT")
     if path:
         with open(path, "a", encoding="utf-8") as f:
             f.write(line + "\n")
@@ -175,7 +175,7 @@ def read(sources: Mapping[str, Path] | None = None, limit: int = LIMIT) -> list[
                 "parent": raw.get("parent"),
             }
     for row in rows.values():
-        # Parents are job runs (`HAI_RUN_PARENT` is set by the runner alone), named
+        # Parents are job runs (`PRONIS_RUN_PARENT` is set by the runner alone), named
         # by the job so the ledger reads "(via dream-tick)", not a timestamped id.
         job = job_of.get(row["parent"] or "")
         if job:

@@ -4,9 +4,9 @@
     cd hai-surface && GDK_BACKEND=x11 WEBKIT_DISABLE_DMABUF_RENDERER=1 \\
       xvfb-run -a -s "-screen 0 1440x900x24 -extension GLX" \\
       sh -c "PYTHONPATH=src:$(ls -d .venv/lib/python3*/site-packages) \\
-             python3 window/marketshot.py OUT_DIR [HAI_OS_ROOT [ART_DIR]]"
+             python3 window/marketshot.py OUT_DIR [PRONIS_OS_ROOT [ART_DIR]]"
 
-HAI_OS_ROOT (default: the folder this repo sits in) is a hai-os checkout: its
+PRONIS_OS_ROOT (default: the folder this repo sits in) is a hai-os checkout: its
 `machine/addons/addons.py` gives the addon rows and `addons.py images` their card
 pictures, its `machine/install/companions.py read` the companion rows and
 `machine/install/companion-images/` their icons, and ART_DIR (default: its

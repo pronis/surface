@@ -103,6 +103,6 @@ def test_publishing_writes_the_three_caps_where_the_proxy_reads_them(tmp_path):
     caps.publish(caps.PRESETS["observer"], target)
     assert json.loads(target.read_text()) == caps.PRESETS["observer"]
     # An unreadable level publishes nothing rather than a guess, so whatever
-    # hai-context was configured with keeps standing.
+    # context was configured with keeps standing.
     caps.publish(None, target)
     assert json.loads(target.read_text()) == caps.PRESETS["observer"]

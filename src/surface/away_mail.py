@@ -3,7 +3,7 @@
 The cockpit and the phone's Talk page show a pending approval only to someone looking at them,
 and Android suspends a backgrounded app. So an approval still pending `WAIT_S` after it
 appeared, while the desk has had no input for `away_after_s` (`desk_idle`), runs the command named in
-`$XDG_CONFIG_HOME/hai/away.toml`, once per approval id:
+`$XDG_CONFIG_HOME/pronis/away.toml`, once per approval id:
 
     approval_command = ["/path/to/notify-mail.sh"]
     away_after_s = 600   # optional; AWAY_S when absent
@@ -16,7 +16,7 @@ Absent or unreadable file, or no key: off, the default on every box; the file is
 pass, so an edit takes effect within `POLL_S`. Which ids were sent is kept in a state file, so
 a gateway restart (git_sync restarts it on every commit) does not send one twice.
 
-Each pass also writes that away verdict to `$XDG_RUNTIME_DIR/hai/desk.json`
+Each pass also writes that away verdict to `$XDG_RUNTIME_DIR/pronis/desk.json`
 (`{"idle": true|false|null, "at": <unix time>}`), so a process outside the gateway (the Claude
 Code notify hook) reads the same idle clock instead of keeping its own; a reader treats an `at`
 older than a minute as unknown, since the gateway may be down.
@@ -43,15 +43,15 @@ RUN_TIMEOUT_S = 60
 
 
 def config_path() -> Path:
-    return Path(os.environ.get("XDG_CONFIG_HOME") or "~/.config").expanduser() / "hai" / "away.toml"
+    return Path(os.environ.get("XDG_CONFIG_HOME") or "~/.config").expanduser() / "pronis" / "away.toml"
 
 
 def sent_path() -> Path:
-    return Path(os.environ.get("XDG_STATE_HOME") or "~/.local/state").expanduser() / "hai" / "away-mailed.json"
+    return Path(os.environ.get("XDG_STATE_HOME") or "~/.local/state").expanduser() / "pronis" / "away-mailed.json"
 
 
 def desk_path() -> Path:
-    return Path(os.environ.get("XDG_RUNTIME_DIR") or "/tmp") / "hai" / "desk.json"
+    return Path(os.environ.get("XDG_RUNTIME_DIR") or "/tmp") / "pronis" / "desk.json"
 
 
 def _config() -> dict:

@@ -10,13 +10,13 @@ from pathlib import Path
 from surface.pronis_env import env_in
 
 DEFAULT_PORT = 18700
-DEFAULT_TOKEN_FILE = "~/.config/hai/token"
+DEFAULT_TOKEN_FILE = "~/.config/pronis/token"
 # One file per principal: `tokens/gateway`, `tokens/surface`, ... The single file above is
 # the pre-migration shape and stays readable, so an already-installed box keeps working.
-DEFAULT_TOKEN_DIR = "~/.config/hai/tokens"
+DEFAULT_TOKEN_DIR = "~/.config/pronis/tokens"
 # The engine (`jarvis serve`); the pre-migration shared secret authenticates as this one.
 GATEWAY = "gateway"
-# This sidecar as a client: the budget poll on hai-context and the engine calls.
+# This sidecar as a client: the budget poll on context and the engine calls.
 SURFACE = "surface"
 # The coding agents this sidecar starts (the `omp-hai` tab, a Coder panel run): their
 # own name, so a token an agent can read off its environment answers no approval and
@@ -29,7 +29,7 @@ JARVIS = "jarvis"
 # The cockpit page's own socket, and the only principal this sidecar lends the engine
 # for changing the coding agent's gate (`sources.write_policy`).
 COCKPIT = "cockpit"
-# The owner's own phone app, reaching the Talk thread through hai-context's door, which holds
+# The owner's own phone app, reaching the Talk thread through context's door, which holds
 # this token and admits only his Tailscale login (`/talk`). Minted by install.sh.
 PHONE = "phone"
 DEFAULT_OPENJARVIS = "http://127.0.0.1:8000"
@@ -49,13 +49,13 @@ NOTIFICATIONS_ROUTES = ("takeover", "daemon", "monitor", "off")
 DEFAULT_BUDGET_POLL_S = 30.0
 # hai-os owns the trust dial; this sidecar reads it off disk rather than
 # importing hai-os, which is not a dependency of any sidecar.
-DEFAULT_DREAM_TOML = "~/.local/share/hai/root/background/dream.toml"
-# Where the lit level's caps are published for hai-context to read per
+DEFAULT_DREAM_TOML = "~/.local/share/pronis/root/background/dream.toml"
+# Where the lit level's caps are published for context to read per
 # escalation (`caps.publish`). Its own default path, restated for the same
 # reason the dial's is.
-DEFAULT_CAPS_FILE = "~/.config/hai/cloud-caps.json"
+DEFAULT_CAPS_FILE = "~/.config/pronis/cloud-caps.json"
 # The background runner's manifest, which the jobs panel edits (jobs.py).
-DEFAULT_JOBS_TOML = "~/.local/share/hai/root/background/jobs.toml"
+DEFAULT_JOBS_TOML = "~/.local/share/pronis/root/background/jobs.toml"
 # Off: the streaming process's own final line is the transcript. On: the batch
 # engine re-decodes the whole recording and its answer replaces it. Default off
 # since the streaming model became Nemotron 0.6B, which matches the batch engines
@@ -65,8 +65,8 @@ DEFAULT_DOUBLE_SHOT = False
 # model load lands inside the first press. On: one spare is kept loaded and ready
 # between utterances, at the cost of ~950 MB resident for as long as the gateway runs.
 DEFAULT_VOICE_PREWARM = False
-# On: a finished reply is also said out loud, through hai-voice's synthesizer and
-# the box's own speaker. Off with `HAI_SURFACE_SPEAK=0` — a box that talks is the
+# On: a finished reply is also said out loud, through voice's synthesizer and
+# the box's own speaker. Off with `PRONIS_SURFACE_SPEAK=0` — a box that talks is the
 # point of this one, so this is the only voice switch that defaults on.
 DEFAULT_SPEAK = True
 # Off: the microphone opens when the owner presses it, and pressing it while the
@@ -108,47 +108,47 @@ class Config:
     @classmethod
     def from_env(cls, env: dict[str, str] | None = None) -> Config:
         env = os.environ if env is None else env
-        token_file = Path(env_in(env, "HAI_TOKEN_FILE", DEFAULT_TOKEN_FILE)).expanduser()
-        token_dir = Path(env_in(env, "HAI_TOKEN_DIR", DEFAULT_TOKEN_DIR)).expanduser()
+        token_file = Path(env_in(env, "PRONIS_TOKEN_FILE", DEFAULT_TOKEN_FILE)).expanduser()
+        token_dir = Path(env_in(env, "PRONIS_TOKEN_DIR", DEFAULT_TOKEN_DIR)).expanduser()
         approvals_source = (
-            env_in(env, "HAI_SURFACE_APPROVALS_SOURCE", DEFAULT_APPROVALS_SOURCE).strip().lower()
+            env_in(env, "PRONIS_SURFACE_APPROVALS_SOURCE", DEFAULT_APPROVALS_SOURCE).strip().lower()
         )
         if approvals_source not in APPROVALS_SOURCES:
             raise ConfigError(
-                "HAI_SURFACE_APPROVALS_SOURCE must be one of "
+                "PRONIS_SURFACE_APPROVALS_SOURCE must be one of "
                 f"{APPROVALS_SOURCES}, got {approvals_source!r}"
             )
         notifications_route = (
-            env_in(env, "HAI_SURFACE_NOTIFICATIONS_ROUTE", DEFAULT_NOTIFICATIONS_ROUTE)
+            env_in(env, "PRONIS_SURFACE_NOTIFICATIONS_ROUTE", DEFAULT_NOTIFICATIONS_ROUTE)
             .strip()
             .lower()
         )
         if notifications_route not in NOTIFICATIONS_ROUTES:
             raise ConfigError(
-                "HAI_SURFACE_NOTIFICATIONS_ROUTE must be one of "
+                "PRONIS_SURFACE_NOTIFICATIONS_ROUTE must be one of "
                 f"{NOTIFICATIONS_ROUTES}, got {notifications_route!r}"
             )
         return cls(
             tokens=read_tokens(token_dir, token_file),
-            openjarvis=env_in(env, "HAI_SURFACE_UPSTREAM", DEFAULT_OPENJARVIS).rstrip("/"),
-            openjarvis_key=env_in(env, "HAI_SURFACE_UPSTREAM_KEY", ""),
-            host=env_in(env, "HAI_SURFACE_HOST", "127.0.0.1"),
-            port=int(env_in(env, "HAI_SURFACE_PORT", DEFAULT_PORT)),
-            agent_id=env_in(env, "HAI_SURFACE_AGENT_ID") or None,
-            raw=flag(env, "HAI_SURFACE_RAW"),
+            openjarvis=env_in(env, "PRONIS_SURFACE_UPSTREAM", DEFAULT_OPENJARVIS).rstrip("/"),
+            openjarvis_key=env_in(env, "PRONIS_SURFACE_UPSTREAM_KEY", ""),
+            host=env_in(env, "PRONIS_SURFACE_HOST", "127.0.0.1"),
+            port=int(env_in(env, "PRONIS_SURFACE_PORT", DEFAULT_PORT)),
+            agent_id=env_in(env, "PRONIS_SURFACE_AGENT_ID") or None,
+            raw=flag(env, "PRONIS_SURFACE_RAW"),
             approvals_source=approvals_source,
             notifications_route=notifications_route,
-            budget_poll_s=float(env_in(env, "HAI_SURFACE_BUDGET_POLL_S", DEFAULT_BUDGET_POLL_S)),
-            dream_toml=env_in(env, "HAI_SURFACE_DREAM_TOML", DEFAULT_DREAM_TOML),
-            caps_file=env_in(env, "HAI_CLOUD_CAPS_FILE", DEFAULT_CAPS_FILE),
-            jobs_toml=env_in(env, "HAI_SURFACE_JOBS_TOML", DEFAULT_JOBS_TOML),
-            voice_double_shot=flag(env, "HAI_VOICE_DOUBLE_SHOT"),
-            voice_prewarm=flag(env, "HAI_VOICE_PREWARM"),
-            speak=on_flag(env, "HAI_SURFACE_SPEAK", DEFAULT_SPEAK),
-            open_mic=flag(env, "HAI_SURFACE_OPEN_MIC"),
-            session_log=env_in(env, "HAI_SURFACE_SESSION_LOG", DEFAULT_SESSION_LOG),
+            budget_poll_s=float(env_in(env, "PRONIS_SURFACE_BUDGET_POLL_S", DEFAULT_BUDGET_POLL_S)),
+            dream_toml=env_in(env, "PRONIS_SURFACE_DREAM_TOML", DEFAULT_DREAM_TOML),
+            caps_file=env_in(env, "PRONIS_CLOUD_CAPS_FILE", DEFAULT_CAPS_FILE),
+            jobs_toml=env_in(env, "PRONIS_SURFACE_JOBS_TOML", DEFAULT_JOBS_TOML),
+            voice_double_shot=flag(env, "PRONIS_VOICE_DOUBLE_SHOT"),
+            voice_prewarm=flag(env, "PRONIS_VOICE_PREWARM"),
+            speak=on_flag(env, "PRONIS_SURFACE_SPEAK", DEFAULT_SPEAK),
+            open_mic=flag(env, "PRONIS_SURFACE_OPEN_MIC"),
+            session_log=env_in(env, "PRONIS_SURFACE_SESSION_LOG", DEFAULT_SESSION_LOG),
             session_log_max_bytes=int(
-                env_in(env, "HAI_SURFACE_SESSION_LOG_MAX_BYTES", DEFAULT_SESSION_LOG_MAX_BYTES)
+                env_in(env, "PRONIS_SURFACE_SESSION_LOG_MAX_BYTES", DEFAULT_SESSION_LOG_MAX_BYTES)
             ),
         )
 

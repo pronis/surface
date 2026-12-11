@@ -102,6 +102,7 @@ window src/surface/llm.py
 window src/surface/models.py
 window src/surface/name.py
 window src/surface/pronis_env.py
+window src/surface/privacy.py
 window src/surface/sources.py
 window src/surface/statefile.py
 window src/surface/subscription.py

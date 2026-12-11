@@ -382,7 +382,7 @@ ADDON_ROWS = [
      "adds": {"panels": [{"id": "radar", "category": "monitor"}], "jobs": [{"id": "radar-scan", "description": "Scans a feed"}],
               "units": ["hai-radar.service"], "tools": ["radar_search"]},
      "requires": {"addons": ["alpha"], "apps": ["tailscale"]},
-     # the composition addons.py rows(): present before a clone; alpha above has neither (an older composition sends none).
+     # addons.py rows(): present before a clone; alpha above has neither (an older root sends none).
      "brings": [{"id": "actual", "label": "Actual Budget", "installed": False, "image": None}],
      "needs": [{"id": "tailscale", "label": "Tailscale", "installed": False, "image": None}],
      "suggests": [{"id": "obsidian", "label": "Obsidian", "installed": False, "image": "/companion-images/obsidian.png"},
@@ -532,7 +532,7 @@ SHARED_VIEW = {"options": [
                                     {"id": "Small-Model-2B", "loaded": False}],
                          "waiting": 2, "busy_until": SHARED_BUSY_UNTIL.isoformat()}},
     "boxes": [{"name": "tiiny", "url": "http://172.16.7.177", "keyed": False}]}
-#: The clearance section's fake (handlers/clearance.py): the rows the three the composition tools would
+#: The clearance section's fake (handlers/clearance.py): the rows the three tools would
 #: print for the made-up models above, changed by clearance.set/reset the way capabilities.py would.
 clearance_frames: list[dict] = []
 _NO_CODE = ["research", "reasoning", "human", "memory"]
@@ -645,7 +645,7 @@ shutdown_frames: list[dict] = []
 shutdown_schedule: dict = {}  # the daily times the page last sent (shutdown.schedule)
 # Every {type:"dnd.set"} the page sent; the fake gateway keeps the switch as dnd.py does.
 dnd_frames: list[dict] = []
-# Every {type:"stack.down"} the page sent: the header's "Shut down the composition" button.
+# Every {type:"stack.down"} the page sent: the header's "Shut down" button.
 stack_frames: list[dict] = []
 # What the fake gateway answers `stack.check` with: the work a forced restart would cut.
 STACK_CUTS: list[str] = []
@@ -731,7 +731,7 @@ LIBRARY_INDEX = {"tabs": [
 # The blueprint as the gateway sends it: kind "blueprint", its JSON as the text. The real data, so the
 # drawing, the inspector's library links and Ask an AI's Markdown are the ones the owner gets.
 BLUEPRINT_JSON = HERE.parents[1] / "docs" / "hai-os-blueprint.json"
-#: The addons' catalogue (the composition), whose names the Marketplace cards must each fit on one line.
+#: The addons' catalogue (the root's), whose names the Marketplace cards must each fit on one line.
 CATALOGUE_TOML = HERE.parents[1] / "machine" / "addons" / "catalogue.toml"
 PAGE_VIEW = {
     "id": "blueprint", "editable": False, "path": str(BLUEPRINT_JSON),
@@ -4009,7 +4009,7 @@ def main() -> int:
               .map((el) => el.dataset.surface || el.id || el.tagName);
           });""")
         # `mode=cockpit` explicitly: this run grades the nine socket-fed
-        # surfaces, and the page now opens on `board` (the tiles the composition's
+        # surfaces, and the page now opens on `board` (the tiles the root's
         # observability snapshot fills, which need no gateway). A surface
         # outside the current mode is hidden, so the mode the test needs is
         # the test's to ask for rather than the page's default to supply.
@@ -9069,9 +9069,9 @@ def main() -> int:
             return fail(f"Back did not return to the grid and its card: {back}")
         BETA["on"] = True
         cdp.evaluate("window.startTerminal = window.__realTerm")
-        # Companions an addon brings or suggests (the composition addons.py rows): the card says what comes with it, the details
+        # Companions an addon brings or suggests (addons.py rows): the card says what comes with it, the details
         # list both, and right after a switch-on made here succeeds each suggestion not on the box is offered, never
-        # installed by itself. Alpha's row carries neither key (an older composition): it says nothing.
+        # installed by itself. Alpha's row carries neither key (an older root): it says nothing.
         BETA["on"] = False
         send_frame(PAGE_SOCKET[0], json.dumps({"type": "CUSTOM", "name": "addons.read",
                    "value": {"addons": current_rows()}}).encode(), mask=False)
@@ -14010,7 +14010,7 @@ def main() -> int:
         cdp.evaluate("window.__focus = []; window.webkit = {messageHandlers: {hai: {"
                      "postMessage: (m) => window.__focus.push(m)}}}")
         # Stands in for the terminal panel's launcher: a row with a target must not
-        # start a Claude, and only a composition notice with none may.
+        # start a Claude, and only a notice of the system with none may.
         cdp.evaluate("window.__asked = []; window.__realStart = window.startTerminal; "
                      "window.startTerminal = (k, o) => window.__asked.push([k, o])")
         send_frame(PAGE_SOCKET[0], json.dumps(
@@ -14030,7 +14030,7 @@ def main() -> int:
 
         if cdp.evaluate("window.__asked") != []:
             return fail("a row that already had a target started a Claude Code tab")
-        # Another app's notice, a quiet the composition report and a low one lead nowhere: a
+        # Another app's notice, a quiet report of the system and a low one lead nowhere: a
         # double-click does nothing, and no tooltip promises it.
         for i, value in enumerate([
                 {"app": "Spotify", "summary": "Now playing"},

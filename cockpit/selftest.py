@@ -3005,6 +3005,7 @@ SUMMARY = """(() => {
     chips: [...document.querySelectorAll('#strip .chip.bad')].map(c => c.dataset.part || c.textContent),
     missing: [...document.querySelectorAll('#strip .chip.warn')].map(c => c.dataset.part),
     missingLabel: document.querySelector('#strip .chip-label.warn')?.textContent || null,
+    sensesDetail: document.querySelector('#strip .chip[data-part="senses"] i')?.textContent || null,
     voiceDetail: document.querySelector('#strip .chip[data-part="voice"] i')?.textContent || null,
     setup: {
       hidden: document.getElementById('setup').hidden,
@@ -14568,9 +14569,11 @@ def check_render(s: dict) -> list[str]:
     # The doctor marks a part nothing calls yet absent and unwired: expected, not impaired.
     if "research" in s["chips"]:
         bad.append(f"an unwired absent part is on the strip: {s['chips']}")
-    # Its status and the report's age: the doctor runs only by hand, so an old report must say so.
-    if not re.fullmatch(r"impaired · \d+d ago", s["voiceDetail"] or ""):
-        bad.append(f"the doctor chip does not say its status and age: {s['voiceDetail']!r}")
+    # Its status and the report's age, or its own when it was asked again since (two days later in the fixture).
+    voice = re.fullmatch(r"impaired · (\d+)d ago", s["voiceDetail"] or "")
+    senses = re.fullmatch(r"absent · (\d+)d ago", s["sensesDetail"] or "")
+    if not voice or not senses or int(voice[1]) - int(senses[1]) != 2:
+        bad.append(f"the doctor chips do not say their status and age: {s['voiceDetail']!r} {s['sensesDetail']!r}")
     setup = s["setup"]
     if setup["hidden"] or "bad" not in setup["cls"]:
         bad.append(f"setup banner not raised on an unfinished box: {setup}")

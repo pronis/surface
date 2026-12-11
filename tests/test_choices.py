@@ -9,7 +9,7 @@ import time
 import httpx
 import pytest
 
-from surface import choices, coding, dreamfile, llm, sources, subscription
+from surface import choices, coding, desk_idle, dreamfile, llm, sources, subscription
 from surface.config import COCKPIT, GATEWAY, SURFACE, Config
 from surface.gateway import Gateway, _Client
 from surface.handlers import models as models_area
@@ -278,6 +278,20 @@ def test_a_call_inside_a_scheduled_job_is_marked_background(monkeypatch):
     monkeypatch.delenv(llm.RUNNER_JOB_ENV)
     complete(parent="inbox")
     assert llm.PRIORITY_HEADER not in posted.headers[1]
+
+
+@pytest.mark.parametrize("idle, marked", [(True, True), (False, False), (None, False)])
+def test_a_call_with_nobody_at_the_desktop_is_marked_background(idle, marked, monkeypatch):
+    # An open Morning page wrote the new day's text at 04:00 as the owner's own request, which
+    # cut a coding agent's reply on the model box (2026-12-11).
+    monkeypatch.delenv(llm.JOB_ENV, raising=False)
+    monkeypatch.delenv(llm.RUNNER_JOB_ENV, raising=False)
+    desk = desk_idle.Desk(dict)
+    desk._state = idle
+    monkeypatch.setattr(desk_idle, "_shared", desk)
+    posted = Posted(monkeypatch)
+    complete(parent="morning")
+    assert (posted.headers[0].get(llm.PRIORITY_HEADER) == "background") is marked
 
 
 def test_a_morning_tier_goes_to_the_lane_with_no_local_tuning(monkeypatch):

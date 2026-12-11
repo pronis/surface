@@ -19,7 +19,7 @@ import time
 
 import httpx
 
-from surface import choices
+from surface import choices, desk_idle
 from surface.pronis_env import env as read_env
 
 CONTEXT_URL = "http://127.0.0.1:18701"
@@ -35,7 +35,9 @@ DEFAULT_MODEL = "any-local"
 TASK_HEADER = "x-hai-task"
 # Set by the job runner (hai-os background/runner.py) in every job it starts: a call made
 # inside one is marked background, and the model's gate holds it behind the owner's own
-# requests and, as `sharing.json` `background_yield` says, guests'.
+# requests and, as `sharing.json` `background_yield` says, guests'. So is one made with nobody at
+# the desktop: a Morning page left open writes the new day's text at 04:00, and as the owner's
+# own request it cut a coding agent mid-reply (2026-12-11).
 RUNNER_JOB_ENV = "HAI_RUNNER_JOB"
 PRIORITY_HEADER = "x-hai-priority"
 # hai-context cuts a running background request when the owner's arrives (D.166): 503, this
@@ -136,7 +138,8 @@ def complete(token: str, system: str, user: str, *, max_tokens: int, local_extra
         response = httpx.post(
             f"{CONTEXT_URL}/v1/chat/completions",
             headers={"Authorization": f"Bearer {token}", TASK_HEADER: parent,
-                     **({PRIORITY_HEADER: "background"} if read_env(RUNNER_JOB_ENV, "").strip()
+                     **({PRIORITY_HEADER: "background"}
+                        if read_env(RUNNER_JOB_ENV, "").strip() or desk_idle.unattended()
                         else {})},
             json={
                 "model": local or DEFAULT_MODEL,

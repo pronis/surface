@@ -997,17 +997,37 @@ def work_cached(when: datetime | None = None) -> dict | None:
     entries = _work_entries(date)
     if not entries:
         try:  # a day from before the shared folder
-            return cached(date).get("work") or None
+            found = cached(date).get("work") or None
         except (OSError, ValueError):
-            return None
+            found = None
+        if found or not (overall := _overview_from_note(date)):
+            return found
+        return {"repos": {}, "overall": overall}
     repos: dict[str, str] = {}
     for entry in entries.values():
         for repo, text in (entry.get("repos") or {}).items():
             repos.setdefault(repo, text)
-    # shortcut: the overall is one box's, so it may miss a repository only the other
-    # box saw; sum the boxes' overalls with the model if that ever shows.
+    # Each box's overview covers both boxes' repositories as it saw them: the newest wins.
     overall = next((e["overall"] for e in entries.values() if e.get("overall")), "")
-    return {"repos": repos, "overall": overall if len(repos) > 1 else ""}
+    if len(repos) <= 1:
+        overall = ""
+    return {"repos": repos, "overall": overall or _overview_from_note(date)}
+
+
+#: The overview's line in the note's `## The day`, as `day.summary` writes it.
+_OVERVIEW_LINE = re.compile(r"^- \d+ commits in \d+ repositories: (.+)$", re.M)
+
+
+def _overview_from_note(date: str) -> str:
+    """The day's overview as the note holds it: the other box wrote it there when
+    the shared work folder has none (Obsidian Sync carries the note)."""
+    folder = day.journal_dir()
+    try:
+        note = (folder / f"{date}.md").read_text(encoding="utf-8") if folder else ""
+    except OSError:
+        return ""
+    m = _OVERVIEW_LINE.search(day.split(note)[2].get(day.THE_DAY, ""))
+    return m.group(1).strip() if m else ""
 
 
 def work(token: str, now: datetime | None = None) -> dict:
@@ -1064,19 +1084,25 @@ def work(token: str, now: datetime | None = None) -> dict:
         live = {r["repo"] for r in repos}
         texts = {k: v for k, v in texts.items() if k in live}
         of = {k: v for k, v in of.items() if k in live}
-        overall, whole = kept.get("overall") or "", _signature(sorted(of.values()))
+        # The overview is the whole day's: the other box's repositories count too.
+        day_texts, day_of = dict(texts), dict(of)
+        for e in entries.values():
+            for k, v in (e.get("repos") or {}).items():
+                if v and k not in day_texts:
+                    day_texts[k], day_of[k] = v, (e.get("of") or {}).get(k) or v
+        overall, whole = kept.get("overall") or "", _signature(sorted(day_of.values()))
         if kept.get("overall_of") != whole and (theirs := next(
                 (e["overall"] for e in entries.values()
                  if e.get("overall_of") == whole and e.get("overall")), None)):
             overall, kept = theirs, {**kept, "overall_of": whole}
-        if len(texts) > 1 and (kept.get("overall_of") != whole or not overall) and not error:
-            block = "\n".join(f"{k}: {v}" for k, v in texts.items())
+        if len(day_texts) > 1 and (kept.get("overall_of") != whole or not overall) and not error:
+            block = "\n".join(f"{k}: {v}" for k, v in day_texts.items())
             try:
                 with _lock:
                     overall = _clean(chat(token, WORK_ALL_SYSTEM, _data("repositories", block)))
             except Exception as exc:  # noqa: BLE001 - one plain line for the page
                 error = f"the local model did not answer ({type(exc).__name__})"
-        elif len(texts) <= 1:
+        elif len(day_texts) <= 1:
             overall = ""
         entry = {"at": now.isoformat(), "of": of, "repos": texts, "overall": overall,
                  "overall_of": whole if overall else None}

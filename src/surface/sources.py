@@ -672,6 +672,25 @@ async def shared_models(
     return [m for m in rows if isinstance(m.get("hai_shared"), dict) or isinstance(m.get("hai_box"), dict)]
 
 
+#: The owner is waiting on the turn this names a model for; past this, the loaded model answers.
+ROUTE_TIMEOUT_S = 8.0
+
+
+async def route_turn(
+    config: Config, body: dict, *, transport: httpx.BaseTransport | None = None
+) -> dict | None:
+    """hai-context's word on which model takes one "best" turn (`POST /v1/route`, pronis
+    D.198), or None from a hai-context that predates the route (404). No `x-hai-kind` goes
+    with it or with the turn: hai-context queues a `code` request as background work."""
+    headers = {"Authorization": f"Bearer {token_for(config.tokens, SURFACE)}"}
+    async with httpx.AsyncClient(timeout=ROUTE_TIMEOUT_S, transport=transport) as client:
+        response = await client.post(f"{CONTEXT_URL}/v1/route", json=body, headers=headers)
+    if response.status_code == 404:
+        return None
+    response.raise_for_status()
+    return response.json()
+
+
 #: Short because the owner is waiting on his own sentence: the box answers a clip in
 #: about 1.5 s, and a slower one is not worth holding the transcript for.
 BOX_STT_TIMEOUT_S = 6.0

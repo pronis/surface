@@ -127,6 +127,12 @@ class SurfaceState:
             self._think(ev.get("value") or {})
         elif type_ == AG.CUSTOM and ev.get("name") == "talk.note":
             self._append({"role": "note", "content": (ev.get("value") or {}).get("text", "")})
+        elif type_ == AG.CUSTOM and ev.get("name") == "talk.routed":
+            # Which model "best" sent the turn to, and why (surface best.py): sent once the
+            # answer has closed, so it belongs to the last one.
+            reply = next((m for m in reversed(self.messages) if m["role"] == "assistant"), None)
+            if reply is not None:
+                reply["routed"] = ev.get("value") or {}
         elif type_ == AG.CUSTOM and ev.get("name") == "talk.stopped":
             reply = self._open.get((ev.get("value") or {}).get("id"))
             if reply is not None:

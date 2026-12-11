@@ -216,7 +216,10 @@ FRAMES = [
                 "daily_usd": 2.0, "spent_usd": 1.51, "usd_mode": "normal",
                 "spent_month_usd": 5.4,
                 "cloud": {"spent_today_usd": 0.31, "spent_this_month_usd": 4.2,
-                          "configured": True, "allow_auto": False},
+                          "configured": True, "allow_auto": False,
+                          # A new box: privacy mode for the cloud only (pronis D.199).
+                          "local_only": True, "strict": False},
+                "privacy": "cloud",
                 # What the box spent driving agents itself, and what the owner's
                 # own sessions would have cost. The runs line prints the whole
                 # figure; only its unfenced part is in the headline above, and
@@ -616,6 +619,8 @@ TAILNET_VIEW = {
 }
 # Every {type:"dial"} the page sends.
 dial_frames: list[dict] = []
+# Every {type:"privacy.set"} the page sends.
+privacy_frames: list[dict] = []
 POLICY_VIEW = {
     "context": "autonomous",
     "bars": {"interactive": "write", "autonomous": "write", "headless": "read"},
@@ -2087,6 +2092,20 @@ class Handler(BaseHTTPRequestHandler):
                 reply = {"type": "CUSTOM", "name": "dial.saved", "value": value}
                 send_frame(self.connection, json.dumps(reply).encode(), mask=False)
                 for ev in translator.named(*next(f for f in FRAMES if f[0] == "budget")):
+                    send_frame(self.connection, json.dumps(ev).encode(), mask=False)
+                continue
+            if message.get("type") == "privacy.set":
+                # handlers/policy.on_privacy: written, hai-context restarted, then the budget
+                # carries the ledger the restarted proxy reports.
+                privacy_frames.append(message)
+                mode = message.get("mode")
+                budget = next(f for f in FRAMES if f[0] == "budget")[1]
+                budget["privacy"] = mode
+                budget["cloud"].update(local_only=mode != "off", strict=mode == "strict")
+                time.sleep(0.4)  # the restart: the switch must hold still meanwhile
+                reply = {"type": "CUSTOM", "name": "privacy.saved", "value": {"mode": mode}}
+                send_frame(self.connection, json.dumps(reply).encode(), mask=False)
+                for ev in translator.named("budget", budget):
                     send_frame(self.connection, json.dumps(ev).encode(), mask=False)
                 continue
             if message.get("type") == "shutdown.schedule":
@@ -3893,6 +3912,8 @@ def dismiss_setup(cdp) -> bool:
             return True
         # A click on the × left the card up once in some 27 integration runs (2026-12-02),
         # cause not caught: say what was under the click, then click where the × is now.
+        # 2026-12-11, one full gate: `reader-body` was under all three clicks (a reader open
+        # over the card); the cockpit leg alone passed before and after it.
         print("the setup card stayed after a click on its ×: clicked, × now, under the click:",
               pos, cdp.evaluate(DISMISS_SETUP), cdp.evaluate(
             "(() => { const p = " + json.dumps(pos) + "; const e = document.elementFromPoint(p.x, p.y);"
@@ -9651,6 +9672,33 @@ def main() -> int:
         cdp.evaluate("document.querySelector('#trust-dial [data-dial=assistant]').click()")
         until(lambda: cdp.evaluate(mode), lambda t: t == "normal", 5)
         print("ok trust     unsafe shows locked and a click names the unlock command", flush=True)
+
+        # Privacy mode: lit is what the proxy reports; a press holds the switch still while
+        # hai-context restarts, then lights the new position; pressing the lit one sends nothing.
+        lit = "[...document.querySelectorAll('#trust-privacy .lit')].map(s => s.dataset.privacy)"
+        note = "document.getElementById('trust-privacy-note').textContent"
+        if cdp.evaluate(lit) != ["cloud"] or cdp.evaluate(note) != "" or "friends' boxes still answer" \
+                not in cdp.evaluate("document.getElementById('trust-privacy').title"):
+            return fail(f"privacy mode not shown as cloud only: {cdp.evaluate(lit)} {cdp.evaluate(note)!r}")
+        cdp.evaluate("document.querySelector('#trust-privacy [data-privacy=cloud]').click()")
+        cdp.evaluate("document.querySelector('#trust-privacy [data-privacy=strict]').click()")
+        held = cdp.evaluate(note)
+        cdp.evaluate("document.querySelector('#trust-privacy [data-privacy=off]').click()")
+        strict = until(lambda: cdp.evaluate(lit), lambda v: v == ["strict"], 5)
+        box = cdp.evaluate("(() => { const r = document.querySelector("
+                           "'section[data-surface=\"trust\"]').getBoundingClientRect();"
+                           " return {x: r.x, y: r.y, width: r.width, height: r.height,"
+                           " scale: 1}; })()")
+        (Path(tempfile.gettempdir()) / "cockpit-trust-privacy.png").write_bytes(base64.b64decode(
+            cdp.call("Page.captureScreenshot", format="png", clip=box)["data"]))
+        modes = [f.get("mode") for f in privacy_frames]
+        if "restarting hai-context" not in (held or "") or strict != ["strict"] \
+                or modes != ["strict"] or cdp.evaluate(note) != "":
+            return fail(f"the privacy switch is wrong: {held!r} {strict} {modes} {cdp.evaluate(note)!r}")
+        cdp.evaluate("document.querySelector('#trust-privacy [data-privacy=cloud]').click()")
+        until(lambda: cdp.evaluate(lit), lambda v: v == ["cloud"], 5)
+        print("ok trust     privacy mode lights what the proxy reports and holds still while it restarts",
+              flush=True)
 
         # The setup card floats over the top-right of the page (#notify-stack,
         # absolute under the header) — which is where the approvals panel sits

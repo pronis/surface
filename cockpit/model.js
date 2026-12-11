@@ -48,7 +48,8 @@ export const el = { strip: $("strip"), setup: $("setup"), stream: $("stream"), s
   trustAgents: $("trust-agents"),
   trustSpend: $("trust-spend"), trustCaps: $("trust-caps"),
   trustCapsNote: $("trust-caps-note"), trustSubscription: $("trust-subscription"),
-  trustSubLimit: $("trust-sub-limit"), trustSharing: $("trust-sharing") };
+  trustSubLimit: $("trust-sub-limit"), trustSharing: $("trust-sharing"),
+  trustPrivacy: $("trust-privacy"), trustPrivacyNote: $("trust-privacy-note") };
 
 export const model = {
   state: { avatar: { mode: "idle" }, impaired: {}, activity: {} },

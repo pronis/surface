@@ -1386,6 +1386,12 @@ select.chat-mode {
 h2 > .dial { margin-block: -3px; letter-spacing: normal; }
 h2 > .dial span { flex: none; padding: 1px 6px; }
 .dial span.lit { color: var(--ok); background: rgba(var(--green), .12); text-shadow: 0 0 8px rgba(var(--green), .6); }
+/* Privacy mode rides in a text line (index.html), as the Trust dial rides in its heading:
+   as wide as its words and no taller than the line, since the column has no row to spare. */
+.trust-line > .dial { display: inline-flex; vertical-align: middle; margin-block: -3px; letter-spacing: normal; }
+.trust-line > .dial span { flex: none; padding: 0 6px; }
+/* Privacy mode while hai-context restarts: the switch holds still until the proxy answers. */
+#trust-privacy.pending span { cursor: progress; opacity: .6; }
 /* Experimental drops Claude Code's own permission gate (local only, never the
    cloud lane) — lit red rather than green, so the one dial position that
    costs a real safety property never reads as just another notch up. */

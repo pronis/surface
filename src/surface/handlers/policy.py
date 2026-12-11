@@ -3,16 +3,23 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 from pathlib import Path
 from typing import TYPE_CHECKING
 
 from websockets.asyncio.server import ServerConnection
 
-from surface import caps, dial, sources, subscription
+from surface import caps, dial, privacy, sources, subscription
 from surface.handlers import COCKPIT_ONLY, handles
 
 if TYPE_CHECKING:
     from surface.gateway import _Client
+
+logger = logging.getLogger(__name__)
+#: hai-context answering after a restart: about two seconds here, so 15 s is ample.
+PRIVACY_READ_TRIES, PRIVACY_READ_EVERY_S = 30, 0.5
+#: Two cockpit sockets pressing at once switch one after the other, never both restarting.
+_PRIVACY_SWITCH = asyncio.Lock()
 
 
 @handles("dial", principal=COCKPIT_ONLY)
@@ -65,6 +72,29 @@ async def on_subscription_limit(
             client, message.get("percent"))},
     )
     await republish_budget(gw)
+
+
+@handles("privacy.set", principal=COCKPIT_ONLY)
+async def on_privacy(
+    gw, connection: ServerConnection, client: _Client, message: dict
+) -> None:
+    # Privacy mode (privacy.py): written where hai-context's unit reads it, then the unit
+    # restarted, since the proxy reads it only at start. The answer waits for the restart;
+    # the budget behind it re-reads the ledger, so the lit position is what the running
+    # proxy applies, never the click.
+    async with _PRIVACY_SWITCH:
+        await gw.private(connection, "privacy.saved",
+                         lambda: {"mode": privacy.switch(message.get("mode"))})
+        # systemctl returns once the unit is started, not once it listens: ask until it answers.
+        cloud = None
+        for _ in range(PRIVACY_READ_TRIES):
+            try:
+                cloud = await sources.cloud_mode(gw.config)
+                break
+            except Exception as exc:  # noqa: BLE001 - a proxy still starting shows on the next poll
+                logger.debug("ledger not readable yet after the privacy switch (%s)", exc)
+                await asyncio.sleep(PRIVACY_READ_EVERY_S)
+        await republish_budget(gw, cloud=cloud)
 
 
 @handles("policy")
@@ -147,7 +177,7 @@ def _publish_caps(gw, lit: str) -> None:
     )
 
 
-async def republish_budget(gw) -> list[dict]:
+async def republish_budget(gw, cloud: dict | None = None) -> list[dict]:
     """The budget frame again, with the dial re-read off disk.
 
     `poll_budget` runs every `budget_poll_s` (30s), and the dial's own
@@ -164,7 +194,7 @@ async def republish_budget(gw) -> list[dict]:
     return await gw.ingest_bus(
         sources.budget_frame(
             {"day": budget.get("day"), "tokens_spent": budget.get("tokens_spent")},
-            budget.get("cloud") or {},
+            {**(budget.get("cloud") or {}), **(cloud or {})},
             sources.read_dial(gw.config.dream_toml),
             caps.read_overrides(gw.config.dream_toml),
             usage=subscription.view(gw.config.dream_toml),

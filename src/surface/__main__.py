@@ -209,7 +209,7 @@ async def voice_toggle(config: Config) -> None:
 def main() -> int:
     logging.basicConfig(level=logging.INFO)
     if "--restore-notifications" in sys.argv[1:]:
-        # hai-surface.service's ExecStopPost: the desktop pops again. Before the
+        # pronis-surface.service's ExecStopPost: the desktop pops again. Before the
         # config, so a stop caused by a broken config still gives the popups back.
         return restore_holder()
     try:

@@ -1,6 +1,6 @@
 """A launcher's shared Claude Code setup, loaded from a checkout instead of a config folder.
 
-`[terminals.claude-hai]` names `claude_profile`, the `hai-memoryfield/claude` folder
+`[terminals.claude-hai]` names `claude_profile`, the `memoryfield/claude` folder
 that `install-profile.sh` would otherwise copy into a `CLAUDE_CONFIG_DIR` of its own.
 A config folder of its own means a second login and sessions where nothing in the
 cockpit reads them, so the tab keeps `~/.claude` and is handed the profile as flags:
@@ -36,7 +36,7 @@ UNSAFE = set('"$`\\')
 
 def out_dir() -> Path:
     """Per box and never synced: the files name this checkout's absolute paths."""
-    return Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state") / "hai" / "claude-hai"
+    return Path(os.environ.get("XDG_STATE_HOME") or Path.home() / ".local/state") / "pronis" / "claude-hai"
 
 
 def _rewrite(value: Any, profile: str) -> Any:

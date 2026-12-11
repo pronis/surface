@@ -72,7 +72,7 @@
   // A tile with nothing in it is the common case on a box that has just been
   // installed, and "nothing here" leaves the reader stuck. Every empty state
   // says what would fill it and names the one command that does, run from
-  // the hai-os checkout (~/.local/share/hai/root links to it).
+  // the hai-os checkout (~/.local/share/pronis/root links to it).
   const hint = (host, why, cmd) => {
     const p = node("p", "empty");
     p.append(document.createTextNode(why));
@@ -168,7 +168,7 @@
     fill("board-agents", snap.agents, (host, a) => {
       if (!a.agents.length) {
         hint(host, "No managed agent is registered. These are the agents the engine runs on your behalf, and the box works without one.",
-             "EvolveJarvis/.venv/bin/jarvis agents list");
+             "engine/.venv/bin/jarvis agents list");
       }
       rows(host, a.agents, (x) => [["k", x.name], ["v", ""], ["d", x.id]]);
       rows(host, Object.entries(a.counts), ([t, n]) => [["k", t], ["v", n ?? "—"], ["d", ""]]);
@@ -236,7 +236,7 @@
     fill("board-surface", snap.surface, (host, s) => {
       if (!s.runs.length) {
         hint(host, "The gateway has never run. It is the socket this page talks to; the board still reads without it.",
-             "systemctl --user start hai-gateway.service");
+             "systemctl --user start pronis-gateway.service");
         return;
       }
       rows(host, s.runs, (r) => [
@@ -276,7 +276,7 @@
       }
       // One line: the models beside it are listed, one row each, under "What each model may do".
       const lede = node("p", "lede", `This computer: ${m.model} — ${m.gigabytes} GB, ${m.context_tokens} token window`);
-      lede.title = "the token window is raised in hai-llama-server.service";
+      lede.title = "the token window is raised in pronis-llama-server.service";
       host.append(lede);
       if (!m.server_present) {
         hint(host, "The model is there but llama-server is not.",
@@ -324,7 +324,7 @@
         rows(host, c.recent, (m) => [["k", m.role], ["d", m.text], ["v", ago(m.at)]]);
       } else {
         hint(host, "Nothing yet on a channel a person types on — every turn so far came from ingest.",
-             'env LLAMACPP_API_KEY="$(cat ~/.config/hai/token)" EvolveJarvis/.venv/bin/jarvis ask "hello"');
+             'env LLAMACPP_API_KEY="$(cat ~/.config/pronis/token)" engine/.venv/bin/jarvis ask "hello"');
       }
     });
 

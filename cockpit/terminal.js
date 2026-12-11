@@ -779,7 +779,7 @@
     "in place of your own settings, MCP servers and CLAUDE.md. Same login, same cost.";
   const VARIANTS = {
     "claude-hai": ["claude", claudeHaiNote("this system")],
-    "omp-hai": ["omp", "omp through hai-context, on your own local model (the Tiiny, or this computer's): " +
+    "omp-hai": ["omp", "omp through context, on your own local model (the Tiiny, or this computer's): " +
       "every turn counted, redacted and logged, every tool call checked by the permission gate first."],
     "omp-cloud": ["omp", "omp on your ChatGPT plan, straight to OpenAI, its tool calls still checked by the gate. " +
       "Sign in once per computer: omp --profile cloud login openai-codex."],
@@ -1207,7 +1207,7 @@
       }
     };
     // The gateway restarts under an open page — git_sync restarts
-    // hai-surface whenever its code changes — and the tmux session behind the
+    // pronis-surface whenever its code changes — and the tmux session behind the
     // tab lives through that. Unanswered, the xterm froze on its last frame
     // until the cockpit was reopened, so a named tab still on the row
     // re-attaches instead. A removed tab (stopped, or gone from `sessions`)

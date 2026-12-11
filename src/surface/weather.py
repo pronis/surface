@@ -1,7 +1,7 @@
 """The weather line under the Morning page's clock, from Open-Meteo.
 
 Open-Meteo needs no key and is sent only the coordinates, which are the
-owner's own setting (`HAI_WEATHER_LAT`, `HAI_WEATHER_LON`); unset, there is
+owner's own setting (`PRONIS_WEATHER_LAT`, `PRONIS_WEATHER_LON`); unset, there is
 no weather and nothing leaves the box. One answer is kept for half an hour,
 so the page's refresh timer does not turn into a request a minute.
 """
@@ -32,7 +32,7 @@ _kept: tuple[float, tuple[str, str], dict | None] | None = None
 
 def read() -> dict | None:
     global _kept
-    where = tuple(read_env(k, "").strip() for k in ("HAI_WEATHER_LAT", "HAI_WEATHER_LON"))
+    where = tuple(read_env(k, "").strip() for k in ("PRONIS_WEATHER_LAT", "PRONIS_WEATHER_LON"))
     if not all(where):
         return None
     if _kept and _kept[1] == where:

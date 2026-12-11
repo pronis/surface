@@ -476,7 +476,7 @@ const link = createLink({
     link.send({ type: "setup" });
   },
 });
-// A run of the installer need not restart hai-surface (git_sync restarts only
+// A run of the installer need not restart pronis-surface (git_sync restarts only
 // what changed), so the socket survives it and the dot kept the answer from
 // before the run. The check only reads files, so asking each minute is cheap.
 setInterval(() => link.send({ type: "setup" }), 60000);

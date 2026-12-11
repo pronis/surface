@@ -5,7 +5,7 @@ unset DISPLAY WAYLAND_DISPLAY XAUTHORITY DBUS_SESSION_BUS_ADDRESS
 unset HYPRLAND_INSTANCE_SIGNATURE GDK_SCALE GDK_DPI_SCALE
 # A test window binds no global key: on Plasma the session bus is the desktop's, and
 # binding F10 there rewrote the live shortcut and ran kbuildsycoca6 (slow under load).
-export HAI_VOICE_KEY= HAI_SUMMON_KEY=
+export PRONIS_VOICE_KEY= PRONIS_SUMMON_KEY=
 export GDK_BACKEND=x11
 cd "$(dirname "$0")"
 . ../gpu-quiet.sh
@@ -24,5 +24,5 @@ if ! command -v openbox >/dev/null 2>&1 \
   exit 0
 fi
 # The tray leg speaks D-Bus: a private bus, never the owner's session.
-export HAI_CHECK_PRIVATE_BUS=1
+export PRONIS_CHECK_PRIVATE_BUS=1
 exec xvfb-run -a -n "${XVFB_FROM:-99}" -s "-screen 0 1280x900x24 -extension GLX" dbus-run-session --config-file=private-bus.conf -- python3 optionscheck.py

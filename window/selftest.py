@@ -330,7 +330,7 @@ def main():
     print(f"ok window manager: {wm_name or 'none (moves are granted verbatim)'}")
 
     socketserver.TCPServer.allow_reuse_address = True
-    # `cockpit/` as the document root, which is what `hai-cockpit.service`
+    # `cockpit/` as the document root, which is what `pronis-cockpit.service`
     # serves — not the repo root. Both resolve `/avatar/index.html` (through
     # the `cockpit/avatar` symlink), but only the repo root also resolves
     # `/cockpit/index.html`, and grading against that layout is what let the
@@ -348,7 +348,7 @@ def main():
 
     # The window saves the cockpit's size on every configure-event; point it at
     # this run's own file so the check proves the write without touching
-    # ~/.local/state/hai/window.json.
+    # ~/.local/state/pronis/window.json.
     state_file = pathlib.Path(tempfile.mkdtemp(prefix="hai-window-state-")) / "window.json"
     # The cockpit too: without its own URL the window derives one with no `gw`,
     # adds the owner's real token, and the page attaches the live terminals at
@@ -384,7 +384,7 @@ def main():
             GDK_BACKEND="x11",
             WEBKIT_DISABLE_COMPOSITING_MODE="1",
             WEBKIT_DISABLE_DMABUF_RENDERER="1",
-            HAI_WINDOW_STATE=str(state_file),
+            PRONIS_WINDOW_STATE=str(state_file),
             # The web store (the cockpit's remembered tab among it), never the owner's.
             XDG_DATA_HOME=str(state_file.parent / "data"),
             XDG_CACHE_HOME=str(state_file.parent / "cache"),

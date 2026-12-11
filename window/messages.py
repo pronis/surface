@@ -21,7 +21,7 @@ from shared import loopback_base
 # The gateway's do-not-disturb switch (`src/surface/dnd.py` writes it). The window
 # reads the file itself: the cockpit page that shows the switch is not loaded while the
 # window is an orb, and Cinny must stay silent then too.
-DND_FILE = os.path.expanduser(read_env("HAI_DND_FILE") or "~/.local/state/hai/dnd.json")
+DND_FILE = os.path.expanduser(read_env("PRONIS_DND_FILE") or "~/.local/state/pronis/dnd.json")
 
 # A Messages view whose page could not load is retried after this many seconds,
 # doubling up to the cap: the window can start before hai-cinny does (a boot, an

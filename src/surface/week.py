@@ -1,6 +1,6 @@
 """The Morning page's week review: the last finished work week, read from its journal notes.
 
-Each workday's note (every ISO weekday not in `HAI_WEEKEND_DAYS`) is read whole, minus its
+Each workday's note (every ISO weekday not in `PRONIS_WEEKEND_DAYS`) is read whole, minus its
 front matter: what the owner wrote, the morning direction, the day's facts and the evening
 reflection. One short model call per day boils a note down, then one call writes the week
 (`stages.Pipeline`), on the model the Morning picker names, through `brief.chat`, like the

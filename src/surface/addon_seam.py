@@ -69,7 +69,7 @@ def _ask(root: str | Path, command: str) -> dict:
     if not script.is_file():
         return {}
     # The state file, catalogue and repos root are all found through these.
-    key = (str(script), command, os.environ.get("HOME"), read_env("HAI_ADDONS_CATALOGUE"), read_env("HAI_REPOS"))
+    key = (str(script), command, os.environ.get("HOME"), read_env("PRONIS_ADDONS_CATALOGUE"), read_env("PRONIS_REPOS"))
     now = time.monotonic()
     hit = _cache.get(key)
     if hit and now - hit[0] < TTL:

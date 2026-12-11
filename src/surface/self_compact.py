@@ -27,8 +27,8 @@ def profile() -> Path:
 
 
 def path() -> Path:
-    """`HAI_SELF_COMPACT_FILE`, else `self-compact.json` in the profile."""
-    return Path(read_env("HAI_SELF_COMPACT_FILE") or profile() / "self-compact.json")
+    """`PRONIS_SELF_COMPACT_FILE`, else `self-compact.json` in the profile."""
+    return Path(read_env("PRONIS_SELF_COMPACT_FILE") or profile() / "self-compact.json")
 
 
 def read() -> dict:

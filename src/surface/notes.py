@@ -39,15 +39,15 @@ class NoteError(LookupError):
 
 
 def root() -> Path:
-    """The vault: `HAI_VAULT`, else `private = "..."` in ~/.config/hai/vaults.toml, else
+    """The vault: `PRONIS_VAULT`, else `private = "..."` in ~/.config/pronis/vaults.toml, else
     ~/Documents/vault. A copy of hai-os's `background/vault_paths.py` `private()`, which this
     repo cannot import."""
     try:
-        cfg = tomllib.loads(Path(read_env("HAI_VAULTS_FILE") or "~/.config/hai/vaults.toml")
+        cfg = tomllib.loads(Path(read_env("PRONIS_VAULTS_FILE") or "~/.config/pronis/vaults.toml")
                             .expanduser().read_text(encoding="utf-8"))
     except FileNotFoundError:
         cfg = {}
-    return Path(read_env("HAI_VAULT") or cfg.get("private") or HOME / "Documents/vault").expanduser()
+    return Path(read_env("PRONIS_VAULT") or cfg.get("private") or HOME / "Documents/vault").expanduser()
 
 
 def read(relative: str) -> dict:

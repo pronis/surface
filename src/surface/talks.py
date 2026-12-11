@@ -3,7 +3,7 @@
 The gateway holds one live thread (`SurfaceState.messages`); this module is where
 a thread goes when the owner starts another, and where it comes back from when
 they open it again. One JSON file per talk under
-`$XDG_STATE_HOME/hai/talks/<id>.json`, or `$HAI_TALKS_DIR/<id>.json` when two
+`$XDG_STATE_HOME/pronis/talks/<id>.json`, or `$PRONIS_TALKS_DIR/<id>.json` when two
 boxes share their talks: `{id, title, updated, messages}`, the
 messages in the same `{id, role, content}` shape `MESSAGES_SNAPSHOT` carries, a reply
 with the `tools` it called. A talk may carry metadata beside them (`local_only`, `agent_id`,
@@ -31,12 +31,12 @@ _ID = re.compile(r"^[0-9a-f]{12}$")
 
 
 def talks_dir() -> Path:
-    """`HAI_TALKS_DIR` when set (a folder two boxes share, so each lists the other's
+    """`PRONIS_TALKS_DIR` when set (a folder two boxes share, so each lists the other's
     talks), else this box's own state. Talks saved before the setting are moved
     into the shared folder the first time it is used."""
     base = os.environ.get("XDG_STATE_HOME") or "~/.local/state"
-    local = Path(base).expanduser() / "hai" / "talks"
-    shared = read_env("HAI_TALKS_DIR")
+    local = Path(base).expanduser() / "pronis" / "talks"
+    shared = read_env("PRONIS_TALKS_DIR")
     if not shared:
         return local
     folder = Path(shared).expanduser()

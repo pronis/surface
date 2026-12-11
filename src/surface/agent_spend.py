@@ -68,9 +68,9 @@ CLAUDE_PROJECTS = Path.home() / ".claude" / "projects"
 #: What the composition spent driving agents itself: one line per run, appended
 #: by `background/coder.py`'s `run_tier` (its `RUNS`, written out again because
 #: hai-os is not importable from this sidecar). An `omp` tier's row is real money
-#: on the owner's OpenRouter credit, spent through hai-context; a `claude` tier's
+#: on the owner's OpenRouter credit, spent through context; a `claude` tier's
 #: row is subscription work at list price, the way the whole of this module is.
-CODER_RUNS = Path.home() / ".local" / "state" / "hai" / "coder" / "runs.jsonl"
+CODER_RUNS = Path.home() / ".local" / "state" / "pronis" / "coder" / "runs.jsonl"
 
 #: The `parent` a cockpit chat turn on a subscription tier writes (sources.SUBSCRIPTION_PARENT).
 CHAT_PARENT = "surface-chat"
@@ -189,7 +189,7 @@ class AgentSpend:
         self._keep = keep
         self._kept_loaded = not keep
         # Never saved: monotonic() counts from boot, so 0.0 would hold the first save
-        # back for the first SAVE_EVERY_S after a boot, when hai-surface starts.
+        # back for the first SAVE_EVERY_S after a boot, when pronis-surface starts.
         self._saved_at = float("-inf")
         self._offsets: dict[Path, int] = {}
         self._by_day: dict[str, float] = {}
@@ -327,7 +327,7 @@ class AgentSpend:
 
     def _kept_file(self) -> Path:
         base = Path(os.environ.get("XDG_CACHE_HOME") or "~/.cache").expanduser()
-        return base / "hai" / "agent-spend.marshal"
+        return base / "pronis" / "agent-spend.marshal"
 
     def _stamp(self) -> str:
         # A change to how a turn is priced or placed (this file), another Python
@@ -448,7 +448,7 @@ OMP_HOME = Path.home() / ".omp"
 
 def _omp_local(model: str, provider: str) -> bool:
     # `own-local` is the card's alias (`hai-local` its name until R7, and the llama unit's); before it existed omp named the gguf path.
-    # `any-local` is hai-context's name for a model on one of the owner's own boxes.
+    # `any-local` is context's name for a model on one of the owner's own boxes.
     return model in ("own-local", "hai-local", "any-local") or model.endswith(".gguf") or provider == "ollama"
 
 

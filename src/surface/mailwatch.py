@@ -1,7 +1,7 @@
 """New mail in the dashboard's own accounts: an Activity line for each.
 
 The accounts are the engine's (`/v1/mail/recent`, connected over IMAP from the
-mail panel or the engine's Data Sources page). Every `HAI_MAIL_CHECK_MIN`
+mail panel or the engine's Data Sources page). Every `PRONIS_MAIL_CHECK_MIN`
 minutes (default 5, read on every pass) the gateway asks for them as the
 cockpit does, whether or not a cockpit is open, and announces each unread
 message the previous check did not hold: quiet, marked as the dashboard's own
@@ -33,12 +33,12 @@ from . import morning, sources, statefile
 
 logger = logging.getLogger(__name__)
 
-CHECK_ENV, CHECK_MIN = "HAI_MAIL_CHECK_MIN", 5
+CHECK_ENV, CHECK_MIN = "PRONIS_MAIL_CHECK_MIN", 5
 
 
 def state_path() -> Path:
     base = os.environ.get("XDG_STATE_HOME") or "~/.local/state"
-    return Path(base).expanduser() / "hai" / "mail-seen.json"
+    return Path(base).expanduser() / "pronis" / "mail-seen.json"
 
 
 def _minutes() -> int:

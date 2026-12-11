@@ -31,7 +31,7 @@ from . import notes
 
 HOME = Path.home()
 
-DEFAULT_SOUL_MD = "~/.local/share/hai/root/machine/alignment/proposals/SOUL.md"
+DEFAULT_SOUL_MD = "~/.local/share/pronis/root/machine/alignment/proposals/SOUL.md"
 #: The heading whose body is the owner's rulebook, and the vault note it mirrors.
 RULEBOOK_HEADING = "## The owner's rulebook"
 RULEBOOK_NOTE = "Work/Plans/HAI OS/Hai OS RULEBOOK.md"
@@ -56,7 +56,7 @@ class SoulError(ValueError):
 
 
 def path() -> Path:
-    return Path(read_env("HAI_SOUL_MD") or DEFAULT_SOUL_MD).expanduser()
+    return Path(read_env("PRONIS_SOUL_MD") or DEFAULT_SOUL_MD).expanduser()
 
 
 def _section(text: str, heading: str) -> str:

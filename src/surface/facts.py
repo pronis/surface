@@ -64,7 +64,7 @@ QUARANTINED = "QUARANTINED "
 
 
 def path() -> Path:
-    explicit = read_env("HAI_FACTS_PATH")
+    explicit = read_env("PRONIS_FACTS_PATH")
     if explicit:
         return Path(explicit)
     home = os.environ.get("OPENJARVIS_HOME") or Path.home() / ".openjarvis"

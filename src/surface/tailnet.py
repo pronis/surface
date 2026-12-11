@@ -13,7 +13,7 @@ author is anyone whose name and email both lack the root's `user.name`;
 EvolveJarvis is left out, its other authors are upstream.
 
 A Matrix address cannot be read off a tailnet login, so the owner may name it
-once in `people.json` (`HAI_PEOPLE_FILE`, default `~/.config/hai/people.json`):
+once in `people.json` (`PRONIS_PEOPLE_FILE`, default `~/.config/pronis/people.json`):
 `{"people": {"<tailnet login>": {"matrix": "@<name>:<server>"}}}`. A login
 matches with or without its `@provider`, in any case; a named address is what
 the list's Message opens.
@@ -31,12 +31,12 @@ from surface import statefile
 from surface.pronis_env import env as read_env
 
 #: The node the first dot tracks, by its tailscale hostname.
-SERVER_ENV = "HAI_TAILNET_SERVER"
+SERVER_ENV = "PRONIS_TAILNET_SERVER"
 DEFAULT_SERVER = "hai"
 TIMEOUT_S = 10.0
 #: The composition root: this repo's parent.
 ROOT = Path(__file__).resolve().parents[3]
-PEOPLE_FILE = "~/.config/hai/people.json"
+PEOPLE_FILE = "~/.config/pronis/people.json"
 
 
 def _seen(node: dict) -> str | None:
@@ -142,7 +142,7 @@ def named_people() -> dict[str, dict]:
     """`people.json` as {login before its @, lowercased: {"matrix"?}},
     string fields only; empty when the file is absent. A file that is not JSON
     raises ValueError, so a typo shows instead of reading as nobody."""
-    path = Path(read_env("HAI_PEOPLE_FILE", PEOPLE_FILE)).expanduser()
+    path = Path(read_env("PRONIS_PEOPLE_FILE", PEOPLE_FILE)).expanduser()
     raw = statefile.read_json(path, {})
     listed = raw.get("people") if isinstance(raw, dict) else None
     if not isinstance(listed, dict):

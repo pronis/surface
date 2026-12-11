@@ -21,7 +21,7 @@ The gateway also feeds a second, long-lived hai-voice process the same PCM
 live, chunk by chunk, so the owner can watch a growing hypothesis while he is
 still speaking (`LiveTranscriber`, below).
 
-Which of the two answers is *the* transcript is a setting, `HAI_VOICE_DOUBLE_SHOT`.
+Which of the two answers is *the* transcript is a setting, `PRONIS_VOICE_DOUBLE_SHOT`.
 Off, the default, the streaming process's own closing line is taken as the
 transcript and nothing re-decodes the recording; on, the one-shot `transcribe()`
 here is re-run over the whole utterance and its answer replaces the live one.
@@ -59,27 +59,27 @@ from .coding import kill_group
 
 logger = logging.getLogger(__name__)
 
-#: hai-voice's `live` dependency group, which is a venv of its own — the plain
-#: `.venv` deliberately has none of it, so that hai-voice's own tests and gate
-#: run on a machine with no speech engines at all. hai-surface must stay
+#: voice's `live` dependency group, which is a venv of its own — the plain
+#: `.venv` deliberately has none of it, so that voice's own tests and gate
+#: run on a machine with no speech engines at all. pronis-surface must stay
 #: installable without any of it too, which is why this is a command and not an
-#: import. Overridden whole with `HAI_VOICE_TRANSCRIBE`, which is also how a
+#: import. Overridden whole with `PRONIS_VOICE_TRANSCRIBE`, which is also how a
 #: test points this at a stand-in that needs no model.
 DEFAULT_COMMAND = (
-    "../hai-voice/.venv-live/bin/python -m hai_voice --transcribe"
+    "../voice/.venv-live/bin/python -m voice --transcribe"
 )
 #: The long-lived sibling of `DEFAULT_COMMAND`: reads raw PCM16 mono 16 kHz from
 #: stdin and writes one JSON object per line (`{"ready": true}`, then a
 #: `{"partial": ...}` per growing hypothesis, then one `{"final": ...}` at
 #: EOF) instead of taking one file and exiting. Overridden the same way, with
-#: `HAI_VOICE_STREAM`.
-DEFAULT_STREAM_COMMAND = "../hai-voice/.venv-live/bin/python -m hai_voice --stream"
+#: `PRONIS_VOICE_STREAM`.
+DEFAULT_STREAM_COMMAND = "../voice/.venv-live/bin/python -m voice --stream"
 #: The reply half: a long-lived process that takes `{"text": ...}` lines and says
 #: them through the box's speaker, and `{"stop": true}` to cut one off. Long-lived
 #: because loading Kokoro costs seconds and a reply must not pay that every turn,
 #: which is also why a barge-in is a message here and not a kill. Overridden with
-#: `HAI_VOICE_SPEAK`, the way the two transcribers are.
-DEFAULT_SPEAK_COMMAND = "../hai-voice/.venv-live/bin/python -m hai_voice --speak"
+#: `PRONIS_VOICE_SPEAK`, the way the two transcribers are.
+DEFAULT_SPEAK_COMMAND = "../voice/.venv-live/bin/python -m voice --speak"
 #: Voice is an optional companion (1.7 GB): a box that never ticked it has no .venv-live.
 NOT_INSTALLED = "voice is not installed on this box: tick Voice on the cockpit's setup card"
 #: 16 kHz mono 16-bit: a minute of speech is under 2 MB, so anything past this
@@ -88,7 +88,7 @@ MAX_BYTES = 4 * 1024 * 1024
 #: distil-small on a CPU is a few seconds for an utterance this size. Past
 #: this the answer is "it did not work", never a socket waiting forever.
 TIMEOUT_S = 60.0
-#: One rate, because the transcriber accepts one: hai-voice's CLI refuses
+#: One rate, because the transcriber accepts one: voice's CLI refuses
 #: anything but 16 kHz rather than resampling, and the page already downsamples
 #: whatever the microphone gives it. Accepting more here would only move the
 #: same refusal one process further away from the person who can read it.
@@ -118,21 +118,21 @@ def _resolve(env_var: str, default: str, repo_root: Path | None) -> list[str]:
 def command(repo_root: Path | None = None) -> list[str]:
     """The transcriber argv, resolved against this repo's own location.
 
-    A relative default is resolved from `hai-surface/`, so the composition
+    A relative default is resolved from `surface/`, so the composition
     works from a checkout without anything being configured — and an absolute
-    `HAI_VOICE_TRANSCRIBE` overrides it for a deployment laid out differently.
+    `PRONIS_VOICE_TRANSCRIBE` overrides it for a deployment laid out differently.
     """
-    return _resolve("HAI_VOICE_TRANSCRIBE", DEFAULT_COMMAND, repo_root)
+    return _resolve("PRONIS_VOICE_TRANSCRIBE", DEFAULT_COMMAND, repo_root)
 
 
 def stream_command(repo_root: Path | None = None) -> list[str]:
     """The streaming transcriber argv, resolved the same way as `command()`."""
-    return _resolve("HAI_VOICE_STREAM", DEFAULT_STREAM_COMMAND, repo_root)
+    return _resolve("PRONIS_VOICE_STREAM", DEFAULT_STREAM_COMMAND, repo_root)
 
 
 def speak_command(repo_root: Path | None = None) -> list[str]:
     """The synthesizer argv, resolved the same way as `command()`."""
-    return _resolve("HAI_VOICE_SPEAK", DEFAULT_SPEAK_COMMAND, repo_root)
+    return _resolve("PRONIS_VOICE_SPEAK", DEFAULT_SPEAK_COMMAND, repo_root)
 
 
 def wav_bytes(pcm: bytes, rate: int) -> bytes:
@@ -200,7 +200,7 @@ class LiveTranscriber:
     speaking. Since the streaming model became one that scores what the batch
     engines score, its own `{"final": ...}` line is also usable as *the*
     transcript, and `final` holds it once the stream has drained — which is
-    what `HAI_VOICE_DOUBLE_SHOT=0` reads instead of re-running `transcribe()`
+    what `PRONIS_VOICE_DOUBLE_SHOT=0` reads instead of re-running `transcribe()`
     over the whole recording. With the setting on, nothing reads it and the
     accurate transcript comes from the batch engine as before.
     """

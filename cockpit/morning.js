@@ -1192,7 +1192,7 @@ function openMail(m, li) {
   host.append(node("p", m.body ? "md-p" : "empty", m.body || "This message has no text to show."));
 }
 
-// One line under the date; absent when HAI_WEATHER_LAT/LON are unset or
+// One line under the date; absent when PRONIS_WEATHER_LAT/LON are unset or
 // Open-Meteo did not answer.
 function renderWeather(w) {
   const el = $("dawn-weather");
@@ -1240,7 +1240,7 @@ function shortDay(iso) {
   return new Date(`${iso}T12:00:00`).toLocaleDateString(undefined, SHORT_DAY);
 }
 
-// The store and HAI_MORNING_LINKS are checked server side; a page still never
+// The store and PRONIS_MORNING_LINKS are checked server side; a page still never
 // draws a scheme it would not let leave the window.
 function link(href, text, cls) {
   const a = node("a", cls, text);
@@ -1672,7 +1672,7 @@ function renderBrief() {
   showJournalOn(lastDay.journal.on);
 }
 
-const JOURNAL_OFF = "The journal is off: set HAI_JOURNAL_DIR in ~/.config/hai/surface.env.";
+const JOURNAL_OFF = "The journal is off: set PRONIS_JOURNAL_DIR in ~/.config/pronis/surface.env.";
 
 // Every read says whether the journal is on: a server restarted with it set clears the line.
 function showJournalOn(on) {
@@ -2135,7 +2135,7 @@ function saveJournal() {
   const sent = send?.({ type: "journal.save", text, base,
     ...(viewDate ? { date: viewDate } : { section: boxSection }) });
   journalPending = sent ? Date.now() : 0;
-  $("journal-status").textContent = sent ? "Saving…" : "Not connected to hai-surface; the entry is kept here.";
+  $("journal-status").textContent = sent ? "Saving…" : "Not connected to pronis-surface; the entry is kept here.";
 }
 
 // The engine logged in (or not); on success the panel reads the mail again.

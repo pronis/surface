@@ -1,20 +1,20 @@
-# omp's "hai" profile: every model it can reach goes through hai-context on 18701 —
+# omp's "hai" profile: every model it can reach goes through context on 18701 —
 # the local one it serves itself, and the cloud ones it meters and fences on the way out.
 #
 # An isolated profile, so nothing here touches the default `agent` profile's
 # auth, sessions or model roles. `apiKey` names an environment variable rather
-# than holding a key: hai-surface's terminal reads the shared local token at
-# spawn and hands it to the child as HAI_TOKEN, so no copy of it lands on disk.
+# than holding a key: pronis-surface's terminal reads the shared local token at
+# spawn and hands it to the child as PRONIS_TOKEN, so no copy of it lands on disk.
 providers:
   hai:
     baseUrl: http://127.0.0.1:18701/v1
     api: openai-completions
-    apiKey: HAI_TOKEN
+    apiKey: PRONIS_TOKEN
     authHeader: true
     models:
       # `own-local` is this box's own model, by a name and not a path: the model's own path
-      # differs on every box, this name does not. hai-context answers it for whatever the card
-      # holds. `hai-local` (hai-llama-server.service's LLAMA_ARG_ALIAS) is its name until R7: a
+      # differs on every box, this name does not. context answers it for whatever the card
+      # holds. `hai-local` (pronis-llama-server.service's LLAMA_ARG_ALIAS) is its name until R7: a
       # box whose tiers still say `hai/hai-local` must find it in this list too (plan F4b).
       - id: own-local
         name: local through hai-context
@@ -24,9 +24,9 @@ providers:
         name: local through hai-context (old name)
         contextWindow: 32768
         maxTokens: 4096
-      # hai-context's own name for "whichever local model is loaded": the model a model box
+      # context's own name for "whichever local model is loaded": the model a model box
       # runs (the Tiiny), on this box or another of the owner's, else `own-local`. 32768 is
-      # only the start value: machine/policy/omp_window_hook.js replaces it with hai-context's
+      # only the start value: machine/policy/omp_window_hook.js replaces it with context's
       # /v1/window for the model running, at launch and before each prompt. `qwen-chat-template` sends omp's thinking
       # level as `chat_template_kwargs.enable_thinking`, the one field llama.cpp reads, so
       # the selector works (`reasoning: true`, or omp sends no thinking field at all); omp starts at
@@ -36,20 +36,20 @@ providers:
         contextWindow: 32768
         # A cut reply's tool call is dropped whole: a 3-hour omp-hai run on the Tiiny's
         # Qwen3.6-35B-A3B lost 8 replies at 4096 (2026-12-02), a lane agent 2 at 8192, each a
-        # source file written in one call (2026-12-03). hai-context streams from the box, so a
+        # source file written in one call (2026-12-03). context streams from the box, so a
         # 16k reply arrives whole (784 s, 2026-11-26).
         maxTokens: 16384
         reasoning: true
         compat:
           thinkingFormat: qwen-chat-template
-      # hai-context's name for "the first model a friend lends": a bench-only tier (D.141).
+      # context's name for "the first model a friend lends": a bench-only tier (D.141).
       - id: any-shared
         name: a model a friend lends, through hai-context
         contextWindow: 32768
         maxTokens: 4096
 
       # The cloud coding tiers of `background/tiers.toml`. They are named here under the
-      # `hai` provider, not OpenRouter's: hai-context recognises these two slugs and
+      # `hai` provider, not OpenRouter's: context recognises these two slugs and
       # forwards the agent's own body — tools and stream included — to OpenRouter under
       # its caps, its secrets pass, its egress descriptor and its ledger (DECISIONS.md
       # D.43). Pointing them at openrouter.ai instead would work and would leave the box

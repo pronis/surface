@@ -4,7 +4,7 @@ The panel lists the box's memory tiers off hai-os's snapshot (`observe.py
 memory()`), each with the `store` it lives in. A click asks for one tier by
 name and this opens it on the desktop: in Obsidian when a registered vault
 holds it (the memoryfield, through the `memoryfield` vault that
-`hai-memoryfield/vault.py` links together), otherwise the folder holding it in
+`memoryfield/vault.py` links together), otherwise the folder holding it in
 the file manager — a JSONL or SQLite store is nothing Obsidian can show.
 
 The page names a tier, never a path: the path comes from the snapshot the
@@ -27,7 +27,7 @@ HOME = Path.home()
 
 def snapshot_path() -> Path:
     """Where `observe.py` writes the snapshot, from the variable it reads."""
-    return Path(read_env("HAI_SNAPSHOT") or HOME / ".local/state/hai/snapshot.json")
+    return Path(read_env("PRONIS_SNAPSHOT") or HOME / ".local/state/pronis/snapshot.json")
 
 
 def obsidian_list() -> Path:

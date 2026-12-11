@@ -26,7 +26,7 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 RETRY_S = 180  # a run the model did not answer starts again once, this long after (D.166)
-# What hai-research reports when hai-context (:18701) did not answer; any other failure is the run's own.
+# What research reports when context (:18701) did not answer; any other failure is the run's own.
 _PASSING = ("did not answer", "timed out", "refused", "owner_first",
             "502", "503", "504")
 
@@ -178,7 +178,7 @@ async def research_run(
             "error": f"research sources must be a whole number 1-{research.MAX_SOURCES}",
         })
         return
-    # No `where`: hai-research's selection picks the places itself.
+    # No `where`: research's selection picks the places itself.
     where = message.get("where")
     if where is not None and (
         not isinstance(where, list)

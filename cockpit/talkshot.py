@@ -2,7 +2,7 @@
 
 For judging the panel's look by eye: the gate grades it, this only draws it. Headless
 chrome-headless-shell with a throwaway profile, killed on exit; nothing reaches the desktop.
-The page is laid out with the owner's saved layout (~/.config/hai/cockpit-layout.json) when
+The page is laid out with the owner's saved layout (~/.config/pronis/cockpit-layout.json) when
 there is one, so the panel has the size it really has; --gate-layout uses the check's own.
 
   python3 cockpit/talkshot.py <out-prefix> [<cockpit dir>] [--gate-layout] [--answering] [--width=N]
@@ -33,7 +33,7 @@ REPLY = ("Here is the week as I see it.\n\n"
          "- Tuesday: the demo, 14:00\n- Thursday: a call with your mentor, 10:30\n\n"
          "Want me to draft the follow-up mail?")
 # The owner's own saved layout, so the panel is judged at the size it really has.
-_own = Path.home() / ".config/hai/cockpit-layout.json"
+_own = Path.home() / ".config/pronis/cockpit-layout.json"
 if _own.exists() and "--gate-layout" not in sys.argv:
     st.LAYOUT_ANSWER[:] = [json.loads(_own.read_text())]
 st.CHAT_REPLY_FRAMES[:] = [

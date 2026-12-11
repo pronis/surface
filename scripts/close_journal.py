@@ -1,6 +1,6 @@
 """Bring every past journal note to the current shape and end the ones left open.
 
-Each note in `HAI_JOURNAL_DIR` is rewritten journal first (`day.compose`). A past
+Each note in `PRONIS_JOURNAL_DIR` is rewritten journal first (`day.compose`). A past
 note missing its `## The day` or its reflection gets them the way an evening now
 writes them (`day.set_evening`): the reflection kept for that day, or one the
 local model writes now from that day's record. A section pasted in by hand that
@@ -12,7 +12,7 @@ the surface's environment as its unit reads it (a shell `source` splits values
 with spaces), from this repo:
 
     systemd-run --user --quiet --wait --pipe -p WorkingDirectory=$PWD \
-        -p EnvironmentFile=$HOME/.config/hai/surface.env \
+        -p EnvironmentFile=$HOME/.config/pronis/surface.env \
         .venv/bin/python scripts/close_journal.py [--dry-run]
 """
 
@@ -73,7 +73,7 @@ def _stamp_from_cache(note, note_date: date) -> None:
 def main(argv: list[str]) -> int:
     folder = day.journal_dir()
     if folder is None:
-        print("close-journal: HAI_JOURNAL_DIR is not set")
+        print("close-journal: PRONIS_JOURNAL_DIR is not set")
         return 1
     dry = "--dry-run" in argv
     token = None if dry else token_for(Config.from_env().tokens, SURFACE)

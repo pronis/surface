@@ -396,10 +396,10 @@ SILENCERS: dict[str, tuple[tuple[tuple[str, ...], ...], tuple[str, ...]]] = {
         ("omarchy-plugin-enable", "omarchy.notifications"),
     ),
 }
-#: Where the restore argv waits for `hai-surface --restore-notifications`, which
-#: `hai-surface.service` runs as ExecStopPost — after a crash too.
+#: Where the restore argv waits for `pronis-surface --restore-notifications`, which
+#: `pronis-surface.service` runs as ExecStopPost — after a crash too.
 SILENCED_FILE = Path(
-    read_env("HAI_SURFACE_SILENCED_FILE") or "~/.local/state/hai-surface/silenced.json"
+    read_env("PRONIS_SURFACE_SILENCED_FILE") or "~/.local/state/surface/silenced.json"
 ).expanduser()
 SILENCE_RETRY_DELAY = 5.0
 

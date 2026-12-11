@@ -1,4 +1,4 @@
-"""The morning addon's hai-surface handler module: hands the Morning page its Important mail.
+"""The morning addon's pronis-surface handler module: hands the Morning page its Important mail.
 
 Imported by `addon_seam.load_handlers` when the addon is on. Core's `mail.rank` handler,
 the dawn note and the library read the picks through `mail_picks`, so an addon that is off

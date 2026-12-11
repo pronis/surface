@@ -20,12 +20,12 @@ orders. Its answer is only ever text in an editable box: nothing here sends
 anything. The owner copies the reply and opens the app himself
 (`docs/inbox.md`, hai-os DECISIONS "The Inbox drafts, the owner sends").
 
-State lives in `$HAI_INBOX_DIR`, by default `$XDG_STATE_HOME/hai/inbox`:
+State lives in `$PRONIS_INBOX_DIR`, by default `$XDG_STATE_HOME/pronis/inbox`:
 `inbox.db` (threads, messages, the apps heard from) and `prefs.json` (the
 owner's choices). Neither is synced: message text stays on the box that got it.
 
 A bridged thread (one with a Messages route) is also closed when the owner answers
-it somewhere else: every `$HAI_INBOX_REPLY_CHECK_S` seconds (default 60, read each
+it somewhere else: every `$PRONIS_INBOX_REPLY_CHECK_S` seconds (default 60, read each
 time) the gateway looks at the newest message of each waiting thread's room, and a
 message of his own newer than the thread's last incoming one marks it replied.
 
@@ -60,8 +60,8 @@ from surface import chats, facts, llm, stages, statefile
 from surface.pronis_env import env as read_env
 from surface.terminal import _desktop_env
 
-DIR_ENV = "HAI_INBOX_DIR"
-OWNER_ENV = "HAI_OWNER_NAME"
+DIR_ENV = "PRONIS_INBOX_DIR"
+OWNER_ENV = "PRONIS_OWNER_NAME"
 #: `own-local` is the name every local caller routes by (RULES.md).
 #: A sleeping llama-server loads its model on the first request.
 TIMEOUT_S = 300.0
@@ -93,7 +93,7 @@ HANDLED_DAYS = 7
 #: Handled threads older than this are deleted with their messages.
 FORGET_DAYS = 30
 MAX_PERSON = 80
-REPLY_CHECK_ENV = "HAI_INBOX_REPLY_CHECK_S"
+REPLY_CHECK_ENV = "PRONIS_INBOX_REPLY_CHECK_S"
 MAX_PEOPLE = 50
 MAX_REPLY = 4000
 #: Waiting threads the Morning page lists.
@@ -105,10 +105,10 @@ MESSAGES_APP = "Messages"
 #: A Messages notice whose text could not be read (the Messages addon's `UNREAD`).
 UNREADABLE = "New message"
 #: The bridges the owner enabled (hai-os `machine/install/messages_choice.py`), one key
-#: per network, the same file `install.sh --bridges` writes. `HAI_BRIDGES_FILE` moves it.
-BRIDGES_FILE = "~/.config/hai/bridges"
+#: per network, the same file `install.sh --bridges` writes. `PRONIS_BRIDGES_FILE` moves it.
+BRIDGES_FILE = "~/.config/pronis/bridges"
 #: A bridge's network as the Inbox names it: the desktop app's own name, so a
-#: conversation reached both ways is one thread (hai-texting's bridge catalogue).
+#: conversation reached both ways is one thread (texting's bridge catalogue).
 NETWORKS = {
     "whatsapp": "WhatsApp", "signal": "Signal", "telegram": "Telegram",
     "gmessages": "Google Messages", "gvoice": "Google Voice", "meta": "Messenger",
@@ -197,12 +197,12 @@ def inbox_dir() -> Path:
     if explicit:
         return Path(explicit).expanduser()
     base = os.environ.get("XDG_STATE_HOME") or "~/.local/state"
-    return Path(base).expanduser() / "hai" / "inbox"
+    return Path(base).expanduser() / "pronis" / "inbox"
 
 
 def enabled_bridges() -> set[str]:
     """The network keys the owner enabled; none when the file is absent."""
-    path = Path(read_env("HAI_BRIDGES_FILE") or BRIDGES_FILE).expanduser()
+    path = Path(read_env("PRONIS_BRIDGES_FILE") or BRIDGES_FILE).expanduser()
     try:
         raw = path.read_text(encoding="utf-8")
     except OSError:

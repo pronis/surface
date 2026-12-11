@@ -744,7 +744,7 @@ async def test_a_cap_edit_moves_the_lit_levels_money_and_publishes_it(tmp_path):
 
 async def test_the_privacy_switch_writes_restarts_and_lights_what_the_proxy_reports(
         tmp_path, monkeypatch):  # fmt: skip
-    """Pronis D.198: one press writes privacy.env, restarts hai-context, and the budget behind
+    """Pronis D.199: one press writes privacy.env, restarts hai-context, and the budget behind
     the answer carries the ledger read after the restart, not the click."""
     from surface import privacy
 

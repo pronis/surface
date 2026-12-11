@@ -1,4 +1,4 @@
-"""Privacy mode's switch on the Trust panel (pronis D.198): the file hai-context's unit reads,
+"""Privacy mode's switch on the Trust panel (pronis D.199): the file hai-context's unit reads,
 the restart that makes it bind, and what the panel is told."""
 
 from __future__ import annotations

@@ -1,4 +1,4 @@
-"""Privacy mode's switch (pronis D.198): off, the cloud only, or strict (friends' boxes too).
+"""Privacy mode's switch (pronis D.199): off, the cloud only, or strict (friends' boxes too).
 
 hai-context reads `HAI_CONTEXT_LOCAL_ONLY` once, at start, from the file its unit names
 (`EnvironmentFile=-%h/.config/hai/privacy.env`, written by install.sh on a first install).

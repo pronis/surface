@@ -217,7 +217,7 @@ FRAMES = [
                 "spent_month_usd": 5.4,
                 "cloud": {"spent_today_usd": 0.31, "spent_this_month_usd": 4.2,
                           "configured": True, "allow_auto": False,
-                          # A new box: privacy mode for the cloud only (pronis D.198).
+                          # A new box: privacy mode for the cloud only (pronis D.199).
                           "local_only": True, "strict": False},
                 "privacy": "cloud",
                 # What the box spent driving agents itself, and what the owner's

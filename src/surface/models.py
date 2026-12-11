@@ -1,7 +1,7 @@
 """Which model answers: the local GGUFs on disk, and the cloud routes hai-context pins.
 
 Picking a local model is a backend restart, not a request field. `llama-server` loads one
-GGUF at startup (`machine/boot/units/hai-llama-server.service`) and ignores the `model` a
+GGUF at startup (`machine/boot/units/pronis-llama-server.service`) and ignores the `model` a
 chat body names — measured 2026-09-16: a request naming a model that is not loaded is
 answered by the loaded one, with the name echoed back. So the picker writes the unit's
 drop-in and restarts it, which is why only the cockpit principal may ask for it.
@@ -22,20 +22,20 @@ from surface.pronis_env import env as read_env
 logger = logging.getLogger(__name__)
 
 #: Where the GGUFs live. The unit's `LLAMA_MODEL` points into the same directory.
-MODELS_DIR = Path(read_env("HAI_MODELS_DIR", "~/Documents/models")).expanduser()
-UNIT = "hai-llama-server.service"
+MODELS_DIR = Path(read_env("PRONIS_MODELS_DIR", "~/Documents/models")).expanduser()
+UNIT = "pronis-llama-server.service"
 #: The endpoint in front of it (D.63): the socket owns :18703 and starts the proxy, which
 #: requires the server. The proxy exits after idle and the server stops with it (D.65).
-SOCKET = "hai-llama-proxy.socket"
-PROXY = "hai-llama-proxy.service"
+SOCKET = "pronis-llama-proxy.socket"
+PROXY = "pronis-llama-proxy.service"
 #: The embedder has the same pair (D.67); its proxy follows the same "load when needed".
-EMBED_PROXY = "hai-llama-embed-proxy.service"
+EMBED_PROXY = "pronis-llama-embed-proxy.service"
 #: A drop-in rather than an edit of the unit: the unit is a file in this repo, symlinked
 #: into place by the installer, and a picker that rewrote it would put a runtime choice in
 #: a tracked file.
 DROP_IN = Path(
     read_env(
-        "HAI_LLAMA_DROP_IN",
+        "PRONIS_LLAMA_DROP_IN",
         f"~/.config/systemd/user/{UNIT}.d/override.conf",
     )
 ).expanduser()
@@ -44,7 +44,7 @@ RESTART_TIMEOUT_S = 180.0
 CLOUD_PREFIX = "cloud:"
 LOCAL_PREFIX = "local:"
 #: The pick that frees the backend's memory: the endpoint is stopped, not rewritten, so
-#: the next boot (or `hai.target` start) brings it back and "none" is never what the box
+#: the next boot (or `pronis.target` start) brings it back and "none" is never what the box
 #: comes up on. The socket stops too, or the next request would load the model again.
 NONE = "none"
 #: The pick that toggles "load when needed": llama-server's `--sleep-idle-seconds`
@@ -54,8 +54,8 @@ NONE = "none"
 #: it out of runtime D3 (measured 2026-10-07, D.65). The next request on the socket
 #: starts both again.
 ON_DEMAND = "on-demand"
-SLEEPING_UNITS = (UNIT, "hai-llama-embed.service")
-SLEEP_IDLE_S = int(read_env("HAI_LLAMA_SLEEP_IDLE_S", "60"))
+SLEEPING_UNITS = (UNIT, "pronis-llama-embed.service")
+SLEEP_IDLE_S = int(read_env("PRONIS_LLAMA_SLEEP_IDLE_S", "60"))
 #: llama-server's own sleep fires this much later than the proxy's exit. Its SIGTERM
 #: handler takes the task-queue mutex that the sleep path holds while it unloads the
 #: model, so a stop landing in that window deadlocks until systemd's SIGKILL 90 s later
@@ -142,7 +142,7 @@ async def set_on_demand(on: bool) -> None:
         conf.parent.mkdir(parents=True, exist_ok=True)
         conf.write_text(
             "[Service]\n"
-            "# Written by the cockpit's \"load when needed\" (hai-surface/models.py).\n"
+            "# Written by the cockpit's \"load when needed\" (surface/models.py).\n"
             f"Environment=\"{name}={args if on else ''}\"\n",
             encoding="utf-8",
         )
@@ -179,7 +179,7 @@ async def select_local(choice: str) -> None:
     DROP_IN.parent.mkdir(parents=True, exist_ok=True)
     DROP_IN.write_text(
         "[Service]\n"
-        "# Written by the cockpit's model picker (hai-surface/models.py). llama-server\n"
+        "# Written by the cockpit's model picker (surface/models.py). llama-server\n"
         "# loads one GGUF at startup, so choosing another one is this line and a restart.\n"
         f"Environment=LLAMA_MODEL={path}\n",
         encoding="utf-8",

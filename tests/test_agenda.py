@@ -76,7 +76,7 @@ def test_only_open_tasks_whose_date_has_come(tmp_path, monkeypatch):
 
 def test_weather_is_off_unset_and_shaped_from_open_meteo(monkeypatch):
     from surface import weather
-    monkeypatch.delenv("HAI_WEATHER_LAT", raising=False)
+    monkeypatch.delenv("PRONIS_WEATHER_LAT", raising=False)
     assert weather.read() is None
     raw = {"current": {"temperature_2m": 17.6, "weather_code": 55},
            "daily": {"temperature_2m_max": [23.4], "temperature_2m_min": [14.8],

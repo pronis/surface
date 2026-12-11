@@ -48,7 +48,7 @@ def test_reads_each_note_whole_and_names_the_missing_days(seams, monkeypatch):
             f"The day {d} went well.\n", encoding="utf-8")
     why = journal.parent / "WHY.md"
     why.write_text("Money first.\n", encoding="utf-8")
-    monkeypatch.setenv("HAI_BRIEF_WHY", str(why))
+    monkeypatch.setenv("PRONIS_BRIEF_WHY", str(why))
     # A weekend note is not part of the work week.
     (journal / "2026-11-14.md").write_text("SATURDAY TEXT\n", encoding="utf-8")
 

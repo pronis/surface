@@ -346,7 +346,7 @@ def test_start_runs_the_runner_for_one_job_and_refuses_a_running_or_unknown_one(
     out = tmp_path / "argv.json"
     stub = tmp_path / "stub.py"
     stub.write_text(f"import json, sys\njson.dump(sys.argv[1:], open({str(out)!r}, 'w'))\n")
-    monkeypatch.setenv("HAI_RUNNER_CLI", f"{sys.executable} {stub}")
+    monkeypatch.setenv("PRONIS_RUNNER_CLI", f"{sys.executable} {stub}")
     runs = tmp_path / "runs.jsonl"
     start("observe", jobs, runs)
     for _ in range(100):
@@ -452,7 +452,7 @@ def test_a_folder_name_with_a_control_character_is_refused_even_when_it_exists(f
 def counted(files):
     jobs, dream = files
     Path(jobs).write_text(JOBS + '\n[jobs.morning-brief]\nrepo = "x"\nentrypoint = "e.py"\n'
-                          'trigger = "idle"\ncount = "HAI_MAIL_ROWS"\n')
+                          'trigger = "idle"\ncount = "PRONIS_MAIL_ROWS"\n')
     return jobs, dream
 
 
@@ -462,10 +462,10 @@ def test_a_job_that_names_a_count_offers_it_and_sets_only_its_env_line(counted):
     assert counts == {"dream-tick": None, "observe": None, "morning-brief": ""}
     view = save(jobs, dream, {"job": "morning-brief", "count": 400})
     assert {j["id"]: j["count"] for j in view["jobs"]}["morning-brief"] == "400"
-    assert overlay(jobs).read_text() == '[jobs.morning-brief.env]\nHAI_MAIL_ROWS = "400"\n'
+    assert overlay(jobs).read_text() == '[jobs.morning-brief.env]\nPRONIS_MAIL_ROWS = "400"\n'
     view = save(jobs, dream, {"job": "morning-brief", "count": ""})
     assert {j["id"]: j["count"] for j in view["jobs"]}["morning-brief"] == ""
-    assert "HAI_MAIL_ROWS" not in overlay(jobs).read_text()
+    assert "PRONIS_MAIL_ROWS" not in overlay(jobs).read_text()
 
 
 @pytest.mark.parametrize("change", [
@@ -480,7 +480,7 @@ def test_a_count_out_of_range_or_a_job_without_one_is_refused(counted, change):
     jobs, dream = counted
     with pytest.raises(JobsError):
         save(jobs, dream, change)
-    assert not overlay(jobs).exists() or "HAI_MAIL_ROWS" not in overlay(jobs).read_text()
+    assert not overlay(jobs).exists() or "PRONIS_MAIL_ROWS" not in overlay(jobs).read_text()
 
 
 # ---- jobs added on this box, timer jobs, the unlisted check (2026-11-15) ----
@@ -489,10 +489,10 @@ from surface import jobs as jobs_module  # noqa: E402
 from surface.jobs import add, remove  # noqa: E402
 
 TIMERS = [
-    {"unit": "hai-git-sync.timer", "activates": "hai-git-sync.service",
+    {"unit": "pronis-git-sync.timer", "activates": "pronis-git-sync.service",
      "last": 1794736832230887, "next": 1794737734689204},
     {"unit": "site.timer", "activates": "site.service", "last": 0, "next": 1794740400000000},
-    {"unit": "hai-scheduler.timer", "activates": "hai-scheduler.service",
+    {"unit": "pronis-scheduler.timer", "activates": "pronis-scheduler.service",
      "last": 1794737262385374, "next": 1794737562386943},
     {"unit": "vendor.timer", "activates": "vendor.service", "last": 0, "next": 0},
 ]
@@ -502,15 +502,15 @@ def _fake_systemd(monkeypatch, user_units, calls=None, renamed=False):
     """`systemctl --user` as this box answers: list-timers JSON, show blocks, start and stop. `renamed`:
     a box that ran hai-os setup since the pronis rename, where each root timer's `hai` name is an alias."""
     units = {
-        "hai-git-sync.timer": {"Description": "Sync the checkouts", "Unit": "hai-git-sync.service",
-                               "FragmentPath": f"{user_units}/hai-git-sync.timer", "ActiveState": "active"},
+        "pronis-git-sync.timer": {"Description": "Sync the checkouts", "Unit": "pronis-git-sync.service",
+                               "FragmentPath": f"{user_units}/pronis-git-sync.timer", "ActiveState": "active"},
         "site.timer": {"Description": "Deploy the site", "Unit": "site.service",
                        "FragmentPath": f"{user_units}/site.timer", "ActiveState": "active"},
-        "hai-scheduler.timer": {"Description": "runner", "Unit": "hai-scheduler.service",
-                                "FragmentPath": f"{user_units}/hai-scheduler.timer", "ActiveState": "active"},
+        "pronis-scheduler.timer": {"Description": "runner", "Unit": "pronis-scheduler.service",
+                                "FragmentPath": f"{user_units}/pronis-scheduler.timer", "ActiveState": "active"},
         "vendor.timer": {"Description": "distribution's", "Unit": "vendor.service",
                          "FragmentPath": "/usr/lib/systemd/user/vendor.timer", "ActiveState": "active"},
-        "hai-git-sync.service": {"Result": "exit-code", "ActiveState": "inactive",
+        "pronis-git-sync.service": {"Result": "exit-code", "ActiveState": "inactive",
                                  "ExecMainStartTimestamp": "@1794736832", "ExecMainExitTimestamp": "@1794736840"},
     }
 
@@ -541,7 +541,7 @@ def _fake_systemd(monkeypatch, user_units, calls=None, renamed=False):
 
 @pytest.fixture
 def timed(files, tmp_path, monkeypatch):
-    Path(files[0]).write_text(JOBS + '\n[jobs.git-sync]\ntimer = "hai-git-sync.timer"\ntrigger = "timer"\n')
+    Path(files[0]).write_text(JOBS + '\n[jobs.git-sync]\ntimer = "pronis-git-sync.timer"\ntrigger = "timer"\n')
     calls = []
     _fake_systemd(monkeypatch, tmp_path / "units", calls)
     return files, calls
@@ -554,9 +554,9 @@ def test_a_timer_job_reads_its_fire_times_and_last_result_from_systemd(timed):
     (sync,) = view["timers"]
     info = sync["systemd"]
     assert sync["id"] == "git-sync" and sync["own"] is False and info["armed"] is True
-    assert info["result"] == "exit-code" and info["service"] == "hai-git-sync.service"
+    assert info["result"] == "exit-code" and info["service"] == "pronis-git-sync.service"
     assert info["last"].startswith("2026-11-15T10:00") and info["next"].startswith("2026-11-15T10:15")
-    assert view["scheduler"]["timer"] == "hai-scheduler.timer"
+    assert view["scheduler"]["timer"] == "pronis-scheduler.timer"
 
 
 def test_unlisted_names_the_owners_timers_no_job_shows_and_nothing_else(timed):
@@ -588,8 +588,8 @@ def test_run_now_and_stop_on_a_timer_job_act_on_its_service(timed):
     start("git-sync", files[0])
     jobs_module.stop("git-sync", None, files[0])
     acts = [c for c in calls if c[0] in ("start", "stop")]
-    assert acts == [("start", "--no-block", "hai-git-sync.service"),
-                    ("stop", "--no-block", "hai-git-sync.service")]
+    assert acts == [("start", "--no-block", "pronis-git-sync.service"),
+                    ("stop", "--no-block", "pronis-git-sync.service")]
 
 
 def test_a_timer_job_takes_no_panel_settings(timed):
@@ -608,7 +608,7 @@ def settable(timed):
 
 
 def _dropin(tmp_path) -> Path:
-    return tmp_path / "units" / "hai-git-sync.timer.d" / jobs_module.PANEL_DROPIN
+    return tmp_path / "units" / "pronis-git-sync.timer.d" / jobs_module.PANEL_DROPIN
 
 
 def test_a_settable_timer_is_switched_off_by_a_dropin_install_sh_cannot_undo(settable, tmp_path):
@@ -619,14 +619,14 @@ def test_a_settable_timer_is_switched_off_by_a_dropin_install_sh_cannot_undo(set
     assert "enabled = false" in overlay(files[0]).read_text()
     # A false condition: systemd skips every start of the timer, `enable --now` included.
     assert f"ConditionPathExists={jobs_module.OFF_CONDITION}" in _dropin(tmp_path).read_text()
-    assert ("daemon-reload",) in calls and ("stop", "hai-git-sync.timer") in calls
+    assert ("daemon-reload",) in calls and ("stop", "pronis-git-sync.timer") in calls
     calls.clear()
     view = save(*files, {"job": "git-sync", "enabled": True})
     assert view["timers"][0]["enabled"] is True
     assert not _dropin(tmp_path).exists() and not _dropin(tmp_path).parent.exists()
     assert "enabled" not in overlay(files[0]).read_text()
     acts = [c for c in calls if c[0] not in ("list-timers", "show")]
-    assert acts == [("daemon-reload",), ("enable", "hai-git-sync.timer"), ("restart", "hai-git-sync.timer")]
+    assert acts == [("daemon-reload",), ("enable", "pronis-git-sync.timer"), ("restart", "pronis-git-sync.timer")]
 
 
 def test_a_settable_timers_period_overrides_its_oncalendar(settable, tmp_path):
@@ -795,9 +795,9 @@ def test_read_carries_what_a_jobs_own_change_check_waits_for(files):
 
 
 def test_after_the_pronis_rename_a_timer_reads_and_enables_by_the_name_this_box_links(files, tmp_path, monkeypatch):
-    # hai-os setup links `pronis-git-sync.timer` and keeps `hai-git-sync.timer` as an alias: systemd lists
+    # hai-os setup links `pronis-git-sync.timer` and keeps `pronis-git-sync.timer` as an alias: systemd lists
     # the timer by its new name and refuses to enable the alias.
-    Path(files[0]).write_text(JOBS + '\n[jobs.git-sync]\ntimer = "hai-git-sync.timer"\ntrigger = "timer"\nevery = "15m"\n')
+    Path(files[0]).write_text(JOBS + '\n[jobs.git-sync]\ntimer = "pronis-git-sync.timer"\ntrigger = "timer"\nevery = "15m"\n')
     calls = []
     _fake_systemd(monkeypatch, tmp_path / "units", calls, renamed=True)
     view = read(*files)

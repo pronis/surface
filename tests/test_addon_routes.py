@@ -64,7 +64,7 @@ def test_the_panels_route_lists_urls_not_filesystem_paths(box):
 
 def test_a_page_panel_tells_the_cockpit_to_place_it_in_the_page(box):
     tmp, root = box
-    manifest = tmp / "repos/hai-money/addon.toml"
+    manifest = tmp / "repos/money/addon.toml"
     manifest.write_text(manifest.read_text() + 'place = "page"\n')
     enable(tmp, "prospects", "money")
     rows = {p["id"]: p for p in json.loads(get(root, "/addons/panels.json")[2])}
@@ -81,7 +81,7 @@ def test_the_panels_route_needs_the_token_and_follows_disable(box):
 
 def test_a_failing_addons_py_is_a_503_with_the_error_not_a_crash(box):
     tmp, root = box
-    (tmp / "repos/hai-prospects/addon.toml").write_text("id = 'prospects'\ncore_api = 99\n")
+    (tmp / "repos/prospects/addon.toml").write_text("id = 'prospects'\ncore_api = 99\n")
     from surface import addon_seam
     addon_seam.clear_cache()
     for path in ("/addons/panels.json", "/addons/prospects/prospects.js"):

@@ -1,13 +1,13 @@
 """How long the trip to an in-person event takes, for its calendar reminder (`reminders.py`).
 
-Off unless `HAI_TRAVEL=on`. When on, two things leave the box for each in-person event
+Off unless `PRONIS_TRAVEL=on`. When on, two things leave the box for each in-person event
 of the next few hours: the event's location text goes to OpenStreetMap's Nominatim, which
 says where it is, and the two ends of the trip, rounded to about 100 m, go to Transitous
 (MOTIS over open public-transport data), which says how long the trip takes in
-`HAI_TRAVEL_MODE` (transit, walk, bike or car). Home is the weather's own coordinates,
-`HAI_WEATHER_LAT` and `HAI_WEATHER_LON`.
+`PRONIS_TRAVEL_MODE` (transit, walk, bike or car). Home is the weather's own coordinates,
+`PRONIS_WEATHER_LAT` and `PRONIS_WEATHER_LON`.
 
-Answers are kept in `~/.local/state/hai/travel.json`: a place found is kept for good, a
+Answers are kept in `~/.local/state/pronis/travel.json`: a place found is kept for good, a
 place not found for a day, a failed request for a quarter of an hour, a trip time for the
 event it was asked for.
 """
@@ -31,8 +31,8 @@ from . import statefile
 
 logger = logging.getLogger(__name__)
 
-ENV, MODE_ENV = "HAI_TRAVEL", "HAI_TRAVEL_MODE"
-HOME_ENV = ("HAI_WEATHER_LAT", "HAI_WEATHER_LON")
+ENV, MODE_ENV = "PRONIS_TRAVEL", "PRONIS_TRAVEL_MODE"
+HOME_ENV = ("PRONIS_WEATHER_LAT", "PRONIS_WEATHER_LON")
 #: Transitous's direct mode for each setting; transit asks for its default, public transport.
 MODES = {"transit": None, "walk": "WALK", "bike": "BIKE", "car": "CAR"}
 #: openstreetmap.org's directions engine for a mode Transitous's page is not used for.
@@ -85,7 +85,7 @@ def home() -> Point | None:
 
 def path() -> Path:
     base = os.environ.get("XDG_STATE_HOME") or "~/.local/state"
-    return Path(base).expanduser() / "hai" / "travel.json"
+    return Path(base).expanduser() / "pronis" / "travel.json"
 
 
 def load() -> dict:

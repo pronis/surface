@@ -15,11 +15,11 @@ def _load():
 
 def test_the_job_reports_repositories_and_fails_on_an_error(monkeypatch, capsys, tmp_path):
     (tmp_path / "surface").write_text("surface-secret\n")
-    monkeypatch.setenv("HAI_TOKEN_DIR", str(tmp_path))
+    monkeypatch.setenv("PRONIS_TOKEN_DIR", str(tmp_path))
     job = _load()
-    (tmp_path / "job").mkdir()  # not beside the tokens: HAI_TOKEN_DIR reads every file
+    (tmp_path / "job").mkdir()  # not beside the tokens: PRONIS_TOKEN_DIR reads every file
     report = tmp_path / "job" / "report.txt"
-    monkeypatch.setenv("HAI_JOB_REPORT", str(report))
+    monkeypatch.setenv("PRONIS_JOB_REPORT", str(report))
     graded = []
     monkeypatch.setattr(facts, "grade", lambda ask: graded.append(ask("s", "fact")) or 3)
     monkeypatch.setattr(proposals, "review", lambda ask: 1)

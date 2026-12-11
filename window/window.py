@@ -138,16 +138,16 @@ LOGOUT_EXIT = 75
 def parse_args(argv=None):
     env = read_env
     p = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    p.add_argument("--url", default=env("HAI_WINDOW_URL", DEFAULT_URL))
+    p.add_argument("--url", default=env("PRONIS_WINDOW_URL", DEFAULT_URL))
     # 256, not the avatar body's own 320: the orb and its label only fill the
     # middle ~64% of the raster, so a 320 window puts 60px of nothing down each
     # side. The canvas scales to whatever this is (avatar/index.html).
-    p.add_argument("--size", type=parse_size, default=env("HAI_WINDOW_SIZE", "auto"))
-    p.add_argument("--margin", type=int, default=int(env("HAI_WINDOW_MARGIN", "24")))
+    p.add_argument("--size", type=parse_size, default=env("PRONIS_WINDOW_SIZE", "auto"))
+    p.add_argument("--margin", type=int, default=int(env("PRONIS_WINDOW_MARGIN", "24")))
     p.add_argument(
         "--monitor",
         type=int,
-        default=int(env("HAI_WINDOW_MONITOR", "-1")),
+        default=int(env("PRONIS_WINDOW_MONITOR", "-1")),
         help="monitor index to anchor to; -1 is the primary one",
     )
     p.add_argument("--screenshot", metavar="PNG", help="write the window's pixels here once loaded")
@@ -157,17 +157,17 @@ def parse_args(argv=None):
     )
     p.add_argument(
         "--cockpit-url",
-        default=env("HAI_WINDOW_COCKPIT_URL"),
+        default=env("PRONIS_WINDOW_COCKPIT_URL"),
         help="opened on click; derived from --url (avatar -> cockpit) when unset",
     )
     p.add_argument(
         "--token-file",
-        default=env("HAI_TOKEN_FILE") or default_token_file(),
+        default=env("PRONIS_TOKEN_FILE") or default_token_file(),
         help="the cockpit's own token, handed to its pages as window.haiToken",
     )
     p.add_argument(
         "--other-file",
-        default="~/.config/hai/matrix_other",
+        default="~/.config/pronis/matrix_other",
         help="setup's answer on a second Matrix account; yes loads its Messages view at start",
     )
     p.add_argument(
@@ -178,18 +178,18 @@ def parse_args(argv=None):
     )
     p.add_argument(
         "--voice-key",
-        default=env("HAI_VOICE_KEY", "F10"),
+        default=env("PRONIS_VOICE_KEY", "F10"),
         help="bound in Hyprland or KDE to toggle the microphone from anywhere; empty binds nothing",
     )
     p.add_argument(
         "--summon-key",
-        default=env("HAI_SUMMON_KEY", "SUPER + F10"),
+        default=env("PRONIS_SUMMON_KEY", "SUPER + F10"),
         help="bound in Hyprland, KDE or Cinnamon to hide the window or bring it back; empty binds nothing",
     )
     p.add_argument(
         "--minimise-minutes",
         type=float,
-        default=float(env("HAI_WINDOW_MINIMISE_MINUTES", str(MINIMISE_MINUTES))),
+        default=float(env("PRONIS_WINDOW_MINIMISE_MINUTES", str(MINIMISE_MINUTES))),
         help="a minimised window returns after this long; 0 never",
     )
     return p.parse_args(argv)  # argparse runs `type` over a string default too
@@ -426,7 +426,7 @@ def main(argv=None):
     pressure = WebKit2.MemoryPressureSettings.new()
     pressure.set_memory_limit(WEB_MEMORY_LIMIT_MB)
     context = WebKit2.WebContext(memory_pressure_settings=pressure)
-    # No HTTP cache. `python3 -m http.server` (what hai-cockpit.service runs)
+    # No HTTP cache. `python3 -m http.server` (what pronis-cockpit.service runs)
     # sends Last-Modified and no Cache-Control, so WebKit caches heuristically
     # and keeps serving the avatar page it read the first time — an edit to
     # avatar/index.html then does nothing here until that expires, however

@@ -41,7 +41,7 @@ from surface.pronis_env import env as read_env  # noqa: E402
 #: The prospecting addon's checkout (its cockpit panel is served the way the real cockpit
 #: server serves /addons/*). Without it the page has no Prospects panel, Events/News tabs or
 #: Sources link, and every assertion about them is skipped, never weakened.
-PROSPECTS = Path(read_env("HAI_PROSPECTS_DIR") or HERE.parents[1] / "hai-prospects")
+PROSPECTS = Path(read_env("PRONIS_PROSPECTS_DIR") or HERE.parents[1] / "prospects")
 HAVE_PROSPECTS = any((PROSPECTS / n).is_file() for n in ("addon.toml", "hai-addon.toml"))
 # Every theme the window menu offers (model.js THEMES), the default (the first) last, and every
 # look, each theme in each mode, the default dark last, so the shots after a loop are of the
@@ -74,11 +74,11 @@ PROSPECTS_PANEL = {"addon": "prospects", "id": "prospects", "category": "Backgro
                    "css": "/addons/prospects/prospects.css"}
 
 
-#: The Messages addon's checkout (hai-texting): the dock button and the #chat dialog are its
+#: The Messages addon's checkout (texting): the dock button and the #chat dialog are its
 #: `place = "page"` panel, served like /addons/*. Without it the page has no Messages and every
 #: assertion about them is skipped, never weakened; `MESSAGES_SERVED` is the switch the last
 #: leg flips to see the page with the addon off and on.
-MESSAGES = Path(read_env("HAI_MESSAGES_DIR") or HERE.parents[1] / "hai-texting")
+MESSAGES = Path(read_env("PRONIS_MESSAGES_DIR") or HERE.parents[1] / "texting")
 HAVE_MESSAGES = any((MESSAGES / n).is_file() for n in ("addon.toml", "hai-addon.toml"))
 MESSAGES_FILES = ("messages.html", "messages.js", "messages.css")
 MESSAGES_PANEL = {"addon": "messages", "id": "messages", "category": "Messages", "place": "page",
@@ -162,7 +162,7 @@ FRAMES = [
                             "payload": {"agent": "scribe", "tool": "mail.send",
                                         "arguments": "to: mail.alex@example.org",
                                         "preview": "To Ana:\nsee you at noon"}}),
-    # hai-senses' triage decision as its channel publishes it: the Senses row.
+    # senses' triage decision as its channel publishes it: the Senses row.
     ("sense_triage_decided", {"channel": "senses", "source": "dbus-notify", "kind": "toast",
                               "taint": "EXTERNAL", "subject": "upower", "action": "react", "score": 0.72,
                               "threshold": 0.5, "spike": False,
@@ -201,7 +201,7 @@ FRAMES = [
         ],
     }}),
     # The gateway's budget poll (sources.budget_frame), one frame: the day's
-    # spend against the dial's allowance, and hai-context's cloud ledger.
+    # spend against the dial's allowance, and context's cloud ledger.
     ("budget", {"day": "2026-09-07", "tokens_spent": 18422, "dial": "assistant", "unsafe_unlocked": False,
                 "daily_tokens": 150000, "unlimited": False,
                 "soft_ratio": 0.8, "mode": "normal",
@@ -275,7 +275,7 @@ BROKEN_PAGE_FIXTURE = {
     ],
 }
 
-# The research page's canned answers — hai-research is not spawned here (no
+# The research page's canned answers — research is not spawned here (no
 # dependency crosses into this fake), so this stands in for the two reads
 # research.js drives on its own: the list it asks for on socket open, and the
 # read it asks for when a row is clicked. The panel value is the same shape
@@ -483,7 +483,7 @@ setup_messages_frames: list[dict] = []
 setup_other_frames: list[dict] = []
 # Every {type:"setup.companions"} the page sends: the card's and the Marketplace's Save and install.
 setup_companions_frames: list[dict] = []
-#: While on, the fake gateway refuses an `omp` launch as hai-surface does on a box
+#: While on, the fake gateway refuses an `omp` launch as pronis-surface does on a box
 #: without omp (tmux._create_session), naming the companion that installs it.
 OMP_MISSING = {"on": False}
 #: Set once the owner has chosen their own server: the check then asks the Matrix-account
@@ -596,7 +596,7 @@ def clearance_state(message: dict, **extra) -> dict:
 
 sharing_frames: list[dict] = []
 #: How many models.shared asks the fake answers with an error first, as the gateway does while
-#: hai-context restarts.
+#: context restarts.
 shared_failures = [0]
 TAILNET = {"on": False}
 #: Every people.open frame the fake /matrix socket heard, and its one answer.
@@ -869,16 +869,16 @@ JOBS_VIEW = {
     "tiers": ["ctx-local", "haiku", "sonnet", "opus"],
     # Run by systemd (jobs.py `timers`), the scheduler's own line, and one installed timer
     # no job shows (`unlisted`): the check the panel carries.
-    "timers": [{"id": "git-sync", "timer": "hai-git-sync.timer", "description": "Syncs the checkouts.",
+    "timers": [{"id": "git-sync", "timer": "pronis-git-sync.timer", "description": "Syncs the checkouts.",
                 "known": True, "own": False, "enabled": True, "every": "15m",
-                "systemd": {"timer": "hai-git-sync.timer", "service": "hai-git-sync.service",
+                "systemd": {"timer": "pronis-git-sync.timer", "service": "pronis-git-sync.service",
                             "armed": True, "last": "2026-11-15T10:00:00+00:00",
                             "next": "2099-01-01T00:00:00+00:00", "result": "exit-code",
                             "running": False, "since": None, "ended": "2026-11-15T10:00:08+00:00"}}],
     "timer_every": ["5m", "15m", "30m", "1h"],
     "unlisted": [{"timer": "site.timer", "description": "Deploy the site", "next": None}],
     "cron": [{"schedule": "0 3 * * *", "command": "~/bin/backup.sh --quiet"}],
-    "scheduler": {"timer": "hai-scheduler.timer", "service": "hai-scheduler.service", "armed": True,
+    "scheduler": {"timer": "pronis-scheduler.timer", "service": "pronis-scheduler.service", "armed": True,
                   "last": "2026-11-15T10:00:00+00:00", "next": "2099-01-01T00:00:00+00:00",
                   "result": "success", "running": False},
     "dream": {"dial": "observer", "afk_minutes": 10.0, "spec_search_every_k": 6,
@@ -1309,7 +1309,7 @@ BRIDGE_ROWS = [
          "triggers": "Any automation of a user account.",
          "we_do": "The bridge listens only on this box and logs only warnings.",
          "stored": "The bridge keeps its database, bridge.db, in the bridges folder.",
-         "if_wrong": "Run <b>hai-texting matrix bridges disable discord</b> on this box."}},
+         "if_wrong": "Run <b>texting matrix bridges disable discord</b> on this box."}},
     {"key": "imessage", "name": "iMessage", "risk": "unavailable", "warning": "x",
      "source": "https://example.test", "note": "", "needs": "", "reason": "its bridge needs a Mac",
      "installable": False, "login_command": "login", "enabled": False, "bot": ""},
@@ -1666,7 +1666,7 @@ class Handler(BaseHTTPRequestHandler):
     def addon(self, body: bytes, kind: str) -> None:
         # The real server wants the token; addons.js reads it before app.js has stored the
         # ?token= this gate loads with, so a first load sends none: only a wrong one is refused.
-        if self.headers.get("x-hai-token") not in (None, "", "selftest"):
+        if (self.headers.get("x-pronis-token") or self.headers.get("x-hai-token")) not in (None, "", "selftest"):
             return self.send_error(401)
         self.send_response(200)
         self.send_header("Content-Type", kind)
@@ -2763,7 +2763,7 @@ def relay(path: str) -> None:
 def hotkey_press() -> None:
     """Press the global hotkey: the gateway is asked from outside the page.
 
-    The compositor's binding runs `hai-surface --voice-toggle`, which is a
+    The compositor's binding runs `pronis-surface --voice-toggle`, which is a
     process the page never hears about — so this is a request from outside it
     too, not a key synthesised into it.
     """
@@ -5128,7 +5128,7 @@ def main() -> int:
         cdp.evaluate(CLEAR_COMPOSE)
 
         # The global hotkey reaches the page as an event, not as a key: the
-        # compositor runs `hai-surface --voice-toggle`, the gateway relays it,
+        # compositor runs `pronis-surface --voice-toggle`, the gateway relays it,
         # and the page must drive the same microphone the key and the button do.
         hotkey_press()
         hot_on = until(lambda: cdp.evaluate(HEAD_MIC_STATE), lambda s: s["recording"], 5)
@@ -8181,7 +8181,7 @@ def main() -> int:
                                  " return [[...b.querySelectorAll('h5')].map(h => h.textContent),"
                                  " [...b.querySelectorAll('a')].map(a => a.href),"
                                  " b.querySelectorAll('b').length,"
-                                 " b.textContent.includes('<b>hai-texting')]; })()")
+                                 " b.textContent.includes('<b>texting')]; })()")
             if brief != [["What the service sees", "Reported bans", "What triggers trouble",
                           f"What {NAME} does", "What is kept on this box", "If it goes wrong"],
                          ["https://support.discord.com/hc/en-us/articles/115002192352-Automated-user-accounts-self-bots"],
@@ -12085,7 +12085,7 @@ def main() -> int:
                     return fail(f"could not put the surviving tab on screen: {on_screen}")
 
                 # The gateway restarting under an open page (git_sync restarts
-                # hai-surface whenever its code changes): the tab must attach
+                # pronis-surface whenever its code changes): the tab must attach
                 # again on its own, and the replay must replace the frozen
                 # screen rather than land on top of it.
                 rows_js = ("document.querySelector('#terminal-screen"
@@ -12184,7 +12184,7 @@ def main() -> int:
                 box_pick = SHARED_VIEW["options"][0]["id"]
                 MODELS_VIEW["choices"]["header"]["selected"] = box_pick
                 sharing_frames.clear()
-                # The first answer fails, as it did when the reload landed while hai-context
+                # The first answer fails, as it did when the reload landed while context
                 # restarted: the page asks again rather than keep a lone fallback row.
                 shared_failures[0] = 1
                 # A saved entry leaves no draft, only the base: a reload showed the draft
@@ -13309,7 +13309,7 @@ def main() -> int:
                 if (not help_["shown"] or "iCal feed" not in help_["text"]
                         or "browser" not in help_["text"]
                         or not help_["cmd"].startswith(
-                            "EvolveJarvis/.venv/bin/python hai-prospects/prospect_login.py ")):
+                            "engine/.venv/bin/python prospects/prospect_login.py ")):
                     return fail(f"the Sources tab does not explain logging in: {help_}")
                 # The approvals float over any page's top-right corner (#notify-stack); the
                 # controls under them are graded with the cards out of the way.

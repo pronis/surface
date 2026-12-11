@@ -148,7 +148,7 @@ def main():
     subprocess.run(["git", "init", "-q"], cwd=copy, check=True)
     subprocess.run(["git", "add", "."], cwd=copy, check=True)
     subprocess.run([*git, "commit", "-q", "-m", "one"], cwd=copy, check=True)
-    script = read_env("HAI_WINDOW_PY") or str(copy / "window.py")
+    script = read_env("PRONIS_WINDOW_PY") or str(copy / "window.py")
     proc = subprocess.Popen(
         [sys.executable, script, "--url", url,
          "--cockpit-url", f"http://127.0.0.1:{httpd.server_address[1]}/index.html"
@@ -158,7 +158,7 @@ def main():
          "--exit-after", "150", "--mute", "--token-file", str(token_file)],
         stdout=log, stderr=subprocess.STDOUT,
         env=dict(os.environ, GDK_BACKEND="x11", WEBKIT_DISABLE_COMPOSITING_MODE="1",
-                 WEBKIT_DISABLE_DMABUF_RENDERER="1", HAI_WINDOW_STATE=str(state_file),
+                 WEBKIT_DISABLE_DMABUF_RENDERER="1", PRONIS_WINDOW_STATE=str(state_file),
                  XDG_DATA_HOME=str(state_dir / "data"), XDG_CACHE_HOME=str(state_dir / "cache")))
 
     def probes():

@@ -199,7 +199,7 @@ export const TOURS = {
           + `the rules, hooks and plugins we advise for working on ${NAME}.` },
       { title: "omp and omp-hai", target: launcher("omp"),
         text: "omp starts the oh-my-pi coding agent as you configured it. Click it once and a card lists its variants. "
-          + "omp-hai sends every model call through hai-context, which counts and logs it, to your model box or this computer. "
+          + "omp-hai sends every model call through context, which counts and logs it, to your model box or this computer. "
           + "It also checks every tool call at the permission gate first. omp-cloud runs on a ChatGPT plan." },
       { title: "coder", target: launcher("coder"),
         text: "coder hands a goal to the coding lane instead of opening a tab. A strong model plans the work. "
@@ -215,7 +215,7 @@ export const TOURS = {
       { title: "shell and nvim", target: launcher("shell"),
         text: "shell opens your own login shell, and nvim opens Neovim on the folder below. "
           + "Both run whatever you type with nobody asking first, so they show only on the unsafe trust position, "
-          + "where Claude Code already runs that way, or when HAI_TERMINAL_SHELL=1 is in surface.env." },
+          + "where Claude Code already runs that way, or when PRONIS_TERMINAL_SHELL=1 is in surface.env." },
       { title: "Tabs", target: ".term-tabrow",
         text: "Every session is a tab that outlives a reload of this page. stop is the only way to end one, "
           + "and save keeps it under Past sessions. While a terminal has the keyboard, "

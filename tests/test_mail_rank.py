@@ -50,9 +50,9 @@ def inbox(monkeypatch, tmp_path):
         for mid, sender, subject, date in MAILS))
     monkeypatch.setattr(morning, "THUNDERBIRD", root)
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
-    monkeypatch.setenv("HAI_VAULT", str(tmp_path / "vault"))
+    monkeypatch.setenv("PRONIS_VAULT", str(tmp_path / "vault"))
     monkeypatch.delenv(mail_rank.ROWS_ENV, raising=False)
-    monkeypatch.delenv("HAI_JOB_MODEL", raising=False)
+    monkeypatch.delenv("PRONIS_JOB_MODEL", raising=False)
     # No engine account unless a test connects one (`engine`).
     monkeypatch.setattr(sources, "engine_mail", lambda config, unread=None: {"accounts": []})
     monkeypatch.setattr(sources, "_marked", set())

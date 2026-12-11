@@ -12,7 +12,7 @@ from surface.terminals import claude_profile, tmux
 from surface.terminals.table import TerminalError, load_table
 
 ROOT = Path(__file__).resolve().parents[2]
-PROFILE = ROOT / "hai-memoryfield" / "claude"
+PROFILE = ROOT / "memoryfield" / "claude"
 OVERLAY = ROOT / "machine" / "policy" / "claude_hai_settings.json"
 PATH_IN_COMMAND = re.compile(r'"((?:\$HOME)?[^"$]+\.(?:sh|py))"')
 
@@ -61,7 +61,7 @@ def test_a_spawn_swaps_the_settings_and_adds_the_prompt(tmp_path, monkeypatch):
     argv = tmux._argv_for("claude-hai", spec, None)
     settings = Path(argv[argv.index("--settings") + 1])
     prompt = Path(argv[argv.index("--append-system-prompt-file") + 1])
-    assert settings.parent == prompt.parent == tmp_path / "hai" / "claude-hai"
+    assert settings.parent == prompt.parent == tmp_path / "pronis" / "claude-hai"
     assert "pane_state.sh" in settings.read_text() and "## How you work" in prompt.read_text()
     assert json.loads(settings.read_text())["hooks"]
     assert argv[argv.index("--setting-sources") + 1] == "project"

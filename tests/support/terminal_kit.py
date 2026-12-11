@@ -24,7 +24,7 @@ cwd = "/tmp"
 [terminals.cat]
 argv = ["/bin/cat"]
 cwd = "/tmp"
-env = { HAI_MARKER = "set-by-the-table" }
+env = { PRONIS_MARKER = "set-by-the-table" }
 token_env = "SECRET_FOR_THE_CHILD"
 """
 

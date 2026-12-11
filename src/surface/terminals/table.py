@@ -36,7 +36,7 @@ CUSTOM_KEY_RE = re.compile(r"^[a-z][a-z0-9_-]{0,31}\Z")
 #: The programs that run whatever text arrives on the socket with nobody asking
 #: first. `claude` and `omp` ask the owner before each command, so a stolen
 #: token still needs him in the loop; these do not, and so they exist in the
-#: table only for a run that opted in with HAI_TERMINAL_SHELL=1 — whether the
+#: table only for a run that opted in with PRONIS_TERMINAL_SHELL=1 — whether the
 #: entry is the shipped `shell` or one typed into the cockpit's "+".
 SHELLS = frozenset({"sh", "bash", "zsh", "dash", "fish", "ksh"})
 
@@ -47,11 +47,11 @@ OPT_IN_LAUNCHERS = ("shell", "nvim")
 
 
 def shell_opted_in() -> bool:
-    if read_env("HAI_TERMINAL_SHELL") == "1":
+    if read_env("PRONIS_TERMINAL_SHELL") == "1":
         return True
     # On the experimental dial `claude` runs with --dangerously-skip-permissions
     # (`tmux._argv_for`): a token holder already has an unasked shell there.
-    dream = read_env("HAI_SURFACE_DREAM_TOML", DEFAULT_DREAM_TOML)
+    dream = read_env("PRONIS_SURFACE_DREAM_TOML", DEFAULT_DREAM_TOML)
     return read_dial(dream) == "experimental"
 
 
@@ -156,7 +156,7 @@ def load_table(path: Path | None = None) -> dict[str, dict[str, Any]]:
     that half-loads is a table whose contents nobody can predict from reading
     it, which is the one property it exists to have.
     """
-    path = path or Path(read_env("HAI_SURFACE_TERMINALS") or DEFAULT_TABLE)
+    path = path or Path(read_env("PRONIS_SURFACE_TERMINALS") or DEFAULT_TABLE)
     try:
         raw = tomllib.loads(path.read_text())
     except FileNotFoundError as exc:
@@ -221,7 +221,7 @@ def add_custom_terminal(
     reopens the exact hole `terminals.toml`'s own header warns about: the
     socket choosing what runs rather than only which allowed thing does.
     """
-    default_path = default_path or Path(read_env("HAI_SURFACE_TERMINALS") or DEFAULT_TABLE)
+    default_path = default_path or Path(read_env("PRONIS_SURFACE_TERMINALS") or DEFAULT_TABLE)
     if not CUSTOM_KEY_RE.match(key):
         raise TerminalError(f"{key!r} is not a valid terminal name")
     if not argv or not all(isinstance(a, str) and a.strip() for a in argv):
@@ -231,7 +231,7 @@ def add_custom_terminal(
     if reads_commands_interactively(argv) and not shell_opted_in():
         raise TerminalError(
             f"{argv[0]!r} is a shell, which runs commands with nobody asking first; "
-            "give it a fixed script with -c, or set HAI_TERMINAL_SHELL=1 in the "
+            "give it a fixed script with -c, or set PRONIS_TERMINAL_SHELL=1 in the "
             "gateway's environment to allow one"
         )
     if key in load_table(default_path):
@@ -248,7 +248,7 @@ def remove_custom_terminal(
 ) -> dict[str, dict[str, Any]]:
     """Drop one entry the cockpit itself added. Never touches `terminals.toml`
     — a custom terminal is the only kind the socket may ever remove."""
-    default_path = default_path or Path(read_env("HAI_SURFACE_TERMINALS") or DEFAULT_TABLE)
+    default_path = default_path or Path(read_env("PRONIS_SURFACE_TERMINALS") or DEFAULT_TABLE)
     user_path = _user_table_path(default_path)
     terms = _load_user_terms(user_path)
     if key not in terms:

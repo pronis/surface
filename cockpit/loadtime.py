@@ -1,6 +1,6 @@
 """Time how long the cockpit takes to open against the live services.
 
-Loads the served cockpit (hai-cockpit.service, :18704) in a headless browser
+Loads the served cockpit (pronis-cockpit.service, :18704) in a headless browser
 with a throwaway profile, the same URL the window builds, and prints when each
 stage landed: the page's scripts, the socket going live, the stored layout
 arriving, the panels being placed, and the page's {placed} post the window

@@ -133,7 +133,7 @@ def test_defaults_survive_argparse():
 
 
 def test_the_cockpit_is_the_server_root_beside_the_avatar():
-    # `hai-cockpit.service` serves `cockpit/` as the document root and reaches
+    # `pronis-cockpit.service` serves `cockpit/` as the document root and reaches
     # the avatar through the `cockpit/avatar` symlink, so the page one level up
     # from the avatar is the cockpit. Deriving `/cockpit/index.html` instead
     # 404s against every server this project actually starts.
@@ -357,7 +357,7 @@ def test_default_dashboard_size_prefers_the_env_over_the_saved_size(tmp_path):
     window_mod.write_window_size((1400, 900), path=str(path))
 
     assert window_mod.default_dashboard_size(
-        lambda k: "1600x1000" if k == "HAI_WINDOW_DASHBOARD_SIZE" else None, path=str(path)
+        lambda k: "1600x1000" if k == "PRONIS_WINDOW_DASHBOARD_SIZE" else None, path=str(path)
     ) == "1600x1000"
 
 
@@ -906,7 +906,7 @@ def test_no_watchdog_without_the_units_environment():
 
 def test_the_window_unit_restarts_a_silent_main_loop():
     unit = (pathlib.Path(__file__).resolve().parents[2]
-            / "machine" / "boot" / "units" / "hai-window.service").read_text()
+            / "machine" / "boot" / "units" / "pronis-window.service").read_text()
     for line in ("WatchdogSec=30", "WatchdogSignal=SIGKILL", "NotifyAccess=main",
                  "Restart=on-failure"):
         assert re.search(rf"^{line}$", unit, re.M), line
@@ -1009,7 +1009,7 @@ except ValueError as exc:
 
 
 def test_a_launched_program_gets_a_scope_of_its_own(monkeypatch):
-    """A browser in hai-window.service's cgroup dies with every restart of the unit."""
+    """A browser in pronis-window.service's cgroup dies with every restart of the unit."""
     monkeypatch.setattr("shutil.which", lambda name: "/usr/bin/systemd-run")
     assert window_mod.own_scope(["gio", "open", "https://x.org/"]) == [
         "/usr/bin/systemd-run", "--user", "--scope", "--quiet", "--collect", "--",

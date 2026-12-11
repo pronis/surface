@@ -39,8 +39,8 @@ def browsable(tmp_path, monkeypatch):
     """A home of our own: three directories, one of them nested."""
     monkeypatch.setattr(terminal_serve, "BROWSE_ROOT", tmp_path)
     # The row's usage counts read agent logs: never the owner's real ones here.
-    monkeypatch.setenv("HAI_CLAUDE_PROJECTS", str(tmp_path / ".claude-projects"))
-    monkeypatch.setenv("HAI_OMP_SESSIONS", str(tmp_path / ".omp-sessions"))
+    monkeypatch.setenv("PRONIS_CLAUDE_PROJECTS", str(tmp_path / ".claude-projects"))
+    monkeypatch.setenv("PRONIS_OMP_SESSIONS", str(tmp_path / ".omp-sessions"))
     monkeypatch.setattr(terminal_serve, "_usage", (float("-inf"), []))
     for name in ("Documents/GitHub", "Music", ".hidden"):
         (tmp_path / name).mkdir(parents=True)
@@ -120,7 +120,7 @@ async def test_typing_reaches_the_child_and_the_table_sets_its_environment(table
     # The token reaches the child by name, from the table, never written in it.
     env = terminal_tmux._child_env(table["cat"], "the-shared-token")
     assert env["SECRET_FOR_THE_CHILD"] == "the-shared-token"
-    assert env["HAI_MARKER"] == "set-by-the-table"
+    assert env["PRONIS_MARKER"] == "set-by-the-table"
     assert "the-shared-token" not in TABLE
 
     # systemd hands the service a system-only PATH, and `~/.bun/bin/omp` is a
@@ -130,6 +130,19 @@ async def test_typing_reaches_the_child_and_the_table_sets_its_environment(table
 
     conn.hang_up()
     await served
+
+
+def test_a_gated_terminal_child_gets_the_token_under_both_spellings():
+    """omp-hai reads PRONIS_TOKEN or, via the profile on an older root, HAI_TOKEN."""
+    spec = {"env": {}, "token_env": "PRONIS_TOKEN", "argv": ["omp"]}
+    env = terminal_tmux._child_env(spec, "tok")
+    assert env["PRONIS_TOKEN"] == env["HAI_TOKEN"] == "tok"
+    assert terminal_tmux.token_names("SECRET_FOR_THE_CHILD") == ["SECRET_FOR_THE_CHILD"]
+    shipped = terminal_table.load_table(terminal_table.DEFAULT_TABLE)
+    gated = [s for s in shipped.values() if s["token_env"]]
+    assert gated, "terminals.toml has no gated launcher"
+    for s in gated:
+        assert set(terminal_tmux.token_names(s["token_env"])) == {"PRONIS_TOKEN", "HAI_TOKEN"}
 
 
 async def test_a_pasted_image_lands_on_disk_and_is_typed_as_a_path(table):
@@ -274,7 +287,7 @@ def test_the_composition_root_row_opens_with_favourite_places_then_the_most_used
     (root / "child").mkdir(parents=True)
     (tmp_path / "Documents/notes").mkdir()
     (tmp_path / ".local/state/pronis").mkdir(parents=True)
-    monkeypatch.setattr(terminal_serve, "HAI_OS_ROOT", root)
+    monkeypatch.setattr(terminal_serve, "PRONIS_OS_ROOT", root)
     monkeypatch.setattr(terminal_serve, "PINNED_USED", 2)
     (tmp_path / "favorites.json").write_text(json.dumps(
         {"places": [str(tmp_path / "Documents/notes"), str(tmp_path / "gone"), "/etc"]}))
@@ -468,7 +481,7 @@ async def test_add_custom_over_the_socket_runs_the_exact_command_frozen(
     once, parsed the way a shell would, then launched by key — never by
     sending the command line itself at launch time."""
     path = tmp_path / "terminals.toml"
-    monkeypatch.setenv("HAI_SURFACE_TERMINALS", str(path))
+    monkeypatch.setenv("PRONIS_SURFACE_TERMINALS", str(path))
 
     conn = FakeConnection(
         {"add_custom": {
@@ -502,7 +515,7 @@ async def test_add_custom_over_the_socket_runs_the_exact_command_frozen(
 
 async def test_remove_custom_over_the_socket_drops_only_that_entry(table, tmp_path, monkeypatch):
     path = tmp_path / "terminals.toml"
-    monkeypatch.setenv("HAI_SURFACE_TERMINALS", str(path))
+    monkeypatch.setenv("PRONIS_SURFACE_TERMINALS", str(path))
     terminal_table.add_custom_terminal("scratch", "scratch", ["/bin/true"], default_path=path)
 
     conn = FakeConnection({"remove_custom": "scratch"})
@@ -530,7 +543,7 @@ async def test_the_gateway_routes_terminal_and_logs_the_launch(tmp_path, monkeyp
 
     path = tmp_path / "terminals.toml"
     path.write_text(TABLE)
-    monkeypatch.setenv("HAI_SURFACE_TERMINALS", str(path))
+    monkeypatch.setenv("PRONIS_SURFACE_TERMINALS", str(path))
 
     log = SessionLog(str(tmp_path / "sessions.db"))
     gateway = Gateway(
@@ -538,7 +551,7 @@ async def test_the_gateway_routes_terminal_and_logs_the_launch(tmp_path, monkeyp
     )
     async with gateway.serve() as server:
         url = f"ws://127.0.0.1:{server.sockets[0].getsockname()[1]}"
-        headers = {"x-hai-token": "shared-local-token"}
+        headers = {"x-pronis-token": "shared-local-token"}
         async with connect(url + "/terminal", additional_headers=headers) as ws:
             # The table's own order, which is the order its buttons appear in.
             assert [c["key"] for c in json.loads(await ws.recv())["launchers"]] == ["echo", "cat"]
@@ -674,9 +687,9 @@ async def test_a_prefill_is_refused_for_a_launcher_that_is_not_claude(tmp_path, 
 
 
 def _omp_table(tmp_path, *, hook: bool):
-    """`omp-cloud` and `omp` stand-ins that print the HAI_PREFILL their pane got; `hook`
+    """`omp-cloud` and `omp` stand-ins that print the PRONIS_PREFILL their pane got; `hook`
     says whether the argv names the state hook, the only thing that reads it."""
-    argv = '"/bin/sh", "-c", \'echo "ask=[$HAI_PREFILL]"; sleep 30\', "x"'
+    argv = '"/bin/sh", "-c", \'echo "ask=[$PRONIS_PREFILL]"; sleep 30\', "x"'
     if hook:
         argv += ', "--hook=/somewhere/omp_state_hook.js"'
     path = tmp_path / "omp.toml"
@@ -737,11 +750,11 @@ async def test_the_launchers_frame_greys_a_missing_program_and_names_its_compani
 async def test_the_hai_os_cd_names_the_composition_root_whatever_the_home(browsable, tmp_path,
                                                                            monkeypatch):
     root = tmp_path / "Documents" / "GitHub"
-    monkeypatch.setattr(terminal_serve, "HAI_OS_ROOT", root)
-    assert terminal_serve._resolve(terminal_serve.HAI_OS_CD) == root
+    monkeypatch.setattr(terminal_serve, "PRONIS_OS_ROOT", root)
+    assert terminal_serve._resolve(terminal_serve.PRONIS_OS_CD) == root
     # a root outside the browse root still falls back to it, as any other path does
-    monkeypatch.setattr(terminal_serve, "HAI_OS_ROOT", tmp_path.parent)
-    assert terminal_serve._resolve(terminal_serve.HAI_OS_CD) == tmp_path
+    monkeypatch.setattr(terminal_serve, "PRONIS_OS_ROOT", tmp_path.parent)
+    assert terminal_serve._resolve(terminal_serve.PRONIS_OS_CD) == tmp_path
 
 
 async def test_resume_idle_types_into_done_sessions_with_nothing_running(table, monkeypatch):

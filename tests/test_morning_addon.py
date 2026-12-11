@@ -18,14 +18,14 @@ from surface.handlers import HANDLERS
 from tests.support.addon_kit import enable, make_box
 
 REPO = Path(__file__).resolve().parents[1]
-ROW = ('[addons.morning]\nrepo = "hai-surface"\ncommit = ""\ndir = "hai-surface"\ndefault = true\n'
+ROW = ('[addons.morning]\nrepo = "surface"\ncommit = ""\ndir = "surface"\ndefault = true\n'
        'path = "addons/morning"\n')
 
 
 @pytest.fixture
 def box(tmp_path, monkeypatch):
     root = make_box(tmp_path, monkeypatch)
-    (tmp_path / "repos/hai-surface").symlink_to(REPO)
+    (tmp_path / "repos/surface").symlink_to(REPO)
     (tmp_path / "catalogue.toml").write_text("[addons]\n" + ROW)
     picks, path, modules, handlers = mail_picks.snapshot(), list(sys.path), set(sys.modules), dict(HANDLERS)
     mail_picks.clear()
@@ -44,7 +44,7 @@ def test_on_the_box_runs_the_brief_job_from_the_repo_and_hands_the_page_its_mail
     enable(tmp, "morning")
     table = dreamfile.load_jobs_table(root / "background/jobs.toml")
     job = table["morning-brief"]
-    assert job["enabled"] is True and job["repo"].endswith("/hai-surface")
+    assert job["enabled"] is True and job["repo"].endswith("/surface")
     assert (REPO / job["entrypoint"]).is_file(), "the job's script is not where the job says"
     assert addon_seam.load_handlers(root) == ["morning.handlers"]
     assert mail_picks.active()

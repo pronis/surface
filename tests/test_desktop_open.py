@@ -28,7 +28,7 @@ def home(tmp_path, monkeypatch):
     monkeypatch.setattr(terminal_serve, "BROWSE_ROOT", root)
     launched: list[list[str]] = []
     monkeypatch.setattr(desktop, "launch", launched.append)
-    monkeypatch.delenv("HAI_EDITOR", raising=False)
+    monkeypatch.delenv("PRONIS_EDITOR", raising=False)
     monkeypatch.setattr(desktop, "_path_env", lambda: str(tmp_path / "no-bin"))
     return root, launched
 
@@ -62,7 +62,7 @@ def test_anything_but_the_right_kind_under_the_home_is_refused(home, msg):
 
 def test_a_file_opens_at_its_line_in_the_editor_setting(home, monkeypatch):
     root, launched = home
-    monkeypatch.setenv("HAI_EDITOR", "kate --line {line} {path}")
+    monkeypatch.setenv("PRONIS_EDITOR", "kate --line {line} {path}")
     path = root / "repo/src/app.py"
     terminal_serve._open_on_desktop({"open_file": str(path), "line": 12})
     # A line that is no line is dropped, never passed on.
@@ -86,7 +86,7 @@ def test_without_a_setting_zed_then_the_desktop_default(home, tmp_path):
 
 
 def test_a_braced_name_in_the_path_is_not_substituted(tmp_path, monkeypatch):
-    monkeypatch.setenv("HAI_EDITOR", "ed +{line} {path}")
+    monkeypatch.setenv("PRONIS_EDITOR", "ed +{line} {path}")
     odd = tmp_path / "{line}.txt"
     assert desktop.editor_argv(odd, 3) == ["ed", "+3", str(odd)]
 
@@ -103,7 +103,7 @@ async def test_the_socket_answers_open_and_refusal(home):
 
 
 def test_the_launch_leaves_through_a_scope_of_its_own(tmp_path, monkeypatch):
-    """Under hai-surface.service's cgroup the editor would die with every restart of the unit."""
+    """Under pronis-surface.service's cgroup the editor would die with every restart of the unit."""
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
     record = tmp_path / "argv"

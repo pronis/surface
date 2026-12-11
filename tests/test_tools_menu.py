@@ -70,7 +70,7 @@ async def test_only_the_cockpit_switches_tools_and_only_with_names():
 @pytest.mark.parametrize("off,header", [(["docs", "mail"], "docs,mail"), ([], None)])
 async def test_the_engine_is_told_in_a_header_never_in_the_body(off, header):
     sent = await _engine_request({"type": "chat", "model": "m", "messages": [], "tools_off": off})
-    assert sent.headers.get("x-hai-tools-off") == header
+    assert sent.headers.get("x-pronis-tools-off") == header
     assert "tools_off" not in json.loads(sent.content)
 
 

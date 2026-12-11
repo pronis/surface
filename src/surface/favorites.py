@@ -30,9 +30,9 @@ logger = logging.getLogger(__name__)
 
 
 def path() -> Path:
-    """`HAI_FAVORITES_FILE`, else `~/.config/hai/favorites.json`."""
-    return Path(read_env("HAI_FAVORITES_FILE")
-                or Path.home() / ".config/hai/favorites.json")
+    """`PRONIS_FAVORITES_FILE`, else `~/.config/pronis/favorites.json`."""
+    return Path(read_env("PRONIS_FAVORITES_FILE")
+                or Path.home() / ".config/pronis/favorites.json")
 
 
 # The kinds of notice `classes` may name, each the flag `translate` sets on its value.

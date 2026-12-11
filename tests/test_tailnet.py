@@ -79,7 +79,7 @@ def test_commits_keep_each_other_authors_newest_and_drop_the_owner_and_bots():
 def test_people_json_names_accounts_by_login_in_every_spelling(tmp_path, monkeypatch):
     from surface import tailnet
     f = tmp_path / "people.json"
-    monkeypatch.setenv("HAI_PEOPLE_FILE", str(f))
+    monkeypatch.setenv("PRONIS_PEOPLE_FILE", str(f))
     assert tailnet.named_people() == {}  # absent: nobody named
     f.write_text(json.dumps({"people": {
         "Friend@GitHub": {"matrix": "@friend:friend.tail-x.ts.net"},
@@ -98,7 +98,7 @@ async def test_read_adds_a_named_matrix_address(tmp_path, monkeypatch):
     status.write_text(json.dumps(STATUS))
     (tmp_path / "people.json").write_text(json.dumps({"people": {
         "friend@github": {"matrix": "@friend:friend.tail-x.ts.net"}}}))
-    monkeypatch.setenv("HAI_PEOPLE_FILE", str(tmp_path / "people.json"))
+    monkeypatch.setenv("PRONIS_PEOPLE_FILE", str(tmp_path / "people.json"))
 
     async def no_commits(root, me):
         return [], None

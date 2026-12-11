@@ -10,7 +10,7 @@ import { link, sendQuiet } from "./wire.js";
 /* Two groups, because they are two different acts: picking a local GGUF
    restarts the backend onto it (so the menu is disabled until the gateway
    answers with the model that is live), picking a cloud purpose escalates the
-   next turn through hai-context instead. The gateway holds the choice — the
+   next turn through context instead. The gateway holds the choice — the
    page only shows it, so a second surface agrees with this one. */
 function renderModels() {
   const menu = el.modelSelect;
@@ -54,7 +54,7 @@ if (el.composeMode) {
   };
 }
 
-/* The local model's thinking switch. The gateway holds it (thinking.json, which hai-context
+/* The local model's thinking switch. The gateway holds it (thinking.json, which context
    reads per request) and answers every press with the menu; only the loaded model is affected,
    so any other pick leaves the button greyed. */
 const THINK_TITLE = "The local model thinks before it answers: slower, applies to the Talk panel and voice. Click to switch.";
@@ -87,7 +87,7 @@ function renderVoice(voice) {
   btn.setAttribute("aria-pressed", String(voice.on && voice.box));
   btn.disabled = !voice.box;
   btn.title = voice.box ? "Read replies aloud on this box, typed or spoken turns alike. Click to switch."
-    : "This box is set never to speak (HAI_SURFACE_SPEAK=0)";
+    : "This box is set never to speak (PRONIS_SURFACE_SPEAK=0)";
   if (el.composeWake) {
     el.composeWake.value = String(voice.wake || 0);
     const phrase = voice.wake_phrase || "hey jarvis";
@@ -103,7 +103,7 @@ function renderVoice(voice) {
 /* Talk's tools menu: every tool the engine's agent offers, each a checkbox, filed in the groups
    the engine names ("Google/Calendar": Google, then Calendar inside it). A group's own box switches
    every tool under it, and reads half-ticked when only some are on. The gateway keeps the names
-   switched off and sends them with every engine turn (x-hai-tools-off), so the engine neither offers
+   switched off and sends them with every engine turn (x-pronis-tools-off), so the engine neither offers
    nor runs them; the list itself comes from the engine (/v1/info). */
 let toolsKey = "";
 function renderTools(tools, chat) {
@@ -237,7 +237,7 @@ if (el.talkFresh) {
   };
 }
 
-/* "hey jarvis": the gateway keeps the seconds as the box's pick; hai-wake.service listens. */
+/* "hey jarvis": the gateway keeps the seconds as the box's pick; pronis-wake.service listens. */
 if (el.composeWake) {
   el.composeWake.onchange = () => {
     if (!link.isOpen()) return;
@@ -246,7 +246,7 @@ if (el.composeWake) {
 }
 
 /* The pen: the select and pen give way to a field holding the phrase; Enter saves it as the box's
-   pick (hai-wake.service rebuilds its spotter on the change), Escape or leaving the field cancels. */
+   pick (pronis-wake.service rebuilds its spotter on the change), Escape or leaving the field cancels. */
 if (el.composeWakeEdit && el.composeWakePhrase) {
   const field = el.composeWakePhrase;
   const editing = (on) => {
@@ -312,7 +312,7 @@ export function modelsList(value) {
   }
 }
 let sharedAsked = false;
-// A reload while hai-context restarts got one failed answer and showed the pick as a lone
+// A reload while context restarts got one failed answer and showed the pick as a lone
 // fallback row until the menu was opened (2026-11-08); a box pick asks again until it lands.
 const SHARED_RETRY_MS = 3000;
 const SHARED_RETRIES = 10;

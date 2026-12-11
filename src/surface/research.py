@@ -32,44 +32,44 @@ from surface.pronis_env import env as read_env
 
 logger = logging.getLogger(__name__)
 
-#: hai-research lives in its own venv and is deliberately not imported (see
-#: module docstring) — a command, not a package, is what keeps hai-surface
-#: installable without it. Overridden whole with `HAI_RESEARCH_CLI`, which is
+#: research lives in its own venv and is deliberately not imported (see
+#: module docstring) — a command, not a package, is what keeps pronis-surface
+#: installable without it. Overridden whole with `PRONIS_RESEARCH_CLI`, which is
 #: also how a test points this at a stand-in that needs no wiki.
-DEFAULT_COMMAND = "../hai-research/.venv/bin/hai-research"
-#: hai-research's own cap on a question (piece A's contract). Read by the
+DEFAULT_COMMAND = "../research/.venv/bin/hai-research"
+#: research's own cap on a question (piece A's contract). Read by the
 #: gateway so a question too long to ever succeed is refused before a process
 #: exists for it, rather than after one has been spawned and asked to fail.
 MAX_QUESTION = 500
-#: hai-research's `synth.DEFAULT_MAX_SOURCES` and `synth.MAX_SOURCES`: how many
+#: research's `synth.DEFAULT_MAX_SOURCES` and `synth.MAX_SOURCES`: how many
 #: pages one run reads when the asker does not say, and the most it may ask for.
 DEFAULT_SOURCES = 3
 MAX_SOURCES = 12
 #: A run can read the web and a model; a page holding a socket open on it
 #: needs a bound, not a call that waits forever for one CLI invocation.
 TIMEOUT_S = 600.0
-#: hai-research makes one model call per source, so a deeper run gets longer:
+#: research makes one model call per source, so a deeper run gets longer:
 #: the bound is the larger of `TIMEOUT_S` and this much per source asked for. It is
-#: hai-research's longest wait for one model call (`synth.DEFAULT_TIMEOUT`, 240 s,
-#: and `HAI_RESEARCH_MODEL_TIMEOUT_S` when set), so a run whose every call is slow
+#: research's longest wait for one model call (`synth.DEFAULT_TIMEOUT`, 240 s,
+#: and `PRONIS_RESEARCH_MODEL_TIMEOUT_S` when set), so a run whose every call is slow
 #: but inside that wait is not killed from here.
 PER_SOURCE_S = 240.0
-MODEL_TIMEOUT_ENV = "HAI_RESEARCH_MODEL_TIMEOUT_S"
-#: hai-research's `synth.MODEL_ENV`: the model its calls name; unset, this box's own card.
-MODEL_ENV = "HAI_RESEARCH_MODEL"
+MODEL_TIMEOUT_ENV = "PRONIS_RESEARCH_MODEL_TIMEOUT_S"
+#: research's `synth.MODEL_ENV`: the model its calls name; unset, this box's own card.
+MODEL_ENV = "PRONIS_RESEARCH_MODEL"
 #: Asks the CLI to print each step on stderr, prefixed, as it happens.
-PROGRESS_ENV = "HAI_RESEARCH_PROGRESS"
+PROGRESS_ENV = "PRONIS_RESEARCH_PROGRESS"
 PROGRESS_PREFIX = "progress: "
-#: The places hai-research's `--where` knows, and the one it searches when the
+#: The places research's `--where` knows, and the one it searches when the
 #: asker does not say (the CLI's own default too). `vault` is the owner's private
 #: notes: the gateway admits it only from the cockpit or the engine after approval.
 PLACES = ("web", "code", "docs", "vault")
 DEFAULT_WHERE = ("web",)
-#: hai-research's selections (`synth.SELECTIONS`). With no `where`, the CLI's selection
+#: research's selections (`synth.SELECTIONS`). With no `where`, the CLI's selection
 #: picks the places (evidence weighs web, code and docs); the places it may pick at most.
 SELECTIONS = ("fixed", "evidence")
 MOST_PLACES = 3
-#: hai-research's depths (`synth.DEPTHS`). `extended` splits the question into at
+#: research's depths (`synth.DEPTHS`). `extended` splits the question into at
 #: most `synth.MAX_ANGLES` angles and reads the web once per angle.
 DEPTHS = ("normal", "extended")
 MAX_ANGLES = 4
@@ -91,7 +91,7 @@ def _resolve(env_var: str, default: str, repo_root: Path | None) -> list[str]:
     root = repo_root or Path(__file__).resolve().parent.parent.parent
     first = Path(argv[0])
     if not first.is_absolute():
-        # Normalised, never `resolve()`d: a venv's `bin/hai-research` can be a
+        # Normalised, never `resolve()`d: a venv's `bin/research` can be a
         # symlink, and following it can land outside the venv whose
         # site-packages its shebang depends on — the same reasoning
         # `voice._resolve` carries for `bin/python`.
@@ -103,11 +103,11 @@ def _resolve(env_var: str, default: str, repo_root: Path | None) -> list[str]:
 def command(repo_root: Path | None = None) -> list[str]:
     """The hai-research CLI's argv, resolved against this repo's own location.
 
-    A relative default is resolved from `hai-surface/`, so the composition
+    A relative default is resolved from `surface/`, so the composition
     works from a checkout without anything configured — and an absolute
-    `HAI_RESEARCH_CLI` overrides it for a deployment laid out differently.
+    `PRONIS_RESEARCH_CLI` overrides it for a deployment laid out differently.
     """
-    return _resolve("HAI_RESEARCH_CLI", DEFAULT_COMMAND, repo_root)
+    return _resolve("PRONIS_RESEARCH_CLI", DEFAULT_COMMAND, repo_root)
 
 
 async def _invoke(
@@ -166,7 +166,7 @@ async def _invoke(
     except ValueError:
         parsed = None
     if proc.returncode != 0:
-        # hai-research's own contract is `{"error": ...}` on stdout for a
+        # research's own contract is `{"error": ...}` on stdout for a
         # failure it saw coming; fall back to stderr's last line for one it
         # did not, the same fallback `voice.transcribe` uses.
         if isinstance(parsed, dict) and isinstance(parsed.get("error"), str):

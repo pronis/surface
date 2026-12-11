@@ -2,7 +2,7 @@
 # Manual takeover step for V2-5c (route 1) — never run by a conductor task,
 # only by hand once the daemon side (dbus_daemon.py) is reviewed and wanted.
 #
-# Stops dunst and installs a user D-Bus service file that makes hai-surface
+# Stops dunst and installs a user D-Bus service file that makes pronis-surface
 # win org.freedesktop.Notifications activation from now on (user dir outranks
 # /usr/share). Reverse with uninstall.sh in this directory.
 set -eu
@@ -25,11 +25,11 @@ from it means stopping the desktop, not just its popups.
 Use route 2 instead — the avatar sees every notification, Omarchy keeps
 showing them:
 
-    HAI_SURFACE_NOTIFICATIONS_ROUTE=monitor hai-surface
+    PRONIS_SURFACE_NOTIFICATIONS_ROUTE=monitor hai-surface
 
 which is what hai-surface already defaults to on Omarchy. If you really do
 want the takeover, stop the shell yourself first and re-run with
-HAI_SURFACE_FORCE_NOTIFICATION_TAKEOVER=1.
+PRONIS_SURFACE_FORCE_NOTIFICATION_TAKEOVER=1.
 OMARCHY
   [ "${PRONIS_SURFACE_FORCE_NOTIFICATION_TAKEOVER:-${HAI_SURFACE_FORCE_NOTIFICATION_TAKEOVER:-}}" = "1" ] || exit 1
   echo "install.sh: forced past the Omarchy guard." >&2
@@ -44,7 +44,7 @@ fi
 DEST_DIR="$HOME/.local/share/dbus-1/services"
 DEST="$DEST_DIR/org.freedesktop.Notifications.service"
 mkdir -p "$DEST_DIR"
-sed "s|@HAI_SURFACE_EXEC@|$EXEC|" dbus/org.freedesktop.Notifications.service.in > "$DEST"
+sed "s|@PRONIS_SURFACE_EXEC@|$EXEC|" dbus/org.freedesktop.Notifications.service.in > "$DEST"
 echo "installed: $DEST"
 
 if systemctl --user is-enabled dunst >/dev/null 2>&1 || systemctl --user is-active dunst >/dev/null 2>&1; then

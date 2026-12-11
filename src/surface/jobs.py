@@ -11,7 +11,7 @@ next pass with nothing to restart.
 What the page may change is a fixed list, validated here: whether a job is on,
 which gates it waits for, its cadence floor, its priority, the model tier its
 model calls run on (a name out of `tiers.toml` beside the manifest, handed to
-the job as `HAI_JOB_MODEL`), the folder a job that names one reads (`folder`
+the job as `PRONIS_JOB_MODEL`), the folder a job that names one reads (`folder`
 in the manifest names the `[jobs.<id>.env]` variable, set only to a directory
 that exists), the count a job that names one reads (`count`, likewise, set only
 to a whole number in `COUNT_RANGE`), and the dream tick's own numbers.
@@ -60,7 +60,7 @@ GATES = ("afk", "change", "battery", "signed-in", "soft-budget")
 #: `runner.parse_duration`'s shape: one integer, one unit.
 _INTERVAL = re.compile(r"^[1-9]\d*[smhd]$")
 _START = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
-#: A model on the owner's box as hai-context names it (`box/<box>/<model>`): a job may run on one
+#: A model on the owner's box as context names it (`box/<box>/<model>`): a job may run on one
 #: as one completion. Whether the box lists it is the gateway's check (library.on_jobs_save).
 _BOX_MODEL = re.compile(r"box/[A-Za-z0-9_-]+/(?!.*\.\.)[\w.-]+(?:/[\w.-]+)*", re.ASCII)
 
@@ -98,7 +98,7 @@ _JOB_ID = re.compile(r"[a-z0-9][a-z0-9-]{0,39}")
 _TIMER = re.compile(r"[A-Za-z0-9@_.:\\-]{1,120}\.timer")
 COMMAND_MAX, PROMPT_MAX, DESCRIPTION_MAX = 4000, 20000, 400
 #: The scheduler's own timer: the panel's header line, never a row or "unlisted".
-SCHEDULER_TIMER = "hai-scheduler.timer"
+SCHEDULER_TIMER = "pronis-scheduler.timer"
 #: Where a timer the owner or HAI OS installed lives; the distribution's own
 #: (/usr/lib, /etc) are not this box's jobs.
 USER_UNITS = Path.home() / ".config" / "systemd" / "user"
@@ -115,7 +115,7 @@ TIMER_EVERY = {"5m": "*:0/5", "10m": "*:0/10", "15m": "*:0/15", "30m": "*:0/30",
 
 
 #: `runner.py`'s run record (`JOB_RUNS`): the `running` line carries the child's pid and argv.
-JOB_RUNS = Path.home() / ".local" / "state" / "hai" / "jobs" / "runs.jsonl"
+JOB_RUNS = Path.home() / ".local" / "state" / "pronis" / "jobs" / "runs.jsonl"
 
 
 def running(runs: str | Path | None = None) -> dict[str, dict]:
@@ -177,7 +177,7 @@ def start(job_id: object, jobs_toml: str, runs: str | Path | None = None) -> Non
     """Run one job now: `runner.py --run <job>` beside the manifest, which skips the
     gates and the cadence floor and records the run like a scheduled one. Refused
     while the job's child is alive, so a double click never starts two.
-    `HAI_RUNNER_CLI` replaces the whole argv (a test's stand-in), as `HAI_CODER_CLI` does."""
+    `PRONIS_RUNNER_CLI` replaces the whole argv (a test's stand-in), as `PRONIS_CODER_CLI` does."""
     manifest = Path(jobs_toml).expanduser()
     if not isinstance(job_id, str) or job_id not in _manifest(manifest):
         raise JobsError(f"no job {job_id!r} in {manifest.name}")
@@ -189,11 +189,11 @@ def start(job_id: object, jobs_toml: str, runs: str | Path | None = None) -> Non
     if job_id in running(runs):
         raise JobsError(f"{job_id} is already running")
     base = manifest.parent.parent
-    argv = shlex.split(read_env("HAI_RUNNER_CLI", "")) or [
+    argv = shlex.split(read_env("PRONIS_RUNNER_CLI", "")) or [
         str(base / "EvolveJarvis" / ".venv" / "bin" / "python"), str(manifest.parent / "runner.py")]
-    if read_env("HAI_RUNNER_CLI") is None and shutil.which("systemd-run"):
+    if read_env("PRONIS_RUNNER_CLI") is None and shutil.which("systemd-run"):
         # Its own unit, as hai-scheduler's runs are: a child of this process would
-        # die with hai-surface.service's cgroup, which git_sync restarts on every commit.
+        # die with pronis-surface.service's cgroup, which git_sync restarts on every commit.
         argv = ["systemd-run", "--user", "--collect", "--quiet", f"--unit=hai-job-{job_id}", *argv]
     try:
         child = subprocess.Popen(  # noqa: S603
@@ -339,7 +339,7 @@ def save(jobs_toml: str, dream_toml: str, change: object, runs: str | Path | Non
         if "model" in change:
             tier = change["model"]
             # Only a job that already names a model gets one: the key is how a job
-            # says it reads HAI_JOB_MODEL, and a pick it ignores would be a lie.
+            # says it reads PRONIS_JOB_MODEL, and a pick it ignores would be a lie.
             if not isinstance(manifest[job].get("model"), str):
                 raise JobsError(f"{job} calls no model it lets you pick")
             if not isinstance(tier, str) or not (
@@ -858,7 +858,7 @@ def main(argv: list[str] | None = None) -> int:
 
     parser = argparse.ArgumentParser(prog="python -m surface.jobs",
                                      description="Add, remove or list this machine's background jobs.")
-    parser.add_argument("--jobs-toml", default=read_env("HAI_SURFACE_JOBS_TOML", DEFAULT_JOBS_TOML))
+    parser.add_argument("--jobs-toml", default=read_env("PRONIS_SURFACE_JOBS_TOML", DEFAULT_JOBS_TOML))
     verbs = parser.add_subparsers(dest="verb", required=True)
     for verb in ("add", "edit"):
         one = verbs.add_parser(verb, help=f"{verb} a job that runs on this machine only")

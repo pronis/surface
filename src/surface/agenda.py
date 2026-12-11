@@ -21,7 +21,7 @@ Thunderbird stores a recurring series once, with its rule in
 The calendars HAI OS keeps itself (`calendars.py`, added from the Agenda panel) are merged
 into `days()`, so a box with no Thunderbird profile still has a calendar.
 
-Tasks are the open `- [ ]` lines of `HAI_TASKS_FILE` (the owner's Focus point
+Tasks are the open `- [ ]` lines of `PRONIS_TASKS_FILE` (the owner's Focus point
 note) dated `@YYYY-MM-DD` today or earlier: the list is a backlog, and only
 the lines whose day has come belong on a day's page.
 """
@@ -46,7 +46,7 @@ from . import calendars as kept  # `calendars()` below is Thunderbird's registry
 
 log = logging.getLogger(__name__)
 
-TASKS_ENV = "HAI_TASKS_FILE"
+TASKS_ENV = "PRONIS_TASKS_FILE"
 TASK = re.compile(r"^\s*- \[ \] (.*?@(\d{4}-\d{2}-\d{2}).*)$", re.M)
 REGISTRY = re.compile(r'^user_pref\("calendar\.registry\.([^."]+)\.([^"]+)",\s*(.*?)\);\s*$', re.M)
 DATABASES = ("cache.sqlite", "local.sqlite")

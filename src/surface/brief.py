@@ -3,21 +3,21 @@
 At dawn the model writes 3-6 sentences of direction for the day; at dusk, a
 short reflection on it. Each is a `stages.Pipeline` (`PIPELINES`): one short
 call per source, then one call over their notes. Dawn reads last night's
-journal and yesterday's work, the owner's `WHY.md` (`HAI_BRIEF_WHY`), the tasks due and the owner's own Markdown files
-(`HAI_BRIEF_FILES`, `os.pathsep`-separated, read at call time) and the unread
+journal and yesterday's work, the owner's `WHY.md` (`PRONIS_BRIEF_WHY`), the tasks due and the owner's own Markdown files
+(`PRONIS_BRIEF_FILES`, `os.pathsep`-separated, read at call time) and the unread
 mail; dusk reads the day's work summaries (`work`), where the time
 went (`day.read`) and the day's plan (the morning's text, the calendar, the
 tasks due).
 
 The model is reached only through hai-context (:18701) as the `surface`
-principal, with no `x-hai-escalate` header: the proxy escalates to a paid model
+principal, with no `x-pronis-escalate` header: the proxy escalates to a paid model
 only on that header, so a request without it can only reach the local
 llama-server (`own-local`). Nothing here can spend.
 
 Files and mail are the owner's private text and, for mail, strangers'. They go
 to the model as delimited data in the user message, never in the system
 prompt, and are never logged. A day's results are cached in
-`$XDG_STATE_HOME/hai/brief/YYYY-MM-DD.json`, so the model runs once per part
+`$XDG_STATE_HOME/pronis/brief/YYYY-MM-DD.json`, so the model runs once per part
 per day; a part the day's journal note already holds (the other box wrote it)
 is taken from there instead. Each stage's note is kept beside it, so asking
 again re-runs only the stages whose material changed and the final call; a
@@ -72,13 +72,13 @@ from surface.pronis_env import env as read_env
 
 logger = logging.getLogger(__name__)
 
-FILES_ENV = "HAI_BRIEF_FILES"
+FILES_ENV = "PRONIS_BRIEF_FILES"
 #: The owner's days off as ISO weekday numbers (Monday 1), comma-separated.
-WEEKEND_ENV = "HAI_WEEKEND_DAYS"
+WEEKEND_ENV = "PRONIS_WEEKEND_DAYS"
 DEFAULT_WEEKEND = "6,7"
 WHY_ENV = prospects.WHY_ENV
 #: Headings of the listed files' sections the morning never reads, comma-separated.
-SKIP_ENV = "HAI_BRIEF_SKIP_SECTIONS"
+SKIP_ENV = "PRONIS_BRIEF_SKIP_SECTIONS"
 DEFAULT_SKIP = "Backlog"
 #: Each completion is llm.py's: `own-local` unless the Morning picker names a tier.
 #: Read whole, then capped per section (`MAX_STAGE_CHARS`): a 6000-character cap on the
@@ -231,7 +231,7 @@ _work_lock = threading.Lock()
 
 def state_dir() -> Path:
     base = os.environ.get("XDG_STATE_HOME") or "~/.local/state"
-    return Path(base).expanduser() / "hai" / "brief"
+    return Path(base).expanduser() / "pronis" / "brief"
 
 
 def _cache_file(date: str) -> Path:
@@ -444,7 +444,7 @@ def _priorities(now: datetime) -> str:
 def _tasks(now: datetime) -> dict[str, str]:
     """Every other section of the listed files, one model call each and never the
     whole file, beside the owner's WHY.md, which says what comes first; skipped headings
-    (`HAI_BRIEF_SKIP_SECTIONS`) are never read."""
+    (`PRONIS_BRIEF_SKIP_SECTIONS`) are never read."""
     skip = {h.strip().lower() for h in read_env(SKIP_ENV, DEFAULT_SKIP).split(",")}
     # WHY.md, not a sentence under the task file's Priority heading: that sentence was
     # the ranking until WHY.md took the job (2026-11-19). Never the priorities' tasks:
@@ -965,9 +965,9 @@ def _signature(subjects: list[str]) -> str:
 
 
 def work_dir() -> Path:
-    """`HAI_WORK_DIR`, else `.hai-shared/work` in the composition root: a Syncthing
+    """`PRONIS_WORK_DIR`, else `.hai-shared/work` in the composition root: a Syncthing
     folder, so each box's summaries reach the other."""
-    return Path(read_env("HAI_WORK_DIR")
+    return Path(read_env("PRONIS_WORK_DIR")
                 or Path(__file__).resolve().parents[3] / ".hai-shared" / "work")
 
 

@@ -35,11 +35,11 @@ from surface.pronis_env import env as read_env
 from .coding import kill_group
 
 #: hai-os's own check, beside the installer it grades. Overridden whole with
-#: `HAI_SETUP_CLI` — which is also how a test points this at a stand-in.
+#: `PRONIS_SETUP_CLI` — which is also how a test points this at a stand-in.
 DEFAULT_COMMAND = "../machine/install/setup_state.py"
-#: hai-os's engine-config table, which adds a ticked key. `HAI_SETUP_APPLY_CLI`.
+#: hai-os's engine-config table, which adds a ticked key. `PRONIS_SETUP_APPLY_CLI`.
 APPLY_COMMAND = "../machine/install/engine_config.py"
-#: hai-os's store for the ticked companion apps. `HAI_SETUP_COMPANIONS_CLI`.
+#: hai-os's store for the ticked companion apps. `PRONIS_SETUP_COMPANIONS_CLI`.
 COMPANIONS_COMMAND = "../machine/install/companions.py"
 #: The shape of a companion id, and how many one answer may carry; checked here
 #: too, since the list comes off the socket and an id beginning `-` is a flag.
@@ -53,7 +53,7 @@ KEY_ID = re.compile(r"[a-z][a-z_]{0,40}")
 TIMEOUT_S = 20.0
 #: The root commit install.sh writes as its last step (hai-os git_sync.SETUP_HEAD): it moves when a run
 #: finishes, whoever started it — a cockpit tab, a terminal, or the sync's own setup run.
-SETUP_HEAD = Path("~/.local/state/hai/setup-head")
+SETUP_HEAD = Path("~/.local/state/pronis/setup-head")
 #: A run takes minutes; the card learning of its end a few seconds late costs nothing.
 STAMP_POLL_S = 5.0
 
@@ -62,7 +62,7 @@ class SetupError(RuntimeError):
     """The check could not be run, or did not answer with something usable."""
 
 
-def command(repo_root: Path | None = None, *, env: str = "HAI_SETUP_CLI",
+def command(repo_root: Path | None = None, *, env: str = "PRONIS_SETUP_CLI",
             default: str = DEFAULT_COMMAND) -> list[str]:
     """The check's argv, resolved against this repo's own location."""
     argv = shlex.split(read_env(env) or default)
@@ -109,7 +109,7 @@ async def apply(ids: object, argv: list[str] | None = None,
     if not isinstance(ids, list) or not ids or not all(
             isinstance(i, str) and KEY_ID.fullmatch(i) for i in ids):
         raise SetupError("setup.apply needs a non-empty list of key ids")
-    base = argv or command(env="HAI_SETUP_APPLY_CLI", default=APPLY_COMMAND)
+    base = argv or command(env="PRONIS_SETUP_APPLY_CLI", default=APPLY_COMMAND)
     try:
         applied = await _json([*base, "apply", "--restart", "--", *ids])
     except SetupError as exc:
@@ -132,7 +132,7 @@ async def choose_companions(value: object, argv: list[str] | None = None,
     if (not isinstance(value, list) or len(value) > COMPANIONS_MAX
             or not all(isinstance(i, str) and COMPANION_ID.fullmatch(i) for i in value)):
         raise SetupError("setup.companions needs a short list of companion ids")
-    base = argv or command(env="HAI_SETUP_COMPANIONS_CLI", default=COMPANIONS_COMMAND)
+    base = argv or command(env="PRONIS_SETUP_COMPANIONS_CLI", default=COMPANIONS_COMMAND)
     try:
         # One argv element, never a shell: the ids were matched above.
         await _json([*base, "add" if add else "choose", ",".join(value)])

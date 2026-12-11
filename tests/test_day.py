@@ -469,6 +469,26 @@ def test_today_has_no_end_bound(quiet_day, monkeypatch):
     assert seen == [None]
 
 
+def test_a_repository_reached_through_a_renamed_folders_link_counts_once(tmp_path):
+    """A rename leaves the old name as a link (hai-os -> pronis, hai-surface -> surface):
+    each checkout is listed once, by its real path, and a turn that worked under the
+    old name is still priced on it."""
+    from surface import agent_spend
+
+    root = tmp_path / "code"
+    for repo in ("pronis", "pronis/surface"):
+        (root / repo / ".git").mkdir(parents=True)
+    (root / "hai-os").symlink_to("pronis")
+    (root / "pronis" / "hai-surface").symlink_to("surface")
+    assert day.repositories(root) == [root / "pronis", root / "pronis" / "surface"]
+
+    rows = [{"repo": "pronis/surface"}]
+    claude = {(f"{root}/hai-os/hai-surface/src", ()): 1.0}
+    priced = day.priced(rows, root, f"{NOW:%Y-%m-%d}", claude, {})
+    assert priced[0].get("cost") == {"subscription_usd": 1.0}
+    assert agent_spend  # the module the other pricing tests read through
+
+
 def test_each_repository_is_priced_by_where_its_agents_ran(tmp_path):
     """Claude Code's API-equivalent, omp's paid money and local tokens land on the
     deepest repository holding the turn's directory, never on hai-os around a sidecar."""

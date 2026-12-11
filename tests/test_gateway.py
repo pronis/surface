@@ -10,6 +10,7 @@ import time
 from datetime import date
 from pathlib import Path
 
+import httpx
 import pytest
 from websockets.asyncio.client import connect
 from websockets.exceptions import ConnectionClosed
@@ -739,6 +740,56 @@ async def test_a_cap_edit_moves_the_lit_levels_money_and_publishes_it(tmp_path):
     assert json.loads(published.read_text())["per_day_usd"] == 4.0
     assert "error" in refused["value"]
     assert "per_year_usd" not in dream_toml.read_text()
+
+
+async def test_the_privacy_switch_writes_restarts_and_lights_what_the_proxy_reports(
+        tmp_path, monkeypatch):  # fmt: skip
+    """D.199: one press writes privacy.env, restarts hai-context, and the budget behind
+    the answer carries the ledger read after the restart, not the click."""
+    from surface import privacy
+
+    monkeypatch.setattr(privacy, "PRIVACY_FILE", tmp_path / "privacy.env")
+    restarted = []
+    monkeypatch.setattr(privacy, "_restart", restarted.append)
+
+    asks = []
+
+    async def after_restart(config, **_):
+        # The first ask lands before the restarted proxy listens, as it does live.
+        asks.append(1)
+        if len(asks) == 1:
+            raise httpx.ConnectError("connection refused")
+        return {"local_only": True, "strict": True}
+
+    from surface.handlers import policy
+    monkeypatch.setattr(policy, "PRIVACY_READ_EVERY_S", 0)
+
+    monkeypatch.setattr(sources, "cloud_mode", after_restart)
+    dream_toml = tmp_path / "dream.toml"
+    dream_toml.write_text('[operator.gates]\ndial = "partner"\n')
+    gateway = Gateway(Config(tokens={"cockpit": TOKEN}, host="127.0.0.1", port=0,
+                             dream_toml=str(dream_toml), caps_file=str(tmp_path / "caps.json")))
+    await gateway.ingest_bus(sources.budget_frame(
+        {"day": "2026-12-11", "tokens_spent": 0}, {"local_only": False, "strict": False},
+        "partner"))
+    async with gateway.serve() as server:
+        port = next(iter(server.sockets)).getsockname()[1]
+        async with connect(f"ws://127.0.0.1:{port}",
+                           additional_headers={"x-pronis-token": TOKEN}) as ws:
+            await read_until(ws, AG.MESSAGES_SNAPSHOT)
+            await ws.send(json.dumps({"type": "privacy.set", "mode": "strict"}))
+            saved = json.loads(await asyncio.wait_for(ws.recv(), 5))
+            budget = (await read_until(ws, AG.STATE_DELTA))[-1]["delta"][0]["value"]
+            await ws.send(json.dumps({"type": "privacy.set", "mode": "paranoid"}))
+            refused = json.loads(await asyncio.wait_for(ws.recv(), 5))
+
+    assert saved["name"] == "privacy.saved" and saved["value"] == {"mode": "strict"}
+    assert restarted == [privacy.CONTEXT_UNIT]
+    assert (tmp_path / "privacy.env").read_text() == "PRONIS_CONTEXT_LOCAL_ONLY=1\n"
+    assert budget["privacy"] == "strict"
+    assert len(asks) >= 2
+    assert (budget["cloud"]["local_only"], budget["cloud"]["strict"]) == (True, True)
+    assert "error" in refused["value"] and restarted == [privacy.CONTEXT_UNIT]
 
 
 async def test_an_unknown_dial_is_refused_not_written(tmp_path):
@@ -1556,7 +1607,7 @@ GUARDED = (
     "journal.read", "journal.save", "library.ask", "library.reveal", "library.save", "library.share",
     "mail.connect", "mail.dismiss", "mail.rank", "mail.seen",
     "memory.archive", "memory.open", "memory.review", "model.select", "morning",
-    "notification.open", "notification.seen", "packup.set", "policy.bar", "policy.rule", "proposals.act",
+    "notification.open", "notification.seen", "packup.set", "policy.bar", "policy.rule", "privacy.set", "proposals.act",
     "proposals.list", "setup.apply", "setup.auto_update", "setup.box_key", "setup.companions",
     "shutdown.arm", "shutdown.cancel", "shutdown.schedule", "sharing.set", "stack.check", "stack.down",
     "stack.refresh",

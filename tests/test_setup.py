@@ -2,7 +2,7 @@
 
 What counts as a finished install belongs to `machine/install/setup_state.py`
 and is graded by its own suite there. What is under test here is only the pipe:
-a stand-in script through `HAI_SETUP_CLI`, the same shape `test_research.py`
+a stand-in script through `PRONIS_SETUP_CLI`, the same shape `test_research.py`
 uses — so this suite runs on a box with no hai-os checkout beside it at all.
 """
 
@@ -33,14 +33,14 @@ HANGS = [sys.executable, "-c", "import time; time.sleep(30)"]
 
 
 def test_the_default_command_points_at_hai_os_beside_this_repo(monkeypatch):
-    monkeypatch.delenv("HAI_SETUP_CLI", raising=False)
+    monkeypatch.delenv("PRONIS_SETUP_CLI", raising=False)
     argv = setup.command()
     assert argv[0].endswith("/machine/install/setup_state.py")
     assert os.path.isabs(argv[0])
 
 
 def test_the_env_override_wins(monkeypatch):
-    monkeypatch.setenv("HAI_SETUP_CLI", "/opt/check --json")
+    monkeypatch.setenv("PRONIS_SETUP_CLI", "/opt/check --json")
     assert setup.command() == ["/opt/check", "--json"]
 
 
@@ -80,7 +80,7 @@ async def test_the_gateway_answers_a_setup_frame_privately(tmp_path, monkeypatch
 
     stand_in = tmp_path / "setup_state.py"
     stand_in.write_text(f"import json\nprint(json.dumps({UNFINISHED!r}))\n")
-    monkeypatch.setenv("HAI_SETUP_CLI", f"{sys.executable} {stand_in}")
+    monkeypatch.setenv("PRONIS_SETUP_CLI", f"{sys.executable} {stand_in}")
     gateway = Gateway(Config(tokens={"cockpit": "t" * 64}, host="127.0.0.1", port=0))
     async with gateway.serve() as server:
         port = next(iter(server.sockets)).getsockname()[1]
@@ -138,8 +138,8 @@ async def test_only_the_cockpit_may_apply(tmp_path, monkeypatch):
                         "print(json.dumps({'applied': [], 'gateway': 'restarting'}))\n")
     check = tmp_path / "setup_state.py"
     check.write_text(f"import json\nprint(json.dumps({UNFINISHED!r}))\n")
-    monkeypatch.setenv("HAI_SETUP_APPLY_CLI", f"{sys.executable} {stand_in}")
-    monkeypatch.setenv("HAI_SETUP_CLI", f"{sys.executable} {check}")
+    monkeypatch.setenv("PRONIS_SETUP_APPLY_CLI", f"{sys.executable} {stand_in}")
+    monkeypatch.setenv("PRONIS_SETUP_CLI", f"{sys.executable} {check}")
     tokens = {GATEWAY: "g" * 64, SURFACE: "s" * 64, COCKPIT: "c" * 64}
     gateway = Gateway(Config(tokens=tokens, host="127.0.0.1", port=0))
 
@@ -224,8 +224,8 @@ async def test_only_the_cockpit_may_choose_companions(tmp_path, monkeypatch):
                         "print(json.dumps({'companions': []}))\n")
     check = tmp_path / "setup_state.py"
     check.write_text(f"import json\nprint(json.dumps({UNFINISHED!r}))\n")
-    monkeypatch.setenv("HAI_SETUP_COMPANIONS_CLI", f"{sys.executable} {stand_in}")
-    monkeypatch.setenv("HAI_SETUP_CLI", f"{sys.executable} {check}")
+    monkeypatch.setenv("PRONIS_SETUP_COMPANIONS_CLI", f"{sys.executable} {stand_in}")
+    monkeypatch.setenv("PRONIS_SETUP_CLI", f"{sys.executable} {check}")
     tokens = {GATEWAY: "g" * 64, SURFACE: "s" * 64, COCKPIT: "c" * 64}
     gateway = Gateway(Config(tokens=tokens, host="127.0.0.1", port=0))
 
@@ -265,10 +265,10 @@ async def test_companions_install_runs_on_the_gateway_not_in_a_terminal(tmp_path
     script = tmp_path / "companions.sh"
     script.write_text(f"#!/bin/sh\ntouch {tmp_path / 'installed'}\n")
     script.chmod(0o755)
-    monkeypatch.setenv("HAI_SETUP_COMPANIONS_CLI", f"{sys.executable} {stand_in}")
-    monkeypatch.setenv("HAI_SETUP_CLI", f"{sys.executable} {check}")
-    monkeypatch.setenv("HAI_SETUP_COMPANIONS_SCRIPT", str(script))
-    monkeypatch.setenv("HAI_MARKETPLACE_LOG_DIR", str(tmp_path / "logs"))
+    monkeypatch.setenv("PRONIS_SETUP_COMPANIONS_CLI", f"{sys.executable} {stand_in}")
+    monkeypatch.setenv("PRONIS_SETUP_CLI", f"{sys.executable} {check}")
+    monkeypatch.setenv("PRONIS_SETUP_COMPANIONS_SCRIPT", str(script))
+    monkeypatch.setenv("PRONIS_MARKETPLACE_LOG_DIR", str(tmp_path / "logs"))
     monkeypatch.setitem(marketplace._RUNS, "companions", {"state": "idle", "error": None, "again": False, "queue": [], "current": None,
                                                               "failed": {}, "waiting": False})
     tokens = {GATEWAY: "g" * 64, SURFACE: "s" * 64, COCKPIT: "c" * 64}

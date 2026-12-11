@@ -19,7 +19,7 @@ def env(tmp_path, monkeypatch):
 
 
 def configure(env, text):
-    path = env / "config" / "hai" / "away.toml"
+    path = env / "config" / "pronis" / "away.toml"
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(text)
 
@@ -78,12 +78,12 @@ def test_a_resolved_approval_runs_nothing_and_leaves_the_sent_list(env):
     w.step({"a1": ("bash", "coder")}, True, 0.0, ["/bin/mailer"])
     w.step({"a1": ("bash", "coder")}, True, away_mail.WAIT_S, ["/bin/mailer"])
     w.step({}, True, 2 * away_mail.WAIT_S, ["/bin/mailer"])
-    assert json.loads((env / "state" / "hai" / "away-mailed.json").read_text()) == []
+    assert json.loads((env / "state" / "pronis" / "away-mailed.json").read_text()) == []
 
 
 def test_publish_writes_the_desk_verdict(env):
     away_mail.publish(True, 12.5)
-    assert json.loads((env / "run" / "hai" / "desk.json").read_text()) == {"idle": True, "at": 12.5}
+    assert json.loads((env / "run" / "pronis" / "desk.json").read_text()) == {"idle": True, "at": 12.5}
 
 
 def test_away_is_ten_minutes_without_input_not_the_desk_clock(env):

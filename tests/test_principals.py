@@ -130,7 +130,7 @@ async def test_the_budget_poll_presents_the_surfaces_own_token(tmp_path):
     finally:
         await gen.aclose()
 
-    # Never the gateway's: a leaked surface token cannot drive hai-context's cloud lane.
+    # Never the gateway's: a leaked surface token cannot drive context's cloud lane.
     assert set(fake.bearers) == {f"Bearer {SURFACE_TOKEN}"}
 
 
@@ -227,7 +227,7 @@ async def test_the_phone_asks_in_talk_and_sends_nothing_else(monkeypatch):
     """The owner's phone app, through the door's `/talk`: the Talk thread, the list of
     talks and a one-off approval answer, never a standing rule, a terminal, a setting or the
     owner's mail."""
-    monkeypatch.delenv("HAI_TALKS_DIR", raising=False)  # the state folder is tmp (conftest)
+    monkeypatch.delenv("PRONIS_TALKS_DIR", raising=False)  # the state folder is tmp (conftest)
     from surface.config import PHONE
     from surface.gateway import ANY_PRINCIPAL, TALK
 

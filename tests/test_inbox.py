@@ -128,7 +128,7 @@ def test_a_messages_notice_without_its_text_is_not_a_conversation(box):
 def bridges(tmp_path, monkeypatch):
     path = tmp_path / "bridges"
     path.write_text("signal whatsapp\n", encoding="utf-8")
-    monkeypatch.setenv("HAI_BRIDGES_FILE", str(path))
+    monkeypatch.setenv("PRONIS_BRIDGES_FILE", str(path))
 
 
 def bridged(who: str, text: str, sender: str = "signal_abc123", room: str = "/direct/!r") -> dict:
@@ -883,9 +883,9 @@ def test_a_thread_that_moved_on_meanwhile_is_not_closed(box, clock):
 
 def test_the_reply_check_interval_is_a_setting(monkeypatch):
     assert inbox.reply_check_s() == 60.0
-    monkeypatch.setenv("HAI_INBOX_REPLY_CHECK_S", "90")
+    monkeypatch.setenv("PRONIS_INBOX_REPLY_CHECK_S", "90")
     assert inbox.reply_check_s() == 90.0
-    monkeypatch.setenv("HAI_INBOX_REPLY_CHECK_S", "soon")
+    monkeypatch.setenv("PRONIS_INBOX_REPLY_CHECK_S", "soon")
     assert inbox.reply_check_s() == 60.0
 
 

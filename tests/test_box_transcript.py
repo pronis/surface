@@ -51,7 +51,7 @@ def box(monkeypatch, tmp_path):
     """A gateway with the box switch ready, and the requests hai-context was sent."""
     stub = tmp_path / "stt.py"
     stub.write_text(f"print({LOCAL!r})\n")
-    monkeypatch.setenv("HAI_VOICE_TRANSCRIBE", f"{sys.executable} {stub}")
+    monkeypatch.setenv("PRONIS_VOICE_TRANSCRIBE", f"{sys.executable} {stub}")
     requests: list[httpx.Request] = []
     behaviour = {"answer": lambda request: httpx.Response(200, json={"text": "the box heard this"})}
 
@@ -146,7 +146,7 @@ async def test_the_microphone_s_end_of_utterance_asks_the_box_first(box, tmp_pat
 
     from surface.sessionlog import SessionLog
 
-    monkeypatch.setenv("HAI_VOICE_STREAM", "/nonexistent/python -m hai_voice --stream")
+    monkeypatch.setenv("PRONIS_VOICE_STREAM", "/nonexistent/python -m voice --stream")
     if answer is not None:
         box.behaviour["answer"] = answer
     gateway = Gateway(Config(tokens={"cockpit": "t", "surface": "s"}, host="127.0.0.1", port=0),

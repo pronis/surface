@@ -38,7 +38,7 @@ def box(tmp_path, monkeypatch):
     (tmp_path / "config" / "obsidian").mkdir(parents=True)
     (tmp_path / "config" / "obsidian" / "obsidian.json").write_text(
         json.dumps({"vaults": {"a": {"path": str(vault)}}}))
-    monkeypatch.setenv("HAI_SNAPSHOT", str(snapshot))
+    monkeypatch.setenv("PRONIS_SNAPSHOT", str(snapshot))
     monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "config"))
     return tmp_path
 
@@ -109,7 +109,7 @@ def _fake_scope(bin_dir, record=None):
 
 
 def test_the_opened_app_starts_in_a_scope_of_its_own(box, tmp_path, monkeypatch):
-    """Under hai-surface.service's cgroup the app would die with every restart of the unit."""
+    """Under pronis-surface.service's cgroup the app would die with every restart of the unit."""
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
     record = tmp_path / "scope-argv"

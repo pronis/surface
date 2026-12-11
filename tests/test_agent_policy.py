@@ -101,7 +101,7 @@ async def ask(url: str, token: str, message: dict) -> dict:
 
 
 async def test_only_the_cockpit_reads_the_policy_here(gate):
-    """An agent reads its policy from the engine (`HAI_POLICY_URL`), never this socket."""
+    """An agent reads its policy from the engine (`PRONIS_POLICY_URL`), never this socket."""
     url, _ = gate
 
     assert await ask(url, COCKPIT_TOKEN, {"type": "policy"}) == POLICY

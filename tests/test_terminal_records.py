@@ -164,8 +164,8 @@ def test_an_omp_tab_resumes_the_file_its_pane_reported_not_the_newest_in_its_dir
     the newest file in its own directory is an older conversation."""
     monkeypatch.setattr(terminal_records, "STATE_DIR", tmp_path / "state")
     profiles = tmp_path / "profiles"
-    monkeypatch.setenv("HAI_OMP_PROFILES", str(profiles))
-    monkeypatch.setenv("HAI_OMP_SESSIONS", str(tmp_path / "default"))
+    monkeypatch.setenv("PRONIS_OMP_PROFILES", str(profiles))
+    monkeypatch.setenv("PRONIS_OMP_SESSIONS", str(tmp_path / "default"))
     session_dir = tmp_path / "state" / "omp" / "hai-omp-hai-1"
     session_dir.mkdir(parents=True)
     newest = session_dir / "2026-09-02T00-00-00-000Z_newest00.jsonl"
@@ -203,7 +203,7 @@ async def test_an_omp_resume_passes_the_file_found_under_the_sessions_root(tmp_p
     (root / "proj").mkdir(parents=True)
     log = root / "proj" / "abc123.jsonl"
     log.write_text("{}\n")
-    monkeypatch.setenv("HAI_OMP_SESSIONS", str(root))
+    monkeypatch.setenv("PRONIS_OMP_SESSIONS", str(root))
     seen = {}
     monkeypatch.setattr(terminal_tmux, "_create_session",
                         lambda *a, **kw: seen.update(extra=kw["extra"]))
@@ -212,12 +212,12 @@ async def test_an_omp_resume_passes_the_file_found_under_the_sessions_root(tmp_p
 
 
 async def test_a_resumed_or_restored_omp_tab_is_never_handed_an_ask(tmp_path, monkeypatch):
-    """`HAI_PREFILL` is for a fresh tab: a launch that resumes carries none even when the
+    """`PRONIS_PREFILL` is for a fresh tab: a launch that resumes carries none even when the
     page sent one, and a restore after a reboot never builds one."""
     root = tmp_path / "omp"
     (root / "proj").mkdir(parents=True)
     (root / "proj" / "abc123.jsonl").write_text("{}\n")
-    monkeypatch.setenv("HAI_OMP_SESSIONS", str(root))
+    monkeypatch.setenv("PRONIS_OMP_SESSIONS", str(root))
     spawned = []
     monkeypatch.setattr(terminal_tmux, "_create_session", lambda *a, **kw: spawned.append(kw))
     path = tmp_path / "omp.toml"
@@ -250,7 +250,7 @@ async def test_a_resumed_or_restored_omp_tab_is_never_handed_an_ask(tmp_path, mo
 ])
 async def test_a_resume_that_cannot_be_honoured_is_refused_and_starts_nothing(
         tmp_path, monkeypatch, key, resume):
-    monkeypatch.setenv("HAI_OMP_SESSIONS", str(tmp_path / "empty"))
+    monkeypatch.setenv("PRONIS_OMP_SESSIONS", str(tmp_path / "empty"))
     started = []
     monkeypatch.setattr(terminal_tmux, "_create_session", lambda *a, **kw: started.append(1))
     conn = await _resume(_resume_table(tmp_path), key, resume)

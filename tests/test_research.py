@@ -25,7 +25,7 @@ from surface import research  # noqa: E402
 # can assert the CLI was handed the slug or question it expects — the pipe is
 # what is under test here, not a wiki.
 ECHOES_ARGV = [sys.executable, "-c", "import sys, json; print(json.dumps({'argv': sys.argv[1:]}))"]
-# hai-research's own contract for a failure it saw coming: one JSON error on
+# research's own contract for a failure it saw coming: one JSON error on
 # stdout, exit 1.
 FAILS_WITH_JSON_ERROR = [
     sys.executable, "-c",
@@ -57,8 +57,8 @@ def canned_page(**overrides) -> dict:
 
 def test_the_default_command_keeps_the_venv_it_names(tmp_path, monkeypatch):
     """A venv's `bin/hai-research` can be a symlink; following it can escape the venv."""
-    monkeypatch.delenv("HAI_RESEARCH_CLI", raising=False)
-    venv = tmp_path / "hai-research/.venv/bin"
+    monkeypatch.delenv("PRONIS_RESEARCH_CLI", raising=False)
+    venv = tmp_path / "research/.venv/bin"
     venv.mkdir(parents=True)
     (venv / "hai-research").symlink_to(sys.executable)
 
@@ -67,7 +67,7 @@ def test_the_default_command_keeps_the_venv_it_names(tmp_path, monkeypatch):
 
 
 def test_an_override_is_taken_whole(monkeypatch):
-    monkeypatch.setenv("HAI_RESEARCH_CLI", "/opt/research/bin/ask --json")
+    monkeypatch.setenv("PRONIS_RESEARCH_CLI", "/opt/research/bin/ask --json")
     assert research.command() == ["/opt/research/bin/ask", "--json"]
 
 
@@ -123,7 +123,7 @@ async def test_a_deeper_run_is_given_longer_before_it_is_killed(monkeypatch):
     # Each place is a pass over the sources, and the presentation step is one more call;
     # extended reads the web once per angle (at most 4) and splits them in one more call.
     assert bounds == [3 * per + per, 12 * per + per, 36 * per + per, 5.0, 48 * per + 2 * per]
-    # One slow call per source and the presentation, each at hai-research's longest wait
+    # One slow call per source and the presentation, each at research's longest wait
     # (240 s): the first run's bound covers them, which 600 s did not.
     assert per >= 240 and bounds[0] >= 4 * 240
 
@@ -136,9 +136,9 @@ async def test_the_bound_follows_the_model_call_timeout_setting(monkeypatch):
         return {}
 
     monkeypatch.setattr(research, "_invoke", invoke)
-    monkeypatch.setenv("HAI_RESEARCH_MODEL_TIMEOUT_S", "400")
+    monkeypatch.setenv("PRONIS_RESEARCH_MODEL_TIMEOUT_S", "400")
     await research.run("q")
-    monkeypatch.setenv("HAI_RESEARCH_MODEL_TIMEOUT_S", "soon")
+    monkeypatch.setenv("PRONIS_RESEARCH_MODEL_TIMEOUT_S", "soon")
     await research.run("q")
     assert bounds == [4 * 400.0, 4 * research.PER_SOURCE_S]
 
@@ -157,7 +157,7 @@ async def test_each_step_reaches_the_caller_as_it_happens_and_never_the_error_te
     # A run showed one fixed line for 24 minutes while every source timed out (2026-11-11).
     script = (
         "import json, os, sys, time\n"
-        "assert os.environ['HAI_RESEARCH_PROGRESS'] == '1'\n"
+        "assert os.environ['PRONIS_RESEARCH_PROGRESS'] == '1'\n"
         "print('progress: Reading https://a.example', file=sys.stderr, flush=True)\n"
         "time.sleep(0.5)\n"
         "print('boom', file=sys.stderr)\n"
@@ -226,7 +226,7 @@ async def next_named(ws, name, limit=20):
 async def test_research_list_answers_only_the_asking_client(running, tmp_path, monkeypatch):
     script = tmp_path / "list.py"
     script.write_text("import json\nprint(json.dumps({'pages': [{'slug': 'a'}]}))\n")
-    monkeypatch.setenv("HAI_RESEARCH_CLI", f"{sys.executable} {script}")
+    monkeypatch.setenv("PRONIS_RESEARCH_CLI", f"{sys.executable} {script}")
     _, url = running
     async with connect(url, additional_headers={"x-hai-token": TOKEN}) as asker, \
             connect(url, additional_headers={"x-hai-token": TOKEN}) as bystander:
@@ -246,7 +246,7 @@ async def test_research_read_passes_the_slug_and_reports_a_cli_error(
     script.write_text(
         "import sys, json\nprint(json.dumps({'error': 'no such page'}))\nsys.exit(1)\n"
     )
-    monkeypatch.setenv("HAI_RESEARCH_CLI", f"{sys.executable} {script}")
+    monkeypatch.setenv("PRONIS_RESEARCH_CLI", f"{sys.executable} {script}")
     _, url = running
     async with connect(url, additional_headers={"x-hai-token": TOKEN}) as ws:
         await drain_snapshot(ws)
@@ -261,7 +261,7 @@ async def test_a_research_run_is_visible_to_every_attached_body(
     page = canned_page()
     script = tmp_path / "ask.py"
     script.write_text(f"import json\nprint(json.dumps({page!r}))\n")
-    monkeypatch.setenv("HAI_RESEARCH_CLI", f"{sys.executable} {script}")
+    monkeypatch.setenv("PRONIS_RESEARCH_CLI", f"{sys.executable} {script}")
     _, url = running
     async with connect(url, additional_headers={"x-hai-token": TOKEN}) as asker, \
             connect(url, additional_headers={"x-hai-token": TOKEN}) as bystander:
@@ -270,14 +270,14 @@ async def test_a_research_run_is_visible_to_every_attached_body(
 
         await asker.send(json.dumps({"type": "research.run", "question": "why is the sky blue?"}))
         started = await next_named(asker, "research.started")
-        # No place named: hai-research's selection picks them, so none is reported yet.
+        # No place named: research's selection picks them, so none is reported yet.
         assert started["value"] == {"question": "why is the sky blue?", "where": None, "depth": "normal"}
 
         done = await next_named(asker, "research.done")
         assert done["value"] == page
 
         # The whole run is broadcast, not answered to the asker alone: the
-        # engine starts one through hai-research's plugin, over a socket that
+        # engine starts one through research's plugin, over a socket that
         # is not the window the owner is watching, and a private exchange there
         # would leave the cockpit's research page blank for the whole run.
         assert (await next_named(bystander, "research.started"))["value"] == {
@@ -298,7 +298,7 @@ async def test_a_finished_run_announces_itself_as_a_notification(
     page = canned_page(sources=["https://a.example", "https://b.example"])
     script = tmp_path / "ask.py"
     script.write_text(f"import json\nprint(json.dumps({page!r}))\n")
-    monkeypatch.setenv("HAI_RESEARCH_CLI", f"{sys.executable} {script}")
+    monkeypatch.setenv("PRONIS_RESEARCH_CLI", f"{sys.executable} {script}")
     _, url = running
     async with connect(url, additional_headers={"x-hai-token": TOKEN}) as ws:
         await drain_snapshot(ws)
@@ -321,7 +321,7 @@ async def test_a_failed_run_says_so_on_the_surface_rather_than_only_in_the_log(
     script.write_text(
         "import sys, json\nprint(json.dumps({'error': 'the web run died'}))\nsys.exit(1)\n"
     )
-    monkeypatch.setenv("HAI_RESEARCH_CLI", f"{sys.executable} {script}")
+    monkeypatch.setenv("PRONIS_RESEARCH_CLI", f"{sys.executable} {script}")
     _, url = running
     async with connect(url, additional_headers={"x-hai-token": TOKEN}) as ws:
         await drain_snapshot(ws)
@@ -339,7 +339,7 @@ async def test_an_empty_or_overlong_question_is_refused_before_anything_is_spawn
     """A CLI that would hang if it were ever invoked — proof nothing spawned it."""
     hang = tmp_path / "hang.py"
     hang.write_text("import time\ntime.sleep(60)\n")
-    monkeypatch.setenv("HAI_RESEARCH_CLI", f"{sys.executable} {hang}")
+    monkeypatch.setenv("PRONIS_RESEARCH_CLI", f"{sys.executable} {hang}")
     _, url = running
     async with connect(url, additional_headers={"x-hai-token": TOKEN}) as ws:
         await drain_snapshot(ws)
@@ -368,7 +368,7 @@ async def test_an_empty_or_overlong_question_is_refused_before_anything_is_spawn
 async def test_the_asker_chooses_how_many_sources_the_run_reads(running, tmp_path, monkeypatch):
     script = tmp_path / "ask.py"
     script.write_text("import sys, json\nprint(json.dumps({'argv': sys.argv[1:]}))\n")
-    monkeypatch.setenv("HAI_RESEARCH_CLI", f"{sys.executable} {script}")
+    monkeypatch.setenv("PRONIS_RESEARCH_CLI", f"{sys.executable} {script}")
     _, url = running
     async with connect(url, additional_headers={"x-hai-token": TOKEN}) as ws:
         await drain_snapshot(ws)
@@ -383,7 +383,7 @@ async def test_deep_research_reaches_the_cli_and_the_started_frame(running, tmp_
     # `depth`; the surface used to drop it, so every run was a normal one.
     script = tmp_path / "ask.py"
     script.write_text("import sys, json\nprint(json.dumps({'argv': sys.argv[1:]}))\n")
-    monkeypatch.setenv("HAI_RESEARCH_CLI", f"{sys.executable} {script}")
+    monkeypatch.setenv("PRONIS_RESEARCH_CLI", f"{sys.executable} {script}")
     _, url = running
     async with connect(url, additional_headers={"x-hai-token": TOKEN}) as ws:
         await drain_snapshot(ws)
@@ -405,7 +405,7 @@ async def test_a_second_run_is_refused_while_one_is_in_flight(running, tmp_path,
             time.sleep(0.01)
         print(json.dumps({page!r}))
     """))
-    monkeypatch.setenv("HAI_RESEARCH_CLI", f"{sys.executable} {script}")
+    monkeypatch.setenv("PRONIS_RESEARCH_CLI", f"{sys.executable} {script}")
     _, url = running
     async with connect(url, additional_headers={"x-hai-token": TOKEN}) as ws:
         await drain_snapshot(ws)
@@ -444,7 +444,7 @@ async def multi():
 def echo_cli(tmp_path, monkeypatch):
     script = tmp_path / "ask.py"
     script.write_text(ECHO_SCRIPT)
-    monkeypatch.setenv("HAI_RESEARCH_CLI", f"{sys.executable} {script}")
+    monkeypatch.setenv("PRONIS_RESEARCH_CLI", f"{sys.executable} {script}")
 
 
 async def test_the_places_are_validated_deduped_and_passed_on(multi, tmp_path, monkeypatch):
@@ -469,7 +469,7 @@ async def test_the_vault_is_refused_to_every_other_principal(
 ):
     hang = tmp_path / "hang.py"
     hang.write_text("import time\ntime.sleep(60)\n")
-    monkeypatch.setenv("HAI_RESEARCH_CLI", f"{sys.executable} {hang}")
+    monkeypatch.setenv("PRONIS_RESEARCH_CLI", f"{sys.executable} {hang}")
     async with connect(multi, additional_headers={"x-hai-token": TOKENS[principal]}) as ws:
         await drain_snapshot(ws)
         await ws.send(json.dumps(
@@ -495,7 +495,7 @@ async def test_only_the_cockpit_marks_a_run_as_the_owners(multi, tmp_path, monke
     # Talk's list shows the research the owner started himself; the engine's tool is an agent.
     script = tmp_path / "ask.py"
     script.write_text("import sys, json\nprint(json.dumps({'argv': sys.argv[1:]}))\n")
-    monkeypatch.setenv("HAI_RESEARCH_CLI", f"{sys.executable} {script}")
+    monkeypatch.setenv("PRONIS_RESEARCH_CLI", f"{sys.executable} {script}")
     async with connect(multi, additional_headers={"x-hai-token": TOKENS[principal]}) as ws:
         await drain_snapshot(ws)
         await ws.send(json.dumps({"type": "research.run", "question": "why?"}))
@@ -532,7 +532,7 @@ async def test_a_failed_vault_run_leaks_no_error_text(multi, tmp_path, monkeypat
     script.write_text(
         "import sys, json\nprint(json.dumps({'error': 'SECRET note text'}))\nsys.exit(1)\n"
     )
-    monkeypatch.setenv("HAI_RESEARCH_CLI", f"{sys.executable} {script}")
+    monkeypatch.setenv("PRONIS_RESEARCH_CLI", f"{sys.executable} {script}")
     async with connect(multi, additional_headers={"x-hai-token": TOKEN}) as cockpit, \
             connect(multi, additional_headers={"x-hai-token": TOKENS["research"]}) as other:
         await drain_snapshot(cockpit)
@@ -559,10 +559,10 @@ async def test_a_research_run_uses_the_model_the_owner_picked(
     script = tmp_path / "ask.py"
     script.write_text(
         "import json, os\n"
-        "print(json.dumps({'model': os.environ.get('HAI_RESEARCH_MODEL')}))\n"
+        "print(json.dumps({'model': os.environ.get('PRONIS_RESEARCH_MODEL')}))\n"
     )
-    monkeypatch.setenv("HAI_RESEARCH_CLI", f"{sys.executable} {script}")
-    monkeypatch.delenv("HAI_RESEARCH_MODEL", raising=False)
+    monkeypatch.setenv("PRONIS_RESEARCH_CLI", f"{sys.executable} {script}")
+    monkeypatch.delenv("PRONIS_RESEARCH_MODEL", raising=False)
     gateway, url = running
     gateway._pick = pick
     async with connect(url, additional_headers={"x-hai-token": TOKEN}) as ws:
@@ -579,7 +579,7 @@ async def test_a_research_run_streams_each_step_to_the_window(running, tmp_path,
         "print('progress: Searching the web: q', file=sys.stderr, flush=True)\n"
         "print(json.dumps({'slug': 's'}))\n"
     )
-    monkeypatch.setenv("HAI_RESEARCH_CLI", f"{sys.executable} {script}")
+    monkeypatch.setenv("PRONIS_RESEARCH_CLI", f"{sys.executable} {script}")
     gateway, url = running
     async with connect(url, additional_headers={"x-hai-token": TOKEN}) as ws:
         await drain_snapshot(ws)
@@ -609,7 +609,7 @@ async def _retry_run(running, tmp_path, monkeypatch, replies):
         "    print(json.dumps({'error': r}))\n"
         "    sys.exit(1)\n"
     )
-    monkeypatch.setenv("HAI_RESEARCH_CLI", f"{sys.executable} {script}")
+    monkeypatch.setenv("PRONIS_RESEARCH_CLI", f"{sys.executable} {script}")
     _, url = running
     async with connect(url, additional_headers={"x-hai-token": TOKEN}) as ws:
         await drain_snapshot(ws)

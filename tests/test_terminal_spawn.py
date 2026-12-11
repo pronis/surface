@@ -53,7 +53,7 @@ def table(tmp_path, monkeypatch):
         rows.append(f'[terminals.{key}]\nargv = ["/bin/cat"]\ncwd = "/tmp"\n')
     path = tmp_path / "terminals.toml"
     path.write_text("\n".join(rows))
-    monkeypatch.setenv("HAI_SURFACE_TERMINALS", str(path))
+    monkeypatch.setenv("PRONIS_SURFACE_TERMINALS", str(path))
     return terminal_table.load_table(path)
 
 
@@ -198,7 +198,7 @@ async def test_a_launcher_refused_over_the_socket_names_the_allowed_ones(table, 
 
 
 async def test_a_table_that_cannot_load_is_an_error_reply(table, home, tmp_path, monkeypatch):
-    monkeypatch.setenv("HAI_SURFACE_TERMINALS", str(tmp_path / "missing.toml"))
+    monkeypatch.setenv("PRONIS_SURFACE_TERMINALS", str(tmp_path / "missing.toml"))
     (frame,) = await send_as(tmp_path, "gateway", cwd=str(home), **ASK)
     assert "spawn_error" in frame and frame["allowed"] == []
 
@@ -231,26 +231,26 @@ def test_the_places_listing_is_the_folders_the_cockpit_row_pins(tmp_path):
         [sys.executable, "-m", "surface.terminals.records", "--places"],
         capture_output=True, text=True, timeout=30,
         env={**os.environ, "PYTHONPATH": str(src), "HOME": str(tmp_path),
-             "HAI_FAVORITES_FILE": str(tmp_path / "favorites.json")},
+             "PRONIS_FAVORITES_FILE": str(tmp_path / "favorites.json")},
     )
     assert run.returncode == 0, run.stderr
     assert json.loads(run.stdout) == [str(tmp_path / "proj")]
 
 
 def test_the_listing_is_exactly_the_launchers_that_take_a_prefill(table, tmp_path):
-    out = listed({"HAI_SURFACE_TERMINALS": str(tmp_path / "terminals.toml")})
+    out = listed({"PRONIS_SURFACE_TERMINALS": str(tmp_path / "terminals.toml")})
     assert out and out == [{"key": "claude", "title": "claude title"},
                            {"key": "omp", "title": "omp title"}]
     assert [o["key"] for o in out] == terminal_records.launchers_taking_prefill(table)
 
 
 def test_the_shipped_listing_is_the_cockpits_ask_setting(monkeypatch):
-    monkeypatch.delenv("HAI_SURFACE_TERMINALS", raising=False)
+    monkeypatch.delenv("PRONIS_SURFACE_TERMINALS", raising=False)
     shipped = terminal_table.load_table()
     frame = terminal_serve._launchers_frame(shipped, terminal_table.DEFAULT_TABLE)["launchers"]
     want = [f["key"] for f in frame if f["prefill"]]
     assert want, "the shipped table offers no launcher for a task"
-    out = listed({"HAI_SURFACE_TERMINALS": str(terminal_table.DEFAULT_TABLE)})
+    out = listed({"PRONIS_SURFACE_TERMINALS": str(terminal_table.DEFAULT_TABLE)})
     assert [o["key"] for o in out] == want
 
 
@@ -307,7 +307,7 @@ def test_the_check_runs_from_the_command_line_with_its_exit_status(tmp_path):
     run = subprocess.run(
         [sys.executable, "-m", "surface.terminals.records", "--check"],
         capture_output=True, text=True, timeout=30,
-        env={**os.environ, "PYTHONPATH": str(src), "HAI_SURFACE_TERMINALS": str(tmp_path / "terminals.toml")},
+        env={**os.environ, "PYTHONPATH": str(src), "PRONIS_SURFACE_TERMINALS": str(tmp_path / "terminals.toml")},
     )
     assert run.returncode == 1 and run.stdout.count("\n") == 1 and "fake-claude" in run.stdout, run
 
@@ -328,6 +328,6 @@ def test_only_missing_programs_exit_3_from_the_command_line(tmp_path):
     run = subprocess.run(
         [sys.executable, "-m", "surface.terminals.records", "--check"],
         capture_output=True, text=True, timeout=30,
-        env={**os.environ, "PYTHONPATH": str(src), "HAI_SURFACE_TERMINALS": str(tmp_path / "terminals.toml")},
+        env={**os.environ, "PYTHONPATH": str(src), "PRONIS_SURFACE_TERMINALS": str(tmp_path / "terminals.toml")},
     )
     assert run.returncode == 3 and "fake-claude: not installed" in run.stdout, run

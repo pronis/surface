@@ -242,7 +242,7 @@ def test_the_texting_rows_follow_the_messages_dir(tmp_path, var):
     (tmp_path / "moved").mkdir()
     (tmp_path / "moved" / "addon.toml").write_text("name = 'texting'")
     environ = {k: v for k, v in os.environ.items() if not k.endswith("_MESSAGES_DIR")}
-    out = subprocess.run(["sh", "-c", ". /dev/stdin; outside_sums ../hai-texting/addon.toml"], cwd=tmp_path,
+    out = subprocess.run(["sh", "-c", ". /dev/stdin; outside_sums ../texting/addon.toml"], cwd=tmp_path,
                          text=True, capture_output=True, check=True, input=fn,
                          env={**environ, var: str(tmp_path / "moved")}).stdout
     assert str(tmp_path / "moved" / "addon.toml") in out and "absent" not in out

@@ -457,7 +457,7 @@ async def test_a_layout_saved_by_one_client_is_read_back_and_never_broadcast(
     window nobody touched, and putting it in the session log would make the
     replay view redraw it later.
     """
-    monkeypatch.setenv("HAI_COCKPIT_LAYOUT", str(tmp_path / "cockpit-layout.json"))
+    monkeypatch.setenv("PRONIS_COCKPIT_LAYOUT", str(tmp_path / "cockpit-layout.json"))
     gateway, url = running
     document = {
         "version": 1, "columns": 12,
@@ -491,7 +491,7 @@ async def test_a_layout_saved_by_one_client_is_read_back_and_never_broadcast(
 
 async def test_a_layout_the_page_got_wrong_is_refused_not_stored(running, tmp_path, monkeypatch):
     target = tmp_path / "cockpit-layout.json"
-    monkeypatch.setenv("HAI_COCKPIT_LAYOUT", str(target))
+    monkeypatch.setenv("PRONIS_COCKPIT_LAYOUT", str(target))
     _, url = running
     async with connect(url, additional_headers={"x-hai-token": TOKEN}) as ws:
         await read_until(ws, AG.MESSAGES_SNAPSHOT)
@@ -888,7 +888,7 @@ async def test_only_the_cockpit_starts_a_job(tmp_path, monkeypatch):
     out = tmp_path / "argv.json"
     stub = tmp_path / "stub.py"
     stub.write_text(f"import json, sys\njson.dump(sys.argv[1:], open({str(out)!r}, 'w'))\n")
-    monkeypatch.setenv("HAI_RUNNER_CLI", f"{sys.executable} {stub}")
+    monkeypatch.setenv("PRONIS_RUNNER_CLI", f"{sys.executable} {stub}")
     gateway = Gateway(Config(tokens={"cockpit": TOKEN, "surface": "surface-secret"},
                              host="127.0.0.1", port=0, jobs_toml=str(jobs_toml),
                              dream_toml=str(tmp_path / "dream.toml"),
@@ -957,7 +957,7 @@ async def test_only_the_cockpit_shuts_the_stack_down(tmp_path, monkeypatch):
     out = tmp_path / "argv.json"
     stub = tmp_path / "stub.py"
     stub.write_text(f"import json, sys\njson.dump(sys.argv[1:], open({str(out)!r}, 'w'))\n")
-    monkeypatch.setenv("HAI_STACK_DOWN_CLI", f"{sys.executable} {stub} down")
+    monkeypatch.setenv("PRONIS_STACK_DOWN_CLI", f"{sys.executable} {stub} down")
     gateway = Gateway(Config(tokens={"cockpit": TOKEN, "surface": "surface-secret"},
                              host="127.0.0.1", port=0))
     async with gateway.serve() as server:
@@ -994,7 +994,7 @@ async def test_refresh_restarts_only_what_git_sync_names(tmp_path, monkeypatch):
         "if '--dry-run' in sys.argv:\n"
         f"    print(pathlib.Path({str(stale)!r}).read_text(), end='')\n"
         f"else:\n    json.dump(sys.argv[1:], open({str(out)!r}, 'w'))\n")
-    monkeypatch.setenv("HAI_STACK_REFRESH_CLI", f"{sys.executable} {stub}")
+    monkeypatch.setenv("PRONIS_STACK_REFRESH_CLI", f"{sys.executable} {stub}")
     gateway = Gateway(Config(tokens={"cockpit": TOKEN, "surface": "surface-secret"},
                              host="127.0.0.1", port=0))
     async with gateway.serve() as server:
@@ -1035,7 +1035,7 @@ async def test_stack_check_names_what_the_forced_button_would_cut(tmp_path, monk
         "          ' would cut off: a research run is live; an @jarvis turn is running')\n"
         "    print('hai-window: would restart — hai-surface changed since it started')\n"
         f"else:\n    json.dump(sys.argv[1:], open({str(out)!r}, 'w'))\n")
-    monkeypatch.setenv("HAI_STACK_REFRESH_CLI", f"{sys.executable} {stub}")
+    monkeypatch.setenv("PRONIS_STACK_REFRESH_CLI", f"{sys.executable} {stub}")
     gateway = Gateway(Config(tokens={"cockpit": TOKEN, "surface": "surface-secret"},
                              host="127.0.0.1", port=0))
     async with gateway.serve() as server:
@@ -1278,7 +1278,7 @@ async def test_only_the_cockpit_reviews_and_archives_facts(
     store = tmp_path / "memory_facts.jsonl"
     line = json.dumps({"text": "likes tea", "created_at": 1.0, "trust": "auto"}) + "\n"
     store.write_text(line)
-    monkeypatch.setenv("HAI_FACTS_PATH", str(store))
+    monkeypatch.setenv("PRONIS_FACTS_PATH", str(store))
     gateway = Gateway(Config(tokens={"cockpit": TOKEN, "surface": "surface-secret"},
                              host="127.0.0.1", port=0))
     async with gateway.serve() as server:
@@ -1299,7 +1299,7 @@ async def test_only_the_cockpit_reviews_and_archives_facts(
 
 @pytest.mark.parametrize("texts", [None, "likes tea", [], [1], ["x"] * (facts.MAX_PICK + 1)])
 async def test_memory_archive_refuses_a_bad_list(monkeypatch, tmp_path, texts):
-    monkeypatch.setenv("HAI_FACTS_PATH", str(tmp_path / "memory_facts.jsonl"))
+    monkeypatch.setenv("PRONIS_FACTS_PATH", str(tmp_path / "memory_facts.jsonl"))
     gateway = Gateway(Config(tokens={"cockpit": TOKEN}, host="127.0.0.1", port=0))
     async with gateway.serve() as server:
         port = next(iter(server.sockets)).getsockname()[1]
@@ -1496,7 +1496,7 @@ async def test_a_bad_date_is_refused_before_anything_is_read(monkeypatch, kind, 
 
 async def test_a_past_day_is_read_from_the_cache_and_asks_no_model(monkeypatch, tmp_path):
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
-    monkeypatch.setenv("HAI_JOURNAL_DIR", str(tmp_path / "Daily Journal"))  # never the owner's notes
+    monkeypatch.setenv("PRONIS_JOURNAL_DIR", str(tmp_path / "Daily Journal"))  # never the owner's notes
     brief._put("2026-10-07", "dusk", {"text": "Kept.", "at": "2026-10-07T22:00:00+00:00"})
 
     def never(*args, **kwargs):

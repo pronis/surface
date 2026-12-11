@@ -64,8 +64,8 @@ def omp_session(root, project, name, *, title="Activate file-list rendering"):
 @pytest.fixture
 def stores(tmp_path, monkeypatch):
     claude, omp = tmp_path / "claude", tmp_path / "omp"
-    monkeypatch.setenv("HAI_CLAUDE_PROJECTS", str(claude))
-    monkeypatch.setenv("HAI_OMP_SESSIONS", str(omp))
+    monkeypatch.setenv("PRONIS_CLAUDE_PROJECTS", str(claude))
+    monkeypatch.setenv("PRONIS_OMP_SESSIONS", str(omp))
     return claude, omp
 
 
@@ -137,7 +137,7 @@ def omp_sources(tmp_path, monkeypatch, stores):
 
     _, default = stores
     profiles, state = tmp_path / "profiles", tmp_path / "state"
-    monkeypatch.setenv("HAI_OMP_PROFILES", str(profiles))
+    monkeypatch.setenv("PRONIS_OMP_PROFILES", str(profiles))
     monkeypatch.setattr(records, "STATE_DIR", state)
     monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "xdg"))
     hai, spare = profiles / "door/agent/sessions/-proj", profiles / "spare/agent/sessions/-proj"
@@ -374,7 +374,7 @@ def vault(tmp_path, monkeypatch):
     root = tmp_path / "private"
     (root / "Work").mkdir(parents=True)
     (root / "Focus point.md").write_text("# Focus point\n\n- [ ] one thing\n")
-    monkeypatch.setenv("HAI_VAULT", str(root))
+    monkeypatch.setenv("PRONIS_VAULT", str(root))
     return root
 
 
@@ -795,11 +795,11 @@ def test_last_reply_is_none_when_nothing_is_said_or_found(stores):
 
 
 def test_the_vault_is_the_env_then_vaults_toml_then_the_neutral_default(tmp_path, monkeypatch):
-    monkeypatch.delenv("HAI_VAULT")
+    monkeypatch.delenv("PRONIS_VAULT")
     monkeypatch.setattr(notes, "HOME", tmp_path)
-    monkeypatch.setenv("HAI_VAULTS_FILE", str(tmp_path / "vaults.toml"))
+    monkeypatch.setenv("PRONIS_VAULTS_FILE", str(tmp_path / "vaults.toml"))
     assert notes.root() == tmp_path / "Documents" / "vault"
     (tmp_path / "vaults.toml").write_text(f'private = "{tmp_path}/mine"\n')
     assert notes.root() == tmp_path / "mine"
-    monkeypatch.setenv("HAI_VAULT", str(tmp_path / "env"))
+    monkeypatch.setenv("PRONIS_VAULT", str(tmp_path / "env"))
     assert notes.root() == tmp_path / "env"

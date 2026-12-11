@@ -185,7 +185,7 @@ def test_the_card_handler_answers_with_the_boxes_and_a_refusal_beside_them(monke
 def _box_env(monkeypatch, tmp_path, names=("tiiny",)):
     f = tmp_path / "boxes.json"
     f.write_text(json.dumps({"boxes": {n: {"url": "http://x"} for n in names}}))
-    monkeypatch.setenv("HAI_BOXES_FILE", str(f))
+    monkeypatch.setenv("PRONIS_BOXES_FILE", str(f))
 
 
 def _m(model, **hai_box):
@@ -215,14 +215,14 @@ def test_summary_down_carries_the_reason_or_silence(monkeypatch, tmp_path):
 
 
 def test_summary_is_empty_without_a_box(monkeypatch, tmp_path):
-    monkeypatch.setenv("HAI_BOXES_FILE", str(tmp_path / "none.json"))
+    monkeypatch.setenv("PRONIS_BOXES_FILE", str(tmp_path / "none.json"))
     assert boxes.summary([_m("a", available=True, loaded=True)]) == []
 
 
 def _plugged(monkeypatch, tmp_path, entries, peers):
     (tmp_path / "boxes.json").write_text(json.dumps({"boxes": entries}))
-    monkeypatch.setenv("HAI_BOXES_FILE", str(tmp_path / "boxes.json"))
-    monkeypatch.setenv("HAI_BOX_KEY_DIR", str(tmp_path))
+    monkeypatch.setenv("PRONIS_BOXES_FILE", str(tmp_path / "boxes.json"))
+    monkeypatch.setenv("PRONIS_BOX_KEY_DIR", str(tmp_path))
     monkeypatch.setattr(boxes, "_peers", lambda: [boxes.ipaddress.ip_address(p) for p in peers])
     monkeypatch.setattr(boxes, "DOWN_POLL_S", 0.01)
 

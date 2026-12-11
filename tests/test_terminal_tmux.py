@@ -34,7 +34,7 @@ def test_the_tmux_server_runs_outside_this_process_cgroup(table):
     """The one thing that keeps a terminal alive across `systemctl restart`.
 
     A tmux server forked straight from the gateway sits in
-    `hai-surface.service`'s cgroup, and systemd kills that whole cgroup when the
+    `pronis-surface.service`'s cgroup, and systemd kills that whole cgroup when the
     unit stops — which is how a restart took six live sessions with it on
     2026-09-17. The first session therefore starts inside a systemd scope, and
     what this asserts is the consequence: the server is in a cgroup of its own,
@@ -459,15 +459,15 @@ def test_argv_for_appends_the_flag_only_to_claude_at_experimental(tmp_path, monk
 
 def test_a_sandboxed_launcher_runs_its_whole_argv_inside_the_tab_sandbox(monkeypatch):
     """`sandbox` names the launcher script: the agent, its resume flags and its first
-    message all go after `--`. `HAI_TAB_SANDBOX=0` in the cockpit's own environment
+    message all go after `--`. `PRONIS_TAB_SANDBOX=0` in the cockpit's own environment
     turns it off: a pane never sees that environment, so the script cannot read it."""
-    monkeypatch.delenv("HAI_TAB_SANDBOX", raising=False)
+    monkeypatch.delenv("PRONIS_TAB_SANDBOX", raising=False)
     spec = {"argv": ["omp", "--profile", "door"], "sandbox": "/root/machine/policy/tab_sandbox.py"}
     assert terminal_tmux._argv_for("omp-hai", spec, None, ["--resume", "x"], "fix it") == [
         "python3", "/root/machine/policy/tab_sandbox.py", "--", "omp", "--profile", "door", "--resume", "x", "fix it",
     ]
     assert terminal_tmux._argv_for("omp-hai", {"argv": ["omp"]}, None) == ["omp"]
-    monkeypatch.setenv("HAI_TAB_SANDBOX", "0")
+    monkeypatch.setenv("PRONIS_TAB_SANDBOX", "0")
     assert terminal_tmux._argv_for("omp-hai", spec, None) == ["omp", "--profile", "door"]
 
 
@@ -475,7 +475,7 @@ def test_an_omp_tab_starts_the_profile_folder_this_box_holds(tmp_path, monkeypat
     """The launcher names `door`, but a box moves its `hai` folder only when its person runs setup:
     until then the tab starts `hai`, or omp would make an empty `door` beside it."""
     profiles = tmp_path / "omp-profiles"
-    monkeypatch.setenv("HAI_OMP_PROFILES", str(profiles))
+    monkeypatch.setenv("PRONIS_OMP_PROFILES", str(profiles))
     spec = {"argv": ["omp", "--profile", "door", "--profile=door"]}
     (profiles / "hai").mkdir(parents=True)
     assert terminal_tmux._argv_for("omp-hai", spec, None) == ["omp", "--profile", "hai", "--profile=hai"]

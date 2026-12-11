@@ -47,12 +47,12 @@ def test_a_run_is_refused_before_it_starts_for_what_could_never_succeed(tmp_path
 
 
 def stub(tmp_path: Path, answer: dict, code: int = 0) -> list[str]:
-    """A stand-in for coder.py that records its argv and HAI_TOKEN, then answers."""
+    """A stand-in for coder.py that records its argv and PRONIS_TOKEN, then answers."""
     script = tmp_path / "stub.py"
     script.write_text(
         "import json, os, sys\n"
         f"open({str(tmp_path / 'seen.json')!r}, 'w').write(json.dumps("
-        "{'argv': sys.argv[1:], 'token': os.environ.get('HAI_TOKEN'),"
+        "{'argv': sys.argv[1:], 'token': os.environ.get('PRONIS_TOKEN'),"
         " 'path': os.environ['PATH']}))\n"
         f"print(json.dumps({answer!r}))\n"
         f"sys.exit({code})\n"
@@ -203,7 +203,7 @@ async def test_the_cockpit_starts_one_run_at_a_time_and_everyone_sees_it_land(ga
         release.set()
         done = (await until(ws, "coding.done"))["value"]
     assert done["branch"] == "hai-coder/x"
-    # One run, handed the agents' own key for hai-context and the gate, never the surface's.
+    # One run, handed the agents' own key for context and the gate, never the surface's.
     assert started == [
         ("add a flag", repo.resolve(), "pytest -q", OMP_TOKEN, "opus", "ctx-local", True)
     ]

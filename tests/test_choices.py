@@ -121,7 +121,7 @@ def test_a_job_picks_among_the_models_of_its_own_mode():
                        "agent": ["Qwen3 0.6B", "haiku", "opus", "coder"]}
 
 
-#: hai-context's "whichever local model is loaded", the owner's box first (boxes.ANY_LOCAL).
+#: context's "whichever local model is loaded", the owner's box first (boxes.ANY_LOCAL).
 ANY_LOCAL = [
     {"name": "ctx-any-local", "runner": "ctx", "model": "any-local", "use_for": "", "plans": True},
     {"name": "any-local", "runner": "omp", "model": "hai/any-local", "use_for": "", "plans": True},
@@ -184,7 +184,7 @@ def test_privacy_mode_leaves_out_every_model_that_would_chat_off_the_box():
     assert ids("header", cloud=locked) == [
         "none", "on-demand", "sharing", *[m["id"] for m in LOCAL]]
     assert ids("morning", cloud=locked) == ["tier:ctx-local"]
-    # A coding run's cloud tier goes through hai-context, which refuses it itself.
+    # A coding run's cloud tier goes through context, which refuses it itself.
     assert ids("coder", cloud=locked) == ids("coder")
 
 
@@ -348,7 +348,7 @@ tier = sys.argv[sys.argv.index("--ask") + 1]
 print(json.dumps({"ok": True, "text": "answered " + tier + ": " + prompt, "tier": tier,
     "runner": "claude", "cost_usd": 0.001, "seconds": 1.0,
     "rate_limits": {"five_hour": {"used": %(used)s, "resets_at": %(reset)s}},
-    "parent": os.environ.get("HAI_RUN_PARENT")}))
+    "parent": os.environ.get("PRONIS_RUN_PARENT")}))
 """
 
 
@@ -358,7 +358,7 @@ def lane(monkeypatch, tmp_path):
     def make(used: float = 0.3, reset: float | None = None) -> None:
         script = tmp_path / "lane.py"
         script.write_text(FAKE_LANE % {"used": used, "reset": reset or time.time() + 3600})
-        monkeypatch.setenv("HAI_CODER_CLI", f"{sys.executable} {script}")
+        monkeypatch.setenv("PRONIS_CODER_CLI", f"{sys.executable} {script}")
     make()
     return make
 

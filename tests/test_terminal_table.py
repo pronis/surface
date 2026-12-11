@@ -19,17 +19,17 @@ pytestmark = pytest.mark.usefixtures("_terminal_state", "_tmux_test_socket")
 @pytest.mark.parametrize("key", terminal_table.OPT_IN_LAUNCHERS)
 def test_the_shell_launcher_is_gated_on_the_environment_variable(tmp_path, monkeypatch, key):
     """`shell` runs with no allowlist inside it, and `nvim` reaches one, so each
-    exists in the table only for a run that opted in with HAI_TERMINAL_SHELL=1."""
+    exists in the table only for a run that opted in with PRONIS_TERMINAL_SHELL=1."""
     path = tmp_path / "terminals.toml"
     path.write_text(f'[terminals.{key}]\nargv = ["/usr/bin/zsh", "-l"]\ncwd = "~"\n')
 
-    monkeypatch.delenv("HAI_TERMINAL_SHELL", raising=False)
+    monkeypatch.delenv("PRONIS_TERMINAL_SHELL", raising=False)
     assert key not in terminal_table.load_table(path)
 
-    monkeypatch.setenv("HAI_TERMINAL_SHELL", "0")
+    monkeypatch.setenv("PRONIS_TERMINAL_SHELL", "0")
     assert key not in terminal_table.load_table(path), 'only "1" may opt in'
 
-    monkeypatch.setenv("HAI_TERMINAL_SHELL", "1")
+    monkeypatch.setenv("PRONIS_TERMINAL_SHELL", "1")
     assert key in terminal_table.load_table(path)
 
 
@@ -41,8 +41,8 @@ def test_the_experimental_dial_opts_in_to_the_shell(tmp_path, monkeypatch, key, 
     path = tmp_path / "terminals.toml"
     path.write_text(f'[terminals.{key}]\nargv = ["/usr/bin/zsh", "-l"]\ncwd = "~"\n')
     dream = tmp_path / "dream.toml"
-    monkeypatch.setenv("HAI_SURFACE_DREAM_TOML", str(dream))
-    monkeypatch.delenv("HAI_TERMINAL_SHELL", raising=False)
+    monkeypatch.setenv("PRONIS_SURFACE_DREAM_TOML", str(dream))
+    monkeypatch.delenv("PRONIS_TERMINAL_SHELL", raising=False)
 
     dream.write_text('[operator.gates]\ndial = "experimental"\n')
     assert key in terminal_table.load_table(path)
@@ -55,8 +55,8 @@ def test_a_shell_is_refused_at_launch_once_the_dial_leaves_experimental(tmp_path
     dial was experimental must not open after the owner moved it back."""
     dream = tmp_path / "dream.toml"
     dream.write_text('[operator.gates]\ndial = "observer"\n')
-    monkeypatch.setenv("HAI_SURFACE_DREAM_TOML", str(dream))
-    monkeypatch.delenv("HAI_TERMINAL_SHELL", raising=False)
+    monkeypatch.setenv("PRONIS_SURFACE_DREAM_TOML", str(dream))
+    monkeypatch.delenv("PRONIS_TERMINAL_SHELL", raising=False)
     for key, argv in (("shell", ["/usr/bin/zsh", "-l"]), ("mine", ["bash"])):
         spec = {"title": key, "argv": argv, "cwd": "~"}
         with pytest.raises(terminal_table.TerminalError, match="experimental dial"):
@@ -69,10 +69,10 @@ def test_a_custom_shell_is_gated_like_the_shipped_one(tmp_path, monkeypatch):
     raw shell the shipped `shell` entry is gated for."""
     path = tmp_path / "terminals.toml"
     path.write_text('[terminals.omp]\nargv = ["omp"]\ncwd = "~"\n')
-    monkeypatch.delenv("HAI_TERMINAL_SHELL", raising=False)
+    monkeypatch.delenv("PRONIS_TERMINAL_SHELL", raising=False)
 
     for argv in (["bash"], ["/usr/bin/zsh", "-l"], ["sh", "-i"]):
-        with pytest.raises(terminal_table.TerminalError, match="HAI_TERMINAL_SHELL"):
+        with pytest.raises(terminal_table.TerminalError, match="PRONIS_TERMINAL_SHELL"):
             terminal_table.add_custom_terminal("sh1", "sh1", argv, default_path=path)
     assert "sh1" not in terminal_table.load_table(path)
     # Any other program is the owner's own choice, and a shell handed a fixed
@@ -87,7 +87,7 @@ def test_a_custom_shell_is_gated_like_the_shipped_one(tmp_path, monkeypatch):
     pipe = ["bash", "-lc", "ls | head"]
     assert "pipe" in terminal_table.add_custom_terminal("pipe", "", pipe, default_path=path)
 
-    monkeypatch.setenv("HAI_TERMINAL_SHELL", "1")
+    monkeypatch.setenv("PRONIS_TERMINAL_SHELL", "1")
     assert "sh1" in terminal_table.add_custom_terminal("sh1", "sh1", ["bash"], default_path=path)
 
 
@@ -155,7 +155,7 @@ def test_a_malformed_table_is_refused_whole(tmp_path):
 def test_the_shipped_table_starts_nothing_that_takes_a_command(monkeypatch):
     """The repo's own table, read as the gateway reads it — with `shell`
     itself dropped, since this run does not opt in to it."""
-    monkeypatch.delenv("HAI_TERMINAL_SHELL", raising=False)
+    monkeypatch.delenv("PRONIS_TERMINAL_SHELL", raising=False)
     table = terminal_table.load_table()
     # In the order of the launcher buttons, which follow the table's: the owner
     # asked for omp-cloud's right after omp-hai's.
@@ -173,7 +173,7 @@ def test_the_shipped_table_starts_nothing_that_takes_a_command(monkeypatch):
     # holds a secret.
     assert [k for k, s in table.items() if s["token_env"]] == ["omp-hai", "omp-cloud"]
     for key in ("omp-cloud", "omp-hai"):
-        assert table[key]["token_env"] == "HAI_TOKEN"
+        assert table[key]["token_env"] == "PRONIS_TOKEN"
         assert "--profile" in table[key]["argv"], (
             f"{key} must run in its own profile, or it uses the owner's own providers"
         )
@@ -183,15 +183,15 @@ def test_the_shipped_table_starts_nothing_that_takes_a_command(monkeypatch):
             f"{key} must carry the policy hook, or its tool calls are ungoverned"
         )
     cloud = table["omp-cloud"]
-    assert cloud["env"]["HAI_POLICY_AGENT"] == "omp-cloud", "its approvals would read as omp-hai's"
-    # It runs on the owner's subscriptions, direct to each vendor: no hai-context model.
+    assert cloud["env"]["PRONIS_POLICY_AGENT"] == "omp-cloud", "its approvals would read as omp-hai's"
+    # It runs on the owner's subscriptions, direct to each vendor: no context model.
     assert "--model" not in cloud["argv"]
     # The owner's Claude Code hooks run inside it, from his settings file alone.
     assert any(a.endswith("/machine/policy/omp-hooks/src/omp-hooks.ts") for a in cloud["argv"])
     assert cloud["env"]["OMP_HOOKS_SETTINGS"] == "~/.claude/settings.json"
     # omp-hai's small model reads the memoryfield but may not write it until the
     # owner says so: the project's hai-memory server inherits this list.
-    assert table["omp-hai"]["env"]["HAI_MEMORY_TOOLS"] == "memory_search,memory_read"
+    assert table["omp-hai"]["env"]["PRONIS_MEMORY_TOOLS"] == "memory_search,memory_read"
     # omp starts a session at `high`, which any-local's catalogue entry now sends to the box;
     # the tab starts with thinking off and the owner's selector turns it on (2026-11-17).
     assert "--thinking=off" in table["omp-hai"]["argv"]
@@ -203,7 +203,7 @@ def test_the_shipped_table_starts_nothing_that_takes_a_command(monkeypatch):
     # settings file laid over the profile, project setting sources only, and no MCP
     # server but the one this repo declares. Losing any of these silently loads the
     # person's own settings beside the shared ones.
-    assert table["claude-hai"]["claude_profile"].endswith("hai-memoryfield/claude")
+    assert table["claude-hai"]["claude_profile"].endswith("memoryfield/claude")
     hai_argv = table["claude-hai"]["argv"]
     assert "claude_hai_settings.json" in " ".join(hai_argv), (
         "claude-hai must carry its own settings file, or an edit there reaches the owner"
@@ -225,12 +225,12 @@ def test_the_shipped_table_starts_nothing_that_takes_a_command(monkeypatch):
     # the page: `install.sh` re-run bare is idempotent, while its own `--trust`
     # would set the autonomy preset from a click.
     assert table["install"]["argv"] == [
-        os.path.expanduser("~/.local/share/hai/root/machine/install/install.sh")
+        os.path.expanduser("~/.local/share/pronis/root/machine/install/install.sh")
     ]
     # The card's Update button starts this one: the pull and restarts alone, never the installer.
     assert table["update"]["argv"] == [
-        os.path.expanduser("~/.local/share/hai/root/EvolveJarvis/.venv/bin/python"),
-        os.path.expanduser("~/.local/share/hai/root/machine/sync/git_sync.py"), "--update",
+        os.path.expanduser("~/.local/share/pronis/root/engine/.venv/bin/python"),
+        os.path.expanduser("~/.local/share/pronis/root/machine/sync/git_sync.py"), "--update",
     ]
 
 
@@ -310,7 +310,7 @@ def test_the_shipped_table_names_the_launcher_of_each_omp_profile():
 
 
 def test_a_tab_started_in_the_root_link_runs_in_the_checkout(tmp_path):
-    """The shipped table names `~/.local/share/hai/root`; a tab must start in the
+    """The shipped table names `~/.local/share/pronis/root`; a tab must start in the
     checkout it points at, or Claude and omp key its sessions by a second path."""
     checkout = tmp_path / "hai-os"
     checkout.mkdir()
@@ -324,7 +324,7 @@ def test_no_terminal_kind_runs_companions_or_addons_and_nothing_still_names_one(
     launchers that once did are gone from the table, and no page, handler or check still starts one."""
     import re
 
-    monkeypatch.delenv("HAI_TERMINAL_SHELL", raising=False)
+    monkeypatch.delenv("PRONIS_TERMINAL_SHELL", raising=False)
     table = terminal_table.load_table()
     assert table, "the shipped table loaded"
     assert not {"companions", "addons"} & set(table)

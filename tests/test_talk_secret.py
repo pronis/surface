@@ -78,7 +78,7 @@ TIERS = [{"name": "opus", "runner": "claude"}, {"name": "home", "model": "hai-lo
          {"name": "gpt", "model": "openai/gpt-5"}]
 
 
-#: What hai-context lists: one model on a friend's box, one on another of the owner's own.
+#: What context lists: one model on a friend's box, one on another of the owner's own.
 SHARED_ROWS = [
     {"id": "shared/friend/qwen", "hai_shared": {"remote": "friend", "available": True}},
     {"id": "shared/hai/local", "hai_shared": {"remote": "hai", "own": True, "available": True,

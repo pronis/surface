@@ -29,7 +29,7 @@ def stub(tmp_path: Path, answer: dict, monkeypatch) -> Path:
         f"open({str(seen)!r}, 'a').write(json.dumps(sys.argv[1:]) + '\\n')\n"
         f"print(json.dumps({answer!r}))\n"
     )
-    monkeypatch.setenv("HAI_PROPOSALS_CLI", f"{sys.executable} {script}")
+    monkeypatch.setenv("PRONIS_PROPOSALS_CLI", f"{sys.executable} {script}")
     return seen
 
 
@@ -134,7 +134,7 @@ def test_a_list_that_fails_reviews_nothing(tmp_path, monkeypatch):
 
 
 def test_a_command_that_cannot_run_is_an_error_not_a_crash(monkeypatch):
-    monkeypatch.setenv("HAI_PROPOSALS_CLI", "/nonexistent/python /nonexistent/proposals.py")
+    monkeypatch.setenv("PRONIS_PROPOSALS_CLI", "/nonexistent/python /nonexistent/proposals.py")
     assert "error" in proposals.listing()
 
 
@@ -176,7 +176,7 @@ def test_the_model_sees_the_nearest_pages_and_the_card_names_the_closest(tmp_pat
         "import json, sys\n"
         f"open({str(tmp_path / 'q.jsonl')!r}, 'a').write(json.dumps(sys.argv[1:]) + '\\n')\n"
         f"print(json.dumps({hits!r}))\n")
-    monkeypatch.setenv("HAI_MEMORY_CLI", f"{sys.executable} {search}")
+    monkeypatch.setenv("PRONIS_MEMORY_CLI", f"{sys.executable} {search}")
     asked = []
     proposals.review(lambda system, user: asked.append(user) or "useful: overlaps defuddle.")
 

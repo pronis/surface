@@ -87,11 +87,11 @@ def test_a_sigterm_leaves_the_feed_for_the_next_gateway(tmp_path):
         "XDG_RUNTIME_DIR": str(runtime),
         "XDG_STATE_HOME": str(tmp_path / "state"),
         "TMUX_TMPDIR": str(tmp_path),
-        "HAI_TOKEN_DIR": str(tokens),
-        "HAI_TOKEN_FILE": str(tokens / "surface"),
-        "HAI_SURFACE_PORT": str(port),
-        "HAI_SURFACE_UPSTREAM": "http://127.0.0.1:1",
-        "HAI_SURFACE_NOTIFICATIONS_ROUTE": "off",
+        "PRONIS_TOKEN_DIR": str(tokens),
+        "PRONIS_TOKEN_FILE": str(tokens / "surface"),
+        "PRONIS_SURFACE_PORT": str(port),
+        "PRONIS_SURFACE_UPSTREAM": "http://127.0.0.1:1",
+        "PRONIS_SURFACE_NOTIFICATIONS_ROUTE": "off",
     }
     proc = subprocess.Popen([sys.executable, "-m", "surface"], env=env,
                             stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)

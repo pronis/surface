@@ -12,9 +12,9 @@ def test_the_links_row_names_sources_focus_point_and_only_safe_links(tmp_path, m
     (vault / "Prospects" / "Profile").mkdir(parents=True)
     (vault / "Prospects" / "Profile" / "Profile.md").write_text("hub")
     (vault / "Focus point.md").write_text("x")
-    monkeypatch.setenv("HAI_VAULT", str(vault))
-    monkeypatch.setenv("HAI_TASKS_FILE", str(vault / "Focus point.md"))
-    monkeypatch.setenv("HAI_MORNING_LINKS",
+    monkeypatch.setenv("PRONIS_VAULT", str(vault))
+    monkeypatch.setenv("PRONIS_TASKS_FILE", str(vault / "Focus point.md"))
+    monkeypatch.setenv("PRONIS_MORNING_LINKS",
                        "Diary|https://cal.example; Evil|javascript:alert(1);|https://nolabel")
     assert prospects.links() == [
         {"label": "Instructions", "library": "instructions"},
@@ -30,9 +30,9 @@ def test_the_links_row_names_sources_focus_point_and_only_safe_links(tmp_path, m
 def test_a_vault_folder_that_cannot_be_written_still_gives_the_links(tmp_path, monkeypatch):
     vault = tmp_path / "v"
     (vault / "Prospects" / "Profile").mkdir(parents=True)
-    monkeypatch.setenv("HAI_VAULT", str(vault))
-    monkeypatch.delenv("HAI_TASKS_FILE", raising=False)
-    monkeypatch.setenv("HAI_MORNING_LINKS", "")
+    monkeypatch.setenv("PRONIS_VAULT", str(vault))
+    monkeypatch.delenv("PRONIS_TASKS_FILE", raising=False)
+    monkeypatch.setenv("PRONIS_MORNING_LINKS", "")
     (vault / "Prospects").chmod(0o500)
     try:
         assert prospects.links() == [{"label": "Instructions", "library": "instructions"}]
@@ -43,7 +43,7 @@ def test_a_vault_folder_that_cannot_be_written_still_gives_the_links(tmp_path, m
 def test_the_view_is_written_whole_or_not_at_all(tmp_path, monkeypatch):
     vault = tmp_path / "v"
     (vault / "Prospects").mkdir(parents=True)
-    monkeypatch.setenv("HAI_VAULT", str(vault))
+    monkeypatch.setenv("PRONIS_VAULT", str(vault))
     monkeypatch.setattr(os, "replace", lambda *a: (_ for _ in ()).throw(OSError("killed")))
 
     prospects.links()
@@ -53,11 +53,11 @@ def test_the_view_is_written_whole_or_not_at_all(tmp_path, monkeypatch):
 
 
 def test_the_links_row_opens_why_md_in_the_library_when_it_exists(tmp_path, monkeypatch):
-    monkeypatch.setenv("HAI_VAULT", str(tmp_path / "v"))
-    monkeypatch.delenv("HAI_TASKS_FILE", raising=False)
-    monkeypatch.setenv("HAI_MORNING_LINKS", "")
+    monkeypatch.setenv("PRONIS_VAULT", str(tmp_path / "v"))
+    monkeypatch.delenv("PRONIS_TASKS_FILE", raising=False)
+    monkeypatch.setenv("PRONIS_MORNING_LINKS", "")
     why = tmp_path / "WHY.md"
-    monkeypatch.setenv("HAI_BRIEF_WHY", str(why))
+    monkeypatch.setenv("PRONIS_BRIEF_WHY", str(why))
     assert prospects.links() == []
     why.write_text("Money first.\n")
     [link] = prospects.links()

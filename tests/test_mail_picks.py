@@ -48,7 +48,7 @@ def test_the_cockpit_rank_answer_is_empty_without_the_addon():
 
 
 def test_the_what_mail_matters_note_is_listed_only_while_the_addon_is_on(monkeypatch, tmp_path):
-    monkeypatch.setenv("HAI_VAULT", str(tmp_path / "vault"))
+    monkeypatch.setenv("PRONIS_VAULT", str(tmp_path / "vault"))
     entry = next(e for e in library.MANIFEST if e.id == "mail-criteria")
     note = library.path_of(entry)
     note.parent.mkdir(parents=True)

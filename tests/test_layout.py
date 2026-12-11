@@ -92,7 +92,7 @@ def test_page_description_is_refused_past_the_ceiling(store):
 @pytest.fixture
 def store(tmp_path, monkeypatch):
     target = tmp_path / "cockpit-layout.json"
-    monkeypatch.setenv("HAI_COCKPIT_LAYOUT", str(target))
+    monkeypatch.setenv("PRONIS_COCKPIT_LAYOUT", str(target))
     return target
 
 

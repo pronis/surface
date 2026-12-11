@@ -11114,7 +11114,8 @@ def main() -> int:
             # Two finished exchanges: Copy under each answer, Regenerate only under the last,
             # and pressing it asks the last question again with the context before it.
             thread = [{"id": "rq1", "role": "user", "content": "first question"},
-                      {"id": "ra1", "role": "assistant", "content": "first answer"},
+                      {"id": "ra1", "role": "assistant", "content": "first answer",
+                       "routed": {"model": "qwen3.6-35b", "text": "human · light: kept"}},
                       {"id": "rq2", "role": "user", "content": "second question"},
                       {"id": "ra2", "role": "assistant", "content": "second answer"}]
             for ev in [*Translator("thread-selftest").flag("chat_turn", False),
@@ -11123,9 +11124,22 @@ def main() -> int:
             rows = until(lambda: cdp.evaluate(
                 "[...document.querySelectorAll('#transcript > *')].map(n =>"
                 " n.classList.contains('msg-actions') ? n.textContent : n.className.includes('msg-') ? 'msg' : '')"),
-                lambda r: r.count("CopySpeak") + r.count("CopySpeakRegenerate") == 2, 5)
-            if rows != ["msg", "msg", "CopySpeak", "msg", "msg", "CopySpeakRegenerate"]:
-                return fail(f"the answer buttons are not Copy and Speak under each answer, Regenerate under the last: {rows}")
+                lambda r: r.count("CopySpeakvia qwen3.6-35b") + r.count("CopySpeakRegenerate") == 2,
+                5)  # fmt: skip
+            if rows != ["msg", "msg", "CopySpeakvia qwen3.6-35b", "msg", "msg", "CopySpeakRegenerate"]:
+                return fail(f"the answer buttons are not Copy and Speak under each answer, Regenerate under the last, best's model beside them: {rows}")
+            # "best": the reason shows on hover, and a live `talk.routed` marks the last answer.
+            send_frame(PAGE_SOCKET[0], json.dumps(snapshot_event(
+                AG.CUSTOM, "thread-selftest", name="talk.routed",
+                value={"model": "lucy", "text": "research · light: lucy on tiiny"})).encode(),
+                mask=False)  # fmt: skip
+            notes = until(lambda: cdp.evaluate(
+                "[...document.querySelectorAll('#transcript .msg-routed')].map(n =>"
+                " [n.textContent, n.title || n.dataset.tip])"),
+                lambda v: len(v or []) == 2, 5)  # fmt: skip
+            if notes != [["via qwen3.6-35b", "human · light: kept"],
+                         ["via lucy", "research · light: lucy on tiiny"]]:
+                return fail(f"best's model and reason are not under the answers they explain: {notes}")
             known = len(regen_frames)
             cdp.evaluate("[...document.querySelectorAll('#transcript .msg-action')]"
                          ".find((b) => b.textContent === 'Speak').click()")
@@ -11160,7 +11174,7 @@ def main() -> int:
             said = [(m["role"], m["content"]) for m in (sent or [{}])[-1].get("messages") or []]
             if said != [("user", "first question"), ("assistant", "first answer"), ("user", "second question")]:
                 return fail(f"Regenerate did not ask the last question again with its context: {said}")
-            print("ok regen     Copy and Speak under each answer (Stop while it is read, the music button too), Regenerate under the last asks it again", flush=True)
+            print("ok regen     Copy and Speak under each answer (Stop while it is read, the music button too), Regenerate under the last asks it again; best's model and reason beside them", flush=True)
         failed = regenerate_leg()
         if failed is not None:
             return failed

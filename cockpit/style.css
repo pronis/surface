@@ -1205,6 +1205,8 @@ button[disabled] { cursor: default; opacity: .5; }
 .msg-actions { align-self: flex-start; display: flex; gap: 6px; margin-top: -6px; }
 .msg-action { padding: 1px 8px; font-size: var(--fs-2); color: var(--dim); background: none; border-color: transparent; }
 .msg-action:hover { color: var(--ink); }
+.msg-routed { align-self: center; padding: 1px 8px; font-size: var(--fs-2); color: var(--dim); cursor: help; }
+.msg-routed:hover, .msg-routed:focus-visible { color: var(--ink); }
 .compose { display: flex; gap: 8px; padding-top: 8px; border-top: 1px solid var(--hair); }
 /* The research form's single-line input is the same field, just not a
    textarea — one rule for both rather than a second one that would only ever

@@ -14154,12 +14154,14 @@ def main() -> int:
                 return fail(f"{value['summary']!r}'s double-click did something: {bare} {asked}")
         # A notice that leads nowhere (a background job's, like a held bridge update) asks
         # the default agent: Claude Code, or (claude missing in this fake) the first installed
-        # one; new tab in the composition root, the notice typed in but not sent.
+        # one; new tab in the composition root, the notice typed in but not sent. Do not
+        # disturb marks it quiet (Gateway.emit); its key says a job's `notice` sent it,
+        # which never sends a quiet report, so it still asks (git sync's, 2026-12-11).
         send_frame(PAGE_SOCKET[0], json.dumps(
             {"type": "CUSTOM", "name": "notification", "timestamp": time.time(),
              "value": {"app": "HAI OS", "summary": "signal bridge update v0.2610.0: held",
                        "body": "The diff was too large to review in one pass.",
-                       "importance": 1}}
+                       "importance": 1, "key": "bridges-update:signal:held", "quiet": True}}
         ).encode(), mask=False)
         row = '#stream .kind-notice[title="Double-click to ask about it"]'
         until(lambda: cdp.evaluate(f"!!document.querySelector({json.dumps(row)})"), bool, 5)
@@ -14172,7 +14174,8 @@ def main() -> int:
         if not ask or ask[0] != "omp-cloud" or ask[1].get("cd") != "@hai-os" \
                 or "signal bridge update v0.2610.0: held" not in ask[1].get("prefill", "") \
                 or "too large to review" not in ask[1]["prefill"] \
-                or "background/" not in ask[1]["prefill"]:
+                or "background/" not in ask[1]["prefill"] \
+                or "`bridges-update`" not in ask[1]["prefill"]:
             return fail(f"a target-less notice's double-click did not ask about it: {asked}")
 
         # The agent an ask opens is a setting in the Terminal panel's heading, Claude Code

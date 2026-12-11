@@ -424,7 +424,7 @@ def test_zoom_reads_the_window_width_in_css_pixels(monkeypatch):
             levels.append(level)
 
     fake = types.SimpleNamespace(
-        css_scale=lambda: 1.875, cockpit_view=View(), cinny={"views": {"a": View()}},
+        css_scale=lambda: 1.875, cockpit_view=View(), cinny={"view": View()},
         set_zoom=None,
     )
     Placement.zoom(fake, 2880)

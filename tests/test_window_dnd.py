@@ -27,10 +27,10 @@ class View:
     muted = None
     def set_is_muted(self, on): self.muted = on
 
-state = types.SimpleNamespace(args=types.SimpleNamespace(mute=False), ui={}, cinny={"views": {}})
+state = types.SimpleNamespace(args=types.SimpleNamespace(mute=False), ui={}, cinny={"view": None})
 context = types.SimpleNamespace(connect=lambda *_: None)  # the constructor hooks downloads on it
 m = messages.Messages(None, state, context, None)
-early = View(); state.cinny["views"]["a"] = early
+early = View(); state.cinny["view"] = early
 path = os.environ["PRONIS_DND_FILE"]
 seen = []
 
@@ -53,7 +53,7 @@ print(json.dumps({"seen": seen, "quiet": state.cinny["quiet"]}))
 """
 
 
-def test_do_not_disturb_mutes_and_unmutes_every_cinny_view(tmp_path):
+def test_do_not_disturb_mutes_and_unmutes_cinny(tmp_path):
     python = shutil.which("python3", path="/usr/bin")
     if not python or subprocess.run([python, "-c", "import gi; gi.require_version('WebKit2', '4.1')"],
                                     capture_output=True).returncode:

@@ -2323,6 +2323,9 @@ body[data-mode="board"] .hero { box-shadow: inset 1px 0 0 var(--accent), inset 0
 .launchers.tabs button[data-state="done"][data-shells]::before {
   background: rgb(187, 247, 208); box-shadow: 0 0 0 1.5px rgba(var(--green), .55);
 }
+/* Done with a non-zero exit (`failed`, terminal.js paint): red, seen or not, so a
+   launcher that gave up never reads as one that finished. */
+.launchers.tabs button[data-state="done"][data-failed]::before { background: var(--bad); box-shadow: none; }
 .launchers.tabs button.active { color: var(--accent); border-color: var(--accent); background: rgba(var(--teal), .1); }
 /* Quiet until hovered, like edit mode's own delete button — a stop is the
    only way to end a session now, so it should not read as routine. */

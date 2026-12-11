@@ -1,4 +1,4 @@
-"""Take the whole HAI OS interface down, from the cockpit's "Shut down HAI OS" button.
+"""Take the whole interface down, from the cockpit's shutdown button.
 
 `pronis down` stops the window, the cockpit, the gateway (this process's own
 parent unit among them) and the background jobs, and closes the terminals. It
@@ -22,8 +22,7 @@ from surface.pronis_env import env as read_env
 #: Seconds between the answer going out and the first unit stopping.
 PAUSE_S = 2
 #: Where install.sh writes the wrapper when it is not on the service's PATH;
-#: `haictl` is its old name, still the only one on a box that has not rerun install.sh.
-HAICTL_FALLBACKS = (Path("~/.local/bin/pronis"), Path("~/.local/bin/haictl"))
+PRONIS_CLI = Path("~/.local/bin/pronis")
 
 
 class StackError(Exception):
@@ -33,12 +32,11 @@ class StackError(Exception):
 def down() -> None:
     argv = shlex.split(read_env("PRONIS_STACK_DOWN_CLI", ""))
     if not argv:
-        found = [shutil.which(p.name) or str(p.expanduser()) for p in HAICTL_FALLBACKS]
-        haictl = next((f for f in found if Path(f).exists()), "")
-        if not haictl or not shutil.which("systemd-run"):
+        pronis = shutil.which(PRONIS_CLI.name) or str(PRONIS_CLI.expanduser())
+        if not Path(pronis).exists() or not shutil.which("systemd-run"):
             raise StackError("pronis or systemd-run is missing: run `pronis down` yourself")
-        argv = ["systemd-run", "--user", "--collect", "--quiet", "--unit=hai-stack-down",
-                "sh", "-c", f"sleep {PAUSE_S}; exec \"$0\" down", haictl]
+        argv = ["systemd-run", "--user", "--collect", "--quiet", "--unit=pronis-stack-down",
+                "sh", "-c", f"sleep {PAUSE_S}; exec \"$0\" down", pronis]
     try:
         child = subprocess.Popen(  # noqa: S603
             argv, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
@@ -93,7 +91,7 @@ def refresh() -> dict:
 
     git_sync's own check (`--restart-only --dry-run`) names the units whose committed
     code changed since they started; git_sync then restarts those alone, in a
-    transient unit after a pause, since restarting `hai-surface` would kill a child
+    transient unit after a pause, since restarting `surface` would kill a child
     of this process. The page reloads itself after the answer, which is all a
     change under `cockpit/` needs. Uncommitted edits are not seen, as git_sync
     does not see them. The restart is forced (`--force`): the owner pressed the button, so
@@ -106,7 +104,7 @@ def refresh() -> dict:
     if override:
         launch = [*argv, "--restart-only", "--force"]
     elif shutil.which("systemd-run"):
-        launch = ["systemd-run", "--user", "--collect", "--quiet", "--unit=hai-stack-refresh",
+        launch = ["systemd-run", "--user", "--collect", "--quiet", "--unit=pronis-stack-refresh",
                   "sh", "-c", f"sleep {PAUSE_S}; exec \"$@\" --restart-only --force", "sh", *argv]
     else:
         raise StackError("systemd-run is missing: restart the units yourself")

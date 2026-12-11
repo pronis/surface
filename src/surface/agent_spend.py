@@ -12,7 +12,7 @@ The coder lane launches agents itself — `background/coder.py`, the bench arms 
 `machine/evals/orchestra.py` — and records what each run cost as it ends. An
 `omp` tier's row is real money on the owner's OpenRouter credit; a `claude`
 tier's row is subscription work at list price. Since D.43 an `omp` tier reaches
-its model through hai-context, so that spend is also a fenced ledger row, and
+its model through context, so that spend is also a fenced ledger row, and
 each run says so in a `fenced` field.
 
 The lane's spend is work this box decided to do, so it does count against the
@@ -22,7 +22,7 @@ adding it whole would charge an `omp` run twice.
 
 ## What the owner's own sessions would cost (`AgentSpend`)
 
-The cloud ledger in hai-context counts calls that left this box through the
+The cloud ledger in context counts calls that left this box through the
 egress fence. Interactive Claude Code never crosses it — it talks to Anthropic
 directly, on the owner's subscription. This half prices the tokens those
 sessions write into their own transcripts. Two things it is NOT, and the panel
@@ -34,7 +34,7 @@ says so:
 * It is not work the box decided to do, so it is not what the trust panel's
   budget is about. It sits on its own line, outside the day's total.
 
-Neither half is enforced. `Ledger.over_cap` in hai-context refuses a call before
+Neither half is enforced. `Ledger.over_cap` in context refuses a call before
 it is sent and is charged against fenced rows only — deliberately, because a
 number derived from a file on disk must never be able to refuse the engine's own
 escalation. A cap this side is a display.
@@ -67,7 +67,7 @@ CLAUDE_PROJECTS = Path.home() / ".claude" / "projects"
 
 #: What the composition spent driving agents itself: one line per run, appended
 #: by `background/coder.py`'s `run_tier` (its `RUNS`, written out again because
-#: hai-os is not importable from this sidecar). An `omp` tier's row is real money
+#: the composition is not importable from this sidecar). An `omp` tier's row is real money
 #: on the owner's OpenRouter credit, spent through context; a `claude` tier's
 #: row is subscription work at list price, the way the whole of this module is.
 CODER_RUNS = Path.home() / ".local" / "state" / "pronis" / "coder" / "runs.jsonl"
@@ -163,7 +163,7 @@ def cost_of(usage: dict, model: str) -> float | None:
 def _local_day(stamp: str) -> str | None:
     """The transcript's UTC timestamp as the local calendar day.
 
-    The panel counts a day the way hai-context does — `datetime.now()` in this
+    The panel counts a day the way context does — `datetime.now()` in this
     box's zone — so a UTC day boundary would move spend between days by the
     offset (two hours, here, every summer evening).
     """
@@ -457,7 +457,7 @@ def omp_by_cwd(day: str, home: Path | None = None) -> dict[str, dict]:
 
     Read whole on each call: the folder is kilobytes. `paid_usd` is the cost omp
     itself writes; a cloud model reached through the `hai` provider writes 0, its
-    money being in hai-context's ledger, which keys a call by a hash and no cwd.
+    money being in context's ledger, which keys a call by a hash and no cwd.
     """
     home = home or OMP_HOME
     out: dict[str, dict] = {}

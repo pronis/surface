@@ -251,7 +251,7 @@ MANIFEST: tuple[Entry, ...] = (
                   "managed"), hub="the-box"),
     Entry("notifications", "Notifications", "Which one stays on screen, and what a click opens",
           "docs/notifications.md", DOCUMENTATION, _DOCS, panels=("activity",), hub="messaging"),
-    # Last: how people work on HAI OS together, read once the parts above are known.
+    # Last: how people work on the composition together, read once the parts above are known.
     Entry("collaborating", "CONTRIBUTING.md", "How a change lands, and the current state for anyone building on it or running their own box",
           "CONTRIBUTING.md", DOCUMENTATION, _DOCS),
     # The How-to tab in the order a newcomer needs them: what it is and a running box, then
@@ -651,7 +651,7 @@ def share(entry_id: object, html: object) -> dict:
         raise LibraryError("a shared page must be a whole HTML document")
     if len(html.encode("utf-8")) > SHARE_MAX_BYTES:
         raise LibraryError(f"the page is over {SHARE_MAX_BYTES} bytes")
-    target = downloads_dir() / f"hai-os-{entry.id}-{time.strftime('%Y%m%d-%H%M%S')}.html"
+    target = downloads_dir() / f"{NAME.lower()}-{entry.id}-{time.strftime('%Y%m%d-%H%M%S')}.html"
     statefile.write_text(target, html)
     return {"id": entry.id, "path": str(target)}
 

@@ -40,7 +40,7 @@ class NoteError(LookupError):
 
 def root() -> Path:
     """The vault: `PRONIS_VAULT`, else `private = "..."` in ~/.config/pronis/vaults.toml, else
-    ~/Documents/vault. A copy of hai-os's `background/vault_paths.py` `private()`, which this
+    ~/Documents/vault. A copy of the composition's `background/vault_paths.py` `private()`, which this
     repo cannot import."""
     try:
         cfg = tomllib.loads(Path(read_env("PRONIS_VAULTS_FILE") or "~/.config/pronis/vaults.toml")

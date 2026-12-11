@@ -1,4 +1,4 @@
-"""The Inbox panel and the Messages notices: what Matrix and HAI OS raise on the owner's screen."""
+"""The Inbox panel and the Messages notices: what Matrix and the composition raise on the owner's screen."""
 
 from __future__ import annotations
 
@@ -15,6 +15,7 @@ from surface.agui import EventType as AG
 from surface.agui import event
 from surface.config import COCKPIT, SURFACE, token_for
 from surface.handlers import ANY, COCKPIT_ONLY, handles
+from surface.name import NAME
 from surface.pronis_env import env as read_env
 
 if TYPE_CHECKING:
@@ -72,7 +73,7 @@ async def on_notification(
 async def on_notify(
     gw, connection: ServerConnection, client: _Client, message: dict
 ) -> None:
-    # HAI OS's own notices (machine/notify.py) come in here rather than
+    # The composition's own notices (machine/notify.py) come in here rather than
     # through `notify-send`, so on Omarchy — where the shell owns the
     # desktop name and route `off` leaves it alone — they show on the
     # avatar once instead of on both. No `terminal` is taken from the
@@ -88,7 +89,7 @@ async def on_notify(
         _capped(message.get("summary"), NOTIFY_SUMMARY_MAX),
         _capped(message.get("body"), NOTIFY_BODY_MAX),
         urgency=urgency if urgency in (0, 1, 2) else 1,
-        app_name=_capped(message.get("app_name"), NOTIFY_APP_MAX) or "HAI OS",
+        app_name=_capped(message.get("app_name"), NOTIFY_APP_MAX) or NAME,
         terminal=sent_from,
         quiet=message.get("quiet") is True,
         key=_capped(message.get("key"), NOTIFY_APP_MAX),

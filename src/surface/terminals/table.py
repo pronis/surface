@@ -19,7 +19,7 @@ DEFAULT_TABLE = Path(__file__).resolve().parent.parent.parent.parent / "terminal
 class TerminalError(RuntimeError):
     """The launcher table cannot be used as given.
 
-    `install` names the hai-os companion app that would provide a missing
+    `install` names the composition companion app that would provide a missing
     program, so the tab can offer to install it."""
 
     def __init__(self, message: str, install: str | None = None) -> None:
@@ -111,7 +111,7 @@ def _parse_terms(raw_terms: dict[str, Any]) -> dict[str, dict[str, Any]]:
             "token_env": spec.get("token_env"),
             # A shared Claude Code setup handed over as flags (`claude_profile.py`).
             "claude_profile": _expand_home(spec["claude_profile"]) if spec.get("claude_profile") else None,
-            # The launcher script the agent runs inside (hai-os `machine/policy/tab_sandbox.py`).
+            # The launcher script the agent runs inside (the composition `machine/policy/tab_sandbox.py`).
             "sandbox": _expand_home(spec["sandbox"]) if spec.get("sandbox") else None,
         }
     return table
@@ -182,7 +182,7 @@ def load_table(path: Path | None = None) -> dict[str, dict[str, Any]]:
 def _render_user_table(terms: dict[str, Any]) -> str:
     parts = [
         "# Custom terminals, added from the cockpit's own \"+\" and frozen here.\n"
-        "# Edited by hai-surface when you add or remove one there — hand-editing\n"
+        "# Edited by surface when you add or remove one there — hand-editing\n"
         "# this file works too, but the cockpit never re-reads a key it already\n"
         "# wrote, so change a command by removing the entry and adding it again.\n"
     ]

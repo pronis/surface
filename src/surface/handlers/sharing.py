@@ -2,9 +2,9 @@
 A box of the owner's own plugged in by USB (boxes.py) is lent the same way, as another local
 model: `sharing.json` `boxes` names the boxes whose running model the guest door offers.
 
-`~/.config/pronis/sharing.json` (`PRONIS_SHARING_FILE`) is hai-context's switchboard, read on every
+`~/.config/pronis/sharing.json` (`PRONIS_SHARING_FILE`) is context's switchboard, read on every
 guest request. This module is the only writer a person reaches: the Sharing panel and the
-header menu's toggle both go through `change`. The counts come from hai-context's
+header menu's toggle both go through `change`. The counts come from context's
 `GET /v1/guests/usage`; nothing here keeps a second copy of them.
 """
 
@@ -144,7 +144,7 @@ def change_remotes(message: dict) -> None:
 
 
 def normalized(raw: dict) -> dict:
-    """The fields the panel shows, whatever else the file holds; a limit hai-context would
+    """The fields the panel shows, whatever else the file holds; a limit context would
     not take reads as the default it falls back to."""
     guests = raw.get("guests")
     kept = {}
@@ -375,7 +375,7 @@ async def view(gw) -> dict:
     usage, usage_error = {}, ""
     try:
         usage = (await sources.guest_usage(gw.config)).get("guests") or {}
-    except Exception as exc:  # noqa: BLE001 - hai-context down is "no counts", not a dead panel
+    except Exception as exc:  # noqa: BLE001 - context down is "no counts", not a dead panel
         usage_error = f"usage unavailable: {exc}"
     queue, queue_error = None, ""
     try:

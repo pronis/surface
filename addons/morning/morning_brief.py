@@ -1,6 +1,6 @@
 """The `morning-brief` background job: rate the unread mail, then write the dawn text.
 
-Run by hai-os's `background/runner.py` (`background/jobs.toml`) in this repo's venv, on the
+Run by the composition's `background/runner.py` (`background/jobs.toml`) in this repo's venv, on the
 model the Jobs panel picks for it (`PRONIS_JOB_MODEL`). The mail rating (`mail_rank.grade`)
 grades only mail not graded yet, so most runs ask the model nothing; the page reads what it
 kept and never asks the model itself. The dawn text is written once a day (`brief.read`

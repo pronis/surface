@@ -11,13 +11,13 @@ authenticated with the shared token, already open, and already the one channel
 the page talks to. A second HTTP endpoint would have meant a second port or a
 second auth path for exactly the same trust boundary.
 
-The transcription itself is not done here. `hai-voice` owns speech, has the
+The transcription itself is not done here. `voice` owns speech, has the
 model and the weights, and sidecars in this composition integrate across a
 process boundary rather than by importing each other — so this spawns its CLI
 and reads one line of stdout. Nothing about faster-whisper is known here,
-which is what keeps hai-surface installable without any of it.
+which is what keeps surface installable without any of it.
 
-The gateway also feeds a second, long-lived hai-voice process the same PCM
+The gateway also feeds a second, long-lived voice process the same PCM
 live, chunk by chunk, so the owner can watch a growing hypothesis while he is
 still speaking (`LiveTranscriber`, below).
 
@@ -162,7 +162,7 @@ async def transcribe(pcm: bytes, rate: int, argv: list[str] | None = None) -> st
     argv = argv or command()
     # mkdtemp, not NamedTemporaryFile: a directory of our own is 0700, so the
     # owner's voice is never briefly world-readable in the shared temp dir.
-    workdir = Path(tempfile.mkdtemp(prefix="hai-voice-"))
+    workdir = Path(tempfile.mkdtemp(prefix="pronis-voice-"))
     clip = workdir / "utterance.wav"
     try:
         write_wav(clip, pcm, rate)
@@ -280,7 +280,7 @@ class LiveTranscriber:
 
 
 class Speaker:
-    """hai-voice's `--speak` process: the box's own voice, kept warm.
+    """voice's `--speak` process: the box's own voice, kept warm.
 
     One process for the life of the gateway. Each reply is a line on its stdin
     and each barge-in is another, because the alternative — a process per reply —

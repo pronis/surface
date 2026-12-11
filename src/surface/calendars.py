@@ -1,4 +1,4 @@
-"""Calendars HAI OS keeps itself, beside Thunderbird's: an iCal address, or a CalDAV account.
+"""Calendars the composition keeps itself, beside Thunderbird's: an iCal address, or a CalDAV account.
 
 `agenda.days` merges their events with the ones read off Thunderbird's cache, so a
 box with no Thunderbird still has a calendar. The list is

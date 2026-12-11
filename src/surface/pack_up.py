@@ -1,6 +1,6 @@
 """The soft shutdown: the evening hour after which the owner's Claude Code sessions pack up.
 
-hai-memoryfield's `claude/hooks/context-rules.sh` reads `pack-up.json` on every prompt
+memoryfield's `claude/hooks/context-rules.sh` reads `pack-up.json` on every prompt
 and, past `.hour` while `.on` is true, injects `claude/rules/pack-up.md`: finish what is
 in flight, start nothing new, store state, end with the resume line. The power drawer
 sets it beside the daily shutdown; this module is the cockpit's only writer.

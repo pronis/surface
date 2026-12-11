@@ -1,4 +1,4 @@
-"""hai-os's `dream.toml` and `jobs.toml`, read with the local overlay on top.
+"""The composition's `dream.toml` and `jobs.toml`, read with the local overlay on top.
 
 `dream.toml` is tracked: its gates, schedule and agent prompt ship with the
 code, and its `dial` is the default a fresh box starts on. What the owner sets
@@ -10,10 +10,10 @@ every cockpit write goes to the local file only (D.59).
 `jobs.toml` takes the same shape (D.95), with one difference: its overlay,
 `jobs.local.toml`, is per machine and Syncthing does not carry it.
 
-`background/trust.py`'s `load_dream` is the same merge for hai-os's own
+`background/trust.py`'s `load_dream` is the same merge for the composition's own
 readers, restated rather than imported for the reason `dial.py` gives. So is
 `load_jobs_table`, which also puts the enabled addons' jobs files between the
-two (`addon_seam.py` reads them through hai-os's `addons.py`).
+two (`addon_seam.py` reads them through the composition's `addons.py`).
 """
 
 from __future__ import annotations

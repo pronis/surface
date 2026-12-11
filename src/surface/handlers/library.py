@@ -162,7 +162,7 @@ async def on_layout_save(
 async def on_jobs(
     gw, connection: ServerConnection, client: _Client, message: dict
 ) -> None:
-    # hai-os's background jobs, read off disk for the panel that edits
+    # The composition's background jobs, read off disk for the panel that edits
     # them — private for the reason a dial click is.
     await gw.private(connection, "jobs.read", lambda: jobs.read(
         gw.config.jobs_toml, gw.config.dream_toml, gw.config.job_runs))

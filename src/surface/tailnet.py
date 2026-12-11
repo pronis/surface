@@ -7,7 +7,7 @@ Read-only; tailscale answers from its local daemon, so a down network is
 `online: false`, not a hang.
 
 Beside it, the newest commit by each other author across the composition's
-repos (the root and its `hai-*` sidecars), read off the local refs `git_sync`
+repos (the root and its sidecars), read off the local refs `git_sync`
 keeps fetched, and the owner's own newest as the server's last commit. Another
 author is anyone whose name and email both lack the root's `user.name`;
 EvolveJarvis is left out, its other authors are upstream.
@@ -51,7 +51,7 @@ def fold(status: dict, server: str) -> dict:
 
     `others` is one row per other login, named by its most recent node (an
     online one, else the latest seen), and ordered the same way. `servers` names every node of that login by its MagicDNS
-    name, which is also the Matrix server name a HAI box on it takes."""
+    name, which is also the Matrix server name a box of the composition on it takes."""
     me = status.get("Self") or {}
     users = status.get("User") or {}
     nodes = [me, *(status.get("Peer") or {}).values()]
@@ -82,7 +82,7 @@ def fold(status: dict, server: str) -> dict:
 
 
 #: Written by `memory_write` under the owner's name, never by the owner's hand.
-MACHINE_REPOS = {"hai-memoryfield"}
+MACHINE_REPOS = {"memoryfield"}
 
 
 def fold_commits(logs: dict[str, str], me: str) -> tuple[list[dict], dict | None]:
@@ -153,7 +153,7 @@ def named_people() -> dict[str, dict]:
 
 
 def _repos(root: Path) -> list[Path]:
-    return [root, *sorted(p for p in root.glob("hai-*") if (p / ".git").exists())]
+    return [root, *sorted(p for p in root.iterdir() if (p / ".git").exists())]
 
 
 async def read(argv: list[str] | None = None) -> dict:

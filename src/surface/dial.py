@@ -17,7 +17,7 @@ from . import dreamfile
 from .sources import unsafe_unlocked
 
 #: Must match `background/trust.py`'s `Dial` enum values. Restated rather than
-#: imported: this sidecar's venv does not carry hai-os's own package, the same
+#: imported: this sidecar's venv does not carry the composition's own package, the same
 #: reason `research`'s plugin pins its own copy of a sibling's constants
 #: (CLAUDE.md).
 DIALS = ("observer", "assistant", "partner", "experimental")

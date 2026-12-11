@@ -1,4 +1,4 @@
-"""The owner's mail as plain text for the engine's `mail` tool (hai-os `background/plugin.py`).
+"""The owner's mail as plain text for the engine's `mail` tool (the composition `background/plugin.py`).
 
 The engine runs on another venv, so its tool runs `scripts/mail.py` here and repeats what it
 prints, as `today` does. The mail is the Morning page's own, merged by `morning.with_engine`:

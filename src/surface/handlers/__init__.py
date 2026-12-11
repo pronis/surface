@@ -10,7 +10,7 @@ from __future__ import annotations
 from collections.abc import Awaitable, Callable
 from typing import NamedTuple
 
-# Who may send a kind: `ANY` is every token (the stream's own resync, HAI OS's notices
+# Who may send a kind: `ANY` is every token (the stream's own resync, the composition's notices
 # from machine/notify.py and the omp gate, the engine's research tool), `OWNER` the
 # cockpit or a box still on the one shared secret, `COCKPIT_ONLY` the cockpit's own
 # socket alone, `GATEWAY_OR_COCKPIT` the engine's own token or the cockpit's (a kind that

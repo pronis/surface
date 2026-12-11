@@ -1,14 +1,14 @@
-"""The research tab's only door into hai-research: a subprocess, never an import.
+"""The research tab's only door into research: a subprocess, never an import.
 
 RULES.md keeps a lane's own code out of every other lane's imports, so the
-gateway does not `import hai_research` — it spawns hai-research's own CLI, the
-same way `voice.py` spawns hai-voice's, and reads the one JSON object that CLI
-promises on stdout. That keeps hai-surface installable, and its own tests
-runnable, on a box with no wiki, no model, and no `hai-research` package at
+gateway does not `import research` — it spawns research's own CLI, the
+same way `voice.py` spawns voice's, and reads the one JSON object that CLI
+promises on stdout. That keeps surface installable, and its own tests
+runnable, on a box with no wiki, no model, and no `research` package at
 all.
 
-Every subcommand of `hai-research` prints exactly one JSON object on stdout
-and exits 1 with `{"error": ...}` on failure (hai-research's own contract) —
+Every subcommand of `research` prints exactly one JSON object on stdout
+and exits 1 with `{"error": ...}` on failure (research's own contract) —
 this module trusts that shape rather than re-deriving it, and turns every way
 that trust could be broken (a missing binary, a non-zero exit with nothing
 parseable, a hung process) into one `ResearchError` the gateway can hand back
@@ -36,7 +36,7 @@ logger = logging.getLogger(__name__)
 #: module docstring) — a command, not a package, is what keeps pronis-surface
 #: installable without it. Overridden whole with `PRONIS_RESEARCH_CLI`, which is
 #: also how a test points this at a stand-in that needs no wiki.
-DEFAULT_COMMAND = "../research/.venv/bin/hai-research"
+DEFAULT_COMMAND = "../research/.venv/bin/pronis-research"
 #: research's own cap on a question (piece A's contract). Read by the
 #: gateway so a question too long to ever succeed is refused before a process
 #: exists for it, rather than after one has been spawned and asked to fail.
@@ -101,7 +101,7 @@ def _resolve(env_var: str, default: str, repo_root: Path | None) -> list[str]:
 
 
 def command(repo_root: Path | None = None) -> list[str]:
-    """The hai-research CLI's argv, resolved against this repo's own location.
+    """The research CLI's argv, resolved against this repo's own location.
 
     A relative default is resolved from `surface/`, so the composition
     works from a checkout without anything configured — and an absolute
@@ -131,7 +131,7 @@ async def _invoke(
             env=env,
         )
     except FileNotFoundError as exc:
-        raise ResearchError(f"no research CLI at {argv[0]} — is hai-research installed?") from exc
+        raise ResearchError(f"no research CLI at {argv[0]} — is research installed?") from exc
 
     async def errors() -> bytes:
         kept = []
@@ -179,12 +179,12 @@ async def _invoke(
 
 
 async def listing(argv: list[str] | None = None) -> dict:
-    """The wiki's pages, newest first — `hai-research list`."""
+    """The wiki's pages, newest first — `research list`."""
     return await _invoke([*(argv or command()), "list"], READ_TIMEOUT_S)
 
 
 async def read(slug: str, argv: list[str] | None = None) -> dict:
-    """One page by slug, panel and markdown both — `hai-research show`."""
+    """One page by slug, panel and markdown both — `research show`."""
     return await _invoke([*(argv or command()), "show", slug], READ_TIMEOUT_S)
 
 
@@ -201,7 +201,7 @@ async def run(
     on_progress: Callable[[str], Awaitable[None]] | None = None,
     asked_by: str = "",
 ) -> dict:
-    """Ask a new question and write its answer into the wiki — `hai-research ask`.
+    """Ask a new question and write its answer into the wiki — `research ask`.
 
     Whether the question is one this should even be spawned for is the
     gateway's call (`MAX_QUESTION` and `MAX_SOURCES`, checked before a run

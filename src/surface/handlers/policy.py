@@ -115,7 +115,7 @@ def _set_dial(gw, value: object) -> str:
     """Write the level, then publish its caps where the proxy reads them.
 
     In that order and in one step: a level whose money did not move with it
-    is a dial that only half-turned, and hai-context would keep judging
+    is a dial that only half-turned, and context would keep judging
     escalations against the level he just left.
     """
     written = dial.write(gw.config.dream_toml, value)
@@ -140,7 +140,7 @@ def _set_cap(gw, client: _Client, field: object, value: object) -> float | None:
 
 
 def _publish_caps(gw, lit: str) -> None:
-    """The lit level's three caps, where hai-context reads them."""
+    """The lit level's three caps, where context reads them."""
     caps.publish(
         caps.caps_for(lit, caps.read_overrides(gw.config.dream_toml))["caps"],
         Path(gw.config.caps_file).expanduser(),
@@ -155,7 +155,7 @@ async def republish_budget(gw) -> list[dict]:
     a dial click leaves the panel on the previous position's caps for
     most of a minute and reads as a click that did nothing. Only the dial
     is re-read from `dream.toml`: the spend and the cloud ledger are
-    hai-context's, and this reuses whatever the last poll put in the state
+    context's, and this reuses whatever the last poll put in the state
     rather than asking for them again on a keystroke.
     """
     budget = gw.state.state.get("budget")

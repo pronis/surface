@@ -1,11 +1,11 @@
-"""The coder panel's only door into hai-os's coding lane: a subprocess, never an import.
+"""The coder panel's only door into the composition's coding lane: a subprocess, never an import.
 
 `background/coder.py --goal` plans a goal with the planner tier (opus), runs each
 task on the tier the plan names, judges it and commits it, all on a branch of its
 own (`hai-coder/<run>`) cut from the repository's HEAD, so the owner's checkout is
 never touched. It prints one JSON object on stdout and exits 1 when the run did
 not finish, 2 when it could not start (`{"error": ...}`). This module runs that
-command the way `research.py` runs hai-research's, and reads past runs straight
+command the way `research.py` runs research's, and reads past runs straight
 off the disk.
 
 A run spends money (a planner call plus one agent per task) and writes to a
@@ -37,7 +37,7 @@ DEFAULT_PYTHON = "engine/.venv/bin/python"
 DEFAULT_SCRIPT = "background/coder.py"
 #: Every repository a run may be pointed at sits under here (the owner's choice,
 #: 2026-09-27): his projects, the composition and its sidecars. It is the folder the
-#: hai-os checkout sits in, wherever that is.
+#: The composition checkout sits in, wherever that is.
 REPOS_ROOT = Path(__file__).resolve().parents[4]
 #: `coder.GOAL_RUNS`, restated: each run's `result.json` is read from here.
 RUNS = Path.home() / ".local" / "state" / "pronis" / "coder" / "runs"
@@ -135,8 +135,8 @@ async def run(
 ) -> dict:
     """One `coder.py --goal` run; its JSON object back, or `CodingError`.
 
-    `token` is the agents' own credential (principal `omp`), handed over as `PRONIS_TOKEN` and `HAI_TOKEN`: the omp
-    executor reaches its model through hai-context and asks the engine's gate
+    `token` is the agents' own credential (principal `omp`), handed over as `PRONIS_TOKEN`: the omp
+    executor reaches its model through context and asks the engine's gate
     before each tool call, and both authenticate it by that variable, exactly as
     the `omp-hai` terminal does. `planner` and `coder` are tier names the owner picked;
     empty leaves the catalogue's planner and lets the plan pick each task's tier.
@@ -146,7 +146,7 @@ async def run(
         *([f"--planner={planner}"] if planner else []),
         *([f"--coder={coder}"] if coder else []), *(["--web"] if web else []),
     ]
-    env = {**os.environ, **({"PRONIS_TOKEN": token, "HAI_TOKEN": token} if token else {})}  # F7b: drop HAI_TOKEN
+    env = {**os.environ, **({"PRONIS_TOKEN": token} if token else {})}
     # A service's PATH holds system directories only; omp is found under the owner's
     # home on one box (`coder._omp_binary` falls back to PATH), as in `terminal._child_env`.
     env["PATH"] = os.pathsep.join([*(str(d) for d in USER_BIN), env.get("PATH") or os.defpath])

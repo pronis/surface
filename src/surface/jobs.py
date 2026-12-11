@@ -1,6 +1,6 @@
 """The background jobs, read for the cockpit and edited in place.
 
-hai-os's `background/jobs.toml` is the runner's manifest and `dream.toml`'s
+The composition's `background/jobs.toml` is the runner's manifest and `dream.toml`'s
 `[operator.gates]` holds the gates every job shares. Neither tracked file is
 written here: a job edit lands in `jobs.local.toml` (this machine's, D.95) and
 a dream knob in `dream.local.toml` (`dreamfile.py`), each changing only the key
@@ -99,13 +99,13 @@ _TIMER = re.compile(r"[A-Za-z0-9@_.:\\-]{1,120}\.timer")
 COMMAND_MAX, PROMPT_MAX, DESCRIPTION_MAX = 4000, 20000, 400
 #: The scheduler's own timer: the panel's header line, never a row or "unlisted".
 SCHEDULER_TIMER = "pronis-scheduler.timer"
-#: Where a timer the owner or HAI OS installed lives; the distribution's own
+#: Where a timer the owner or the composition installed lives; the distribution's own
 #: (/usr/lib, /etc) are not this box's jobs.
 USER_UNITS = Path.home() / ".config" / "systemd" / "user"
 #: The drop-in a settable timer's panel settings are written to, in `<timer>.d/` under USER_UNITS.
 PANEL_DROPIN = "50-hai-panel.conf"
 #: A path that never exists: as a timer's condition, systemd skips every start of it, so
-#: install.sh's and haictl's `enable --now` leave a timer the owner switched off alone.
+#: install.sh's and `pronis`'s `enable --now` leave a timer the owner switched off alone.
 OFF_CONDITION = "/hai-panel-switched-this-timer-off"
 #: The periods the panel offers a timer whose `every` the manifest names, as the
 #: `OnCalendar=` each becomes; only ones that divide an hour or a day, so a period
@@ -411,7 +411,7 @@ def _save_timer(jobs_toml: str, dream_toml: str, job: str, change: dict,
 
     The setting lands in `jobs.local.toml` like any job's, and takes effect as a systemd
     drop-in beside the timer (`PANEL_DROPIN`): off is a condition that is never met, so
-    an `enable --now` from install.sh or haictl starts nothing; a period other than the
+    an `enable --now` from install.sh or `pronis` starts nothing; a period other than the
     shipped one replaces the timer's `OnCalendar=`. Other timers are the owner's own
     units, switched with `systemctl --user`.
     """
@@ -463,18 +463,10 @@ def _apply_timer(timer: str, on: bool, every: str | None) -> None:
             folder.rmdir()  # only when empty: another drop-in there is not the panel's
     _systemctl("daemon-reload")
     if on:
-        _systemctl("enable", _linked_name(timer))
+        _systemctl("enable", timer)
         _systemctl("restart", timer)  # recomputes the next fire from the new period
     else:
         _systemctl("stop", timer)
-
-
-def _linked_name(timer: str) -> str:
-    """The name this box links `timer` under. Once hai-os setup has run, a root timer's old `hai` name is an
-    alias of its `pronis` file, and `systemctl enable` refuses an alias; a box that has not run setup has
-    only the old name (hai-os docs/plans/2026-12-04-pronis-rename.md, R3)."""
-    new = "pronis" + timer.removeprefix("hai")
-    return new if timer.startswith("hai") and (USER_UNITS / new).is_symlink() else timer
 
 
 def _tiers(jobs_path: Path) -> list[str]:

@@ -107,7 +107,7 @@ _DATE_WORDS = re.compile(
     r"|sunday|janvier|f[ée]vrier|mars|avril|mai|juin|juillet|ao[uû]t|septembre|octobre|novembre"
     r"|d[ée]cembre|lundi|mardi|mercredi|jeudi|vendredi|samedi|dimanche)\b")
 
-#: HAI OS's own notices (`claude/hooks/notify-mail.sh` in hai-memoryfield): scored 0 without
+#: the composition's own notices (`claude/hooks/notify-mail.sh` in memoryfield): scored 0 without
 #: the model, which read them as a person writing and rated them 8-9 (2026-11-13).
 OWN_NOTICE = re.compile(r"^Claude Code · ")
 

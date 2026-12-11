@@ -90,7 +90,7 @@ def tier_mode(tier: dict) -> str:
 def chat_modes(pick: str) -> tuple[str, ...]:
     """How the header's pick can chat. No pick is the loaded GGUF, and a friend's model or one
     on the owner's own box is the engine's own agent with only its model calls sent there: the
-    engine chat (an agent, tools and memory) or one hai-context completion. A cloud or
+    engine chat (an agent, tools and memory) or one context completion. A cloud or
     subscription pick answers in one completion until its agent path is built
     (docs/plans/model-picker.md, chunk 4)."""
     agent = pick == "" or pick.startswith((SHARED, BOX))
@@ -106,7 +106,7 @@ def local_tier(tiers: list[dict]) -> str:
 
 
 def route_for(tier: dict, cloud: dict) -> str:
-    """The hai-context purpose whose route is this tier's model, or "". Only the gateway may
+    """The context purpose whose route is this tier's model, or "". Only the gateway may
     drive a cloud model, so a cloud tier answers chat by escalating on that purpose, which
     keeps the escalation lane's provenance filter in front of it."""
     model = str(tier.get("model") or "").removeprefix("hai/")
@@ -151,12 +151,12 @@ def _label(tier: dict, loaded: str) -> str:
 
 
 def _remote(entry: dict) -> str:
-    return str((entry.get("hai_shared") or {}).get("remote") or entry.get("owned_by") or "?")
+    return str((entry.get("pronis_shared") or {}).get("remote") or entry.get("owned_by") or "?")
 
 
 def _lent(entry: dict) -> dict:
-    """The friend's or the owner's own box's word on this entry (hai-context models)."""
-    found = entry.get("hai_shared") or entry.get("hai_box")
+    """The friend's or the owner's own box's word on this entry (context models)."""
+    found = entry.get("pronis_shared") or entry.get("pronis_box")
     return found if isinstance(found, dict) else {}
 
 
@@ -170,7 +170,7 @@ def shared_options(listed: list[dict]) -> list[dict]:
         if not _lent(entry).get("available"):
             continue
         remote, ident = _remote(entry), str(entry.get("id") or "")
-        if _lent(entry).get("any"):  # hai-context's "any shared" and where it would go now
+        if _lent(entry).get("any"):  # context's "any shared" and where it would go now
             target = str(_lent(entry).get("label") or "")
             now = f"{remote}: {target or 'a model'}"
             # The model it would use has its own row below; naming it here widened the menu. Its
@@ -179,7 +179,7 @@ def shared_options(listed: list[dict]) -> list[dict]:
                          and str(e.get("id") or "").endswith("/" + target)), {})
             out.insert(0, {"id": ident, "label": "any shared", "meta": f"now {remote}", "kind": "shared",
                            "group": "shared", "modes": list(chat_modes(ident)),
-                           **{k: v for k, v in _friend_state(goes.get("hai_load"))[0].items()
+                           **{k: v for k, v in _friend_state(goes.get("pronis_load"))[0].items()
                               if k == "state"},
                            "hint": "one of your boxes when it is free, else the first friend's"
                                    " that is, else whoever lends; picked again for every"
@@ -188,8 +188,8 @@ def shared_options(listed: list[dict]) -> list[dict]:
         if _lent(entry).get("own"):
             out.append(_own_option(entry, remote, ident, listed))
             continue
-        if "hai_box" in entry:
-            running = bool(entry["hai_box"].get("loaded"))
+        if "pronis_box" in entry:
+            running = bool(entry["pronis_box"].get("loaded"))
             out.append({"id": ident, "label": ident.rsplit("/", 1)[-1],
                         "kind": "box", "group": remote, **_run_state(running),
                         "hint": f"loaded on your {remote}: it answers right away" if running
@@ -199,7 +199,7 @@ def shared_options(listed: list[dict]) -> list[dict]:
             continue
         # The friend is the row's grey word, not a prefix: one name per row keeps the menu narrow.
         label = ident.removeprefix(SHARED + remote + "/")
-        shown, said = _friend_state(entry.get("hai_load"))
+        shown, said = _friend_state(entry.get("pronis_load"))
         meta = f"{remote} · {shown['meta']}" if shown else remote
         out.append({"id": ident, "label": label, "kind": "shared", "group": "shared",
                     **shown, "meta": meta, "hint": f"answers on {remote}'s box{said}",
@@ -208,9 +208,9 @@ def shared_options(listed: list[dict]) -> list[dict]:
 
 
 def _friend_state(raw: object) -> tuple[dict, str]:
-    """A friend's model row's dot and grey word from its door's `hai_load`, and what its hover
+    """A friend's model row's dot and grey word from its door's `pronis_load`, and what its hover
     hint adds: busy while their box answers someone, loaded, or not loaded (the first answer
-    waits while it loads). Nothing from a door that sends no `hai_load`: no dot is a guess."""
+    waits while it loads). Nothing from a door that sends no `pronis_load`: no dot is a guess."""
     word = _load_word(raw)
     if word.get("waiting"):
         return ({"state": "busy", "meta": "busy"},
@@ -224,7 +224,7 @@ def _friend_state(raw: object) -> tuple[dict, str]:
 
 
 def _own_option(entry: dict, remote: str, ident: str, listed: list[dict]) -> dict:
-    """A row for another of the owner's own boxes on the tailnet (hai-context own.py): the box
+    """A row for another of the owner's own boxes on the tailnet (context own.py): the box
     itself (its door's `local`, whichever model it answers with, so the pick outlives a model
     change), or one model on a box plugged into it, its `state` running when it runs there. The box's row
     says it is in use or busy until, summed over every model it holds; a model's row says only
@@ -238,7 +238,7 @@ def _own_option(entry: dict, remote: str, ident: str, listed: list[dict]) -> dic
         label = ident.rsplit("/", 1)[-1]
         hint = (f"loaded on the {box} plugged into your {remote}" if running
                 else f"installed on the {box} plugged into your {remote}; picking it loads it")
-        doing, said = _doing(entry.get("hai_load"), box)
+        doing, said = _doing(entry.get("pronis_load"), box)
         # owner, 2026-11-26: a bare name read as free
         shown = {"state": "busy", "meta": "busy"} if doing else _run_state(running)
     else:
@@ -249,7 +249,7 @@ def _own_option(entry: dict, remote: str, ident: str, listed: list[dict]) -> dic
         word: dict = {}
         for other in listed:
             if _lent(other).get("own") and _remote(other) == remote:
-                _busiest(word, _load_word(other.get("hai_load")))
+                _busiest(word, _load_word(other.get("pronis_load")))
         doing, said = _doing(word, remote)
         shown = {"state": "busy", "meta": doing.removeprefix(" · ")} if doing else {}
     return {"id": ident, "label": label, "kind": "box", "group": remote, **shown,
@@ -288,7 +288,7 @@ def _doing(raw: object, where: str, now: datetime | None = None) -> tuple[str, s
     ahead, in this box's local time); the hover hint says it whole. `where` names what answers
     one request at a time: a box such as the Tiiny serves all its models through one gate, so
     one request in flight shows on every one of its rows. Nothing when the box sent no
-    `hai_load` (an older door)."""
+    `pronis_load` (an older door)."""
     word = _load_word(raw)
     if "waiting" not in word:
         return "", ""
@@ -322,7 +322,7 @@ def shared_status(listed: list[dict]) -> dict[str, str]:
 
 
 def _load_word(raw: object) -> dict:
-    """One friend model's `hai_load`, each field kept only when well-formed (it crossed a door
+    """One friend model's `pronis_load`, each field kept only when well-formed (it crossed a door
     and a second hop): `loaded` a real bool, `waiting` a whole number from 0, `busy_until` an
     ISO timestamp. A malformed field is dropped, never shown as a guess."""
     if not isinstance(raw, dict):
@@ -344,7 +344,7 @@ def _load_word(raw: object) -> dict:
 
 
 def box_rest(options: list[dict], queue: dict, now: float) -> list[dict]:
-    """The rows of a USB box (`box/<name>/…`) with what hai-context's queue route says of its
+    """The rows of a USB box (`box/<name>/…`) with what context's queue route says of its
     pace: `rest_until` (epoch seconds) while the box rests, `waiting` while requests wait it out;
     and `held_until` while a bench cell holds it, `gap_waiting` the friends waiting for the gap
     between cells. The menu shows them on the box's group. A field that is not a number is left out."""
@@ -376,13 +376,13 @@ def box_rest(options: list[dict], queue: dict, now: float) -> list[dict]:
 def shared_load(listed: list[dict]) -> dict[str, dict]:
     """What each friend's box says it is doing, for the Sharing panel's friend rows: its
     models (`loaded` marking the one running now), how many wait on the box and, only when the
-    box declared one, when it is busy until. A friend whose door sends no `hai_load` (an older
+    box declared one, when it is busy until. A friend whose door sends no `pronis_load` (an older
     door) has no entry at all, so the panel shows nothing extra; the owner's own boxes are
     left out."""
     out: dict[str, dict] = {}
     for entry in listed:
-        lent, word = _lent(entry), _load_word(entry.get("hai_load"))
-        if "hai_shared" not in entry or lent.get("own") or not word:
+        lent, word = _lent(entry), _load_word(entry.get("pronis_load"))
+        if "pronis_shared" not in entry or lent.get("own") or not word:
             continue
         remote, ident = _remote(entry), str(entry.get("id") or "")
         box = out.setdefault(remote, {"models": []})

@@ -53,6 +53,7 @@ from surface.handlers import inbox as inbox_area
 from surface.handlers import models as models_area
 from surface.handlers import sharing as sharing_area
 from surface.handlers import speech as speech_area
+from surface.name import NAME
 from surface.sessionlog import SessionLog
 from surface.state import SurfaceState
 from surface.translate import Translator
@@ -71,7 +72,7 @@ async def _leaves_box(model: str, config: Config) -> bool:
     """Whether a turn under this pick goes further than a talk that read the owner's notes may
     go: a cloud route always, a friend's model unless Sharing's `private_talks` is `friends`
     (another of the owner's own boxes is him, so never), a tier that is not local. A tier no
-    longer listed, a shared model hai-context cannot place, or a sharing file that cannot be
+    longer listed, a shared model context cannot place, or a sharing file that cannot be
     read counts as leaving."""
     if model.startswith(models.CLOUD_PREFIX):
         return True
@@ -79,7 +80,7 @@ async def _leaves_box(model: str, config: Config) -> bool:
         try:
             reach = (await asyncio.to_thread(
                 lambda: sharing_area.normalized(sharing_area.read())))["private_talks"]
-            listed = {m["id"]: m.get("hai_shared") or {} for m in await sources.shared_models(config)}
+            listed = {m["id"]: m.get("pronis_shared") or {} for m in await sources.shared_models(config)}
         except (httpx.HTTPError, ValueError):
             return True
         if model not in listed:
@@ -93,7 +94,7 @@ async def _leaves_box(model: str, config: Config) -> bool:
     return choices.tier_kind(listed) != "local"
 
 # An OpenAI-shaped client sends its token as a bearer; a body sends the header.
-CREDENTIAL_HEADERS = ("authorization", "x-pronis-token", "x-hai-token", "x-api-key")
+CREDENTIAL_HEADERS = ("authorization", "x-pronis-token", "x-api-key")
 AUTH_TIMEOUT = 5.0
 #: Seconds a socket message, or the engine taking a stop, may take before the log names it.
 SLOW_MESSAGE_S = 0.5
@@ -432,7 +433,7 @@ class Gateway:
                 dream_toml=self.config.dream_toml,
                 # Logged, not emitted: a launch is accountability, and the
                 # AG-UI state has no place to fold it into. The session log is
-                # where hai-os's snapshot reads the surface's own activity from.
+                # where the composition's snapshot reads the surface's own activity from.
                 on_launch=self.log_launch,
             )
             return
@@ -641,7 +642,7 @@ class Gateway:
         local model, "whichever is loaded, box first", never to a cloud one; the saved pick
         stays, so it answers again when it is back (a reboot must not lose the owner's choice).
         A swapped box only reads so until the next box poll moves the pick (`_follow_box`).
-        An idle box keeps the pick: hai-context starts the picked model there."""
+        An idle box keeps the pick: context starts the picked model there."""
         if self._pick.startswith(choices.BOX):
             name, _, model = self._pick.removeprefix(choices.BOX).partition("/")
             if any(r["name"] == name and (r["state"] == "down" or (
@@ -757,7 +758,7 @@ class Gateway:
             listed = await models_area._tier_named(self, choice, runners=("claude", "ctx"))
             if choices.tier_kind(listed) == "cloud" and not choices.route_for(
                     listed, await sources.cloud_options(self.config)):
-                raise ValueError(f"no hai-context route serves {listed.get('model')}")
+                raise ValueError(f"no context route serves {listed.get('model')}")
             # The loaded GGUF's own tier is no pick at all (the switch says how it chats);
             # any other answers by `--ask`.
             self._keep_pick("" if choices.tier_kind(listed) == "local" else choice)
@@ -768,7 +769,7 @@ class Gateway:
             # A toggle like the one above: the pick stays what it was.
             await sharing_area.toggle()
         elif choice.startswith(choices.SHARED):
-            listed = {m["id"]: m["hai_shared"] for m in await sources.shared_models(self.config)}
+            listed = {m["id"]: m["pronis_shared"] for m in await sources.shared_models(self.config)}
             if choice not in listed:
                 raise ValueError(f"no shared model {choice!r}; the friend's list has changed")
             if not listed[choice].get("available"):
@@ -801,9 +802,9 @@ class Gateway:
         """A pick of a model on the owner's own box (boxes.py), from any picker: it must be one
         the box lists, and one installed but not running is loaded there, in place of the chat
         model it ran; the laptop's GGUF stays loaded beside it."""
-        listed = {m["id"]: m["hai_box"]
+        listed = {m["id"]: m["pronis_box"]
                   for m in await sources.shared_models(self.config, boxes=True)
-                  if "hai_box" in m}
+                  if "pronis_box" in m}
         if choice not in listed or not listed[choice].get("available"):
             raise ValueError(f"no model {choice!r} on your box; its list has changed")
         if not listed[choice].get("loaded"):
@@ -960,7 +961,7 @@ class Gateway:
                 client.offer(frame)
         return True
 
-    BOX_EVERY_S = 30.0  # slower than the 2 s dot: hai-context asks the box for its list
+    BOX_EVERY_S = 30.0  # slower than the 2 s dot: context asks the box for its list
     BOX_TIMEOUT_S = 3.0
 
     def _refresh_box(self) -> None:
@@ -1029,12 +1030,12 @@ class Gateway:
                          "your chats: pick it there."}
 
     async def _announce(
-        self, summary: str, body: str, *, urgency: int = 1, app_name: str = "HAI OS",
+        self, summary: str, body: str, *, urgency: int = 1, app_name: str = NAME,
         terminal: str | None = None, quiet: bool = False, opens: dict | None = None,
         key: str = "", mail: bool = False, ref: tuple[str, str] | None = None,
     ) -> None:
         """One notification from inside this process, exactly as if it had arrived
-        on the bus. HAI OS owns ``org.freedesktop.Notifications``, so there is no
+        on the bus. The composition owns ``org.freedesktop.Notifications``, so there is no
         outside daemon to hand it to and no second notification system to build.
         `quiet` keeps it to its Activity row: no toast, no orange line. `opens` is
         the cockpit panel its Activity row's double-click leads to. `key` is a job's
@@ -1168,7 +1169,7 @@ class Gateway:
             elif self._chat_mode() == choices.COMPLETION:
                 request = {**request, "model": choices.LOCAL}
         # A talk that read the owner's notes stays on this computer: a pick that would carry
-        # them off the box is dropped for the engine's own model (hai-os D.129).
+        # them off the box is dropped for the engine's own model (the composition D.129).
         kept_home = bool(self._talk_meta.get("secret")) and await _leaves_box(
             str(request.get("model") or ""), self.config)
         if kept_home:

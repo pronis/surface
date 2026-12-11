@@ -2,7 +2,7 @@
 
 Every caller names what to open from a path it has already checked (a memory
 tier's store, a directory or file under the home the terminal socket vetted);
-this module only builds the argv and starts it outside hai-surface's own unit.
+this module only builds the argv and starts it outside surface's own unit.
 """
 
 from __future__ import annotations

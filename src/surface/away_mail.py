@@ -33,6 +33,7 @@ import tomllib
 from pathlib import Path
 
 from surface import desk_idle, statefile, terminal
+from surface.name import NAME
 
 logger = logging.getLogger(__name__)
 
@@ -100,7 +101,7 @@ def pending(activity: dict) -> dict[str, tuple[str, str]]:
 
 
 def message(tool: str, agent: str) -> tuple[str, str]:
-    subject = f"HAI approval waiting: {tool}"[:80]
+    subject = f"{NAME} approval waiting: {tool}"[:80]
     who = f" from {agent}" if agent else ""
     body = f"{tool}{who} waits for your answer in the cockpit or on the phone's Talk page."
     return subject, body

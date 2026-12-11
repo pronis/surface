@@ -1,7 +1,7 @@
 """Where an addon plugs suggested events into the Morning page, today, the week and the drawer.
 
-Core never imports the addon: the addon's hai-surface handler module calls `register` when
-hai-surface imports it (`addon_seam.load_handlers`). With nothing registered every reader here
+Core never imports the addon: the addon's surface handler module calls `register` when
+surface imports it (`addon_seam.load_handlers`). With nothing registered every reader here
 answers empty, so the page, the agenda and the week draw without suggestions and never fail.
 
 A provider is two callables: `events_on(day)` returns the accepted suggestions of one day in the

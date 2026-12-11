@@ -11,14 +11,14 @@ notification's summary (the contact or the group), and it stays `waiting`
 until the owner replies or dismisses it. That is the reminder: the Inbox panel
 and the Morning page show what is waiting for as long as it waits.
 
-A draft is one completion on the local model through hai-context as the
+A draft is one completion on the local model through context as the
 `surface` principal with no `x-pronis-escalate` header, the same road
 `brief.py` takes. The proxy only escalates on that header, so nothing anyone
 wrote to the owner ever reaches a paid or cloud model from here. The messages
 go in as `<data>` (`stages.data`) and the model is told they are never
 orders. Its answer is only ever text in an editable box: nothing here sends
 anything. The owner copies the reply and opens the app himself
-(`docs/inbox.md`, hai-os DECISIONS "The Inbox drafts, the owner sends").
+(`docs/inbox.md`, the composition DECISIONS "The Inbox drafts, the owner sends").
 
 State lives in `$PRONIS_INBOX_DIR`, by default `$XDG_STATE_HOME/pronis/inbox`:
 `inbox.db` (threads, messages, the apps heard from) and `prefs.json` (the
@@ -104,7 +104,7 @@ PREVIEW_CHARS = 120
 MESSAGES_APP = "Messages"
 #: A Messages notice whose text could not be read (the Messages addon's `UNREAD`).
 UNREADABLE = "New message"
-#: The bridges the owner enabled (hai-os `machine/install/messages_choice.py`), one key
+#: The bridges the owner enabled (the composition `machine/install/messages_choice.py`), one key
 #: per network, the same file `install.sh --bridges` writes. `PRONIS_BRIDGES_FILE` moves it.
 BRIDGES_FILE = "~/.config/pronis/bridges"
 #: A bridge's network as the Inbox names it: the desktop app's own name, so a
@@ -123,7 +123,7 @@ BRIDGE_LIVE_S = 7 * 86400
 #: Desktop-entry categories that make an app a messaging one.
 MESSAGING_CATEGORIES = {"instantmessaging", "chat", "email", "telephony"}
 #: Names that make an app a messaging one where its entry does not say so: web
-#: apps (a Mint or Brave web app is filed under Network) and the HAI Messages.
+#: apps (a Mint or Brave web app is filed under Network) and the Messages of the composition.
 MESSAGING_NAMES = {
     "messages", "signal", "whatsapp", "telegram", "slack", "discord", "element",
     "messenger", "teams", "microsoftteams", "skype", "matrix", "instagram", "wire",

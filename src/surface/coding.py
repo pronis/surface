@@ -135,7 +135,7 @@ async def run(
 ) -> dict:
     """One `coder.py --goal` run; its JSON object back, or `CodingError`.
 
-    `token` is the agents' own credential (principal `omp`), handed over as `PRONIS_TOKEN`: the omp
+    `token` is the agents' own credential (principal `omp`), handed over as `PRONIS_TOKEN` and `HAI_TOKEN`: the omp
     executor reaches its model through hai-context and asks the engine's gate
     before each tool call, and both authenticate it by that variable, exactly as
     the `omp-hai` terminal does. `planner` and `coder` are tier names the owner picked;
@@ -146,7 +146,7 @@ async def run(
         *([f"--planner={planner}"] if planner else []),
         *([f"--coder={coder}"] if coder else []), *(["--web"] if web else []),
     ]
-    env = {**os.environ, **({"PRONIS_TOKEN": token} if token else {})}
+    env = {**os.environ, **({"PRONIS_TOKEN": token, "HAI_TOKEN": token} if token else {})}  # F7b: drop HAI_TOKEN
     # A service's PATH holds system directories only; omp is found under the owner's
     # home on one box (`coder._omp_binary` falls back to PATH), as in `terminal._child_env`.
     env["PATH"] = os.pathsep.join([*(str(d) for d in USER_BIN), env.get("PATH") or os.defpath])

@@ -37,7 +37,7 @@ DEFAULT_OPENJARVIS = "http://127.0.0.1:8000"
 # and approvals are not in it yet — poll is the only source that works today.
 DEFAULT_APPROVALS_SOURCE = "poll"
 APPROVALS_SOURCES = ("poll", "bus")
-DEFAULT_SESSION_LOG = "~/.local/state/surface/sessions.db"
+DEFAULT_SESSION_LOG = "~/.local/state/hai-surface/sessions.db"
 DEFAULT_SESSION_LOG_MAX_BYTES = 64 * 1024 * 1024
 # Every desktop notification on the avatar and only there, on any desktop:
 # own the name where it is free, otherwise watch the bus and switch the

@@ -132,6 +132,19 @@ async def test_typing_reaches_the_child_and_the_table_sets_its_environment(table
     await served
 
 
+def test_a_gated_terminal_child_gets_the_token_under_both_spellings():
+    """omp-hai reads PRONIS_TOKEN or, via the profile on an older root, HAI_TOKEN."""
+    spec = {"env": {}, "token_env": "PRONIS_TOKEN", "argv": ["omp"]}
+    env = terminal_tmux._child_env(spec, "tok")
+    assert env["PRONIS_TOKEN"] == env["HAI_TOKEN"] == "tok"
+    assert terminal_tmux.token_names("SECRET_FOR_THE_CHILD") == ["SECRET_FOR_THE_CHILD"]
+    shipped = terminal_table.load_table(terminal_table.DEFAULT_TABLE)
+    gated = [s for s in shipped.values() if s["token_env"]]
+    assert gated, "terminals.toml has no gated launcher"
+    for s in gated:
+        assert set(terminal_tmux.token_names(s["token_env"])) == {"PRONIS_TOKEN", "HAI_TOKEN"}
+
+
 async def test_a_pasted_image_lands_on_disk_and_is_typed_as_a_path(table):
     """The happy path: bytes in, a file under STATE_DIR/pastes/<session>, its
     path typed into the pane the same way a keystroke is — `cat` echoes it."""

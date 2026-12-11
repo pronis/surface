@@ -399,7 +399,7 @@ SILENCERS: dict[str, tuple[tuple[tuple[str, ...], ...], tuple[str, ...]]] = {
 #: Where the restore argv waits for `pronis-surface --restore-notifications`, which
 #: `pronis-surface.service` runs as ExecStopPost — after a crash too.
 SILENCED_FILE = Path(
-    read_env("PRONIS_SURFACE_SILENCED_FILE") or "~/.local/state/surface/silenced.json"
+    read_env("PRONIS_SURFACE_SILENCED_FILE") or "~/.local/state/hai-surface/silenced.json"
 ).expanduser()
 SILENCE_RETRY_DELAY = 5.0
 

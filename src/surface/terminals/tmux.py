@@ -126,6 +126,11 @@ def _desktop_env() -> dict[str, str]:
     return found
 
 
+def token_names(name: str) -> list[str]:
+    """The token variable under both spellings: programs on an older root read only HAI_. F7b: drop HAI_."""
+    return [name, "HAI_" + name.removeprefix("PRONIS_").removeprefix("HAI_")] if name.startswith(("PRONIS_", "HAI_")) else [name]
+
+
 def _child_env(spec: dict[str, Any], token: str) -> dict[str, str]:
     env = {**os.environ, **spec["env"], "TERM": TERM_NAME}
     # systemd's user manager hands a service a PATH of system directories only,
@@ -134,7 +139,7 @@ def _child_env(spec: dict[str, Any], token: str) -> dict[str, str]:
     path = [str(d) for d in USER_BIN] + (env.get("PATH") or os.defpath).split(os.pathsep)
     env["PATH"] = os.pathsep.join(dict.fromkeys(p for p in path if p))
     if spec["token_env"]:
-        env[spec["token_env"]] = token
+        env.update(dict.fromkeys(token_names(spec["token_env"]), token))
     return env
 
 
@@ -820,7 +825,7 @@ def _create_session(
         # ponytail: the token rides the short-lived client's argv, which another
         # local user could read in /proc; a token file the launcher reads is the
         # upgrade if this box ever has a second user.
-        own[spec["token_env"]] = token
+        own.update(dict.fromkeys(token_names(spec["token_env"]), token))
     if prefill:
         # An omp tab's ask: read once by its state hook at a fresh session's start.
         # Only a launch passes it, never a restore, whose tab is a resumed one.

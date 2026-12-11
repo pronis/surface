@@ -12413,7 +12413,7 @@ def main() -> int:
                 send_frame(PAGE_SOCKET[0], json.dumps({"type": "CUSTOM", "name": "setup.finished",
                            "value": {}}).encode(), mask=False)
                 # setup.finished re-checks the box: its answer must land before the views below change.
-                if until(lambda: SETUP_ASKS[0], lambda n: n > asks, 5) <= asks:
+                if until(lambda: SETUP_ASKS[0], lambda n, asks=asks: n > asks, 5) <= asks:
                     return fail("setup.finished did not re-check the box")
                 auto_card = until(lambda: cdp.evaluate(
                     "(() => { const s = document.getElementById('setup');"

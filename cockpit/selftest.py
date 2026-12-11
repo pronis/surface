@@ -296,6 +296,8 @@ TRANSCRIPT_LIST = {"sessions": [
 ]}
 TRANSCRIPT_ASKS: list[dict] = []
 TRANSCRIPT_LIST_ASKS: list[dict] = []
+#: While it holds True the fake answers no `transcripts` ask: a leg sends the replies itself, in its own order.
+TRANSCRIPT_LIST_HELD: list[bool] = [False]
 TRANSCRIPT_DELETE_ASKS: list[dict] = []
 #: The ids the fake gateway holds saved for later, as transcripts.save keeps them.
 TRANSCRIPT_SAVED: list[str] = []
@@ -2421,9 +2423,12 @@ class Handler(BaseHTTPRequestHandler):
                 continue
             if message.get("type") == "transcripts":
                 TRANSCRIPT_LIST_ASKS.append(message)
+                if TRANSCRIPT_LIST_HELD[0]:
+                    continue
                 # As the gateway: a deleted session is gone from every list asked for after it.
                 gone = {(a.get("agent"), a.get("id")) for a in TRANSCRIPT_DELETE_ASKS}
-                reply = {"type": "CUSTOM", "name": "transcript.list", "value": {**TRANSCRIPT_LIST, "sessions": [
+                reply = {"type": "CUSTOM", "name": "transcript.list", "value": {
+                    "order": message.get("order"), "limit": message.get("limit"), "sessions": [
                     s for s in TRANSCRIPT_LIST["sessions"] if (s["agent"], s["id"]) not in gone]}}
                 send_frame(self.connection, json.dumps(reply).encode(), mask=False)
                 continue
@@ -12893,6 +12898,38 @@ def main() -> int:
                         or labels != ["by start", "saved", "by use"]:
                     return fail("clicking the order did not cycle started, saved, used: "
                                 f"{orders} {labels}")
+                # A slow answer: the old order's rows leave at the click, and an earlier ask's
+                # answer landing late never fills the list under the new order's name.
+                listed = until(lambda: cdp.evaluate(HISTORY_ROWS), lambda v: len(v) == 1, 5)
+                if len(listed) != 1:
+                    return fail(f"the list did not come back by use: {listed}")
+                history_text = "document.getElementById('history').textContent"
+
+                def history_answer(order: str, title: str) -> None:
+                    send_frame(PAGE_SOCKET[0], json.dumps({
+                        "type": "CUSTOM", "name": "transcript.list", "value": {
+                            "order": order, "limit": 50, "saved": [], "sessions": [
+                                {**TRANSCRIPT_LIST["sessions"][0], "title": title}]}}).encode(), mask=False)
+
+                TRANSCRIPT_LIST_HELD[0] = True
+                cdp.click(order["x"], order["y"])
+                cdp.click(order["x"], order["y"])
+                waiting = cdp.evaluate(history_text)
+                if waiting != "Reading the sessions…":
+                    return fail(f"the saved view kept other rows while it waited: {waiting!r}")
+                history_answer("saved", "Kept one")
+                kept = until(lambda: cdp.evaluate(HISTORY_ROWS), bool, 5)
+                history_answer("started", "Late one")
+                time.sleep(0.3)  # a wrong answer would be drawn by now; nothing signals a dropped one
+                late = cdp.evaluate(HISTORY_ROWS)
+                if kept != [[False, "Kept one"]] or late != kept:
+                    return fail(f"a late answer by start replaced the saved list: {kept} then {late}")
+                TRANSCRIPT_LIST_HELD[0] = False
+                cdp.click(order["x"], order["y"])
+                rows = until(lambda: cdp.evaluate(HISTORY_ROWS),
+                             lambda v: v == [[False, "Autostart configuration"]], 5)
+                if rows != [[False, "Autostart configuration"]]:
+                    return fail(f"the list did not come back by use after the saved view: {rows}")
                 del TRANSCRIPT_ASKS[:]
                 cdp.evaluate("document.querySelector('#history .session').click()")
                 until(lambda: list(TRANSCRIPT_ASKS), lambda v: len(v) == 1, 5)

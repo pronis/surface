@@ -94,6 +94,7 @@ export const model = {
   history: [],           // past coding-agent sessions, listed by transcripts.py
   historyLimit: 50,      // the gateway lists 50 or, after a click on the count, 100
   historyOrder: "used",  // then "started", then "saved": the button beside the count cycles them
+  historyShown: "",      // the order `history` was listed in; another than historyOrder while an answer is awaited
   saved: new Set(),      // session ids saved for later (transcripts.py saved-sessions.json)
   replaySessions: [],    // R8: past sessions the gateway's log can replay
   replayEvents: [],      // the loaded session's full logged sequence

@@ -601,10 +601,12 @@ async def test_the_jobs_panel_reads_and_switches_a_job_off_privately(tmp_path):
 async def test_past_sessions_list_50_or_100_and_nothing_else(monkeypatch):
     """The count's click asks for 100; any other ask, or none, gets 50. The
     order button asks for `started` or `saved`; anything else is by use. Saved
-    lists the saved sessions alone, by use."""
+    lists the saved sessions alone, by use. The answer names the view it is
+    for: answers overtake each other, and the page drops one it no longer shows."""
     from surface import transcripts
 
     asked: list[tuple[int, str, bool]] = []
+    answered: list[tuple[int, str]] = []
     monkeypatch.setattr(transcripts, "sessions",
                         lambda limit, order, only, _profiles: asked.append((limit, order, only)) or [])
     gateway = Gateway(Config(tokens={"cockpit": TOKEN}, host="127.0.0.1", port=0))
@@ -620,9 +622,11 @@ async def test_past_sessions_list_50_or_100_and_nothing_else(monkeypatch):
                 await ws.send(json.dumps({"type": "transcripts", **ask}))
                 reply = json.loads(await asyncio.wait_for(ws.recv(), 5))
                 assert reply["name"] == "transcript.list"
+                answered.append((reply["value"].get("limit"), reply["value"].get("order")))
     assert asked == [(50, "used", False), (100, "used", False), (50, "used", False),
                      (50, "used", False), (50, "started", False), (50, "used", False),
                      (50, "used", True), (50, "used", False)]
+    assert answered == [(limit, "saved" if only else order) for limit, order, only in asked]
 
 
 async def test_a_dial_click_republishes_the_allowance_without_waiting_for_the_poll(tmp_path):

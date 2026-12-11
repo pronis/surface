@@ -46,7 +46,7 @@ import {
 } from "./compose.js";
 import { modelsList, sharedList } from "./answering.js";
 import { ledgerRow, renderLedger, ingestActivity } from "./ledger.js";
-import { renderTrust, dialSaved, subscriptionSaved, capSaved } from "./trust.js";
+import { renderTrust, dialSaved, subscriptionSaved, capSaved, privacySaved } from "./trust.js";
 import { renderReplaySessions, loadReplay } from "./replay.js";
 import { renderStrip, loadDoctor } from "./health.js";
 import { followCompanions, renderSetup, setupFinished, setupRunUpdate } from "./setup.js";
@@ -355,6 +355,8 @@ function custom(ev) {
     subscriptionSaved(value);
   } else if (ev.name === "cap.saved") {
     capSaved(value);
+  } else if (ev.name === "privacy.saved") {
+    privacySaved(value);
   } else if (ev.name?.startsWith("layout.")) {
     // layout.js holds the document and every placement decision; this file
     // holds the socket. The frame crosses between them as an event rather

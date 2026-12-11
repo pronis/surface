@@ -19,7 +19,7 @@ import httpx
 import websockets
 
 from surface import agent_spend as spend
-from surface import caps, choices, dreamfile, llm, subscription, wire
+from surface import caps, choices, dreamfile, llm, privacy, subscription, wire
 from surface.agent_spend import run_totals
 from surface.config import COCKPIT, GATEWAY, SURFACE, Config, token_for
 from surface.models import CLOUD_PREFIX
@@ -74,7 +74,8 @@ DAILY_TOKENS: dict[str, int | None] = {
 #: day, per month), preset from the same table and edited by the owner in
 #: `dream.toml`'s `[operator.budget.<dial>]`.
 SOFT_BUDGET_RATIO = 0.8
-CLOUD_FIELDS = ("spent_today_usd", "spent_this_month_usd", "configured", "allow_auto")
+CLOUD_FIELDS = ("spent_today_usd", "spent_this_month_usd", "configured", "allow_auto",
+                "local_only", "strict")
 
 
 async def bus_events(config: Config) -> AsyncIterator[dict]:
@@ -288,12 +289,23 @@ def budget_frame(
             "soft_ratio": SOFT_BUDGET_RATIO,
             "mode": budget_mode(tokens_spent, daily_tokens, unlimited=unlimited),
             "cloud": {field: ledger.get(field) for field in CLOUD_FIELDS},
+            # What privacy.env holds; `cloud` above says what the running proxy applies.
+            "privacy": _privacy_chosen(),
             "runs": runs,
             # The subscription's open usage windows and the owner's limit (subscription.py).
             "subscription": usage or {},
             "agents": agents or {},
         },
     }
+
+
+def _privacy_chosen() -> str | None:
+    """None when the file cannot be read: the panel then says so rather than guessing."""
+    try:
+        return privacy.chosen()
+    except privacy.PrivacyError as exc:
+        logger.warning("%s", exc)
+        return None
 
 
 async def poll_budget(
@@ -617,6 +629,18 @@ def forget_engine_model() -> None:
     """Drop the cached answer — the backend was just restarted onto another GGUF."""
     global _engine_model
     _engine_model = None
+
+
+async def cloud_mode(
+    config: Config, *, transport: httpx.BaseTransport | None = None
+) -> dict:
+    """The ledger's privacy fields once, read right after a switch restarted the proxy."""
+    headers = {"Authorization": f"Bearer {token_for(config.tokens, SURFACE)}"}
+    async with httpx.AsyncClient(timeout=10.0, transport=transport) as client:
+        response = await client.get(f"{CONTEXT_URL}/v1/cloud/ledger", headers=headers)
+        response.raise_for_status()
+        body = response.json()
+    return {field: body.get(field) for field in ("local_only", "strict")}
 
 
 async def cloud_options(

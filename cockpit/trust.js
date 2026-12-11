@@ -45,6 +45,72 @@ el.trustSubLimit.onchange = () => {
   sendGate({ type: "subscription.limit", percent: raw === "" ? null : Number(raw) });
 };
 
+// Privacy mode: a press writes the file and restarts hai-context (privacy.py), which takes a
+// few seconds; until the answer the switch holds still and says so, then the budget behind
+// the answer lights what the running proxy reports.
+const PRIVACY_SAYS = {
+  off: "the cloud lanes work as configured",
+  cloud: "no cloud model; friends' boxes still answer",
+  strict: "only your own machines answer",
+};
+let privacyPending = "";
+let privacyError = "";
+function pressPrivacy(s) {
+  if (privacyPending || s.classList.contains("lit")) return;
+  privacyPending = s.dataset.privacy;
+  privacyError = "";
+  sendGate({ type: "privacy.set", mode: privacyPending });
+  renderPrivacy(model.state.budget);
+}
+for (const s of el.trustPrivacy.children) {
+  s.onclick = () => pressPrivacy(s);
+  s.onkeydown = (e) => {
+    if (e.key === "Enter" || e.key === " ") { e.preventDefault(); pressPrivacy(s); }
+  };
+}
+
+/** What the running proxy applies, from the ledger: "" when this hai-context does not say. */
+function privacyInForce(cloud) {
+  if (cloud.local_only === undefined || cloud.local_only === null) return "";
+  if (!cloud.local_only) return "off";
+  // A proxy from before the cloud-only mode sends no `strict`: it was always strict.
+  return cloud.strict === false ? "cloud" : "strict";
+}
+
+const privacyLabel = (mode) =>
+  el.trustPrivacy.querySelector(`[data-privacy="${mode}"]`)?.textContent || mode;
+
+function renderPrivacy(b) {
+  const inForce = privacyInForce((b && b.cloud) || {});
+  const chosen = (b && b.privacy) || "";
+  for (const s of el.trustPrivacy.children) {
+    const lit = s.dataset.privacy === inForce;
+    s.classList.toggle("lit", lit);
+    s.setAttribute("aria-checked", String(lit));
+    s.setAttribute("aria-disabled", String(!!privacyPending));
+  }
+  el.trustPrivacy.classList.toggle("pending", !!privacyPending);
+  el.trustPrivacyNote.textContent = privacyPending
+    ? `restarting hai-context…`
+    : privacyError
+      ? privacyError
+      : !inForce
+        ? "hai-context has not said yet"
+        : chosen && chosen !== inForce
+          ? `${privacyLabel(chosen)} applies when hai-context restarts`
+          : "";
+  el.trustPrivacy.title = inForce
+    ? `Privacy mode: ${PRIVACY_SAYS[inForce]}. A switch restarts hai-context, ending open guest chats.`
+    : "";
+}
+
+export function privacySaved(value) {
+  // The budget frame right behind this answer lights the position the proxy now reports.
+  privacyPending = "";
+  privacyError = value.error || "";
+  renderPrivacy(model.state.budget);
+}
+
 function renderCaps(b) {
   const caps = b.caps || null;
   const own = new Set(b.caps_set_here || []);
@@ -68,6 +134,7 @@ export function renderTrust() {
   const unsafe = el.trustDial.querySelector("[data-dial=experimental]");
   unsafe.classList.toggle("locked", unsafeLocked());
   unsafe.title = unsafeLocked() ? UNLOCK_NOTE : UNSAFE_TITLE;
+  renderPrivacy(b);
   if (!b) return;
   renderCaps(b);
   // The bar is the money cap — the dial's daily_usd, which every dial has.

@@ -52,6 +52,7 @@ ALLOWED: list[tuple[str, str, str]] = [
     ("tests/test_terminal_orphan.py", r"x/hai", "the old tmux socket name"),
     ("tests/test_transcripts.py", r"hai-omp-|profiles / \"hai\"|\"hai\":|`hai`", "an older surface's tab folders and the omp profile folder"),
     ("tests/test_terminal_serve.py", r"hai-os", "the folder an older checkout was renamed from stays a link"),
+    ("tests/test_day.py", r"hai-os", "the folder an older checkout was renamed from stays a link"),
     ("tests/test_tailnet.py", r"hai", "the tailnet node is named hai"),
     ("tests/test_brief.py", r"hai-surface", "fixture repo name"),
     ("tests/test_pronis_env.py", r"HAI", "asserts the old names are read by nothing"),

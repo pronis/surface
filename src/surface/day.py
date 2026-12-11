@@ -222,11 +222,15 @@ def _restamp(stamps: dict[str, str], before: dict[str, str], after: dict[str, st
 
 def repositories(root: Path) -> list[Path]:
     """Every git checkout one or two levels under `root` (the composition keeps its
-    sidecars inside itself)."""
-    found = []
+    sidecars inside itself), once each: a rename keeps the old name as a link, so a
+    checkout reached through one is listed by its real path."""
+    found: dict[Path, Path] = {}
     for level in (root.glob("*/.git"), root.glob("*/*/.git")):
-        found += [g.parent for g in level]
-    return sorted(set(found))
+        for g in level:
+            real = g.parent.resolve()
+            if g.parent == root / real.relative_to(root.resolve()) or real not in found:
+                found[real] = g.parent
+    return sorted(found.values())
 
 
 _SHORTSTAT = re.compile(
@@ -302,6 +306,7 @@ def priced(rows: list[dict], root: Path, day: str,
     homes = sorted((p.as_posix() for p in repositories(root)), key=len, reverse=True)
 
     def home(path: str) -> str | None:
+        path = os.path.realpath(path)  # a turn that ran under a renamed folder's old name
         return next((h for h in homes if path == h or path.startswith(h + "/")), None)
 
     def owner(cwd: str) -> dict | None:

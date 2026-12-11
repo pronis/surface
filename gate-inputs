@@ -94,6 +94,7 @@ window src/surface/choices.py
 window src/surface/config.py
 window src/surface/dbus_daemon.py
 window src/surface/dbus_notify.py
+window src/surface/desk_idle.py
 window src/surface/desktop.py
 window src/surface/dreamfile.py
 window src/surface/favorites.py

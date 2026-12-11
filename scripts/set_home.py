@@ -4,10 +4,10 @@ Run it in your own terminal, not through an agent, so the address stays out of a
 transcript: it asks for the address (or `lat,lon`), finds it on OpenStreetMap's
 Nominatim, and writes `PRONIS_WEATHER_LAT`/`PRONIS_WEATHER_LON` (4 decimals, about 10 m) and
 `PRONIS_TRAVEL=on` into `~/.config/pronis/surface.env`, keeping every other line. It prints
-neither the address nor the coordinates. Restart hai-surface afterwards:
+neither the address nor the coordinates. Restart surface afterwards:
 
     engine/.venv/bin/python surface/scripts/set_home.py
-    systemctl --user restart hai-surface
+    systemctl --user restart surface
 """
 
 from __future__ import annotations
@@ -32,7 +32,7 @@ def locate(text: str) -> tuple[float, float]:
         except ValueError:
             pass
     query = urllib.parse.urlencode({"q": text, "format": "json", "limit": 1})
-    request = urllib.request.Request(f"{GEOCODE}?{query}", headers={"User-Agent": "hai-os set_home"})
+    request = urllib.request.Request(f"{GEOCODE}?{query}", headers={"User-Agent": "pronis set_home"})
     with urllib.request.urlopen(request, timeout=15) as response:
         found = json.load(response)
     if not found:
@@ -61,7 +61,7 @@ def main() -> None:
     lat, lon = locate(text)
     write({"PRONIS_WEATHER_LAT": f"{lat:.4f}", "PRONIS_WEATHER_LON": f"{lon:.4f}", "PRONIS_TRAVEL": "on"})
     print(f"Home set to 4 decimals and trip times turned on in {ENV_FILE}.\n"
-          "Now: systemctl --user restart hai-surface")
+          "Now: systemctl --user restart pronis-surface")
 
 
 if __name__ == "__main__":

@@ -1,6 +1,6 @@
 """The `inbox-drafts` background job: draft a reply for every waiting Inbox thread.
 
-Run by hai-os's `background/runner.py` (`background/jobs.toml`) in this repo's venv.
+Run by the composition's `background/runner.py` (`background/jobs.toml`) in this repo's venv.
 Drafts the threads of every app ticked in the Inbox menu, whatever its Instant draft
 switch says (that switch is the gateway's immediate path), each thread at most once
 per run, then exits. The page sees the drafts on its next inbox read. A draft that

@@ -1,6 +1,6 @@
 """The `work-summary` background job: summarise today's commits per repository.
 
-Run by hai-os's `background/runner.py` (`background/jobs.toml`) in this repo's
+Run by the composition's `background/runner.py` (`background/jobs.toml`) in this repo's
 venv. Writes the cache the Morning page's Work list reads (`brief.work`); the
 page itself never asks the model. Then the evening's reflection, once a day,
 which writes the day's facts and the reflection into the journal note: an

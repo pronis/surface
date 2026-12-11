@@ -6,11 +6,11 @@ Tuwunel and the WhatsApp bridge, so at shutdown it stops first and both are
 still up while it sends. It sends nothing unless poweroff.target is the queued
 job, so a reboot or a plain `systemctl --user stop` stays silent.
 It also sends nothing unless this boot's poweroff came from the cockpit's
-"Shut down after last activity" (hai-surface logs IDLE_LINE just before it
+"Shut down after last activity" (pronis-surface logs IDLE_LINE just before it
 powers off), so a poweroff by hand stays silent too. And nothing unless the
 charger is plugged in, so a poweroff on battery stays silent (the owner's ask).
 
-It uses the Matrix owner token hai-texting already keeps; no new credential.
+It uses the Matrix owner token texting already keeps; no new credential.
 `--now [ROOM]` skips the poweroff check (and optionally sends elsewhere) for testing.
 """
 import json
@@ -23,7 +23,7 @@ import urllib.parse
 import urllib.request
 
 # The person's room is this machine's config, never code: {"room": "!id:server"}.
-CONFIG = pathlib.Path(os.environ.get("PRONIS_POWEROFF_FAMILY_CONFIG") or os.environ.get("HAI_POWEROFF_FAMILY_CONFIG", "~/.config/pronis/poweroff-whatsapp-family.json")).expanduser()
+CONFIG = pathlib.Path(os.environ.get("PRONIS_POWEROFF_FAMILY_CONFIG", "~/.config/pronis/poweroff-whatsapp-family.json")).expanduser()
 TEXT = "L'ordi est éteint."
 SERVER = "http://127.0.0.1:18707"
 TOKEN = pathlib.Path.home() / ".config/pronis/credentials/matrix-owner-token"
@@ -41,7 +41,7 @@ def powering_off() -> bool:
 
 def idle_poweroff() -> bool:
     log = subprocess.run(
-        ["journalctl", "--user", "-b", "-u", "pronis-surface", "-u", "hai-surface", "-g", IDLE_LINE, "-q", "-n", "1", "-o", "cat"],
+        ["journalctl", "--user", "-b", "-u", "pronis-surface", "-g", IDLE_LINE, "-q", "-n", "1", "-o", "cat"],
         capture_output=True, text=True,
     ).stdout
     return IDLE_LINE in log

@@ -10,7 +10,7 @@ To actually take over on a dunst desktop (the avatar becomes the sole notificati
 dbus/install.sh
 ```
 
-Stops and masks the `dunst` user service, and installs `~/.local/share/dbus-1/services/org.freedesktop.Notifications.service` pointing at this checkout's `.venv/bin/pronis-surface` — a user-dir service file outranks dunst's own `/usr/share` one for future activation too, so a fresh login also lands on hai-surface. Then start (or restart) `pronis-surface` itself; it will win `RequestName` immediately since nothing else holds the name.
+Stops and masks the `dunst` user service, and installs `~/.local/share/dbus-1/services/org.freedesktop.Notifications.service` pointing at this checkout's `.venv/bin/pronis-surface` — a user-dir service file outranks dunst's own `/usr/share` one for future activation too, so a fresh login also lands on surface. Then start (or restart) `pronis-surface` itself; it will win `RequestName` immediately since nothing else holds the name.
 
 `dbus/uninstall.sh` reverses both steps: removes the service file, unmasks and restarts dunst.
 

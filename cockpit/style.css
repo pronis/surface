@@ -1342,20 +1342,22 @@ select.chat-mode {
 #talk-list .session[aria-current="true"] { border-color: rgba(var(--teal), .5); background: rgba(var(--teal), .1); }
 .talk-thread { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 
-/* Coder: the launcher row's goal form (coder.js), one line under the row like "+"'s,
-   scrolling sideways when its fields outrun the panel. `.term-add` sets display, so
+/* Coder: the launcher row's goal form (coder.js), one line under the row like "+"'s. A
+   panel too narrow for it wraps it, so start and the status stay in view. `.term-add` sets display, so
    `hidden` needs its own rule. */
 .coder-form[hidden] { display: none; }
-.coder-form { align-items: center; }
+.terminal-panel form.coder-form { align-items: center; flex-wrap: wrap; }
 /* The goal takes what the other fields leave; they keep the "+" form's minimum. */
 #coder-goal { flex: 1 0 12rem; }
-.coder-form .model-pick { height: auto; width: 150px; }
-#coder-repo, #coder-check { width: 10rem; }
+.coder-form .model-pick { height: auto; width: 180px; }
+#coder-check { width: 10rem; }
 #terminal-coder[aria-pressed="true"] { color: var(--accent); border-color: var(--accent); }
 .coder-form .model-select, .coder-form .model-btn { font-size: var(--fs-1); padding-top: 3px; padding-bottom: 3px; }
 .coder-web { display: flex; align-items: center; gap: 6px; white-space: nowrap; font-size: var(--fs-1); color: var(--dim); }
 .coder-form .coder-web input { min-width: 0; padding: 0; margin: 0; }
-.coder-status { font-size: var(--fs-1); color: var(--dim); font-family: var(--mono); }
+/* A refusal is a sentence: a line of its own under the fields, whole. */
+.terminal-panel .coder-form .coder-status { flex: 1 0 100%; white-space: normal; font-size: var(--fs-1); color: var(--dim); font-family: var(--mono); }
+.coder-status:empty { display: none; }
 
 /* Six short lines, kept whole however squeezed the column is: Setup, Coding
    and Research give Trust an auto-sized grid row, Cockpit the page column's

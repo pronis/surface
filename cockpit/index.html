@@ -643,7 +643,8 @@ try {
               title="Float this terminal over the cockpit; drag its heading to move it, its corner to resize it; click again to put it back">⛶</button></h2>
     <div id="terminal-launchers" class="launchers"></div>
     <!-- The coder launcher's form (coder.js), opened by the "coder" button in the row above
-         the way "+" opens its own: a goal for hai-os's coding lane (background/coder.py
+         the way "+" opens its own, and like every launcher it starts in the folder the
+         heading shows: a goal for hai-os's coding lane (background/coder.py
          --goal, spawned by the gateway's coding.py), never a terminal. Opus plans it, each
          task runs on the tier the plan names, and what is kept lands on its own
          hai-coder/<run> branch. Only the cockpit's own token may start a run. The two menus
@@ -652,8 +653,6 @@ try {
     <form id="coder-form" class="launchers term-add coder-form" hidden>
       <input id="coder-goal" type="text" maxlength="4000" placeholder="a coding goal" autocomplete="off"
              aria-label="Coding goal">
-      <input id="coder-repo" type="text" value="~/.local/share/pronis/root" autocomplete="off"
-             aria-label="Repository under ~/Documents/GitHub" title="Repository under ~/Documents/GitHub">
       <input id="coder-check" type="text" placeholder="check, e.g. python -m pytest -q" autocomplete="off"
              aria-label="Command that must pass after every task">
       <!-- The header's model picker, twice: its drawn chevron, its size, its themed list. -->

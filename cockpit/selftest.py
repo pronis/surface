@@ -7172,11 +7172,25 @@ def main() -> int:
         pick_in("#coder-planner", "tier:opus")
         pick_in("#coder-coder", "tier:sonnet")
         cdp.evaluate("(() => { document.getElementById('coder-goal').value = 'g';"
-                     " document.getElementById('coder-repo').value = '/r';"
                      " document.getElementById('coder-form').requestSubmit(); })()")
         until(lambda: model_frames, bool, 5)
         if [(f.get("planner"), f.get("coder"), f.get("web")) for f in model_frames] != [("opus", "sonnet", False)]:
             return fail(f"the Coder's picks did not leave as bare tier names: {model_frames}")
+        # No folder is asked for: the run starts where the terminal is, like any launcher.
+        if model_frames[0].get("repo") != TERMINAL_DIRS["cwd"]:
+            return fail(f"the coder run did not start in the terminal's folder: {model_frames}")
+        # Nothing hides past the form's edge, the refusal it now holds included, in a wide panel
+        # or a narrow one.
+        for width in ("", "560px"):
+            cut = until(lambda: cdp.evaluate(
+                "(() => { const f = document.getElementById('coder-form'), was = f.style.maxWidth;"
+                f" f.style.maxWidth = '{width}'; const edge = f.getBoundingClientRect().right + 1;"
+                " const out = [...f.children].filter((c) => !c.getClientRects().length"
+                " || c.getBoundingClientRect().right > edge).map((c) => c.id || c.className);"
+                " if (f.scrollHeight > f.clientHeight + 1) out.push('cut below');"
+                " f.style.maxWidth = was; return out; })()"), lambda v: v == [], 5)
+            if cut != []:
+                return fail(f"the coder form cuts off {cut} at width {width or 'full'}")
         model_frames.clear()
         cdp.evaluate("(() => { const i = document.getElementById('trust-sub-limit');"
                      " i.value = '60'; i.dispatchEvent(new Event('change')); })()")

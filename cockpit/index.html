@@ -78,7 +78,7 @@ try {
   // its dark one: both read as Default, in the mode they stood for.
   const theme = localStorage.getItem("hai-theme");
   const mode = localStorage.getItem("hai-mode") || (theme === "light-blue" ? "light" : "dark");
-  document.documentElement.dataset.theme = /^(synthwave|cyberpunk|pronis)$/.test(theme) ? theme : "default";
+  document.documentElement.dataset.theme = /^(synthwave|cyberpunk|pronis|aips)$/.test(theme) ? theme : "default";
   if (mode === "light") document.documentElement.dataset.mode = "light";
 } catch (_) { /* private mode or blocked storage: falls back to Default, dark */ }
 </script>
@@ -390,6 +390,16 @@ try {
               <circle cx="5.7" cy="7.2" r="1.8"/>
               <circle cx="10.3" cy="7.2" r="1.8"/>
               <path d="M7.3 9.5h1.4L8 10.9z" fill="currentColor"/>
+            </svg>
+          </button>
+          <button type="button" class="head-btn" data-face="ape" aria-pressed="false"
+                  title="Face: Ape, the AIPS logo's shaggy grin" aria-label="Face: Ape">
+            <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" fill="none"
+                 stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M8 1.4l1.1 1 1.4-.4.6 1.3 1.4.3v1.4l1.1.9-.6 1.3.6 1.3-1.1.9v1.4l-1.4.3-.6 1.3-1.4-.4L8 14.6l-1.1-1-1.4.4-.6-1.3-1.4-.3V11l-1.1-.9.6-1.3-.6-1.3 1.1-.9V5.2l1.4-.3.6-1.3 1.4.4z"/>
+              <circle cx="6.3" cy="7" r="1.2" fill="currentColor"/>
+              <circle cx="9.7" cy="7" r="1.2" fill="currentColor"/>
+              <path d="M5.9 10q2.1 1.4 4.2 0"/>
             </svg>
           </button>
         </div>

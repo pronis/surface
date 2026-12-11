@@ -2,7 +2,8 @@
    the confirmation dialog, the window menu (this page's tools, the window's own buttons and
    the stop button). */
 
-import { $, el, THEMES } from "./model.js";
+import { $, el, model, persona, THEMES } from "./model.js";
+import { renderLight } from "./health.js";
 import { sendQuiet } from "./wire.js";
 import { NAME } from "./name.js";
 
@@ -84,6 +85,28 @@ for (const theme of THEMES) {
   themeRow.append(b);
 }
 paintTheme();
+// The theme and face rows scroll sideways (style.css): the wheel turns them, and opening the menu
+// brings the picked one into view.
+const lookRows = [themeRow, $("head-faces")];
+for (const row of lookRows) {
+  row.addEventListener("wheel", (e) => {
+    if (row.scrollWidth <= row.clientWidth || Math.abs(e.deltaX) > Math.abs(e.deltaY)) return;
+    row.scrollLeft += e.deltaY;
+    e.preventDefault();
+  }, { passive: false });
+}
+function showPicked() {
+  requestAnimationFrame(() => {
+    for (const row of lookRows) {
+      const b = row.querySelector('[aria-pressed="true"]');
+      if (!b) continue;
+      const left = b.offsetLeft - row.offsetLeft;
+      if (left < row.scrollLeft || left + b.offsetWidth > row.scrollLeft + row.clientWidth) {
+        row.scrollLeft = left + b.offsetWidth - row.clientWidth;
+      }
+    }
+  });
+}
 
 // "Shut down after last activity" (index.html #head-power). The gateway keeps
 // the watch; the page only arms it, cancels it and draws what it answers.
@@ -359,6 +382,13 @@ window.haiWindowOptions = (o) => {
   $("head-full").setAttribute("aria-pressed", String(windowState.full));
   $("head-mini").setAttribute("aria-pressed", String(windowState.mini));
   for (const b of faceButtons) b.setAttribute("aria-pressed", String(b.dataset.face === (o.face || "classic")));
+  if ((o.picked || "") !== model.picked) {
+    model.picked = o.picked || "";
+    const lname = persona(model.picked).name.toLowerCase();
+    document.querySelector("h1 .brand").textContent = lname;
+    document.title = `${lname} cockpit`;
+    renderLight();
+  }
 };
 function minimiseText() {
   const ways = [`click the ${NAME} icon in the system tray`];
@@ -430,6 +460,7 @@ const winWrap = menus[1].wrap;
 let winLeave = 0;
 winWrap.onpointerenter = () => {
   clearTimeout(winLeave);
+  if (!winWrap.classList.contains("hover")) showPicked();
   winWrap.classList.add("hover");
   setMenu(folds[0], false);
 };
@@ -440,6 +471,7 @@ for (const f of menus) {
   f.btn.onclick = () => {
     const open = f.menu.hidden;
     for (const g of menus) setMenu(g, g === f && open);
+    if (open) showPicked();
   };
 }
 // A menu a click pinned open closes on a press anywhere outside it and its button. The tour's

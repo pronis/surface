@@ -1,7 +1,7 @@
 /* The impaired strip (R12) and the health light, with the doctor report they read. */
 
 import { sinceEpoch } from "./history.js";
-import { clip, DOCTOR, el, model, node, OK_STATUS, qs, text } from "./model.js";
+import { clip, DOCTOR, el, model, node, OK_STATUS, persona, qs, text } from "./model.js";
 import { NAME } from "./name.js";
 
 // -- the impaired strip (R12) -----------------------------------------------
@@ -70,7 +70,7 @@ export function renderLight() {
   const down = model.link !== "live" || model.impaired.length;
   el.link.dataset.health = down ? "bad" : short.length || model.missing.length ? "warn" : "ok";
   // The name's letters first, then the three answers: the name is what the pointer is on.
-  el.link.title = "Personal Reasoning Orchestrator:\nNotices, Interprets, Serves\n\n" + [
+  el.link.title = persona(model.picked).letters + "\n\n" + [
     model.link === "live" ? "link live"
       : `link ${model.link}${model.linkWhy ? ` (${model.linkWhy})` : ""}`,
     model.impaired.length

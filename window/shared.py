@@ -543,13 +543,13 @@ def write_window_options(options, path=WINDOW_STATE_FILE):
 # The orb's look on this box: `face` in window.json, picked in the cockpit's window menu.
 # avatar/body.js draws each one; anything else draws the classic face, so a box that
 # never chose keeps the look it had.
-FACE_NAMES = ("classic", "axela", "lantern", "owl")
+FACE_NAMES = ("classic", "axela", "lantern", "owl", "ape")
 
 
-def read_face(path=WINDOW_STATE_FILE):
-    """The saved face, or "classic" when it is missing or not one of FACE_NAMES."""
+def read_face(path=WINDOW_STATE_FILE, missing="classic"):
+    """The saved face, or `missing` when none is saved or it is not one of FACE_NAMES."""
     face = _read_state(path).get("face")
-    return face if face in FACE_NAMES else "classic"
+    return face if face in FACE_NAMES else missing
 
 
 def write_face(face, path=WINDOW_STATE_FILE):

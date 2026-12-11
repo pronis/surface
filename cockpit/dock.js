@@ -78,11 +78,12 @@ export function showSaid(text, notice = false) {
 /* The window holding this page is undecorated at every size, so the page has to
    say which of its pixels are the title bar. Never a control: a press on a text
    box or a button is that control's own gesture, and a drag started from it
-   would take the window along instead of selecting or clicking. */
+   would take the window along instead of selecting or clicking. Nor a menu open over the header
+   or the setup card hung under it: their gaps and their rows' sliders belong to them. */
 function dragRegion(region) {
   if (!region) return;
   region.addEventListener("mousedown", (e) => {
-    if (e.button === 0 && !e.target.closest("input, textarea, button, a, select")) {
+    if (e.button === 0 && !e.target.closest("input, textarea, button, a, select, .head-menu, .setup")) {
       window.webkit?.messageHandlers?.hai?.postMessage({ drag: true });
     }
   });

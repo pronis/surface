@@ -303,7 +303,9 @@ class Pages:
         window controls show what is on. Both are loaded whether or not one is on screen."""
         state = json.dumps({
             **self.options, "summon": self.summon,
-            "minutes": self.args.minimise_minutes, "face": read_face()})
+            "minutes": self.args.minimise_minutes, "face": read_face(),
+            # The face someone picked here, "" for none: the cockpit's name follows a pick, not the default.
+            "picked": read_face(missing="")})
         self.orb_view.run_javascript(
             f"window.haiMini && window.haiMini({json.dumps(self.state.small())})", None, None, None)
         self.cockpit_view.run_javascript(

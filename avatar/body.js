@@ -22,7 +22,7 @@
   // as `window.haiFace`; `?face=` for a check). Unknown or unset is the classic one,
   // so a box that never chose keeps the look it had. The window menu's picker changes
   // it live through `window.haiSetFace`; every frame reads these three afresh.
-  const FACES = ["classic", "axela", "lantern", "owl"];
+  const FACES = ["classic", "axela", "lantern", "owl", "ape"];
   const QUERY_FACE = new URLSearchParams(location.search).get("face");
   let FACE, RING_W, GLOW;
   function setFace(name) {
@@ -168,7 +168,11 @@
 
     const light = isLight();
     const body = ctx.createRadialGradient(CX - 20, CY - 30, 6, CX, CY, ORB_R);
-    if (FACE === "owl") {
+    if (FACE === "ape") {
+      // Black fur in both modes: the logo it comes from is black on white.
+      body.addColorStop(0, light ? "#33313a" : "#24222b");
+      body.addColorStop(1, "#060608");
+    } else if (FACE === "owl") {
       // Lapis by night, marble by day: the product theme's own grounds.
       body.addColorStop(0, light ? "#fbf8f0" : "#1b2a58");
       body.addColorStop(1, light ? "#d8ccb2" : "#070b1a");
@@ -179,8 +183,8 @@
       body.addColorStop(0, FACE === "classic" ? "#141c24" : "#1d1826");
       body.addColorStop(1, FACE === "classic" ? "#05070a" : "#08060c");
     }
-    ctx.beginPath();
-    ctx.arc(CX, CY, ORB_R, 0, Math.PI * 2);
+    const outline = () => { if (FACE === "ape") furPath(vT); else { ctx.beginPath(); ctx.arc(CX, CY, ORB_R, 0, Math.PI * 2); } };
+    outline();
     ctx.fillStyle = body;
     ctx.fill();
 
@@ -193,8 +197,7 @@
     const speakBoost = state === "speaking" ? 0.15 + 0.5 * (VISEME_OPEN[v] || 0.1) : 0;
     const hx = CX - 26 + gaze.x * 16, hy = CY - 34 + gaze.y * 12;
     const hr = ORB_R * 0.55 + speakBoost * 30;
-    ctx.beginPath();
-    ctx.arc(CX, CY, ORB_R, 0, Math.PI * 2);
+    outline();
     ctx.clip();
     // Dark orb needs the highlight to brighten it; the light orb already
     // reads pale, so the same rgba there would just wash it out flatter —
@@ -213,11 +216,11 @@
   }
 
   // -- layer: face -------------------------------------------------------
-  // Four faces share the orb, the ring and the contract: `classic`, the v0.3
+  // Five faces share the orb, the ring and the contract: `classic`, the v0.3
   // prototype's lamp eyes; `axela`, almond eyes with a cat-eye wing that close
   // into smiling crescents at rest (2026-11-25); `lantern`, the look the local
   // model asked for when shown the classic one; `owl`, Athena's owl for the
-  // The product theme (2026-11-28). Stand-ins until the Rive body is
+  // The product theme (2026-11-28); `ape`, the AIPS logo's ape (2026-12-09). Stand-ins until the Rive body is
   // authored, and the fallback once it is. Drawn in units of S = ORB_R / 31 (the
   // prototype SVG's orb radius), so every face tracks ORB_R.
   const S = ORB_R / 31;
@@ -757,8 +760,134 @@
     ctx.restore();
   }
 
+  // -- the ape face -------------------------------------------------------
+  // The ape of the AIPS logo (2026-12-09): a shaggy black head round a pale
+  // mask, big ringed eyes under one dark brow band, a broad nose and a wide
+  // grin. The fur is the orb's own edge; the irises and the thinking dots wear
+  // the state's colour, the rest is the logo's black and white.
+  const FUR_TUFTS = 70, FUR_LEN = 9;
+  // A fixed pseudo-random number per tuft, so the shag is the same every frame.
+  const furHash = (i) => { const v = Math.sin(i * 12.9898) * 43758.5453; return v - Math.floor(v); };
+
+  // A ragged edge of uneven, leaning tufts: a regular one reads as a saw
+  // blade, not fur. Each tip sways a little with the breath.
+  function furPath(vT) {
+    const step = (Math.PI * 2) / FUR_TUFTS;
+    ctx.beginPath();
+    for (let i = 0; i < FUR_TUFTS; i++) {
+      const a = i * step;
+      const len = FUR_LEN * (0.3 + 0.7 * furHash(i));
+      const lean = (furHash(i + 99) - 0.5) * step * 1.4 + 0.015 * Math.sin(vT * 1.3 + i);
+      const vr = ORB_R - 2 * furHash(i + 7);
+      const tr = ORB_R + len, ta = a + step / 2 + lean;
+      if (i === 0) ctx.moveTo(CX + vr * Math.cos(a), CY + vr * Math.sin(a));
+      else ctx.lineTo(CX + vr * Math.cos(a), CY + vr * Math.sin(a));
+      ctx.lineTo(CX + tr * Math.cos(ta), CY + tr * Math.sin(ta));
+    }
+    ctx.closePath();
+  }
+
+  // The mask in S units: a widow's peak, a lobe over each eye, cheeks drawn
+  // in, then the muzzle swelling out and round under the grin.
+  function apeMask() {
+    const P = (x, y) => [CX + x * S, CY + y * S];
+    ctx.beginPath();
+    ctx.moveTo(...P(0, -11));
+    ctx.bezierCurveTo(...P(4, -17), ...P(15, -18), ...P(18, -9));
+    ctx.bezierCurveTo(...P(20, -3), ...P(15, 2), ...P(15, 5));
+    ctx.bezierCurveTo(...P(19, 9), ...P(18, 20), ...P(0, 22));
+    ctx.bezierCurveTo(...P(-18, 20), ...P(-19, 9), ...P(-15, 5));
+    ctx.bezierCurveTo(...P(-15, 2), ...P(-20, -3), ...P(-18, -9));
+    ctx.bezierCurveTo(...P(-15, -18), ...P(-4, -17), ...P(0, -11));
+    ctx.closePath();
+  }
+
+  function apeFace(t, vT) {
+    const rgb = ringSpec().color;
+    const skin = isLight() ? "#f6f1e7" : "#d8d0c0";
+    const ink = "rgba(10,10,14,0.95)";
+    const b = breathe(vT);
+    ctx.save();
+    ctx.translate(CX, CY);
+    ctx.scale(b, b);
+    ctx.translate(-CX, -CY);
+
+    apeMask();
+    ctx.fillStyle = skin;
+    ctx.fill();
+    ctx.lineCap = "round";
+
+    const ey = CY - 4 * S + gaze.y * GAZE_PX * 0.6;
+    const ex0 = gaze.x * GAZE_PX * 0.6;
+    const blink = blinkScale(t);
+    // Dark sockets that touch over the bridge, the logo's mask of shadow.
+    ctx.fillStyle = ink;
+    ctx.beginPath();
+    ctx.ellipse(CX - 7.4 * S + ex0, ey + 0.4 * S, 6.4 * S, 6.2 * S, 0.15, 0, Math.PI * 2);
+    ctx.ellipse(CX + 7.4 * S + ex0, ey + 0.4 * S, 6.4 * S, 6.2 * S, -0.15, 0, Math.PI * 2);
+    ctx.fill();
+    // Wide eyes while it listens, a squint of focus while it thinks.
+    const iris = state === "listening" ? 3.7 * S : state === "idle" || state === "speaking" ? 3.3 * S : 2.8 * S;
+    for (const side of [-1, 1]) {
+      const ex = CX + side * 7.4 * S + ex0;
+      ellipse(ex, ey, 4.8 * S, 4.8 * S * blink, skin);
+      ctx.shadowColor = `rgba(${rgb},0.55)`;
+      ctx.shadowBlur = 8;
+      ellipse(ex + gaze.x * S, ey + gaze.y * S, iris, iris * blink, `rgba(${rgb},0.95)`);
+      ctx.shadowBlur = 0;
+      ellipse(ex + gaze.x * 1.3 * S, ey + gaze.y * 1.3 * S, iris * 0.5, iris * 0.5 * blink, ink);
+      ellipse(ex - side * 1.2 * S, ey - 1.4 * S * blink, 0.9 * S, 0.9 * S * blink, "rgba(255,255,255,0.9)");
+    }
+
+    // The nose: a broad bridge and two nostrils.
+    const ny = CY + 6 * S;
+    ctx.strokeStyle = ink;
+    ctx.lineWidth = 1.2 * S;
+    ctx.beginPath();
+    ctx.moveTo(CX - 4.6 * S, ny + 0.6 * S);
+    ctx.bezierCurveTo(CX - 3 * S, ny - 2.6 * S, CX + 3 * S, ny - 2.6 * S, CX + 4.6 * S, ny + 0.6 * S);
+    ctx.stroke();
+    ellipse(CX - 1.9 * S, ny + 0.4 * S, 1.2 * S, 0.8 * S, ink);
+    ellipse(CX + 1.9 * S, ny + 0.4 * S, 1.2 * S, 0.8 * S, ink);
+
+    // The grin is the mouth: a closed smile at rest, open while listening,
+    // its depth the live viseme while speaking.
+    const my = CY + 12.5 * S;
+    if (state === "thinking" || state === "working" || state === "research") {
+      ctx.lineWidth = 1.3 * S;
+      ctx.beginPath();
+      ctx.moveTo(CX - 4 * S, my + 1 * S);
+      ctx.quadraticCurveTo(CX, my + 2 * S, CX + 4 * S, my + 0.4 * S);
+      ctx.stroke();
+      const period = state === "working" ? 2.4 : state === "research" ? 1.8 : 1.2;
+      for (let i = 0; i < 3; i++) {
+        const ph = ((t + i * period / 6) % period) / period;
+        const hop = ph < 0.5 ? -2.2 * S * Math.sin(ph * 2 * Math.PI) : 0;
+        ellipse(CX + (i - 1) * 4.6 * S, my + 6 * S + hop, 1.2 * S, 1.2 * S, `rgba(${rgb},0.9)`);
+      }
+    } else {
+      const open = state === "speaking" ? 1.2 * S + 6 * S * (VISEME_OPEN[viseme] || 0.1)
+        : state === "listening" ? 2.6 * S : 0;
+      ctx.beginPath();
+      ctx.moveTo(CX - 9 * S, my - 1 * S);
+      ctx.quadraticCurveTo(CX, my + 1.5 * S, CX + 9 * S, my - 1 * S);
+      ctx.quadraticCurveTo(CX, my + 5 * S + open * 1.4, CX - 9 * S, my - 1 * S);
+      ctx.closePath();
+      if (open > 0) {
+        ctx.fillStyle = ink;
+        ctx.fill();
+        // The logo's pale lower lip shows inside the open grin.
+        ellipse(CX, my + 2.6 * S + open * 0.9, 4.2 * S, Math.min(1.6 * S, open * 0.45), skin);
+      } else {
+        ctx.lineWidth = 1.4 * S;
+        ctx.stroke();
+      }
+    }
+    ctx.restore();
+  }
+
   function drawFace(t, vT) {
-    (FACE === "axela" ? axelaFace : FACE === "lantern" ? lanternFace : FACE === "owl" ? owlFace : classicFace)(t, vT);
+    (FACE === "axela" ? axelaFace : FACE === "lantern" ? lanternFace : FACE === "owl" ? owlFace : FACE === "ape" ? apeFace : classicFace)(t, vT);
   }
 
   function ringSpec() {

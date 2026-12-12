@@ -619,3 +619,23 @@ async def test_the_model_is_resident_only_while_its_server_runs(monkeypatch, ser
     monkeypatch.setattr(models, "_systemctl", _show(server, "active"))
 
     assert await models.server_running() is up
+
+
+async def test_one_slow_context_answer_does_not_take_the_box_off_the_header(models_dir, monkeypatch):
+    # The box answered every poll of 2026-12-12 evening; one list that context took past
+    # BOX_TIMEOUT_S read as "not answering" for a whole tick and dropped the pick to local.
+    gateway, _, _ = await _boxed_gateway(models_dir, monkeypatch, None)
+    monkeypatch.setattr(boxes, "names", lambda: ["tiiny"])
+    monkeypatch.setattr(gateway, "BOX_RETRY_S", 0.0)
+    calls: list[int] = []
+
+    async def shared(_config, **_kwargs):
+        calls.append(1)
+        if len(calls) == 1:
+            raise TimeoutError
+        return [_m("Qwen/Qwen3.6-35B-A3B", available=True, loaded=True)]
+
+    monkeypatch.setattr(sources, "shared_models", shared)
+    await gateway._fetch_box()
+    assert [r["state"] for r in gateway._box_rows] == ["running"]
+    assert len(calls) == 2

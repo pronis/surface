@@ -969,6 +969,7 @@ class Gateway:
 
     BOX_EVERY_S = 30.0  # slower than the 2 s dot: hai-context asks the box for its list
     BOX_TIMEOUT_S = 3.0
+    BOX_RETRY_S = 2.0
 
     def _refresh_box(self) -> None:
         """Start a refresh of the box rows when due; nothing is fetched with no box configured."""
@@ -983,11 +984,15 @@ class Gateway:
 
     async def _fetch_box(self) -> None:
         asked_at = time.monotonic()
-        try:
-            listed = await asyncio.wait_for(
-                sources.shared_models(self.config, boxes=True), self.BOX_TIMEOUT_S)
-        except (httpx.HTTPError, TimeoutError, ValueError):  # the box reads as not answering
-            listed = None
+        listed = None
+        for attempt in range(2):  # a passing failure is asked again; only a lasting one reads down
+            try:
+                listed = await asyncio.wait_for(
+                    sources.shared_models(self.config, boxes=True), self.BOX_TIMEOUT_S)
+                break
+            except (httpx.HTTPError, TimeoutError, ValueError):  # the box reads as not answering
+                if attempt == 0:
+                    await asyncio.sleep(self.BOX_RETRY_S)
         before = self._effective_pick()
         self._box_rows = boxes.summary(listed)
         self._follow_box(asked_at)

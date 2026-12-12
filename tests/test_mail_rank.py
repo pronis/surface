@@ -2,6 +2,7 @@ import json
 from datetime import UTC, datetime
 from pathlib import Path
 
+import httpx
 import pytest
 
 from morning import mail_rank
@@ -53,6 +54,7 @@ def inbox(monkeypatch, tmp_path):
     monkeypatch.setenv("PRONIS_VAULT", str(tmp_path / "vault"))
     monkeypatch.delenv(mail_rank.ROWS_ENV, raising=False)
     monkeypatch.delenv("PRONIS_JOB_MODEL", raising=False)
+    monkeypatch.setattr(mail_rank, "RETRY_WAIT_S", 0)
     # No engine account unless a test connects one (`engine`).
     monkeypatch.setattr(sources, "engine_mail", lambda config, unread=None: {"accounts": []})
     monkeypatch.setattr(sources, "_marked", set())
@@ -144,6 +146,31 @@ def test_every_batch_failing_fails_the_run_and_keeps_nothing(inbox, monkeypatch)
     with pytest.raises(mail_rank.RankError, match="no batch could be graded"):
         mail_rank.grade("tok", now=NOW)
     assert mail_rank.important() == {"keys": [], "picks": [], "near": [], "at": None}
+
+
+def test_a_batch_that_times_out_once_is_asked_again_and_the_run_passes(inbox, monkeypatch):
+    calls = []
+
+    def flaky(token, system, user):
+        calls.append(user)
+        if len(calls) == 1:
+            raise httpx.ReadTimeout("timed out")
+        return "1: 2\n2: 9"
+    monkeypatch.setattr(mail_rank.brief, "chat", flaky)
+    out = mail_rank.grade("tok", now=NOW)
+    assert len(calls) == 2 and out["graded"] == 2 and out["failed"] == 0
+
+
+def test_a_batch_failing_twice_is_left_for_the_next_run(inbox, monkeypatch):
+    calls = []
+
+    def down(token, system, user):
+        calls.append(1)
+        raise httpx.ReadTimeout("timed out")
+    monkeypatch.setattr(mail_rank.brief, "chat", down)
+    with pytest.raises(mail_rank.RankError, match="no batch could be graded"):
+        mail_rank.grade("tok", now=NOW)
+    assert len(calls) == mail_rank.TRIES
 
 
 @pytest.mark.parametrize("answer, scores", [

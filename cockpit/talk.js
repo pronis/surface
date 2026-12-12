@@ -12,6 +12,8 @@
      -> {"type":"talk.open","id":...}  <- the same two
      -> {"type":"talk.delete","id":...} <- CUSTOM talk.list, the talk gone to the Trash; the one
                                            on screen is first replaced as by talk.new
+   A talk a chat's @jarvis turn is writing lists its steps (tool calls started and answered);
+   the page viewing it opens it again on each new step and reads the reply so far.
    During an answer talk.open changes nothing live: the reply is talk.list carrying
    {view:{id,messages}} for this page alone, drawn beside the live transcript, which goes on
    filling behind it. When the answer ends the page opens that talk for real, so Send
@@ -38,6 +40,7 @@ let send = null;
 let shown = null; // the last listing
 let leaving = false; // the answer ended and the talk on screen was asked to become live
 let turning = false; // the last chat_turn seen
+let viewedSteps = null; // how far a running @jarvis turn was when the talk on screen was drawn
 let mine = []; // research pages the owner asked for himself (asked_by "owner")
 let filter = "all"; // the #talk-filter pick: "all", "chat" (@jarvis talks) or "mine" (the rest)
 const FILTER_KEY = "hai-talk-filter";
@@ -70,6 +73,7 @@ export function initTalk(sendMessage) {
 function view(id, messages) {
   model.viewing = id;
   leaving = false;
+  viewedSteps = steps(id);
   const box = $("talk-view");
   box.replaceChildren();
   drawThread(box, messages);
@@ -90,6 +94,8 @@ function viewClosed() {
 
 /** A chat's @jarvis turn is still writing this talk (gateway.talk_listing). */
 const answering = (id) => Boolean(shown?.talks?.find((t) => t.id === id)?.answering);
+/** How far that turn is: its tool calls started and answered (gateway.talk_listing). */
+const steps = (id) => shown?.talks?.find((t) => t.id === id)?.steps ?? null;
 
 function goLive() {
   // A talk @jarvis is writing stays read-only: the list it sends when the turn ends opens it.
@@ -116,6 +122,11 @@ export function talkList(value) {
   shown = value;
   if (value?.view) view(value.view.id, value.view.messages);
   else if (leaving && value?.current === model.viewing) viewClosed();
+  // The turn on screen made another tool call: read it again, so each shows as it is made.
+  else if (model.viewing && answering(model.viewing) && steps(model.viewing) !== viewedSteps) {
+    viewedSteps = steps(model.viewing);
+    ask({ type: "talk.open", id: model.viewing });
+  }
   if (value?.current) model.liveTalk = value.current;
   drawList();
   goLive();
@@ -126,7 +137,7 @@ function drawList() {
   const onScreen = model.viewing || value?.current;
   const list = $("talk-list");
   $("talk-status").textContent = !model.viewing ? ""
-    : answering(model.viewing) ? "@jarvis is still answering this chat message; its reply shows here when it ends."
+    : answering(model.viewing) ? "Still answering this chat message: its tool calls show here as it makes them, its reply when it ends."
       : "Reading. The answer goes on; this talk takes over when it ends.";
   // The talk on screen stays listed whatever the pick, so New talk never vanishes from the list.
   const chat = (talk) => talk.source?.kind === "jarvis";

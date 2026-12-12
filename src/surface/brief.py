@@ -786,16 +786,23 @@ def _clean(text: str, sep: str = " ") -> str:
                     if line.strip())
 
 
+#: The background job that writes each part before the page opens.
+WRITTEN_BY = {"dawn": "morning-brief", "dusk": "work-summary"}
+
+
 def _local_pick() -> bool:
     """The Morning picker names the default model, one on the owner's box, or a local tier."""
     chosen = llm.pick(settings=True)
     return chosen == "" or bool(llm.local_name(chosen))
 
 
-def read(token: str, part: str, force: bool = False, now: datetime | None = None) -> dict:
+def read(token: str, part: str, force: bool = False, now: datetime | None = None,
+         job_off: bool = False) -> dict:
     """The part's text (cached per day) and, at dawn, the quote.
 
     Returns {part, date, text} or {part, date, error}; the quote rides along either way.
+    `job_off`: the job that writes the part (WRITTEN_BY) is off on this box, so only a
+    press (`force`) writes it; until then {part, date, off: <job>}.
     """
     if part not in PARTS:
         raise ValueError(f"brief part must be one of {PARTS}")
@@ -834,6 +841,8 @@ def read(token: str, part: str, force: bool = False, now: datetime | None = None
         if hit:
             _store(date, part, hit)
             return {**out, "text": hit, "cached": True}
+        if job_off and not force and part in WRITTEN_BY:
+            return {**out, "off": WRITTEN_BY[part]}
         _, out["missing"] = load_files()
         _today.cache_clear()  # a fresh read of the day each run
         if part == "dusk" and _nothing_recorded(_today(now)):

@@ -34,6 +34,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+import time
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -48,6 +49,10 @@ ROWS = 30
 ROWS_ENV = "PRONIS_MAIL_ROWS"
 #: Messages per model call: short enough for the 4B model to answer each one.
 BATCH = 12
+#: Asks per batch before it is left for the next run, and the wait between them: a model that
+#: timed out or answered 5xx while the inference box was busy or reloading is usually back (2026-12-12).
+TRIES = 2
+RETRY_WAIT_S = 30
 #: A score at or above this is Important.
 BAR = 7
 #: Unread mail rated this or more, under `BAR`, is kept apart (`near`): grouped by person, the
@@ -374,10 +379,16 @@ def grade(token: str, now: datetime | None = None) -> dict:
     failures, graded = [], 0
     for start in range(0, len(todo), BATCH):
         batch = todo[start:start + BATCH]
-        try:
-            got = score(token, batch, notes)
-        except Exception as exc:  # noqa: BLE001 - a failed batch is graded again next run
-            failures.append(f"{type(exc).__name__}: {str(exc)[:120]}")
+        for attempt in range(1, TRIES + 1):
+            try:
+                got = score(token, batch, notes)
+                break
+            except Exception as exc:  # noqa: BLE001 - a failed batch is graded again next run
+                if attempt < TRIES:
+                    time.sleep(RETRY_WAIT_S)
+                    continue
+                failures.append(f"{type(exc).__name__}: {str(exc)[:120]}")
+        else:
             continue
         graded += len(got)
         for i, points in got.items():

@@ -559,6 +559,27 @@ def test_a_part_already_in_the_note_is_read_from_it_not_the_model(box, tmp_path,
     assert brief.read("tok", "dawn", force=True, now=NOW)["text"] == "Fresh."
 
 
+def test_a_part_whose_job_is_off_waits_for_a_press_or_the_other_box(box, tmp_path, monkeypatch):
+    # morning-brief and work-summary off on this box (2026-12-12): opening the page asked the
+    # model anyway, showed "Thinking…" and then "the local model did not answer".
+    def never(*args, **kwargs):
+        raise AssertionError("a part whose job is off must not reach the model unasked")
+
+    monkeypatch.setattr(brief, "chat", never)
+    out = brief.read("tok", "dawn", now=NOW, job_off=True)
+    assert out["off"] == "morning-brief" and "text" not in out and "error" not in out
+    assert brief.read("tok", "dusk", now=NOW.replace(hour=21), job_off=True)["off"] == "work-summary"
+    assert "dawn" not in brief.cached(f"{NOW:%Y-%m-%d}")
+    # The other box, its job on, wrote the note: its text shows here all the same.
+    folder = tmp_path / "Daily Journal"
+    folder.mkdir()
+    (folder / f"{NOW:%Y-%m-%d}.md").write_text(day.compose("", "", {day.MORNING: "Their morning."}))
+    assert brief.read("tok", "dawn", now=NOW, job_off=True)["text"] == "Their morning."
+    # The ↻ press writes it whatever the job says.
+    monkeypatch.setattr(brief, "chat", lambda *a: "Fresh.")
+    assert brief.read("tok", "dawn", force=True, now=NOW, job_off=True)["text"] == "Fresh."
+
+
 def test_a_morning_after_the_journal_goes_above_the_day(box, tmp_path):
     note = tmp_path / "Daily Journal" / f"{NOW:%Y-%m-%d}.md"
     day.save("my words", now=NOW)

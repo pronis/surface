@@ -1482,12 +1482,13 @@ function askBrief(force = false) {
 
 function askPart(part, force) {
   const have = briefs[part];
-  // A page left open past midnight holds yesterday's text: ask again.
-  const fresh = have === "pending" || (have && have.date === (viewDate || localDate()) && !have.recalled);
+  // A page left open past midnight holds yesterday's text: ask again. One whose job is off
+  // asks on each refresh, in case the other box's note has brought the text since.
+  const fresh = have === "pending" || (have && have.date === (viewDate || localDate()) && !have.recalled && !have.off);
   if (!send || (fresh && !force)) return;
   if (!ask("brief", { part, force })) return;
   // A painted text stays up until the answer replaces it.
-  if (have && have.recalled && !force) return;
+  if (have && (have.recalled || have.off) && !force) return;
   briefs[part] = "pending";
   renderGenerated();
 }
@@ -1594,14 +1595,17 @@ function renderGenerated() {
   const part = dusk ? "dusk" : "dawn";
   const value = briefs[part];
   const pending = value === "pending";
+  const what = dusk ? "evening reflection" : "morning direction";
   const text = !value ? "" : pending ? (dusk ? "Thinking about the day…" : "Thinking about today…")
-    : value.error ? `The ${dusk ? "evening reflection" : "morning direction"} could not be written: ${value.error}.`
-      : value.text;
+    : value.error ? `The ${what} could not be written: ${value.error}.`
+      : value.off ? `The ${what} is not written on its own here: press ↻ to write it now, or turn on the ${value.off} job in Background.`
+        : value.text;
   $(`${label}-text`).textContent = text;
   $(`${label}-again`).hidden = !value || pending;
+  for (const attr of ["title", "aria-label"]) $(`${label}-again`).setAttribute(attr, value?.off ? "Write it now" : "Write it again");
   $(`${label}-model`).hidden = !value || pending;
-  $(`${label}-edit`).hidden = !value || pending || !!value.error;
-  $(`${label}-text`).parentElement.classList.toggle("quiet", !value || pending || !!value.error);
+  $(`${label}-edit`).hidden = !value || pending || !value.text;
+  $(`${label}-text`).parentElement.classList.toggle("quiet", !value || pending || !!value.error || !!value.off);
   const quote = !dusk && value && value.quote;
   $("direction-quote").hidden = !quote;
   if (quote) {

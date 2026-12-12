@@ -207,7 +207,9 @@ async def switch_talk(gw, client: _Client, message: dict) -> dict:
     if gw.state.replying() or gw._turn is not None or chats.jarvis_running(talk_id):
         if not opening:
             raise RuntimeError("a reply is still coming; try again once it ends")
-        return {**gw.talk_listing(client), "view": {"id": talk_id, "messages": messages}}
+        partial = chats.jarvis_partial(talk_id)  # its tool calls so far, never written beside it
+        view = [*messages, partial] if partial else messages
+        return {**gw.talk_listing(client), "view": {"id": talk_id, "messages": view}}
     _save_talk(gw)
     gw._talk_id = talk_id
     gw._talk_meta = {k: v for k, v in saved.items()
@@ -342,11 +344,12 @@ ANSWERING_TICK_S = 3
 async def answering_once(gw, was: frozenset) -> frozenset:
     """Every page gets the Talk list when the talks a `@jarvis` hit is writing change, so a
     chat's turn (which can wait minutes on an approval) reads as answering until it ends. The
-    folder is read only while a hit runs or just after; returns the answering talks' ids."""
+    folder is read only while a hit runs or just after; a turn's next tool call is a change
+    too. Returns the answering talks' ids with their steps."""
     if not was and not chats.jarvis_running():
         return was
     listing = gw.talk_listing(_Owner())
-    now = frozenset(t["id"] for t in listing["talks"] if t.get("answering"))
+    now = frozenset((t["id"], t["steps"]) for t in listing["talks"] if t.get("answering"))
     if now != was:
         _tell_pages(gw, listing)
     return now

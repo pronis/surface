@@ -2,6 +2,7 @@ import os
 import shutil
 import socket
 import subprocess
+import sys
 import tempfile
 import uuid
 from pathlib import Path
@@ -24,6 +25,40 @@ if Path("/usr/share/glvnd/egl_vendor.d/50_mesa.json").is_file():
                           "/usr/share/glvnd/egl_vendor.d/50_mesa.json")
 os.environ.setdefault("GST_REGISTRY", str(Path(os.environ.get(
     "XDG_CACHE_HOME", Path.home() / ".cache")) / "hai-gate/gst-registry.bin"))
+
+
+LIVE_PORTS = {18700, 18701, 18703}  # the box's own gateway, hai-context and llama-server
+
+
+def _no_live_service(event, args):
+    # A test that forgot a fake reached the live hai-context with test tokens: bursts of 401s
+    # in its log on every suite run (2026-12-12). Any connect to a live port fails the test.
+    if event == "socket.connect" and isinstance(args[1], tuple) and len(args[1]) >= 2 \
+            and args[1][0] in ("127.0.0.1", "localhost", "::1") and args[1][1] in LIVE_PORTS:
+        _LIVE_HITS.append(args[1][1])
+        raise ConnectionRefusedError(f"a test reached the live service on :{args[1][1]}")
+
+
+_LIVE_HITS: list[int] = []
+sys.addaudithook(_no_live_service)
+
+
+@pytest.fixture(autouse=True)
+def no_live_context(monkeypatch):
+    """hai-context is a closed port in the suite: a test that wants it fakes it."""
+    from surface import llm
+
+    for module in (llm, sources):
+        monkeypatch.setattr(module, "CONTEXT_URL", "http://127.0.0.1:9")
+
+
+@pytest.fixture(autouse=True)
+def no_live_service():
+    """The refused connect alone can pass unseen (the code under test reads it as "down"):
+    the test fails on it."""
+    _LIVE_HITS.clear()
+    yield
+    assert not _LIVE_HITS, f"this test reached a live service on port(s) {sorted(set(_LIVE_HITS))}"
 
 
 @pytest.fixture(autouse=True)

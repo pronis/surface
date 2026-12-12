@@ -17,6 +17,9 @@ ROOT = Path(__file__).resolve().parent.parent
 OLD = re.compile(r"(?<![A-Za-z])(?:(?i:hai)(?![A-Za-z])|hai(?=[A-Z])|Hai(?=[A-Z]))|haictl")
 
 ALLOWED: list[tuple[str, str, str]] = [
+    ("src/surface/terminals/tmux.py", r"HAI_",
+     "a cockpit server started before the rename holds settings as HAI_X; each is copied to its"
+     " PRONIS_ name for the panes built from it"),
     ("tests/test_no_old_name.py", r".", "this list names what it forgives"),
     ("docs/plans/*", r".", "history"),
     ("PROGRESS.md", r".", "history"),

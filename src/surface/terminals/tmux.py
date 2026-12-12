@@ -138,6 +138,22 @@ def _child_env(spec: dict[str, Any], token: str) -> dict[str, str]:
     return env
 
 
+def _carry_old_names() -> None:
+    """A server started before the rename holds the gateway's settings as `HAI_X` in
+    its global environment, which every pane is built from and nothing reads any
+    more: each gets its `PRONIS_X` name there too, unless that name is already set.
+    shortcut: needed only until no cockpit server older than the rename runs (the
+    box's next reboot); delete it with the old names' last reader."""
+    shown = _tmux("show-environment", "-g")
+    if shown.returncode != 0:
+        return
+    held = dict(line.split("=", 1) for line in shown.stdout.splitlines() if "=" in line)
+    for old, value in held.items():
+        new = "PRONIS_" + old.removeprefix("HAI_")
+        if old.startswith("HAI_") and new not in held:
+            _tmux("set-environment", "-g", new, value)
+
+
 def installed(spec: dict[str, Any]) -> bool:
     """Whether the launcher's program is on the PATH its tab gets."""
     return shutil.which(spec["argv"][0], path=_child_env(spec, "")["PATH"]) is not None
@@ -835,12 +851,15 @@ def _create_session(
             install=companion(spec),
         )
     pane_env = [arg for k, v in own.items() for arg in ("-e", f"{k}={v}")]
+    first = not _list_sessions()
+    if not first:
+        _carry_old_names()
     result = _tmux(
         "new-session", "-d", "-s", name, "-x", str(cols), "-y", str(rows), "-c", cwd,
         *pane_env,
         "--", *_argv_for(key, spec, dream_toml, extra, task),
         env=base,
-        scope=not _list_sessions(),
+        scope=first,
     )
     if result.returncode != 0:
         raise TerminalError(result.stderr.strip() or "tmux refused the session")

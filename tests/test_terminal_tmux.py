@@ -224,6 +224,27 @@ async def test_every_pane_gets_its_own_environment_and_no_other_panes(tmp_path):
         await served
 
 
+async def test_a_server_older_than_the_rename_hands_its_settings_on_under_the_new_names(tmp_path):
+    """A cockpit server started before the rename holds the gateway's settings as
+    `HAI_X` in its own environment, and every pane is built from it; nothing reads
+    that name any more. The next pane finds each as `PRONIS_X`, and a `PRONIS_X`
+    the server already holds keeps its value."""
+    table = _fixture_table(tmp_path)
+    first, first_served, _ = await _launched(table, "plain")
+    sock = ["tmux", "-L", terminal_tmux.TMUX_SOCKET, "set-environment", "-g"]
+    subprocess.run([*sock, "HAI_JOURNAL_DIR", "/old/journal"], check=True)
+    subprocess.run([*sock, "HAI_WEATHER_LAT", "1.5"], check=True)
+    subprocess.run([*sock, "PRONIS_WEATHER_LAT", "2.5"], check=True)
+    conn, served, _ = await _launched(table, "classic")
+    shown = subprocess.run(["tmux", "-L", terminal_tmux.TMUX_SOCKET, "show-environment", "-g"],
+                           capture_output=True, text=True, check=True).stdout.splitlines()
+    assert "PRONIS_JOURNAL_DIR=/old/journal" in shown, shown
+    assert "PRONIS_WEATHER_LAT=2.5" in shown and "PRONIS_WEATHER_LAT=1.5" not in shown, shown
+    for c, s in ((first, first_served), (conn, served)):
+        c.hang_up()
+        await s
+
+
 async def test_a_pane_gets_the_desktop_the_owner_is_on_now(tmp_path, monkeypatch):
     """Claude Code copies and reads pasted images through `xclip`, which needs
     the display. The gateway starts before the desktop exports it, so the pane

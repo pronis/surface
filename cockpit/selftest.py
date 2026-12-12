@@ -10922,9 +10922,20 @@ def main() -> int:
             " const b = document.querySelector('#dawn > .panel-body'),"
             " out = {scroll: b.scrollHeight - b.clientHeight, box: Math.round(document"
             ".querySelector('#journal textarea').getBoundingClientRect().height)};"
+            # The day's numbers stay left of every link on the one row, however long and
+            # however narrow the panel.
+            " d.style.setProperty('width', '520px', 'important');"
+            " const br = document.getElementById('dawn-brief'), said = br.textContent;"
+            " br.textContent = '7 h 00 at the desk, 439 commits across 12 repos, 3 meetings,"
+            " 41 mails read and 2 answered, 5 tasks closed.';"
+            " const r = br.getBoundingClientRect(), ls = [...document.querySelectorAll('#dawn-links a')]"
+            ".map((a) => a.getBoundingClientRect());"
+            " out.links = ls.length; out.row = ls.length > 0 && ls.every((l) => l.left >= r.right"
+            " && l.top < r.bottom && Math.abs(l.top - ls[0].top) <= 1);"
+            " br.textContent = said;"
             " t.textContent = was; d.setAttribute('style', size || ''); return out; })()")
-        if long_fit["scroll"] > 0 or long_fit["box"] < 84:
-            return fail(f"a long evening reflection makes the Today panel scroll: {long_fit}")
+        if long_fit["scroll"] > 0 or long_fit["box"] < 84 or not long_fit["row"]:
+            return fail(f"a long evening reflection makes the Today panel scroll, or the day's numbers left the links' row: {long_fit}")
         time.sleep(0.3)
         (shot.with_name("cockpit-selftest-dusk.png")).write_bytes(
             base64.b64decode(cdp.call("Page.captureScreenshot", format="png")["data"]))

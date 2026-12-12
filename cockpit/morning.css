@@ -124,13 +124,14 @@ body[data-phase="dusk"] .phase-moon, body:not([data-phase="dusk"]) .phase-sun { 
   background: var(--accent); animation: caret .8s steps(1) infinite;
 }
 @keyframes caret { 50% { opacity: 0; } }
-/* Under the greeting, one row as wide as the brief under it: the day's numbers on the
-   left, Prospects, Focus point and the owner's own links on the right. */
+/* Under the greeting, one row as wide as the brief under it, at any panel width: the
+   day's numbers on the left, wrapping in their own column, Prospects, Focus point and
+   the owner's own links on the right, never pushed under them. */
 .dawn-facts {
-  display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 2px 20px;
+  display: flex; align-items: baseline; justify-content: space-between; gap: 2px 20px;
   width: 100%; max-width: calc(100% - (100% - 52ch) / 3); margin: 6px 0 8px; text-align: left;
 }
-.dawn-links { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px 14px; margin: 0 0 0 auto; }
+.dawn-links { display: flex; flex: none; justify-content: flex-end; gap: 6px 14px; margin: 0 0 0 auto; white-space: nowrap; }
 .dawn-links[hidden] { display: none; }
 .dawn-link {
   font: 400 var(--fs-2) var(--sans); color: var(--dim); text-decoration: none;
@@ -138,7 +139,7 @@ body[data-phase="dusk"] .phase-moon, body:not([data-phase="dusk"]) .phase-sun { 
 }
 .dawn-link:hover, .dawn-link:focus-visible { color: var(--ink); border-bottom-color: var(--accent); }
 .dawn-brief:empty { display: none; }
-.dawn-brief { margin: 0; color: var(--dim); font: 400 var(--fs-4)/1.45 var(--sans); max-width: 52ch; }
+.dawn-brief { min-width: 0; margin: 0; color: var(--dim); font: 400 var(--fs-4)/1.45 var(--sans); max-width: 52ch; }
 
 /* The local model's direction and the day's quote: quieter than the greeting,
    so the time stays the loudest thing on the page. */

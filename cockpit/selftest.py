@@ -3087,6 +3087,8 @@ SUMMARY = """(() => {
       caps: [...document.querySelectorAll('#trust-caps input[data-cap]')].map(
         i => [i.dataset.cap, i.value, i.classList.contains('set'), i.disabled]),
       monthPct: document.getElementById('trust-month-fill').dataset.pct || null,
+      month: document.getElementById('trust-month').textContent,
+      subInCaps: !!document.querySelector('#trust-caps #trust-sub-limit'),
       // Bars first, then the cap boxes; the subscription box as wide as one cap box.
       barsFirst: !!(document.getElementById('trust-month-bar').compareDocumentPosition(
         document.getElementById('trust-caps')) & Node.DOCUMENT_POSITION_FOLLOWING),
@@ -5328,6 +5330,18 @@ def main() -> int:
         cdp.evaluate("document.querySelector('#head-win-menu button').dispatchEvent(new PointerEvent('pointerdown', {bubbles: true}))")
         if not cdp.evaluate(menu_open):
             return fail("the window menu did not stay pinned open through a press inside it")
+        # The header is the window's title bar (dock.js dragRegion), but the menu and the setup card inside
+        # it are not: a press on a look row's slider, a gap between buttons or the card moved the whole window
+        # (2026-12-09).
+        drags = cdp.evaluate(
+            "(() => { const was = window.webkit, sent = [];"
+            " window.webkit = {messageHandlers: {hai: {postMessage: (m) => sent.push(m)}}};"
+            " const press = (el) => el.dispatchEvent(new MouseEvent('mousedown', {bubbles: true, button: 0}));"
+            " press(document.getElementById('head-faces')); press(document.getElementById('head-win-menu')); press(document.getElementById('setup'));"
+            " const menu = sent.length; press(document.querySelector('header'));"
+            " window.webkit = was; return {menu, header: sent.length - menu}; })()")
+        if drags != {"menu": 0, "header": 1}:
+            return fail(f"a press inside the window menu or the setup card drags the window, or the header no longer does: {drags}")
         cdp.evaluate("document.body.dispatchEvent(new PointerEvent('pointerdown', {bubbles: true}))")
         if not until(lambda: not cdp.evaluate(menu_open), bool, 5):
             return fail("a press outside the pinned window menu did not close it")
@@ -5364,6 +5378,8 @@ def main() -> int:
         unlit = until(dnd_state, lambda d: not d["on"], 5)
         if [f.get("on") for f in dnd_frames] != [True, False] or unlit["on"]:
             return fail(f"pressing do-not-disturb again did not turn it off: {dnd_frames} {unlit}")
+        # The row scrolls (style.css): each swatch is scrolled into view to be judged clear, then the
+        # row is put back so the clicks below land where it was.
         # Hovering the window menu's button shows every theme as a swatch of its own colours,
         # the one in use pressed; a swatch is that theme. A browser tab has no faces row: the
         # face is the window's (window/pages.py set_face), saved per box.
@@ -5372,10 +5388,13 @@ def main() -> int:
                 "(() => { const m = document.getElementById('head-themes');"
                 " return {shown: m.getBoundingClientRect().height > 0,"
                 " faces: document.getElementById('head-faces').getBoundingClientRect().height,"
-                " items: [...m.querySelectorAll('.theme-swatch')].map(b => { const r = b.getBoundingClientRect();"
+                " items: [...m.querySelectorAll('.theme-swatch')].map(b => { const was = m.scrollLeft;"
+                " b.scrollIntoView({block: 'nearest', inline: 'nearest'}); const r = b.getBoundingClientRect();"
+                " const clear = b.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));"
+                " m.scrollLeft = was;"
                 " return [b.dataset.theme, b.getAttribute('aria-pressed'), r.x + r.width / 2, r.y + r.height / 2,"
                 " getComputedStyle(b.querySelector('circle')).fill, getComputedStyle(b.querySelector('path')).fill,"
-                " b.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2))]; }),"
+                " clear]; }),"
                 " modes: [...document.querySelectorAll('#head-win-menu [data-mode]')].map(b => { const r = b.getBoundingClientRect();"
                 " return [b.dataset.mode, b.getAttribute('aria-pressed'), r.x + r.width / 2, r.y + r.height / 2,"
                 " b.textContent.trim(), b.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)),"
@@ -5386,7 +5405,7 @@ def main() -> int:
                 " slack: (() => { const w = document.getElementById('head-win-menu'), shown = (n) => n.getBoundingClientRect().width > 0,"
                 " lines = [...w.children].filter((c) => !c.classList.contains('menu-break') && shown(c)),"
                 " widest = Math.max(...lines.map((l) => Math.max(...[...l.children].filter(shown)"
-                ".map((b) => b.getBoundingClientRect().right)) - l.getBoundingClientRect().left));"
+                ".map((b) => Math.min(b.getBoundingClientRect().right, l.getBoundingClientRect().right))) - l.getBoundingClientRect().left));"
                 " return Math.round(w.clientWidth - 12 - widest); })(),"
                 " ground: getComputedStyle(document.documentElement).getPropertyValue('--bg').trim()}; })()")
         spot = cdp.evaluate("(() => { const b = document.getElementById('head-win'), r = b.getBoundingClientRect();"
@@ -5396,7 +5415,8 @@ def main() -> int:
             return fail("the window menu's button is covered at the full width")
         cdp.call("Input.dispatchMouseEvent", type="mouseMoved", x=spot["x"], y=spot["y"])
         listed = until(theme_menu, lambda m: m["shown"], 3)
-        # As wide as its widest line, no wider: the menu has no empty space at its right.
+        # As wide as its widest line, no wider: the menu has no empty space at its right. A look row
+        # that scrolls counts only what it shows, not the buttons past its slider.
         if listed["slack"] != 0:
             return fail(f"the window menu is {listed['slack']} px wider than its widest line")
         if (not listed["shown"] or listed["faces"] or listed["theme"] != THEME_IDS[-1]
@@ -9643,8 +9663,8 @@ def main() -> int:
         if not half or "kept its bar for sandboxed" not in (cdp.evaluate(mode) or ""):
             return fail(f"a half-made dial click left no note: {cdp.evaluate(mode)!r}")
         cdp.evaluate("document.querySelector('#trust-dial [data-dial=assistant]').click()")
-        cleared = until(lambda: cdp.evaluate(mode), lambda t: t == "normal", 5)
-        if cleared != "normal" or [f.get("dial") for f in dial_frames] != ["partner", "assistant"]:
+        cleared = until(lambda: cdp.evaluate(mode), lambda t: t == "", 5)
+        if cleared != "" or [f.get("dial") for f in dial_frames] != ["partner", "assistant"]:
             return fail(f"a clean dial click did not clear the note: {cleared!r} {dial_frames}")
         print("ok trust     a bar the engine kept stays named until a clean click", flush=True)
 
@@ -9656,7 +9676,7 @@ def main() -> int:
         if not locked or not marked or [f.get("dial") for f in dial_frames] != ["partner", "assistant"]:
             return fail(f"the locked unsafe position is wrong: {locked!r} {marked} {dial_frames}")
         cdp.evaluate("document.querySelector('#trust-dial [data-dial=assistant]').click()")
-        until(lambda: cdp.evaluate(mode), lambda t: t == "normal", 5)
+        until(lambda: cdp.evaluate(mode), lambda t: t == "", 5)
         print("ok trust     unsafe shows locked and a click names the unlock command", flush=True)
 
         # Privacy mode: lit is what the proxy reports; a press holds the switch still while
@@ -13841,6 +13861,19 @@ def main() -> int:
         face_now = cdp.evaluate(FACES_ON)
         if sent != [{"face": "lantern"}] or face_was != ["classic"] or face_now != ["lantern"]:
             return fail(f"the lantern face sent {sent} and showed {face_was} then {face_now}")
+        # The face picked on this box names the cockpit: the wordmark, the page title and the link's
+        # tooltip, whose first lines spell the name's letters. No pick (a new box, a browser tab) and
+        # the faces without a name of their own keep the system's name (2026-12-10).
+        NAMED = """(() => ({brand: document.querySelector('h1 .brand').textContent, title: document.title,
+          letters: document.getElementById('link').title.split('\\n\\n')[0]}))()"""
+        for face, picked, want in (("ape", "ape", "AIPS"), ("classic", "classic", "Jarvis"),
+                                   ("axela", "axela", "Axela"), ("lantern", "lantern", "Lantern"),
+                                   ("owl", "owl", NAME), ("classic", "", NAME)):
+            cdp.evaluate(f"window.haiWindowOptions({json.dumps({'face': face, 'picked': picked})})")
+            named = cdp.evaluate(NAMED)
+            spelt = "".join(w[0] for w in re.split(r"[\s,:-]+", named["letters"]) if w)
+            if (named["brand"], named["title"], spelt) != (want.lower(), f"{want.lower()} cockpit", want.upper()):
+                return fail(f"the {face!r} face picked as {picked!r} is named {named}, not {want}")
         cdp.evaluate("""(() => { window.__posted.length = 0;
           window.haiWindowOptions({mini: false, summon: 'SUPER + F10', minutes: 30});
           document.getElementById('head-mini').click(); })()""")
@@ -14761,10 +14794,10 @@ def check_render(s: dict) -> list[str]:
     # The bar is money now: $1.51 of Assistant's $2.00 cap, not the tokens.
     if trust["pct"] != "75.5" or trust["barClass"] != "bar":
         bad.append(f"trust bar wrong: {trust['pct']}% class {trust['barClass']!r}")
-    if trust["spend"] != "$1.51/$2.00" or trust["mode"] != "normal":
+    if trust["spend"] != "$1.51/$2.00" or trust["mode"] != "":
         bad.append(f"trust spend line wrong: {trust['spend']!r} {trust['mode']!r}")
-    if trust["tokens"] != "18,422 / 150,000 tokens · normal":
-        bad.append(f"trust token line wrong: {trust['tokens']!r}")
+    if trust["tokens"] != "18,422/150,000 tokens" or trust["month"] != "$5.40/$20.00":
+        bad.append(f"trust token or month line wrong: {trust['tokens']!r} {trust['month']!r}")
     if trust["cloud"] != "cloud $0.31 billed today, $4.20 month · asks first":
         bad.append(f"trust cloud line wrong: {trust['cloud']!r}")
     if trust["runs"] != "+ coder runs $1.20 today, $1.20 month · 6 runs":
@@ -14787,7 +14820,7 @@ def check_render(s: dict) -> list[str]:
     # $4.20 cloud + $1.20 coder runs of the $20 per-month cap.
     if trust["monthPct"] != "27.0" or not trust["barsFirst"]:
         bad.append(f"trust month bar wrong: {trust['monthPct']}% bars first {trust['barsFirst']}")
-    if abs(trust["subWidth"] - trust["capWidth"]) > 1:
+    if abs(trust["subWidth"] - trust["capWidth"]) > 1 or not trust["subInCaps"]:
         bad.append(f"subscription box {trust['subWidth']}px, cap box {trust['capWidth']}px")
     if trust["softHidden"]:
         bad.append("soft line hidden while the dial has a cap")

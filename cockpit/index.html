@@ -78,7 +78,7 @@ try {
   // its dark one: both read as Default, in the mode they stood for.
   const theme = localStorage.getItem("hai-theme");
   const mode = localStorage.getItem("hai-mode") || (theme === "light-blue" ? "light" : "dark");
-  document.documentElement.dataset.theme = /^(synthwave|cyberpunk|pronis)$/.test(theme) ? theme : "default";
+  document.documentElement.dataset.theme = /^(synthwave|cyberpunk|pronis|aips)$/.test(theme) ? theme : "default";
   if (mode === "light") document.documentElement.dataset.mode = "light";
 } catch (_) { /* private mode or blocked storage: falls back to Default, dark */ }
 </script>
@@ -390,6 +390,16 @@ try {
               <circle cx="5.7" cy="7.2" r="1.8"/>
               <circle cx="10.3" cy="7.2" r="1.8"/>
               <path d="M7.3 9.5h1.4L8 10.9z" fill="currentColor"/>
+            </svg>
+          </button>
+          <button type="button" class="head-btn" data-face="ape" aria-pressed="false"
+                  title="Face: Ape, the AIPS logo's shaggy grin" aria-label="Face: Ape">
+            <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" fill="none"
+                 stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M8 1.4l1.1 1 1.4-.4.6 1.3 1.4.3v1.4l1.1.9-.6 1.3.6 1.3-1.1.9v1.4l-1.4.3-.6 1.3-1.4-.4L8 14.6l-1.1-1-1.4.4-.6-1.3-1.4-.3V11l-1.1-.9.6-1.3-.6-1.3 1.1-.9V5.2l1.4-.3.6-1.3 1.4.4z"/>
+              <circle cx="6.3" cy="7" r="1.2" fill="currentColor"/>
+              <circle cx="9.7" cy="7" r="1.2" fill="currentColor"/>
+              <path d="M5.9 10q2.1 1.4 4.2 0"/>
             </svg>
           </button>
         </div>
@@ -724,13 +734,18 @@ try {
       </span>
     </h2>
     <div class="trust">
-      <!-- The day's money against the per-day cap (the one the dream loop
-           stops at), then the month's against the per-month cap. -->
+      <!-- Each bar under the line it draws: the day's money against the per-day cap (the one
+           the dream loop stops at), the day's tokens beside it, then the month's money against
+           the per-month cap. -->
+      <div class="trust-line bar-head"><span class="bar-name">today</span> <em id="trust-spend">—</em>
+        <span id="trust-tokens">—</span> <span id="trust-mode"></span></div>
       <div id="trust-bar" class="bar" title="Today's spend against the per-day cap"><i id="trust-fill"></i><b id="trust-soft"></b></div>
+      <div class="trust-line bar-head"><span class="bar-name">month</span> <em id="trust-month">—</em></div>
       <div id="trust-month-bar" class="bar" title="This month's spend against the per-month cap"><i id="trust-month-fill"></i></div>
-      <!-- The lit level's money, in the three periods the owner thinks in.
-           Each level presets all three; typing over one holds only that one
-           and an emptied box hands it back to the preset. -->
+      <!-- The lit level's money, in the three periods the owner thinks in, then the
+           subscription's own limit (subscription.py): a percent of a Claude usage window,
+           off when empty. Each level presets the three caps; typing over one holds only
+           that one and an emptied box hands it back to the preset. -->
       <div id="trust-caps" class="caps">
         <label>per task <input data-cap="per_task_usd" type="number" step="0.01" min="0"
                                inputmode="decimal" autocomplete="off"></label>
@@ -738,12 +753,9 @@ try {
                               inputmode="decimal" autocomplete="off"></label>
         <label>per month <input data-cap="per_month_usd" type="number" step="0.01" min="0"
                                 inputmode="decimal" autocomplete="off"></label>
+        <label>subscription <input id="trust-sub-limit" type="number" step="1" min="1" max="100" inputmode="numeric"
+               autocomplete="off" placeholder="off %" title="Refuse subscription chat turns once a Claude usage window reaches this percent; empty is off"></label>
       </div>
-      <div class="trust-line"><em id="trust-spend">—</em> <span id="trust-mode"></span></div>
-      <div class="trust-line"><em id="trust-tokens">—</em></div>
-      <!-- Today's tokens split by where they ran, from the snapshot (snapshot.js). -->
-      <div id="trust-split" class="trust-line" hidden></div>
-      <div id="trust-cloud" class="trust-line">no budget yet</div>
       <!-- Privacy mode (trust.js, privacy.py), one line: the column has no row to spare. Lit is
            what the running hai-context applies; a press writes ~/.config/pronis/privacy.env and
            restarts it. The note names only what is not steady (restarting, failed, not yet
@@ -759,6 +771,9 @@ try {
         </span>
         <span id="trust-privacy-note"></span>
       </div>
+      <!-- Today's tokens split by where they ran, from the snapshot (snapshot.js). -->
+      <div id="trust-split" class="trust-line" hidden></div>
+      <div id="trust-cloud" class="trust-line">no budget yet</div>
       <div id="trust-runs" class="trust-line"></div>
       <div id="trust-agents" class="trust-line"></div>
       <!-- What this box lends (sharing.js) and where its own calls to friends are counted. -->
@@ -766,9 +781,6 @@ try {
       <!-- Chat turns on the owner's Claude subscription (sources.claude_frames): flat-rate, so
            no money, only the usage windows Claude reports; the limit refuses further turns. -->
       <div id="trust-subscription" class="trust-line"></div>
-      <label class="trust-line trust-sublimit">subscription limit %
-        <input id="trust-sub-limit" type="number" step="1" min="1" max="100" inputmode="numeric"
-               autocomplete="off" placeholder="off" title="Refuse subscription chat turns once a usage window reaches this percent; empty is off"></label>
     </div>
   </section>
   <!-- Lending the loaded model to friends (sharing.js, handlers/sharing.py): the switch, who

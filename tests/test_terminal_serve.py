@@ -778,6 +778,8 @@ async def test_the_pronis_cd_names_the_composition_root_whatever_the_home(browsa
     root = tmp_path / "Documents" / "GitHub"
     monkeypatch.setattr(terminal_serve, "PRONIS_OS_ROOT", root)
     assert terminal_serve._resolve(terminal_serve.PRONIS_OS_CD) == root
+    # a cockpit page loaded before the rename asks for it by its old token until it reloads
+    assert terminal_serve._resolve("@hai-os") == root
     # a root outside the browse root still falls back to it, as any other path does
     monkeypatch.setattr(terminal_serve, "PRONIS_OS_ROOT", tmp_path.parent)
     assert terminal_serve._resolve(terminal_serve.PRONIS_OS_CD) == tmp_path

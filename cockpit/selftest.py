@@ -3087,7 +3087,6 @@ SUMMARY = """(() => {
       caps: [...document.querySelectorAll('#trust-caps input[data-cap]')].map(
         i => [i.dataset.cap, i.value, i.classList.contains('set'), i.disabled]),
       monthPct: document.getElementById('trust-month-fill').dataset.pct || null,
-      month: document.getElementById('trust-month').textContent,
       subInCaps: !!document.querySelector('#trust-caps #trust-sub-limit'),
       // Bars first, then the cap boxes; the subscription box as wide as one cap box.
       barsFirst: !!(document.getElementById('trust-month-bar').compareDocumentPosition(
@@ -14807,8 +14806,8 @@ def check_render(s: dict) -> list[str]:
         bad.append(f"trust bar wrong: {trust['pct']}% class {trust['barClass']!r}")
     if trust["spend"] != "$1.51/$2.00" or trust["mode"] != "":
         bad.append(f"trust spend line wrong: {trust['spend']!r} {trust['mode']!r}")
-    if trust["tokens"] != "18,422/150,000 tokens" or trust["month"] != "$5.40/$20.00":
-        bad.append(f"trust token or month line wrong: {trust['tokens']!r} {trust['month']!r}")
+    if trust["tokens"] != "18,422/150,000 tokens":
+        bad.append(f"trust token line wrong: {trust['tokens']!r}")
     if trust["cloud"] != "cloud $0.31 billed today, $4.20 month · asks first":
         bad.append(f"trust cloud line wrong: {trust['cloud']!r}")
     if trust["runs"] != "+ coder runs $1.20 today, $1.20 month · 6 runs":

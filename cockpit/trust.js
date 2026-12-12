@@ -155,7 +155,6 @@ export function renderTrust() {
   el.trustMonthFill.style.width = monthPct.toFixed(1) + "%";
   el.trustMonthFill.dataset.pct = monthPct.toFixed(1);
   el.trustMonthBar.className = "bar" + (monthPct >= 100 ? " bad" : "");
-  el.trustMonth.textContent = monthCap ? `${usd(monthUsd)}/${usd(monthCap)}` : `${usd(monthUsd)}, no cap`;
   el.trustMonthBar.title = monthCap
     ? `This month ${usd(monthUsd)} of the ${usd(monthCap)} per-month cap`
     : `This month ${usd(monthUsd)}, no per-month cap for this dial`;

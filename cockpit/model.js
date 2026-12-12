@@ -47,7 +47,7 @@ export const el = { strip: $("strip"), setup: $("setup"), stream: $("stream"), s
   trustCloud: $("trust-cloud"), trustRuns: $("trust-runs"),
   trustAgents: $("trust-agents"),
   trustSpend: $("trust-spend"), trustCaps: $("trust-caps"),
-  trustMonth: $("trust-month"), trustMonthBar: $("trust-month-bar"), trustMonthFill: $("trust-month-fill"), trustSubscription: $("trust-subscription"),
+  trustMonthBar: $("trust-month-bar"), trustMonthFill: $("trust-month-fill"), trustSubscription: $("trust-subscription"),
   trustSubLimit: $("trust-sub-limit"), trustSharing: $("trust-sharing"),
   trustPrivacy: $("trust-privacy"), trustPrivacyNote: $("trust-privacy-note") };
 

@@ -735,12 +735,11 @@ try {
     </h2>
     <div class="trust">
       <!-- Each bar under the line it draws: the day's money against the per-day cap (the one
-           the dream loop stops at), the day's tokens beside it, then the month's money against
-           the per-month cap. -->
+           the dream loop stops at), the day's tokens beside it; then the month's money against
+           the per-month cap, a bare bar (its figures on hover) so privacy fits above the fold. -->
       <div class="trust-line bar-head"><span class="bar-name">today</span> <em id="trust-spend">—</em>
         <span id="trust-tokens">—</span> <span id="trust-mode"></span></div>
       <div id="trust-bar" class="bar" title="Today's spend against the per-day cap"><i id="trust-fill"></i><b id="trust-soft"></b></div>
-      <div class="trust-line bar-head"><span class="bar-name">month</span> <em id="trust-month">—</em></div>
       <div id="trust-month-bar" class="bar" title="This month's spend against the per-month cap"><i id="trust-month-fill"></i></div>
       <!-- The lit level's money, in the three periods the owner thinks in, then the
            subscription's own limit (subscription.py): a percent of a Claude usage window,

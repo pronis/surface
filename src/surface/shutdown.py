@@ -76,12 +76,14 @@ def idle_minutes(path: Path | None = None, key: str = ENV_KEY, default: float = 
     for line in lines:
         name, _, value = line.strip().removeprefix("export ").partition("=")
         found[name.strip()] = value
-    if key in found:
-        try:
-            minutes = float(found[key].strip().strip("'\""))
-        except ValueError:
-            return default
-        return minutes if minutes > 0 else default
+    # The root's local.env keeps its old key until the box runs setup (rename_box renames it); the new one wins.
+    for name in (key, "HAI_" + key.removeprefix("PRONIS_")):
+        if name in found:
+            try:
+                minutes = float(found[name].strip().strip("'\""))
+            except ValueError:
+                return default
+            return minutes if minutes > 0 else default
     return default
 
 

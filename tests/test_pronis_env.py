@@ -49,3 +49,12 @@ def test_the_shutdown_file_reader_takes_the_new_key(tmp_path):
     assert shutdown.idle_minutes(f) == 42
     f.write_text("PRONIS_SHUTDOWN_IDLE_MINUTES=7\n")
     assert shutdown.idle_minutes(f) == 7
+
+
+def test_a_root_local_env_setup_has_not_renamed_yet_still_sets_the_minutes(tmp_path):
+    """The root's `local.env` is renamed only by the F7b setup run (rename_box); a box that pulled without
+    running setup still holds the old key, and losing it would power the box off after the 5-minute default."""
+    f = tmp_path / "local.env"
+    f.write_text("HAI_SHUTDOWN_IDLE_MINUTES=30\nHAI_SHUTDOWN_WAITING_MINUTES=90\n")
+    assert shutdown.idle_minutes(f) == 30
+    assert shutdown.idle_minutes(f, key=shutdown.WAIT_KEY, default=60) == 90

@@ -23,6 +23,9 @@ ALLOWED: list[tuple[str, str, str]] = [
     ("src/surface/terminals/tmux.py", r"HAI_",
      "a cockpit server started before the rename holds settings as HAI_X; each is copied to its"
      " PRONIS_ name for the panes built from it"),
+    ("src/surface/shutdown.py", r"\"HAI_\"",
+     "the root's local.env keeps its old key until the box runs setup, which renames it"),
+    ("tests/test_pronis_env.py", r"HAI_SHUTDOWN_", "the same old key, tested"),
     ("tests/test_no_old_name.py", r".", "this list names what it forgives"),
     ("docs/plans/*", r".", "history"),
     ("PROGRESS.md", r".", "history"),

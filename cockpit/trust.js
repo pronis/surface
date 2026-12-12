@@ -173,12 +173,12 @@ export function renderTrust() {
   el.trustMode.dataset.tone = usdMode === "blocked" ? "bad" : tight ? "warn" : "";
   const tokens = Number(b.tokens_spent) || 0;
   const capTokens = Number(b.daily_tokens) || 0;
-  // Three token lines, not two: a dial with an allowance, Experimental with
-  // none by design, and a dial this build does not recognise.
+  // Experimental has no allowance by design, and the dial already says so:
+  // only a dial this build does not recognise earns a suffix.
   el.trustTokens.textContent = capTokens
     ? `${tokens.toLocaleString()}/${capTokens.toLocaleString()} tokens`
     : b.unlimited
-      ? `${tokens.toLocaleString()} tokens, no limit`
+      ? `${tokens.toLocaleString()} tokens`
       : `${tokens.toLocaleString()} tokens, no allowance`;
   el.trustTokens.title = "Tokens through context today, local and cloud together."
     + " A count, not money.";

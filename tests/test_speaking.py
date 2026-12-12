@@ -184,6 +184,21 @@ async def test_a_spoken_question_starts_the_synthesizer_before_any_reply(tmp_pat
     await speech_area._drop_speaker(gateway)
 
 
+async def test_sentences_waiting_on_one_start_share_one_reader(tmp_path, monkeypatch):
+    gateway, _ = speaking_gateway(tmp_path, monkeypatch)
+    started, pump = [], speech_area._pump_speaking
+
+    def counted(gw):
+        started.append(gw)
+        return pump(gw)
+
+    monkeypatch.setattr(speech_area, "_pump_speaking", counted)
+    speakers = await asyncio.gather(*(speech_area._voice_out(gateway) for _ in range(4)))
+    assert len({id(s) for s in speakers}) == 1
+    assert len(started) == 1, "a second reader of one output raises in readuntil()"
+    await speech_area._drop_speaker(gateway)
+
+
 async def test_a_box_told_not_to_speak_never_starts_a_synthesizer(tmp_path, monkeypatch):
     gateway, log = speaking_gateway(tmp_path, monkeypatch, speak=False)
     await gateway.run_chat({"messages": [{"role": "user", "content": "hello"}]})

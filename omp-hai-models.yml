@@ -10,7 +10,11 @@ providers:
     baseUrl: http://127.0.0.1:18701/v1
     api: openai-completions
     apiKey: HAI_TOKEN  # flips to PRONIS_TOKEN in F7b
+    # hai-context counts a request as the owner only when it says so: this profile is his own
+    # omp terminal's. A coding-lane run's copy replaces the mark with `background` (coder.py).
     authHeader: true
+    headers:
+      x-pronis-priority: owner
     models:
       # `own-local` is this box's own model, by a name and not a path: the model's own path
       # differs on every box, this name does not. context answers it for whatever the card

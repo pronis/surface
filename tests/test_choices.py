@@ -173,7 +173,7 @@ def test_a_job_or_morning_on_a_box_model_asks_context_for_it_by_name(monkeypatch
 
 
 def test_a_saved_box_pick_the_box_no_longer_has_falls_back_to_any_local(monkeypatch):
-    # 2026-12-12: the Morning pick still named Qwen3.6, deleted from the box; hai-context
+    # 2026-12-12: the Morning pick still named Qwen3.6, deleted from the box; context
     # stopped the running model to start it, and the box was left with no chat model.
     monkeypatch.delenv(llm.JOB_ENV, raising=False)
     choices.write_pick("morning", "box/tiiny/Qwen/Qwen3.6-35B-A3B")
@@ -639,7 +639,7 @@ def test_a_503_that_is_not_a_cut_is_not_posted_again(monkeypatch):
     httpx.RemoteProtocolError("closed"), 500, 502, 504])
 def test_a_completion_that_met_a_restart_or_a_timeout_is_posted_again_after_a_wait(
         monkeypatch, fault):
-    """hai-context restarted under a morning brief (500, ConnectError) or the box's queue outlasted
+    """context restarted under a morning brief (500, ConnectError) or the box's queue outlasted
     the read timeout: the next call served it (2026-12-12)."""
     monkeypatch.delenv(llm.JOB_ENV, raising=False)
     sent = []

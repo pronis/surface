@@ -49,7 +49,7 @@ OWNER_FIRST = "owner_first"
 CUT_TRIES = 4
 CUT_WAIT_CAP_S = 300.0
 CUT_WAIT_DEFAULT_S = 60.0
-# A call that met a restart of hai-context (500, a refused or dropped connection) or outran its
+# A call that met a restart of context (500, a refused or dropped connection) or outran its
 # read timeout behind the box's queue is posted again after these waits, then raises: one such
 # call failed a whole morning brief that the next call would have served (2026-12-12).
 TRANSIENT_WAITS_S = (30.0, 90.0)
@@ -117,7 +117,7 @@ def local_name(chosen: str) -> str:
 
 def _box_gone(token: str, model: str) -> bool:
     """True when the box lists its models and `model` is not one. A saved pick outlives the
-    model it named: hai-context stops the running model to start the missing one (2026-12-12).
+    model it named: context stops the running model to start the missing one (2026-12-12).
     A list that cannot be read says nothing, so the pick stands."""
     try:
         response = httpx.get(f"{CONTEXT_URL}/v1/models", params={"shared": "boxes"},

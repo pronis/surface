@@ -27,19 +27,10 @@ os.environ.setdefault("GST_REGISTRY", str(Path(os.environ.get(
 
 
 @pytest.fixture(autouse=True)
-def no_outside_hai_os_root(monkeypatch):
+def no_outside_root(monkeypatch):
     # library.root() prefers PRONIS_OS_ROOT over the test's soul path: one exported in the shell
     # let the save tests commit their fixtures into a real checkout (2026-12-04).
     monkeypatch.delenv("PRONIS_OS_ROOT", raising=False)
-    monkeypatch.delenv("HAI_OS_ROOT", raising=False)
-
-
-@pytest.fixture(autouse=True)
-def no_old_spelling_from_the_shell(monkeypatch):
-    # A box that has not dropped its `HAI_*` exports still carries them; the readers fall back to
-    # them, so a test that unsets or sets only the `PRONIS_*` name would read the box's value.
-    for name in [n for n in os.environ if n.startswith("HAI_")]:
-        monkeypatch.delenv(name)
 
 
 @pytest.fixture(autouse=True)
@@ -73,7 +64,7 @@ def agent_transcripts_in_tmp(monkeypatch, tmp_path):
 
 @pytest.fixture(autouse=True)
 def no_live_queue(monkeypatch):
-    """No test reaches the live hai-context's queue: the Sharing panel and the model menu both
+    """No test reaches the live context's queue: the Sharing panel and the model menu both
     read it. A test that wants one sets it."""
     async def down(*_a, **_k):
         raise httpx.ConnectError("refused")
@@ -108,7 +99,7 @@ def no_real_desktop_idle(monkeypatch):
 @pytest.fixture(autouse=True)
 def no_real_speaker(monkeypatch, tmp_path):
     """A plain `Config` speaks, so every chat turn reaches `Speaker.start()`: never
-    hai-voice's live venv, which loads Kokoro at several cores per test. A missing
+    voice's live venv, which loads Kokoro at several cores per test. A missing
     program is the box that cannot speak; a test that listens sets its own."""
     monkeypatch.setenv("PRONIS_VOICE_SPEAK", str(tmp_path / "no-speaker"))
 
@@ -126,7 +117,7 @@ def prospects_in_tmp(monkeypatch, tmp_path):
 
 @pytest.fixture(autouse=True)
 def state_in_tmp(monkeypatch, tmp_path):
-    """The agenda reads the calendars HAI OS keeps (calendars.py) from the state folder:
+    """The agenda reads the calendars the composition keeps (calendars.py) from the state folder:
     never the owner's, and no test fetches the network for one."""
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "xdg"))
     # The owner's shell exports the shared talks folder; left set, tests wrote into his Talk list.
@@ -134,7 +125,7 @@ def state_in_tmp(monkeypatch, tmp_path):
     # The morning reads the owner's WHY.md from his home by default (brief.py).
     monkeypatch.setenv("PRONIS_BRIEF_WHY", str(tmp_path / "no-why.md"))
     # The evening review searches the memoryfield (proposals.nearest): never the owner's.
-    monkeypatch.setenv("PRONIS_MEMORY_CLI", str(tmp_path / "no-hai-memory"))
+    monkeypatch.setenv("PRONIS_MEMORY_CLI", str(tmp_path / "no-memory"))
 
 
 @pytest.fixture(autouse=True)
@@ -225,7 +216,7 @@ def _tmux_test_socket(monkeypatch, request):
 
     The socket directory is private too (`TMUX_TMPDIR`), so no test can unlink or
     replace a file in the owner's `/tmp/tmux-<uid>/`, and the server starts in no
-    systemd scope: a real scope per test left ~30 "HAI OS terminal tmux server"
+    systemd scope: a real scope per test left ~30 "the composition terminal tmux server"
     units in the owner's user manager. `@pytest.mark.real_scope` keeps the scope
     for the one test whose subject it is.
     """

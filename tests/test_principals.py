@@ -88,8 +88,6 @@ async def test_the_socket_resolves_the_callers_name(peers):
 
     assert await gateway.principal(FakeConnection({"x-pronis-token": TOKEN})) == GATEWAY
     assert await gateway.principal(FakeConnection({"x-pronis-token": SURFACE_TOKEN})) == SURFACE
-    # A caller not yet updated still sends the old spelling.
-    assert await gateway.principal(FakeConnection({"x-hai-token": SURFACE_TOKEN})) == SURFACE
     assert await gateway.principal(FakeConnection({"authorization": "Bearer nope"})) is None
 
 

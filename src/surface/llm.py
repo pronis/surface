@@ -1,6 +1,6 @@
 """One completion, on whichever model the owner picked for the caller.
 
-`brief.chat` (the Morning page) and `inbox.chat` (reply drafts) each posted to hai-context's
+`brief.chat` (the Morning page) and `inbox.chat` (reply drafts) each posted to context's
 local model. They now share this, so a picker steers both: the Morning picker's saved choice,
 and a background job's `PRONIS_JOB_MODEL` (the tier the Background panel set; the runner exports
 it). With no choice the request is the one they always sent, tuning included.
@@ -33,7 +33,7 @@ DEFAULT_MODEL = "any-local"
 # context records it on the exchange, so the bar's GPU label can say which caller is
 # using the model; the cloud ledger reads the same header.
 TASK_HEADER = "x-pronis-task"
-# Set by the job runner (hai-os background/runner.py) in every job it starts: a call made
+# Set by the job runner (the composition's background/runner.py) in every job it starts: a call made
 # inside one is marked background, and the model's gate holds it behind the owner's own
 # requests and, as `sharing.json` `background_yield` says, guests'. So is one made with nobody at
 # the desktop: a Morning page left open writes the new day's text at 04:00, and as the owner's
@@ -86,7 +86,7 @@ def ask(tier: str, prompt: str, *, parent: str, timeout: float = ASK_TIMEOUT_S) 
 
 
 def _local(tier: str) -> str:
-    """The name to ask hai-context for when this tier is a local model, which keeps the direct
+    """The name to ask context for when this tier is a local model, which keeps the direct
     request and its tuning: `own-local`, or `any-local` (the owner's box first); else ""."""
     from surface import coding
     listed = next((t for t in coding.tiers() if t.get("name") == tier), None)
@@ -100,7 +100,7 @@ class LocalOnly(RuntimeError):
 
 
 def local_name(chosen: str) -> str:
-    """The name to ask hai-context for when `chosen` is a model on the owner's own computers
+    """The name to ask context for when `chosen` is a model on the owner's own computers
     (his box, or a local tier), with the local tuning; "" for the default and for anything else."""
     if chosen.startswith(choices.BOX):
         return chosen

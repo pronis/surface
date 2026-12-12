@@ -357,7 +357,7 @@ body[data-phase="dusk"] .dawn {
 .mail-add-cal[hidden] { display: none; }
 .cal-offer { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 0 0 6px; overflow-wrap: anywhere; }
 
-/* -- the calendars HAI OS keeps (calendars.js) -------------------------------
+/* -- the calendars the composition keeps (calendars.js) -------------------------------
    24px in on the right: WebKitGTK's overlay scrollbar takes the last 21px of a scrolling panel. */
 .cal-manage { flex: none; max-height: 70%; overflow: auto; margin: 6px 24px 8px 12px; font-size: var(--fs-1); color: var(--dim); }
 .cal-manage[hidden], .cal-plus[hidden] { display: none; }

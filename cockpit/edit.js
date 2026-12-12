@@ -343,7 +343,7 @@
   // The picker's headings, in the order it lists them. A panel's category is
   // its section's data-category in index.html, written next to its markup; a
   // category missing here sorts last (tests/test_layout.py fails on one).
-  const CATEGORIES = ["Your day", "Ask hai", "Coding agents", "Trust and spend",
+  const CATEGORIES = ["Your day", "Ask the box", "Coding agents", "Trust and spend",
     "Memory and input", "Background", "System"];
   const UNPLACED_HEADING = "Not on any page";
 

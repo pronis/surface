@@ -1,4 +1,4 @@
-"""Which model answers: the local GGUFs on disk, and the cloud routes hai-context pins.
+"""Which model answers: the local GGUFs on disk, and the cloud routes context pins.
 
 Picking a local model is a backend restart, not a request field. `llama-server` loads one
 GGUF at startup (`machine/boot/units/pronis-llama-server.service`) and ignores the `model` a
@@ -7,7 +7,7 @@ answered by the loaded one, with the name echoed back. So the picker writes the 
 drop-in and restarts it, which is why only the cockpit principal may ask for it.
 
 Picking a cloud route is the opposite: nothing restarts, the turn is escalated through
-hai-context's lane (`sources.cloud_frames`), which keeps the fence, the ledger and the
+context's lane (`sources.cloud_frames`), which keeps the fence, the ledger and the
 egress announcement that lane already owns.
 """
 

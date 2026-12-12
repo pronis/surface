@@ -1,4 +1,4 @@
-"""Copy an iCal calendar HAI OS already fetches into a CalDAV calendar, as a background job.
+"""Copy an iCal calendar the composition already fetches into a CalDAV calendar, as a background job.
 
 Why: GMX refused Google's secret iCal address as a subscription, and a subscription could
 not mark the invitations the owner has not answered anyway. The source is fetched by

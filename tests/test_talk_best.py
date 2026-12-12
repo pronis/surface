@@ -1,4 +1,4 @@
-"""Talk's "best" pick (pronis D.200, plan chunk 5): each turn asks hai-context's `/v1/route`
+"""Talk's "best" pick (pronis D.200, plan chunk 5): each turn asks context's `/v1/route`
 once which model takes it, sends the turn there, keeps the talk on that model while it can,
 and says why under the answer. Every Talk turn (the cockpit, the phone, a spoken one) goes
 through `run_chat`, so these drive it."""
@@ -33,7 +33,7 @@ class Chat:
 
 
 class Router:
-    """Stands in for hai-context's `/v1/route`: keeps each body, answers what it is told."""
+    """Stands in for context's `/v1/route`: keeps each body, answers what it is told."""
 
     def __init__(self, *answers):
         self.bodies: list[dict] = []
@@ -153,9 +153,9 @@ async def test_a_cloud_model_no_route_serves_answers_on_the_loaded_model(talk):
 
 
 @pytest.mark.parametrize("answer, said", [
-    (None, best.OLD_CONTEXT),  # a hai-context from before best: 404
-    (httpx.ConnectError("refused"), "could not ask hai-context"),
-    (httpx.ReadTimeout("slow"), "could not ask hai-context"),
+    (None, best.OLD_CONTEXT),  # a context from before best: 404
+    (httpx.ConnectError("refused"), "could not ask context"),
+    (httpx.ReadTimeout("slow"), "could not ask context"),
     ({"model": 3}, "the loaded model answers"),
 ])
 async def test_a_router_that_cannot_answer_leaves_the_turn_on_the_loaded_model(talk, answer, said):

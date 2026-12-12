@@ -8,7 +8,7 @@ and `chat` frames, so nothing is transcribed and no turn reaches the owner's Tal
 `wake.set` frame does go out, so the box keeps the chosen seconds afterwards (pass the
 box's current value to leave it as it was).
 
-Make the WAV with hai-voice's Kokoro, as hai-voice's web/check.py does: 4 s of low noise,
+Make the WAV with voice's Kokoro, as voice's web/check.py does: 4 s of low noise,
 "Hey Jarvis.", 0.6 s, a request, 8 s of noise, 16 kHz mono 16-bit. Then:
 
     .venv/bin/python scripts/wake_live_check.py WAV --speech-end 8.3 --quiet 4 [--shot lit.png]

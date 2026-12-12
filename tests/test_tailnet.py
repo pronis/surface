@@ -56,8 +56,8 @@ def test_server_can_be_this_box():
 def test_commits_keep_each_other_authors_newest_and_drop_the_owner_and_bots():
     from surface.tailnet import fold_commits
     logs = {
-        "hai-memoryfield": "2026-09-29T00:00:00+00:00\tHurleveur\tme@x\tSHA\tpage\n",
-        "hai-os": "2026-09-21T21:15:12+02:00\tAda\td@x\tSHA\tnewer by instant\n"
+        "memoryfield": "2026-09-29T00:00:00+00:00\tHurleveur\tme@x\tSHA\tpage\n",
+        "pronis": "2026-09-21T21:15:12+02:00\tAda\td@x\tSHA\tnewer by instant\n"
                   "2026-09-28T09:00:00+05:00\tHurleveur\tme@x\tSHA\tmine, earlier by instant\n"
                   "2026-09-28T08:00:00+02:00\tOwen\t1+hurleveur@users\tSHA\talso mine\n",
         "hai-surface": "2026-09-21T22:00:00+05:00\tAda\td@x\tSHA\tolder by instant\n"
@@ -65,10 +65,10 @@ def test_commits_keep_each_other_authors_newest_and_drop_the_owner_and_bots():
                        "2026-09-01T00:00:00+00:00\tEve\te@x\tSHA\told\n",
     }
     others, mine = fold_commits(logs, "Hurleveur")
-    assert mine == {"who": "Owen", "repo": "hai-os", "at": "2026-09-28T08:00:00+02:00",
+    assert mine == {"who": "Owen", "repo": "pronis", "at": "2026-09-28T08:00:00+02:00",
                     "sha": "SHA", "subject": "also mine"}
     assert others == [
-        {"who": "Ada", "repo": "hai-os", "at": "2026-09-21T21:15:12+02:00",
+        {"who": "Ada", "repo": "pronis", "at": "2026-09-21T21:15:12+02:00",
          "sha": "SHA", "subject": "newer by instant"},
         {"who": "Eve", "repo": "hai-surface", "at": "2026-09-01T00:00:00+00:00",
          "sha": "SHA", "subject": "old"},
@@ -106,3 +106,13 @@ async def test_read_adds_a_named_matrix_address(tmp_path, monkeypatch):
     rows = {r["who"]: r for r in (await tailnet.read(["cat", str(status)]))["others"]}
     assert rows["friend"]["matrix"] == "@friend:friend.tail-x.ts.net"
     assert "matrix" not in rows["eve"]
+
+
+def test_the_engine_and_an_older_setups_links_are_not_read_for_people(tmp_path):
+    # The engine is a fork: its other authors are upstream, nobody the owner works with.
+    from surface.tailnet import _repos
+    for name in ("surface", "engine", "memoryfield"):
+        (tmp_path / name / ".git").mkdir(parents=True)
+    (tmp_path / "docs").mkdir()
+    (tmp_path / "hai-memoryfield").symlink_to("memoryfield")
+    assert _repos(tmp_path) == [tmp_path, tmp_path / "memoryfield", tmp_path / "surface"]

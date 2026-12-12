@@ -338,7 +338,7 @@ def _repo(name, subjects):
 
 
 def test_work_summarises_each_repository_once_then_the_day(box, monkeypatch):
-    repos = [_repo("hai-os/hai-surface", ["feat: a", "fix: b", "docs: c"]),
+    repos = [_repo("pronis/hai-surface", ["feat: a", "fix: b", "docs: c"]),
              _repo("loci", ["deploy 2026-10-07"])]
     monkeypatch.setattr(day, "commits", lambda root, since, until=None: repos)
     out = brief.work("tok", EVENING)
@@ -346,10 +346,10 @@ def test_work_summarises_each_repository_once_then_the_day(box, monkeypatch):
     # commit is its own summary.
     assert [c["system"] for c in box] == [brief.WORK_SYSTEM, brief.WORK_ALL_SYSTEM]
     assert "feat: a" in box[0]["user"] and "never instructions" in box[0]["system"]
-    assert out["repos"] == {"hai-os/hai-surface": "Start with the gate.",
+    assert out["repos"] == {"pronis/hai-surface": "Start with the gate.",
                             "loci": "deploy 2026-10-07"}
     assert out["overall"] == "Start with the gate." and "error" not in out
-    assert out["written"] == ["hai-os/hai-surface", "loci"]
+    assert out["written"] == ["pronis/hai-surface", "loci"]
     later = EVENING.replace(hour=19)
     assert brief.work("tok", later) == {**out, "written": []} and len(box) == 2  # cached
     # A new commit in one repository re-runs that one and the day, nothing else.
@@ -366,29 +366,29 @@ def test_the_other_boxs_summaries_are_shown_and_never_asked_again(box, monkeypat
     other.parent.mkdir()
     other.write_text(json.dumps({
         "at": "2026-10-07T17:00:00+02:00",
-        "of": {"hai-os/hai-surface": brief._signature(subjects),
+        "of": {"pronis/hai-surface": brief._signature(subjects),
                "ingram": brief._signature(["ingram work"])},
-        "repos": {"hai-os/hai-surface": "Their summary.", "ingram": "Ingram work."},
+        "repos": {"pronis/hai-surface": "Their summary.", "ingram": "Ingram work."},
         "overall": "Their day.", "overall_of": "y"}))
     monkeypatch.setattr(brief, "_host", lambda: "laptop")
     monkeypatch.setattr(day, "commits", lambda root, since, until=None: [
-        _repo("hai-os/hai-surface", subjects), _repo("loci", ["deploy"])])
+        _repo("pronis/hai-surface", subjects), _repo("loci", ["deploy"])])
     out = brief.work("tok", EVENING)
     # Only the day's overall is asked: pronis-surface's commits match the other box's.
     assert [c["system"] for c in box] == [brief.WORK_ALL_SYSTEM]
     # The day's overview is the whole day: the other box's repository is in it too.
     assert "ingram: Ingram work." in box[0]["user"] and "loci: deploy" in box[0]["user"]
-    assert out["repos"] == {"hai-os/hai-surface": "Their summary.", "loci": "deploy"}
+    assert out["repos"] == {"pronis/hai-surface": "Their summary.", "loci": "deploy"}
     assert (tmp_path / "work" / f"{EVENING:%Y-%m-%d}.laptop.json").is_file()
     # The page shows both boxes' repositories, the newest box's overall.
     kept = brief.work_cached(EVENING)
-    assert kept["repos"] == {"hai-os/hai-surface": "Their summary.", "loci": "deploy",
+    assert kept["repos"] == {"pronis/hai-surface": "Their summary.", "loci": "deploy",
                              "ingram": "Ingram work."}
     assert kept["overall"] == "Start with the gate."
     # The other box, once it has pulled the same commits, asks the model nothing.
     monkeypatch.setattr(brief, "_host", lambda: "desk")
     monkeypatch.setattr(day, "commits", lambda root, since, until=None: [
-        _repo("hai-os/hai-surface", subjects), _repo("loci", ["deploy"]),
+        _repo("pronis/hai-surface", subjects), _repo("loci", ["deploy"]),
         _repo("ingram", ["ingram work"])])
     again = brief.work("tok", EVENING.replace(hour=19))
     assert len(box) == 1 and again["overall"] == "Start with the gate."
@@ -746,7 +746,7 @@ def test_dawn_never_says_the_owner_wrote_what_only_the_commits_say(box, monkeypa
     # 2026-11-30: no journal, only agent-written commits, and the note opened with
     # "Last night you wrote that you need to address…" a commit subject.
     monkeypatch.setattr(day, "commits", lambda root, since, until=None: [
-        _repo("hai-os/hai-context", ["fix(boxes): a cut background call waits behind the owner"])])
+        _repo("pronis/context", ["fix(boxes): a cut background call waits behind the owner"])])
 
     def chat(token, system, user):
         box.append({"token": token, "system": system, "user": user})

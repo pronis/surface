@@ -49,7 +49,7 @@ REPLAYED_CUSTOM = frozenset({
 
 def feed_cache() -> Path | None:
     runtime = os.environ.get("XDG_RUNTIME_DIR")
-    return Path(runtime) / "hai-surface-feed.json" if runtime else None
+    return Path(runtime) / "pronis-surface-feed.json" if runtime else None
 
 
 def drop_narration(reply: dict) -> str:

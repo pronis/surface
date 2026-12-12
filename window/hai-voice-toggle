@@ -1,3 +1,0 @@
-#!/bin/sh
-# The old name of `voice-toggle`, kept until R7: a compositor binding or a .desktop file written before the rename runs this path.
-exec "$(dirname "$0")/voice-toggle" "$@"

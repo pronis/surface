@@ -411,7 +411,7 @@ def test_mark_seen_refuses_a_malformed_mark_before_the_engine(change):
                           transport=httpx.MockTransport(handler))
 
 
-async def test_chat_reasoning_reads_hai_context_as_the_surface():
+async def test_chat_reasoning_reads_context_as_the_surface():
     seen = []
 
     def answer(request):
@@ -463,22 +463,12 @@ def test_a_message_marked_seen_or_read_in_the_last_answer_reads_as_read(monkeypa
 async def test_a_model_row_in_the_new_field_spelling_reads_as_the_old():
     rows = [{"id": "box/tiiny/q", "pronis_box": {"box": "tiiny", "available": True, "loaded": True},
              "pronis_load": {"running": 1, "queued": 0}},
-            {"id": "shared/friend/m", "hai_shared": {"remote": "friend", "available": True}},
+            {"id": "shared/friend/m", "pronis_shared": {"remote": "friend", "available": True}},
             {"id": "local"}]
     transport = httpx.MockTransport(lambda request: httpx.Response(200, json={"data": rows}))
 
     got = await sources.shared_models(Config(tokens={"surface": TOKEN}), transport=transport)
 
     assert [m["id"] for m in got] == ["box/tiiny/q", "shared/friend/m"]
-    assert got[0]["hai_box"]["loaded"] is True
-    assert got[0]["hai_load"] == {"running": 1, "queued": 0}
-
-
-async def test_a_row_carrying_both_spellings_reads_as_the_new_one():
-    rows = [{"id": "shared/friend/m", "hai_shared": {"remote": "old", "available": True},
-             "pronis_shared": {"remote": "new", "available": True}}]
-    transport = httpx.MockTransport(lambda request: httpx.Response(200, json={"data": rows}))
-
-    got = await sources.shared_models(Config(tokens={"surface": TOKEN}), transport=transport)
-
-    assert got[0]["hai_shared"]["remote"] == "new"
+    assert got[0]["pronis_box"]["loaded"] is True
+    assert got[0]["pronis_load"] == {"running": 1, "queued": 0}

@@ -1,7 +1,7 @@
 /* Clearance: the models this computer and the boxes plugged in here hold, which kinds of work
    each may be given, the coding rate measured for it, the benches queued to measure more, a
    model's verdict on the whole fleet, and removing a model. Owns the DOM inside #board-clearance,
-   in the Local model panel. The rules live in hai-os (capabilities.py, clearance.py,
+   in the Local model panel. The rules live in the composition (capabilities.py, clearance.py,
    clearance_bench.py, estimate.py); the gateway spawns them and lists the models itself
    (src/surface/clearance.py), so this file only asks and shows. A row's id is qualified:
    local/<gguf stem> or box/<box>/<catalogue id>.

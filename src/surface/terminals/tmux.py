@@ -33,7 +33,7 @@ USER_BIN = (
     Path.home() / ".npm-global" / "bin",
 )
 
-#: Launcher programs a hai-os companion app (machine/install/companions.py) installs,
+#: Launcher programs a composition companion app (machine/install/companions.py) installs,
 #: by the companion id that installs them; a tab missing one offers the install.
 COMPANION_PROGRAMS = {"omp", "claude"}
 
@@ -78,7 +78,7 @@ TITLE_FORMAT = "#{?#{==:#{pane_title},#{host}},,#{pane_title}}"
 SESSION_ID_OPTION = "@hai_session"
 
 #: The pane option an agent's hooks set to say what it is doing, and the only
-#: values the page is handed from it. hai-os `machine/policy/pane_state.sh` is
+#: values the page is handed from it. The composition's `machine/policy/pane_state.sh` is
 #: the writer; anything else a program in the pane puts there reads as none.
 STATE_OPTION = "@hai_state"
 
@@ -126,11 +126,6 @@ def _desktop_env() -> dict[str, str]:
     return found
 
 
-def token_names(name: str) -> list[str]:
-    """The token variable under both spellings: programs on an older root read only HAI_. F7b: drop HAI_."""
-    return [name, "HAI_" + name.removeprefix("PRONIS_").removeprefix("HAI_")] if name.startswith(("PRONIS_", "HAI_")) else [name]
-
-
 def _child_env(spec: dict[str, Any], token: str) -> dict[str, str]:
     env = {**os.environ, **spec["env"], "TERM": TERM_NAME}
     # systemd's user manager hands a service a PATH of system directories only,
@@ -139,7 +134,7 @@ def _child_env(spec: dict[str, Any], token: str) -> dict[str, str]:
     path = [str(d) for d in USER_BIN] + (env.get("PATH") or os.defpath).split(os.pathsep)
     env["PATH"] = os.pathsep.join(dict.fromkeys(p for p in path if p))
     if spec["token_env"]:
-        env.update(dict.fromkeys(token_names(spec["token_env"]), token))
+        env.update({spec["token_env"]: token})
     return env
 
 
@@ -164,7 +159,7 @@ def companion(spec: dict[str, Any]) -> str | None:
 #: reloading or crashing this gateway no longer reaches a single terminal.
 SCOPE_RUN = (
     "systemd-run", "--user", "--scope", "--quiet", "--collect",
-    "--description=HAI OS terminal tmux server",
+    "--description=Terminal tmux server",
 )
 
 
@@ -825,7 +820,7 @@ def _create_session(
         # ponytail: the token rides the short-lived client's argv, which another
         # local user could read in /proc; a token file the launcher reads is the
         # upgrade if this box ever has a second user.
-        own.update(dict.fromkeys(token_names(spec["token_env"]), token))
+        own.update({spec["token_env"]: token})
     if prefill:
         # An omp tab's ask: read once by its state hook at a fresh session's start.
         # Only a launch passes it, never a restore, whose tab is a resumed one.

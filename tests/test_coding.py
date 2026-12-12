@@ -53,7 +53,6 @@ def stub(tmp_path: Path, answer: dict, code: int = 0) -> list[str]:
         "import json, os, sys\n"
         f"open({str(tmp_path / 'seen.json')!r}, 'w').write(json.dumps("
         "{'argv': sys.argv[1:], 'token': os.environ.get('PRONIS_TOKEN'),"
-        " 'old_token': os.environ.get('HAI_TOKEN'),"
         " 'path': os.environ['PATH']}))\n"
         f"print(json.dumps({answer!r}))\n"
         f"sys.exit({code})\n"
@@ -71,7 +70,6 @@ async def test_a_run_hands_the_goal_the_repo_the_check_and_the_token_to_the_lane
         "--goal=-start with a dash", "--cwd", str(tmp_path), "--check=pytest -q",
     ]
     assert seen["token"] == "t"
-    assert seen["old_token"] == "t"  # a lane on an older root reads only HAI_TOKEN
     assert str(Path.home() / ".local" / "bin") in seen["path"].split(":")
 
 

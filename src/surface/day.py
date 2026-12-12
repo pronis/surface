@@ -71,7 +71,7 @@ STAMP = re.compile(r" · ((?:\d{1,2} \S+ )?\d{1,2}:\d{2})$")
 
 
 def code_root() -> Path:
-    """`PRONIS_CODE_ROOT`, else the directory hai-os is checked out in."""
+    """`PRONIS_CODE_ROOT`, else the directory the composition is checked out in."""
     env = read_env("PRONIS_CODE_ROOT")
     return Path(env).expanduser() if env else Path(__file__).resolve().parents[4]
 
@@ -249,9 +249,9 @@ def _restamp(stamps: dict[str, str], before: dict[str, str], after: dict[str, st
 
 
 def repositories(root: Path) -> list[Path]:
-    """Every git checkout one or two levels under `root` (hai-os keeps its
-    sidecars inside itself), once each: a rename keeps the old name as a link
-    (hai-os -> pronis), so a checkout reached through one is listed by its real path."""
+    """Every git checkout one or two levels under `root` (the composition keeps its
+    sidecars inside itself), once each: a rename keeps the old name as a link, so a
+    checkout reached through one is listed by its real path."""
     found: dict[Path, Path] = {}
     for level in (root.glob("*/.git"), root.glob("*/*/.git")):
         for g in level:
@@ -320,7 +320,7 @@ def priced(rows: list[dict], root: Path, day: str,
            claude: dict[tuple[str, tuple[str, ...]], float] | None = None,
            omp: dict[str, dict] | None = None) -> list[dict]:
     """Each repository's agent cost that day as `cost`, by where each turn worked
-    (the deepest repository holding it, so a sidecar is not hai-os): a Claude Code
+    (the deepest repository holding it, so a sidecar is not the composition): a Claude Code
     turn goes to the repositories its tool calls worked in (`agent_spend._places`),
     split evenly, and to its cwd when none is a repository; an omp turn to its cwd.
     `subscription_usd` is Claude Code at API list price, which the flat plan never
@@ -330,7 +330,7 @@ def priced(rows: list[dict], root: Path, day: str,
     omp = agent_spend.omp_by_cwd(day) if omp is None else omp
     by_name = {r["repo"]: r for r in rows}
     # Every repository, not only the day's: a sidecar with no commit must not
-    # hand its cost to hai-os around it.
+    # hand its cost to the composition around it.
     homes = sorted((p.as_posix() for p in repositories(root)), key=len, reverse=True)
 
     def home(path: str) -> str | None:
@@ -477,7 +477,7 @@ def activity(start: datetime, end: datetime | None = None) -> dict | None:
             present.setdefault(e["_host"], []).append(_span(e))
     present = {host: _merged(spans) for host, spans in present.items()}
     active = sum(b - a for a, b in _merged([s for spans in present.values() for s in spans]))
-    # A window counts only while its own box saw the owner: HAI OS left in front all
+    # A window counts only while its own box saw the owner: the composition left in front all
     # night, or the bare desktop, is not where the day went.
     apps = Counter()
     # What the window said, for the evening reflection: where the time went inside

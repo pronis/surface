@@ -60,6 +60,14 @@ def _short_name(comm: str, args: list[str]) -> str:
     return name
 
 
+def _runs_module_voice(comm: str, args: list[str]) -> bool:
+    """An interpreter started as `-m voice` (the module named exactly that, `--speak` child included):
+    a program whose name merely starts with "voice" is not ours."""
+    if not comm.startswith(_INTERPRETERS) or "-m" not in args:
+        return False
+    return args[args.index("-m") + 1:][:1] == ["voice"]
+
+
 def holders(dev: Path | None, proc: str | Path = "/proc", sysfs: str | Path = "/sys") -> list[dict]:
     """Processes with the card's device nodes open, by pid. A pid that exits mid-scan, or
     belongs to someone else, is skipped."""
@@ -80,14 +88,14 @@ def holders(dev: Path | None, proc: str | Path = "/proc", sysfs: str | Path = "/
             continue
         name = _short_name(comm, [a for a in args if a])
         kind = ("model" if comm.startswith("llama-server")
-                else "voice" if name.startswith("hai_voice") else "other")
+                else "voice" if _runs_module_voice(comm, args) else "other")
         label = f"{name} (local model)" if kind == "model" else name
         found.append({"pid": int(entry.name), "name": label, "kind": kind})
     return sorted(found, key=lambda h: h["pid"])
 
 
 def backend_key() -> str:
-    """The key llama-server asks of every caller but /health (hai-os machine/boot/llama-key.sh),
+    """The key llama-server asks of every caller but /health (the composition's machine/boot/llama-key.sh),
     or "" where none is minted. Read per call, like the port."""
     path = Path(read_env("PRONIS_LLAMA_KEY_FILE", "~/.config/pronis/credentials/llama"))
     try:
@@ -126,7 +134,7 @@ def model_busy(unit_active: bool, port: int | None = None, timeout: float = 0.5,
 
 
 #: Ports a model caller connects to without going through context: the backend proxy
-#: and the embedder (hai-os SYSTEM.md). Watching them never sends anything to either.
+#: and the embedder (the composition's SYSTEM.md). Watching them never sends anything to either.
 _MODEL_PORTS = (18703, 18706)
 # The ledger keeps the headers each exchange arrived with, so a row written before the rename
 # still says `x-hai-task`: this reads both for as long as such rows are kept, F7b or not.
@@ -139,7 +147,7 @@ AND coalesce(finished_at, started_at) > strftime('%Y-%m-%dT%H:%M:%S', 'now', '-1
 
 
 def _ledger_tasks(path: Path) -> set[str]:
-    """Who asked the local model in the last 100 s, from hai-context's exchange ledger: the
+    """Who asked the local model in the last 100 s, from context's exchange ledger: the
     `x-pronis-task` a caller sent (morning, research, a scheduler job's id), else its principal.
     The last 20 rows bound the scan: the ledger holds every exchange ever recorded."""
     try:
@@ -150,26 +158,25 @@ def _ledger_tasks(path: Path) -> set[str]:
 
 
 def _unit_name(pid: str, proc: Path) -> str:
-    """A scheduler job by its id, a HAI unit by its name, anything else by its command."""
+    """A scheduler job by its id, a unit of the composition by its name, anything else by its command."""
     entry = proc / pid
     environ = (entry / "environ").read_bytes().split(b"\0")
     job = next((e.partition(b"=")[2].decode() for e in environ
-                if e.startswith((b"PRONIS_RUNNER_JOB=", b"HAI_RUNNER_JOB="))), "")
+                if e.startswith((b"PRONIS_RUNNER_JOB=",))), "")
     if job:
         return job
     unit = (entry / "cgroup").read_text().strip().splitlines()[-1].rsplit("/", 1)[-1]
     # context's own work: it counts a request's tokens on the backend before the exchange
     # is recorded, and that count is what wakes a sleeping backend (~40 s of load, 2026-10-27).
-    if unit in ("pronis-context.service", "hai-context.service"):
+    if unit == "pronis-context.service":
         return "context"
-    for prefix in ("pronis-", "hai-"):  # F7b: drop "hai-"
-        if unit.startswith(prefix) and unit.endswith(".service"):
-            return unit[len(prefix):-8]
+    if unit.startswith("pronis-") and unit.endswith(".service"):
+        return unit[len("pronis-"):-8]
     return (entry / "comm").read_text().strip()
 
 
 def _socket_callers(proc: Path) -> set[str]:
-    """Processes with a connection open to a model port that skips hai-context's ledger."""
+    """Processes with a connection open to a model port that skips context's ledger."""
     inodes = set()
     for table in ("tcp", "tcp6"):
         try:
@@ -266,5 +273,5 @@ if __name__ == "__main__":
         _shown = subprocess.run(["systemctl", "--user", "show", "-p", "ActiveState", models.UNIT],
                                 capture_output=True, text=True, timeout=5, check=False).stdout
         print(json.dumps(now("ActiveState=active" in _shown)))
-    else:  # the polybar GPU label (hai-os machine/install/polybar) asks this
+    else:  # the polybar GPU label (the composition's machine/install/polybar) asks this
         print(",".join(callers()))

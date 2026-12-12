@@ -1958,7 +1958,7 @@ export function initMorning(sendFn) {
     wantCalendar = !$("mail-add-cal").hidden && f.calendar.checked;
     $("mail-add-status").textContent = send({
       type: "mail.connect", email: f.email.value, password: f.password.value, host: f.host.value,
-    }) ? "Logging in…" : "Not connected to hai-surface.";
+    }) ? "Logging in…" : "Not connected to surface.";
   };
 
   $("agenda-max").onclick = () => {
@@ -1971,7 +1971,7 @@ export function initMorning(sendFn) {
       .map((box, i) => (box.checked ? memoryToday[i].text : null)).filter((t) => t !== null);
     // Everything listed counts as reviewed, so what stays ticked off stops coming back.
     const seen = memoryToday.map((f) => f.text);
-    $("memory-status").textContent = send({ type: "memory.archive", texts, seen }) ? "Archiving…" : "Not connected to hai-surface.";
+    $("memory-status").textContent = send({ type: "memory.archive", texts, seen }) ? "Archiving…" : "Not connected to surface.";
   };
 
   applyPhase();

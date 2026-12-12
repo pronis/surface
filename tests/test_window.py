@@ -963,7 +963,7 @@ def test_main_moves_the_gc_signal_before_webkit_loads():
 
 
 def test_the_title_names_the_focused_terminal_for_activitywatch():
-    assert window_mod.window_title("hai-os : claude") == "hai-os : claude — HAI OS avatar"
+    assert window_mod.window_title("pronis : claude") == "pronis : claude — HAI OS avatar"
     assert window_mod.window_title("") == "HAI OS avatar"
     # The page's words reach the compositor: no control characters, capped length.
     assert window_mod.window_title("a\x1b]0;x\x07 : b\n") == "a]0;x : b — HAI OS avatar"

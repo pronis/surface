@@ -1,9 +1,9 @@
-"""The setup banner's wire: the subprocess seam onto hai-os's own check.
+"""The setup banner's wire: the subprocess seam onto the composition's own check.
 
 What counts as a finished install belongs to `machine/install/setup_state.py`
 and is graded by its own suite there. What is under test here is only the pipe:
 a stand-in script through `PRONIS_SETUP_CLI`, the same shape `test_research.py`
-uses — so this suite runs on a box with no hai-os checkout beside it at all.
+uses — so this suite runs on a box with no composition checkout beside it at all.
 """
 
 from __future__ import annotations
@@ -32,7 +32,7 @@ FAILS_WITH_STDERR = [sys.executable, "-c",
 HANGS = [sys.executable, "-c", "import time; time.sleep(30)"]
 
 
-def test_the_default_command_points_at_hai_os_beside_this_repo(monkeypatch):
+def test_the_default_command_points_at_pronis_beside_this_repo(monkeypatch):
     monkeypatch.delenv("PRONIS_SETUP_CLI", raising=False)
     argv = setup.command()
     assert argv[0].endswith("/machine/install/setup_state.py")

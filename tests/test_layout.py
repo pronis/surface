@@ -62,9 +62,9 @@ def test_descriptions_are_kept_per_surface(store):
     """A panel's description is the document's, keyed by surface; "" is a
     description the owner cleared, kept rather than dropped."""
     document = fits()
-    document["descriptions"] = {"talk": "Where you talk to hai", "activity": ""}
+    document["descriptions"] = {"talk": "Where you talk to the box", "activity": ""}
     written = layout.write(document)
-    assert written["descriptions"] == {"talk": "Where you talk to hai", "activity": ""}
+    assert written["descriptions"] == {"talk": "Where you talk to the box", "activity": ""}
     assert "descriptions" not in layout.validate(fits())
     assert layout.read() == written
 

@@ -9,7 +9,7 @@ providers:
   hai:
     baseUrl: http://127.0.0.1:18701/v1
     api: openai-completions
-    apiKey: HAI_TOKEN  # flips to PRONIS_TOKEN in F7b
+    apiKey: PRONIS_TOKEN
     authHeader: true
     models:
       # `own-local` is this box's own model, by a name and not a path: the model's own path
@@ -17,11 +17,11 @@ providers:
       # holds. `hai-local` (pronis-llama-server.service's LLAMA_ARG_ALIAS) is its name until R7: a
       # box whose tiers still say `hai/hai-local` must find it in this list too (plan F4b).
       - id: own-local
-        name: local through hai-context
+        name: local through context
         contextWindow: 32768
         maxTokens: 4096
       - id: hai-local
-        name: local through hai-context (old name)
+        name: local through context (old name)
         contextWindow: 32768
         maxTokens: 4096
       # context's own name for "whichever local model is loaded": the model a model box
@@ -32,7 +32,7 @@ providers:
       # the selector works (`reasoning: true`, or omp sends no thinking field at all); omp starts at
       # `high`, so every launcher passes `--thinking=off`.
       - id: any-local
-        name: any loaded local model through hai-context
+        name: any loaded local model through context
         contextWindow: 32768
         # A cut reply's tool call is dropped whole: a 3-hour omp-hai run on the Tiiny's
         # Qwen3.6-35B-A3B lost 8 replies at 4096 (2026-12-02), a lane agent 2 at 8192, each a
@@ -44,7 +44,7 @@ providers:
           thinkingFormat: qwen-chat-template
       # context's name for "the first model a friend lends": a bench-only tier (D.141).
       - id: any-shared
-        name: a model a friend lends, through hai-context
+        name: a model a friend lends, through context
         contextWindow: 32768
         maxTokens: 4096
 

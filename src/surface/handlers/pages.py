@@ -45,7 +45,7 @@ async def on_calendars_change(
     gw, connection: ServerConnection, client: _Client, message: dict
 ) -> None:
     kind = message.get("type")
-    # The calendars HAI OS keeps (calendars.py), cockpit only; an add fetches its
+    # The calendars the composition keeps (calendars.py), cockpit only; an add fetches its
     # address (up to 10 s), so in the background like the morning's.
     def change() -> list[dict]:
         if kind == "calendars.remove":
@@ -149,7 +149,7 @@ async def on_proposals(
     gw, connection: ServerConnection, client: _Client, message: dict
 ) -> None:
     # The evening's look at what the machine changed or proposes (proposals.py).
-    # An act can run git or hai-memory: in the background, off the socket's loop.
+    # An act can run git or pronis-memory: in the background, off the socket's loop.
     gw._background(gw.private(
         connection, "proposals.listed", lambda: review_proposals(gw, client, message)))
 

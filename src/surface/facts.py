@@ -25,7 +25,7 @@ the panel does not say "nothing remembered" while old facts sit unlooked-at.
 What a review has shown lives in `memory_facts.reviewed.json` beside the store
 (a set of text hashes), never in the engine's records, whose format is its own.
 
-Each box keeps its own store, and hai-os's `stores` jobs carry facts between
+Each box keeps its own store, and the composition's `stores` jobs carry facts between
 them; the owner's calls cross with them. `decisions` is what this box has
 decided (the reviewed keys, and the latest time each fact was archived or
 restored, the restores kept in `memory_facts.restored.json`), and `merge` takes

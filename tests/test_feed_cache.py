@@ -79,7 +79,7 @@ def test_a_sigterm_leaves_the_feed_for_the_next_gateway(tmp_path):
     runtime.mkdir()
     tokens.mkdir()
     (tokens / "surface").write_text("t")
-    (runtime / "hai-surface-feed.json").write_text(json.dumps([NOTICE]))
+    (runtime / "pronis-surface-feed.json").write_text(json.dumps([NOTICE]))
     port = _free_port()
     env = {
         **os.environ,
@@ -104,11 +104,11 @@ def test_a_sigterm_leaves_the_feed_for_the_next_gateway(tmp_path):
                     break
             assert time.monotonic() < deadline, "gateway never listened"
             time.sleep(0.1)
-        assert not (runtime / "hai-surface-feed.json").exists(), "the cache was not taken at start"
+        assert not (runtime / "pronis-surface-feed.json").exists(), "the cache was not taken at start"
         proc.send_signal(signal.SIGTERM)
         assert proc.wait(10) == -signal.SIGTERM
     finally:
         if proc.poll() is None:
             proc.kill()
             proc.wait()
-    assert json.loads((runtime / "hai-surface-feed.json").read_text()) == [NOTICE]
+    assert json.loads((runtime / "pronis-surface-feed.json").read_text()) == [NOTICE]

@@ -1,8 +1,8 @@
 """The box's own voice: a finished reply is said out loud, and speaking over it stops it.
 
 The synthesizer here is a scripted stand-in (`FAKE_SPEAKER`, a few lines of
-`python -c`) that answers hai-voice's `--speak` protocol and records what it was
-asked to say. Kokoro lives in hai-voice's `live` venv and this suite must run on
+`python -c`) that answers voice's `--speak` protocol and records what it was
+asked to say. Kokoro lives in voice's `live` venv and this suite must run on
 a box with none of it, the same rule the microphone tests follow.
 """
 
@@ -537,7 +537,7 @@ async def test_the_replys_markdown_is_not_read_aloud(tmp_path, monkeypatch):
 
 
 async def test_the_next_sentence_is_sent_while_the_first_still_plays(tmp_path, monkeypatch):
-    """hai-voice synthesizes a line sent ahead while the one before it plays, so the
+    """voice synthesizes a line sent ahead while the one before it plays, so the
     turn sends the second sentence before the first is heard — and no third until
     the first is: one ahead, never the whole reply, so a hush has little to cut."""
     gateway, _ = speaking_gateway(tmp_path, monkeypatch)
@@ -604,7 +604,7 @@ async def test_the_box_stops_speaking_between_lines_a_tool_call_holds_apart(tmp_
 
 
 async def test_hush_stops_the_turn_from_queuing_its_next_sentence(tmp_path, monkeypatch):
-    """hai-voice's stop cuts the line playing and the one sent ahead behind it, but
+    """voice's stop cuts the line playing and the one sent ahead behind it, but
     not a line sent after the stop. So the gateway's own stop switch is what keeps
     the third sentence from starting once the first two answer "stopped". Driven
     directly against `_speak_turn`, with `say()` stubbed, so the assertion does
@@ -678,7 +678,7 @@ def test_no_test_reaches_the_real_speaker():
     # test loads Kokoro from voice's live venv (2026-10-19: 300% CPU per gate).
     from surface import voice
 
-    assert "hai-voice" not in voice.speak_command()[0]
+    assert "voice" not in voice.speak_command()[0]
 
 
 async def test_the_wake_control_keeps_its_seconds_and_survives_a_restart(tmp_path, monkeypatch):

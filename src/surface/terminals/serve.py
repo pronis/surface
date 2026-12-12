@@ -92,7 +92,7 @@ MAX_PASTE_BYTES = 10 * 1024 * 1024
 
 #: The `cd` that means "the composition root" (the parent of this checkout), so
 #: the page asks for it without knowing where the home is.
-PRONIS_OS_CD = "@hai-os"
+PRONIS_OS_CD = "@composition"
 PRONIS_OS_ROOT = Path(__file__).resolve().parents[4]
 
 #: Prefill typing in flight; the loop keeps only weak references to tasks.

@@ -19,7 +19,7 @@ import httpx
 import websockets
 
 from surface import agent_spend as spend
-from surface import caps, choices, dreamfile, llm, privacy, subscription, wire
+from surface import caps, choices, dreamfile, llm, privacy, subscription
 from surface.agent_spend import run_totals
 from surface.config import COCKPIT, GATEWAY, SURFACE, Config, token_for
 from surface.models import CLOUD_PREFIX
@@ -41,7 +41,7 @@ TOOLS_OFF_HEADER = "x-pronis-tools-off"
 STOP_TIMEOUT_S = 5.0
 POLL_INTERVAL = 2.0
 
-# hai-os/RULES.md fixes the context proxy's port; it is not an owner knob.
+# RULES.md fixes the context proxy's port; it is not an owner knob.
 CONTEXT_URL = "http://127.0.0.1:18701"
 #: The `PRONIS_RUN_PARENT` a cockpit subscription turn runs under, which tags its
 #: `runs.jsonl` row so the Trust panel can count chat apart from coding runs.
@@ -59,7 +59,7 @@ CHAT_MODEL = "local"
 #: reply.
 _engine_model: str | None = None
 
-# Copied, not imported: a sidecar may not depend on hai-os. The source is
+# Copied, not imported: a sidecar may not depend on the composition. The source is
 # `background/trust.py` — TRUST_TABLE's `daily_tokens` per dial, and
 # SOFT_BUDGET_RATIO. Change them there first, then here.
 DAILY_TOKENS: dict[str, int | None] = {
@@ -106,7 +106,7 @@ async def bus_events(config: Config) -> AsyncIterator[dict]:
 async def chat_reasoning(
     config: Config, *, transport: httpx.AsyncBaseTransport | None = None
 ) -> AsyncIterator[dict]:
-    """hai-context's reasoning of the chat lane as it is written, reconnecting forever.
+    """context's reasoning of the chat lane as it is written, reconnecting forever.
 
     Only the cockpit's backend may read it. A reconnect loses what was written meanwhile:
     it shows the model working, and the reply does not depend on it.
@@ -166,13 +166,13 @@ async def poll_approvals(
 def unsafe_unlocked() -> bool:
     """Whether `pronis trust unlock-unsafe` has run on this box.
 
-    The path restates `background/trust.py`'s `unsafe_flag` (this venv has no hai-os package).
+    The path restates `background/trust.py`'s `unsafe_flag` (this venv has no package of the composition).
     """
     return Path(read_env("PRONIS_UNSAFE_UNLOCK_FILE", "~/.config/pronis/unsafe-unlocked")).expanduser().exists()
 
 
 def read_dial(path: str) -> str | None:
-    """The owner's trust dial out of hai-os's `dream.toml` and his overlay, or None.
+    """The owner's trust dial out of the composition's `dream.toml` and his overlay, or None.
 
     The dial is the owner's, so the surface reports what it finds and never
     substitutes a default: an unreadable file means "unknown", not "observer".
@@ -223,14 +223,14 @@ def budget_frame(
     runs: dict | None = None,
     usage: dict | None = None,
 ) -> dict:
-    """The two hai-context bodies plus the dial's own money, as one bus-shaped frame.
+    """The two context bodies plus the dial's own money, as one bus-shaped frame.
 
     `caps` is what this level may spend per task, per day and per month — the
     level's preset, with the owner's own number wherever he set one, and
     `caps_set_here` names which of the three those are so the panel can say so.
     `daily_tokens` is the separate token stop, which Experimental alone does
     without. `spent_usd` and `spent_month_usd` are the day's money: the fenced
-    ledger hai-context judges an escalation against, plus the part of the coder
+    ledger context judges an escalation against, plus the part of the coder
     lane's runs that ledger does not already hold. `usd_mode` is graded on that
     sum, and the fenced figure stays readable on its own in `cloud`.
 
@@ -315,13 +315,13 @@ async def poll_budget(
     agent_spend: Callable[[], dict] | None = None,
     run_spend: Callable[[], dict] | None = None,
 ) -> AsyncIterator[dict]:
-    """hai-context's token counter and cloud ledger, every `budget_poll_s`s, as one frame.
+    """context's token counter and cloud ledger, every `budget_poll_s`s, as one frame.
 
     The bearer is this sidecar's own token — principal `surface`, which
-    hai-context admits on the proxy and metering routes and refuses on the
+    context admits on the proxy and metering routes and refuses on the
     cloud escalation lane (that one is the gateway's). The dial and its
     allowance do not travel on either endpoint —
-    they come off `dream.toml` and the table copied above, because hai-os is
+    they come off `dream.toml` and the table copied above, because the composition is
     not importable from here. A failed poll yields nothing and retries, like
     `poll_approvals`: a budget the surface cannot read is stale, never zero.
 
@@ -355,7 +355,7 @@ async def poll_budget(
                 )
             except asyncio.CancelledError:
                 raise
-            except Exception as exc:  # noqa: BLE001 - hai-context restarting is normal
+            except Exception as exc:  # noqa: BLE001 - context restarting is normal
                 logger.info("budget poll failed (%s); retrying", exc)
                 await asyncio.sleep(config.budget_poll_s)
                 continue
@@ -677,17 +677,17 @@ async def shared_models(
     config: Config, *, boxes: bool = False, installed: bool = False,
     transport: httpx.BaseTransport | None = None
 ) -> list[dict]:
-    """What the friends' boxes lend and the owner's own boxes hold, off hai-context's
+    """What the friends' boxes lend and the owner's own boxes hold, off context's
     `/v1/models?shared=only`, which leaves out the local list: asking llama-server for it
     would load a model unloaded until needed.
 
-    One entry per model a remote shares (`hai_shared.available`) or an own box has installed
-    (`hai_box`, `loaded` marking the one running), or one for a box that offers nothing right
-    now, with the reason. Read when a model menu opens, never on a poll: hai-context asks
+    One entry per model a remote shares (`pronis_shared.available`) or an own box has installed
+    (`pronis_box`, `loaded` marking the one running), or one for a box that offers nothing right
+    now, with the reason. Read when a model menu opens, never on a poll: context asks
     every box for its list to answer. `boxes` asks only the boxes plugged in here
     (`?shared=boxes`), which may be polled: the GPU dot does, and a box pick checks it.
     `installed` asks the same boxes for every installed model, speech and image ones too, each
-    `hai_box.chat` saying whether it chats: the model panel lists and removes them.
+    `pronis_box.chat` saying whether it chats: the model panel lists and removes them.
     """
     headers = {"Authorization": f"Bearer {token_for(config.tokens, SURFACE)}"}
     async with httpx.AsyncClient(timeout=15.0, transport=transport) as client:
@@ -695,8 +695,8 @@ async def shared_models(
                                     headers=headers)
         response.raise_for_status()
         listed = response.json().get("data") or []
-    rows = wire.with_old_names([m for m in listed if isinstance(m, dict)])
-    return [m for m in rows if isinstance(m.get("hai_shared"), dict) or isinstance(m.get("hai_box"), dict)]
+    rows = [m for m in listed if isinstance(m, dict)]
+    return [m for m in rows if isinstance(m.get("pronis_shared"), dict) or isinstance(m.get("pronis_box"), dict)]
 
 
 #: The owner is waiting on the turn this names a model for; past this, the loaded model answers.
@@ -706,9 +706,9 @@ ROUTE_TIMEOUT_S = 8.0
 async def route_turn(
     config: Config, body: dict, *, transport: httpx.BaseTransport | None = None
 ) -> dict | None:
-    """hai-context's word on which model takes one "best" turn (`POST /v1/route`, pronis
-    D.200), or None from a hai-context that predates the route (404). No `x-pronis-kind` goes
-    with it or with the turn: hai-context queues a `code` request as background work."""
+    """context's word on which model takes one "best" turn (`POST /v1/route`, pronis
+    D.200), or None from a context that predates the route (404). No `x-pronis-kind` goes
+    with it or with the turn: context queues a `code` request as background work."""
     headers = {"Authorization": f"Bearer {token_for(config.tokens, SURFACE)}"}
     async with httpx.AsyncClient(timeout=ROUTE_TIMEOUT_S, transport=transport) as client:
         response = await client.post(f"{CONTEXT_URL}/v1/route", json=body, headers=headers)
@@ -726,7 +726,7 @@ BOX_STT_TIMEOUT_S = 6.0
 async def box_transcribe(
     config: Config, wav: bytes, *, transport: httpx.BaseTransport | None = None
 ) -> str:
-    """One utterance's WAV to text on the owner's box, through hai-context's
+    """One utterance's WAV to text on the owner's box, through context's
     `/v1/audio/transcriptions` as `surface`. Anything but a 200 with a `text` raises, so the
     caller falls back; the box locked or away is a 502 or 503."""
     headers = {"Authorization": f"Bearer {token_for(config.tokens, SURFACE)}"}
@@ -734,17 +734,17 @@ async def box_transcribe(
         response = await client.post(f"{CONTEXT_URL}/v1/audio/transcriptions", headers=headers,
                                      files={"file": ("utterance.wav", wav, "audio/wav")})
     if response.status_code != 200:
-        raise RuntimeError(f"hai-context answered {response.status_code}")
+        raise RuntimeError(f"context answered {response.status_code}")
     return str(response.json()["text"]).strip()
 
 
 async def box_load(
     config: Config, model: str, *, transport: httpx.BaseTransport | None = None
 ) -> None:
-    """Make `box/<name>/<model>` the chat model running on that box, through hai-context's
+    """Make `box/<name>/<model>` the chat model running on that box, through context's
     `/v1/boxes/<name>/load` as `surface`: it stops the chat model running there, starts this
     one and returns once a one-token answer proves it, minutes at worst. A refusal raises
-    ValueError with hai-context's sentence."""
+    ValueError with context's sentence."""
     name, _, wanted = model.removeprefix(choices.BOX).partition("/")
     await _load(config, "boxes", name, wanted, transport)
 
@@ -753,7 +753,7 @@ async def remote_load(
     config: Config, model: str, *, transport: httpx.BaseTransport | None = None
 ) -> None:
     """Make `shared/<node>/box/<box>/<model>`, on another of the owner's own boxes, the chat
-    model running on that box, through hai-context's `/v1/remotes/<node>/load` as `surface`."""
+    model running on that box, through context's `/v1/remotes/<node>/load` as `surface`."""
     name, _, wanted = model.removeprefix(choices.SHARED).partition("/")
     await _load(config, "remotes", name, wanted, transport)
 
@@ -772,9 +772,9 @@ async def _load(config: Config, kind: str, name: str, wanted: str,
 async def box_remove(
     config: Config, box: str, model: str, *, transport: httpx.BaseTransport | None = None
 ) -> dict:
-    """Delete one installed model from a model box, through hai-context's
+    """Delete one installed model from a model box, through context's
     `DELETE /v1/boxes/<box>/models/<model>` as `surface`. Answers {removed, box, freed_bytes};
-    a refusal (a job needs it, model running, box away) raises ValueError with hai-context's
+    a refusal (a job needs it, model running, box away) raises ValueError with context's
     sentence. It waits behind the request on the box and that request's rest, minutes at worst."""
     headers = {"Authorization": f"Bearer {token_for(config.tokens, SURFACE)}"}
     async with httpx.AsyncClient(timeout=httpx.Timeout(600.0, connect=5.0),
@@ -790,7 +790,7 @@ async def box_remove(
 async def guest_usage(
     config: Config, *, transport: httpx.BaseTransport | None = None
 ) -> dict:
-    """Per guest login: today's and the last 30 days' token counts, from hai-context.
+    """Per guest login: today's and the last 30 days' token counts, from context.
     The route answers the `surface` principal alone."""
     headers = {"Authorization": f"Bearer {token_for(config.tokens, SURFACE)}"}
     async with httpx.AsyncClient(timeout=10.0, transport=transport) as client:
@@ -803,7 +803,7 @@ async def guest_queue(
     config: Config, *, transport: httpx.BaseTransport | None = None
 ) -> dict:
     """Per model (`card`, `boxes`): the owner's requests in flight, who is answering and which
-    guest logins wait, from hai-context. Logins only; the route answers `surface` alone."""
+    guest logins wait, from context. Logins only; the route answers `surface` alone."""
     headers = {"Authorization": f"Bearer {token_for(config.tokens, SURFACE)}"}
     async with httpx.AsyncClient(timeout=10.0, transport=transport) as client:
         response = await client.get(f"{CONTEXT_URL}/v1/guests/queue", headers=headers)
@@ -821,7 +821,7 @@ _SHARED_REFUSALS = {
 
 
 def _said(response: httpx.Response) -> str:
-    """hai-context's sentence for a refusal, else the start of the body."""
+    """context's sentence for a refusal, else the start of the body."""
     try:
         return str(response.json()["error"]["message"])
     except (ValueError, KeyError, TypeError):
@@ -831,7 +831,7 @@ def _said(response: httpx.Response) -> str:
 async def shared_frames(
     config: Config, request: dict, *, transport: httpx.BaseTransport | None = None
 ) -> AsyncIterator[dict]:
-    """One completion on a friend's model, `shared/<name>/<model>`, through hai-context as
+    """One completion on a friend's model, `shared/<name>/<model>`, through context as
     `surface`: its remote lane forwards to the friend's guest door under the fence and the
     egress ledger. No engine, so no tools and no memory tiers: only the thread leaves.
     A model on the owner's own box, `box/<name>/<model>`, takes the same path to its box lane,
@@ -850,12 +850,12 @@ async def shared_frames(
 async def cloud_frames(
     config: Config, request: dict, purpose: str, *, transport: httpx.BaseTransport | None = None
 ) -> AsyncIterator[dict]:
-    """One turn through hai-context's escalation lane, yielded as a single chunk.
+    """One turn through context's escalation lane, yielded as a single chunk.
 
     The lane answers whole rather than streaming, and it assembles the cloud-bound prompt
     itself from the provenance-filtered scroll — so this sends the turn and reads one
     answer, it does not compose a body. The principal is `gateway`, the only one
-    hai-context lets escalate for any purpose.
+    context lets escalate for any purpose.
 
     This is not the engine's path: no tools, no agent loop, no memory tiers — the cloud
     model answers the thread and nothing else.
@@ -899,9 +899,9 @@ async def cloud_frames(
 async def local_frames(
     config: Config, request: dict, *, transport: httpx.BaseTransport | None = None
 ) -> AsyncIterator[dict]:
-    """One completion on the loaded GGUF through hai-context, as `surface`: the chat with the
+    """One completion on the loaded GGUF through context, as `surface`: the chat with the
     switch on "one completion". No engine, so no tools and no memory tiers; thinking is the
-    owner's chat switch, which hai-context applies to the `chat` task (D.110)."""
+    owner's chat switch, which context applies to the `chat` task (D.110)."""
     yield await _context_completion(
         config, {"model": llm.LOCAL_MODEL},
         request, lambda response: f"local turn refused: {response.text[:200]}",
@@ -912,7 +912,7 @@ async def _context_completion(
     config: Config, fields: dict, request: dict, refused: Callable[[httpx.Response], str],
     fallback_id: str, *, transport: httpx.BaseTransport | None = None,
 ) -> dict:
-    """One non-streaming completion through hai-context as `surface`, as a single frame:
+    """One non-streaming completion through context as `surface`, as a single frame:
     the thread's roles and texts plus `fields`. A refusal raises with `refused(response)`."""
     body = {**fields,
             "messages": [{"role": m.get("role"), "content": m.get("content")}
@@ -982,7 +982,7 @@ async def claude_frames(
 async def chat_stop(
     config: Config, turn: str, *, transport: httpx.AsyncBaseTransport | None = None
 ) -> None:
-    """Tell the engine to stop the turn, then hai-context to cut its model call, in that
+    """Tell the engine to stop the turn, then context to cut its model call, in that
     order: the engine reads the cut call as the stop it already knows of, not a failure."""
     calls = [
         (f"{config.openjarvis}/v1/chat/stop", config.openjarvis_key, {"turn": turn}),
@@ -1025,7 +1025,7 @@ async def chat_frames(
     """POST one chat turn and yield its frames as `{...chunk}` or `{event, data}`.
 
     A `cloud:<purpose>` model is not a name any engine owns: it is the cockpit's way of
-    saying "this turn escalates", and it leaves by hai-context's lane instead. `agent` is
+    saying "this turn escalates", and it leaves by context's lane instead. `agent` is
     the switch's position: a friend's model (or one on the owner's own box) as an agent is
     the engine's turn under that name, so only its model calls go there; otherwise it is one
     completion.
@@ -1055,7 +1055,7 @@ async def chat_frames(
             # escalation lane, on the route that serves the tier's model (choices.route_for).
             purpose = choices.route_for(listed, await cloud_options(config, transport=transport))
             if not purpose:
-                raise RuntimeError(f"no hai-context route serves {listed.get('model')}; "
+                raise RuntimeError(f"no context route serves {listed.get('model')}; "
                                    f"the {tier} turn was not sent")
             async for frame in cloud_frames(config, request, purpose, transport=transport):
                 yield frame

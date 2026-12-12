@@ -15,7 +15,7 @@ from surface.library import LibraryError
 DOCS = Path(__file__).parents[2] / "docs"
 
 #: The vocabulary cockpit/docpage.js builds and cockpit/docpage.css styles; the
-#: plan's "The handbook fragment" contract (hai-os docs/plans/2026-11-25-native-doc-pages.md).
+#: plan's "The handbook fragment" contract (the composition's docs/plans/2026-11-25-native-doc-pages.md).
 ALLOWED_TAGS = {
     "article", "section", "h2", "h3", "p", "ul", "ol", "li", "table", "thead", "tbody", "tr",
     "th", "td", "pre", "code", "figure", "figcaption", "div", "aside", "a", "strong", "em",
@@ -111,7 +111,7 @@ def test_a_shared_page_lands_in_the_download_folder_under_a_name_chosen_here(hom
     out = library.share("handbook", PAGE)
     saved = Path(out["path"])
     assert saved.parent == home / "Downloads"
-    assert re.fullmatch(r"hai-os-handbook-\d{8}-\d{6}\.html", saved.name)
+    assert re.fullmatch(r"pronis-handbook-\d{8}-\d{6}\.html", saved.name)
     assert saved.read_text(encoding="utf-8") == PAGE
     assert out["id"] == "handbook"
     assert library.share("blueprint", PAGE)["id"] == "blueprint"

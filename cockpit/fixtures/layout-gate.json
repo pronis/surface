@@ -412,7 +412,7 @@
           "h": 2
         }
       ],
-      "description": "Talking to hai and watching it work: approvals, model calls, runs and replays."
+      "description": "Talking to the box and watching it work: approvals, model calls, runs and replays."
     },
     {
       "id": "prospects",
@@ -432,7 +432,7 @@
     }
   ],
   "descriptions": {
-    "talk": "Talk to hai: past conversations on the left, the live one on the right.",
+    "talk": "Talk to the box: past conversations on the left, the live one on the right.",
     "activity": "Everything the box and its agents just did, newest first.",
     "page": "A whole page the AI writes for you and rewrites as things change.",
     "approvals": "Actions an agent wants to take that wait for your yes or no.",

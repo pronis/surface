@@ -1,6 +1,6 @@
-"""The system's display name, read once from `<hai-os root>/NAME`.
+"""The system's display name, read once from `<root>/NAME`.
 
-hai-surface sits at `<hai-os root>/hai-surface`, so the file is three levels up. The cockpit's static
+surface sits at `<root>/surface`, so the file is three levels up. The cockpit's static
 server answers `/name.js` the same way (`machine/boot/cockpit_server.py`); `module_source` is that
 answer for the test harnesses that serve `cockpit/` themselves.
 """

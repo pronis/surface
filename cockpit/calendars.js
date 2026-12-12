@@ -1,4 +1,4 @@
-/* The calendars HAI OS keeps itself, managed from the Morning page's Agenda panel
+/* The calendars the composition keeps itself, managed from the Morning page's Agenda panel
    (src/surface/calendars.py). The "+" in the panel's heading opens the form (a name and
    an iCal address) above the list of them; each row removes in two clicks.
 
@@ -53,7 +53,7 @@ function fetchedText(iso) {
 function remove(c, button) {
   if (armed === c.id) {
     armed = null;
-    setStatus(send({ type: "calendars.remove", id: c.id }) ? "Removing…" : "Not connected to hai-surface.");
+    setStatus(send({ type: "calendars.remove", id: c.id }) ? "Removing…" : "Not connected to surface.");
     return;
   }
   for (const other of document.querySelectorAll("#cal-list .armed")) other.classList.remove("armed");
@@ -122,7 +122,7 @@ function renderOffers() {
       add.type = "button";
       add.onclick = () => {
         adding = send({ type: "calendars.add", name: a.name.slice(0, 60), account: a.name });
-        setStatus(adding ? "Fetching…" : "Not connected to hai-surface.");
+        setStatus(adding ? "Fetching…" : "Not connected to surface.");
       };
       li.append(node("span", "cal-name", a.name), add);
       return li;
@@ -152,7 +152,7 @@ function copyChoice(c, list) {
   pick.onchange = () => {
     const [account, calendar] = pick.value ? JSON.parse(pick.value) : ["", ""];
     setStatus(send({ type: "calendars.copy", id: c.id, account, calendar })
-      ? "Saving…" : "Not connected to hai-surface.");
+      ? "Saving…" : "Not connected to surface.");
   };
   label.append(pick);
   return label;
@@ -213,6 +213,6 @@ export function initCalendars(sendFn) {
     e.preventDefault();
     const f = e.target.elements;
     adding = send({ type: "calendars.add", name: f.name.value, address: f.address.value });
-    setStatus(adding ? "Fetching…" : "Not connected to hai-surface.");
+    setStatus(adding ? "Fetching…" : "Not connected to surface.");
   };
 }

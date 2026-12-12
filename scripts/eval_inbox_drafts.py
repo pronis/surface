@@ -2,7 +2,7 @@
 
 The platform's own path, not a copy of it: `inbox.compose` (list the points, a note per
 point, the reply from those notes), `inbox.tidy_reply`, and `inbox.chat`'s model call,
-as the `evals` principal through hai-context (:18701).
+as the `evals` principal through context (:18701).
 
 Each case names the points its last messages raise, each with words a reply that
 addresses it must contain one of (lowercase). A reply that waves at the loudest point
@@ -14,7 +14,7 @@ wording can be judged by eye too.
     PRONIS_JOB_MODEL= .venv/bin/python scripts/eval_inbox_drafts.py    # from surface/
 
 Exit code is the number of points missed, plus any leak or invented owner fact, the same
-convention as hai-os `machine/evals/run.py`'s failing-task count.
+convention as the composition's `machine/evals/run.py`'s failing-task count.
 """
 
 from __future__ import annotations

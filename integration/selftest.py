@@ -398,7 +398,7 @@ def main() -> int:
         # The compose box, relayed for real through sources.chat_frames to the
         # scripted upstream above — the child cannot reach a real model, so this
         # is the seam a real one would sit behind.
-        cdp.evaluate(cockpit.send_expr("hello hai"))
+        cdp.evaluate(cockpit.send_expr("hello there"))
         chatted = cockpit.until(
             # The reply's bubble opens empty and streams its text in: wait for all of it
             # ("hello from" was read mid-stream, 2026-12-02); a wrong reply fails below.
@@ -408,11 +408,11 @@ def main() -> int:
         )
         if not chatted or len(chatted["transcript"]) < 2:
             return fail("compose send never rendered a reply through the real gateway", chatted)
-        if chatted["transcript"][0] != {"role": "user", "text": "hello hai"}:
+        if chatted["transcript"][0] != {"role": "user", "text": "hello there"}:
             return fail(f"user bubble wrong: {chatted['transcript'][0]}")
         if chatted["transcript"][1] != {"role": "assistant", "text": "hello from the fake model."}:
             return fail(f"assistant bubble wrong: {chatted['transcript'][1]}")
-        if not chat_requests or chat_requests[-1]["messages"][-1]["content"] != "hello hai":
+        if not chat_requests or chat_requests[-1]["messages"][-1]["content"] != "hello there":
             return fail(f"the upstream never saw the compose message: {chat_requests}")
         # Speaking is the box's own voice (voice.speaking), which this harness
         # has none of: a streamed text reply reads as thinking, never speaking.

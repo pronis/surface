@@ -34,6 +34,7 @@ from surface.agui import event
 from surface.config import Config
 from surface.gateway import ANY, COCKPIT_ONLY, HANDLERS, TALK, Gateway, Handler, _Client
 from surface.handlers import chat as chat_area
+from surface.name import NAME
 from surface.sessionlog import SessionLog
 from surface.state import SurfaceState
 from tests.fakes import approval_resolver, bus, chat_source, chunk, failing_approval_resolver
@@ -244,7 +245,7 @@ async def test_a_finished_reply_is_a_notification_naming_its_talk():
     await asyncio.gather(*gateway._brief_tasks)
     told = [e["value"] for e in seen if e.get("name") == "notification"]
     assert [(v["app"], v["summary"], v["body"], v["open"]) for v in told] == [
-        ("HAI OS", "any mail?", "two unread", {"surface": "talk", "talk": gateway._talk_id})]
+        (NAME, "any mail?", "two unread", {"surface": "talk", "talk": gateway._talk_id})]
 
 
 async def test_a_turn_with_no_answer_is_not_announced():
@@ -705,7 +706,7 @@ async def test_a_dial_click_moves_the_dollar_cap_the_loop_is_held_to(tmp_path):
 
 async def test_a_cap_edit_moves_the_lit_levels_money_and_publishes_it(tmp_path):
     """The panel's three boxes: one edit writes `dream.toml` for the dream
-    tick, publishes all three where hai-context judges the next escalation,
+    tick, publishes all three where context judges the next escalation,
     and comes straight back to the panel without waiting for the 30s poll."""
     dream_toml = tmp_path / "dream.toml"
     dream_toml.write_text('[operator.gates]\ndial = "partner"\n')
@@ -748,7 +749,7 @@ async def test_a_cap_edit_moves_the_lit_levels_money_and_publishes_it(tmp_path):
 
 async def test_the_privacy_switch_writes_restarts_and_lights_what_the_proxy_reports(
         tmp_path, monkeypatch):  # fmt: skip
-    """D.199: one press writes privacy.env, restarts hai-context, and the budget behind
+    """D.199: one press writes privacy.env, restarts context, and the budget behind
     the answer carries the ledger read after the restart, not the click."""
     from surface import privacy
 
@@ -1062,14 +1063,14 @@ async def test_refresh_restarts_only_what_git_sync_names(tmp_path, monkeypatch):
                 await ws.send(json.dumps({"type": "stack.refresh"}))
                 return json.loads(await asyncio.wait_for(ws.recv(), 10))["value"]
 
-        stale.write_text("hai-messages: would build — x\n")
+        stale.write_text("pronis-messages: would build — x\n")
         assert "may not send" in (await ask("surface-secret"))["error"]
         assert await ask(TOKEN) == {"restarting": []}
         await asyncio.sleep(0.3)
         assert not out.exists()
-        stale.write_text("hai-surface: would restart — hai-surface changed since it started\n"
-                         "hai-window: would restart — hai-surface changed since it started\n")
-        assert await ask(TOKEN) == {"restarting": ["hai-surface", "hai-window"]}
+        stale.write_text("pronis-surface: would restart — pronis-surface changed since it started\n"
+                         "pronis-window: would restart — pronis-surface changed since it started\n")
+        assert await ask(TOKEN) == {"restarting": ["pronis-surface", "pronis-window"]}
         for _ in range(100):
             if out.exists() and out.read_text():
                 break
@@ -1086,9 +1087,9 @@ async def test_stack_check_names_what_the_forced_button_would_cut(tmp_path, monk
     stub.write_text(
         "import json, sys\n"
         "if '--dry-run' in sys.argv:\n"
-        "    print('hai-surface: would restart — hai-surface changed since it started;'\n"
+        "    print('pronis-surface: would restart — pronis-surface changed since it started;'\n"
         "          ' would cut off: a research run is live; an @jarvis turn is running')\n"
-        "    print('hai-window: would restart — hai-surface changed since it started')\n"
+        "    print('pronis-window: would restart — pronis-surface changed since it started')\n"
         f"else:\n    json.dump(sys.argv[1:], open({str(out)!r}, 'w'))\n")
     monkeypatch.setenv("PRONIS_STACK_REFRESH_CLI", f"{sys.executable} {stub}")
     gateway = Gateway(Config(tokens={"cockpit": TOKEN, "surface": "surface-secret"},
@@ -1100,15 +1101,15 @@ async def test_stack_check_names_what_the_forced_button_would_cut(tmp_path, monk
             await read_until(ws, AG.MESSAGES_SNAPSHOT)
             await ws.send(json.dumps({"type": "stack.check"}))
             value = json.loads(await asyncio.wait_for(ws.recv(), 10))["value"]
-    assert value == {"restarting": ["hai-surface", "hai-window"],
-                     "cuts": ["hai-surface: a research run is live",
-                              "hai-surface: an @jarvis turn is running"]}
+    assert value == {"restarting": ["pronis-surface", "pronis-window"],
+                     "cuts": ["pronis-surface: a research run is live",
+                              "pronis-surface: an @jarvis turn is running"]}
     assert not out.exists()
 
 
 async def test_a_notify_message_reaches_every_surface_once(running, monkeypatch):
     # machine/notify.py's door: on Omarchy the shell keeps the desktop name, so
-    # HAI OS's own notices come in here and are drawn by the avatar alone.
+    # the composition's own notices come in here and are drawn by the avatar alone.
     # No pane holds this process, so the terminal the message claims is dropped.
     monkeypatch.setattr(dbus_daemon, "pane_sessions", lambda: {})
     _, url = running
@@ -1126,7 +1127,7 @@ async def test_a_notify_message_reaches_every_surface_once(running, monkeypatch)
     toast = seen[-1]
     assert toast["name"] == "notification"
     assert toast["value"] == {
-        "app": "HAI OS", "summary": "git sync: remote unreachable",
+        "app": NAME, "summary": "git sync: remote unreachable",
         "body": "forgejo is asleep", "urgency": 1, "importance": 1,
     }
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""HAI OS always-on avatar window: GTK3 + WebKit2, X11 or Hyprland.
+"""The composition's always-on avatar window: GTK3 + WebKit2, X11 or Hyprland.
 
 One undecorated, always-on-top, skip-taskbar window holding two WebKit2 views
 (the avatar page and, once first opened, the cockpit), anchored to the top-right
@@ -255,7 +255,7 @@ def feed_watchdog(glib, env=os.environ):
         try:
             sock.sendto(b"WATCHDOG=1", addr)
         except OSError as exc:
-            print(f"hai-window: watchdog ping failed: {exc}", file=sys.stderr)
+            print(f"window: watchdog ping failed: {exc}", file=sys.stderr)
         return True
 
     ping()
@@ -318,7 +318,7 @@ def main(argv=None):
 
     if Gdk.Display.get_default() is None:
         print(
-            "hai-window: no display — set DISPLAY (X11) or WAYLAND_DISPLAY and retry",
+            "window: no display — set DISPLAY (X11) or WAYLAND_DISPLAY and retry",
             file=sys.stderr,
         )
         return 2
@@ -447,7 +447,7 @@ def main(argv=None):
         except kwin.KWinError as exc:
             # Unplaced, the window opens mid-screen under other windows: a failed start
             # is retried by systemd (`Restart=on-failure`) once KWin answers.
-            print(f"hai-window: KWin did not take the window's scripts: {exc}", file=sys.stderr)
+            print(f"window: KWin did not take the window's scripts: {exc}", file=sys.stderr)
             return 1
     pages = Pages(win, wstate, context, page_origins, hand_token, token_pages, on_hyprland)
     orb_view = pages.make_view()
@@ -477,7 +477,7 @@ def main(argv=None):
             else:
                 kde_bind(args.voice_key, VOICE_TOGGLE)
         except (hypr.HyprError, kde.KdeError) as exc:
-            print(f"hai-window: could not bind {args.voice_key}: {exc}", file=sys.stderr)
+            print(f"window: could not bind {args.voice_key}: {exc}", file=sys.stderr)
 
     def bind_summon():
         """The compositor's key that hides the window and brings it back: the one
@@ -493,7 +493,7 @@ def main(argv=None):
             else:
                 cinnamon.bind(args.summon_key, toggle, SUMMON_TOGGLE.description)
         except (hypr.HyprError, cinnamon.CinnamonError, kde.KdeError) as exc:
-            print(f"hai-window: could not bind {args.summon_key}: {exc}", file=sys.stderr)
+            print(f"window: could not bind {args.summon_key}: {exc}", file=sys.stderr)
             return
         pages.summon = args.summon_key
 
@@ -683,7 +683,7 @@ def main(argv=None):
         try:
             write_window_options(options)
         except OSError as exc:
-            print(f"hai-window: could not save the window options: {exc}", file=sys.stderr)
+            print(f"window: could not save the window options: {exc}", file=sys.stderr)
         placement.fit_orb(was)
 
     def summon():
@@ -835,7 +835,7 @@ def main(argv=None):
             music = music_module.Music(pathlib.Path(__file__).resolve().parent.parent / "cockpit",
                                        pages.to_page)
         except (ImportError, ValueError) as exc:  # no GStreamer typelib: the page plays it itself
-            print(f"hai-window: no music player: {exc}", file=sys.stderr)
+            print(f"window: no music player: {exc}", file=sys.stderr)
 
     # Escape shrinks too, and is the gesture that matters: the window has no
     # chrome, so there is nothing on screen to tell anyone which mouse button

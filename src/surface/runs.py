@@ -13,7 +13,7 @@ run (or a `running` line, then a finished one under the same id):
   the coder lane's spend record), alive for the minutes between agent steps;
 
 The Messages addon adds a lane of its own (`bridge`, one pair per messaging-bridge install) by
-putting a line in `SOURCES` when hai-surface loads it.
+putting a line in `SOURCES` when surface loads it.
 
 This module is the one place that knows where those records live and turns each
 into the same row. The shape is restated in every writer rather than imported
@@ -46,7 +46,7 @@ STATE = Path.home() / ".local" / "state" / "pronis"
 
 
 def report(line: str) -> None:
-    """One line for hai-os's runner to announce as a quiet Activity row when the job
+    """One line for the composition's runner to announce as a quiet Activity row when the job
     exits cleanly (`PRONIS_JOB_REPORT`, restated from `background/runner.py`); nothing
     when the script runs by hand."""
     path = read_env("PRONIS_JOB_REPORT")

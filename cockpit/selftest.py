@@ -387,7 +387,7 @@ ADDON_ROWS = [
      "adds": {"panels": [{"id": "radar", "category": "monitor"}], "jobs": [{"id": "radar-scan", "description": "Scans a feed"}],
               "units": ["hai-radar.service"], "tools": ["radar_search"]},
      "requires": {"addons": ["alpha"], "apps": ["tailscale"]},
-     # hai-os addons.py rows(): present before a clone; alpha above has neither (an older hai-os sends none).
+     # addons.py rows(): present before a clone; alpha above has neither (an older root sends none).
      "brings": [{"id": "actual", "label": "Actual Budget", "installed": False, "image": None}],
      "needs": [{"id": "tailscale", "label": "Tailscale", "installed": False, "image": None}],
      "suggests": [{"id": "obsidian", "label": "Obsidian", "installed": False, "image": "/companion-images/obsidian.png"},
@@ -407,7 +407,7 @@ ADDON_ROWS = [
 BETA = {"on": True, "polls": 0}
 RUN_ASKS: list[dict] = []
 DOC_ASKS: list[dict] = []
-#: What `stack.check` says restarts: the Marketplace shows its restart control when it names hai-gateway.
+#: What `stack.check` says restarts: the Marketplace shows its restart control when it names pronis-gateway.
 STACK_RESTARTING = ["hai-surface"]
 
 
@@ -527,12 +527,12 @@ SHARED_VIEW = {"options": [
     {"id": "shared/ada-box/Tiny-Model-1B", "label": "Tiny-Model-1B", "kind": "shared",
      "group": "shared", "meta": "ada-box", "hint": "answers on ada-box's box", "modes": ["completion"]},
 ], "status": {"ada-box": "", "bo-box": "offline", "tiiny": ""},
-    # choices.shared_load's shape: bo-box is offline and sent no `hai_load`, so it has none.
+    # choices.shared_load's shape: bo-box is offline and sent no `pronis_load`, so it has none.
     "load": {"ada-box": {"models": [{"id": "Tiny-Model-1B", "loaded": True},
                                     {"id": "Small-Model-2B", "loaded": False}],
                          "waiting": 2, "busy_until": SHARED_BUSY_UNTIL.isoformat()}},
     "boxes": [{"name": "tiiny", "url": "http://172.16.7.177", "keyed": False}]}
-#: The clearance section's fake (handlers/clearance.py): the rows the three hai-os tools would
+#: The clearance section's fake (handlers/clearance.py): the rows the three tools would
 #: print for the made-up models above, changed by clearance.set/reset the way capabilities.py would.
 clearance_frames: list[dict] = []
 _NO_CODE = ["research", "reasoning", "human", "memory"]
@@ -609,9 +609,9 @@ TAILNET_VIEW = {
                 "matrix": "@here:pc.tail.test"},
                {"who": "away", "host": "lap", "online": False,
                 "last_seen": "2026-10-15T09:00:00Z", "servers": ["lap.tail.test"]}],
-    "commits": [{"who": "Newest", "repo": "hai-os", "at": "2026-10-15T09:00:00+00:00",
+    "commits": [{"who": "Newest", "repo": "pronis", "at": "2026-10-15T09:00:00+00:00",
                  "sha": "b" * 40, "subject": "newer"},
-                {"who": "Older", "repo": "hai-os", "at": "2026-10-14T09:00:00+00:00",
+                {"who": "Older", "repo": "pronis", "at": "2026-10-14T09:00:00+00:00",
                  "sha": "a" * 40, "subject": "older"}],
 }
 # Every {type:"dial"} the page sends.
@@ -647,7 +647,7 @@ shutdown_frames: list[dict] = []
 shutdown_schedule: dict = {}  # the daily times the page last sent (shutdown.schedule)
 # Every {type:"dnd.set"} the page sent; the fake gateway keeps the switch as dnd.py does.
 dnd_frames: list[dict] = []
-# Every {type:"stack.down"} the page sent: the header's "Shut down HAI OS" button.
+# Every {type:"stack.down"} the page sent: the header's "Shut down" button.
 stack_frames: list[dict] = []
 # What the fake gateway answers `stack.check` with: the work a forced restart would cut.
 STACK_CUTS: list[str] = []
@@ -682,7 +682,7 @@ CLAUDE_VIEW = {
     # Hard-wrapped the way the real files are: one paragraph over two lines, a
     # code span broken across them, a bullet with an indented continuation,
     # and a table right under the bullet.
-    "text": ("# hai-os\n\nCompose, never import. The engine's `[memory]\n"
+    "text": ("# pronis\n\nCompose, never import. The engine's `[memory]\n"
              "default_backend` names the backend.\n\n- one bullet\n  wrapped onto two\n"
              "| Job | Model |\n| --- | :-: |\n| `prospect-event` | sonnet |\n| news | local |\n"),
 }
@@ -733,7 +733,7 @@ LIBRARY_INDEX = {"tabs": [
 # The blueprint as the gateway sends it: kind "blueprint", its JSON as the text. The real data, so the
 # drawing, the inspector's library links and Ask an AI's Markdown are the ones the owner gets.
 BLUEPRINT_JSON = HERE.parents[1] / "docs" / "hai-os-blueprint.json"
-#: The addons' catalogue (hai-os), whose names the Marketplace cards must each fit on one line.
+#: The addons' catalogue (the root's), whose names the Marketplace cards must each fit on one line.
 CATALOGUE_TOML = HERE.parents[1] / "machine" / "addons" / "catalogue.toml"
 PAGE_VIEW = {
     "id": "blueprint", "editable": False, "path": str(BLUEPRINT_JSON),
@@ -1000,7 +1000,7 @@ MORNING_VIEW = {
                           "details": {"description": "Notes <img src=x> end", "calendar": "Work",
                                       "response": "tentative"}}],
               "tasks": [{"text": "renew passport", "due": "2026-10-01", "overdue": True}],
-              # The calendars HAI OS keeps: the fake gateway edits this list in place.
+              # The calendars the composition keeps: the fake gateway edits this list in place.
               "calendars": []},
     "weather": {"temp": 18, "sky": "drizzle", "high": 23, "low": 15, "rain": 100,
                 "sunset": "19:07"},
@@ -1085,13 +1085,13 @@ PROSPECT_ASKS: list[dict] = []
 #: What the fake gateway answers {type:"day"} with (day.py's shape), and the
 #: texts the page asked it to save as journal entries.
 DAY_VIEW = {
-    "commits": [{"repo": "hai-os", "subjects": ["feat: one", "fix: two"],
+    "commits": [{"repo": "pronis", "subjects": ["feat: one", "fix: two"],
                  "notes": ["why one", ""], "changed": {"files": 3, "added": 40, "removed": 2},
                  "cost": {"paid_usd": 0.25, "subscription_usd": 12.4, "local_tokens": 1500}},
                 {"repo": "loci", "subjects": ["docs: three"], "notes": [""],
                  "changed": {"files": 1, "added": 5, "removed": 0}}],
     "activity": {"active_s": 3 * 3600 + 300, "apps": [["konsole", 7200], ["brave", 3600]],
-                 "titles": [["konsole: hai-os", 5400]]},
+                 "titles": [["konsole: pronis", 5400]]},
     "runs": {"count": 1, "cost_usd": 0.25},
     "journal": {"on": True, "written": False, "text": ""},
 }
@@ -1114,7 +1114,7 @@ MAIL_SEEN: list[dict] = []
 #: What the fake gateway answers {type:"work"} with (brief.work's shape); loci has
 #: no summary yet, so its newest subject stands in. Markup proves it renders as text.
 WORK_VIEW = {"date": "2026-10-07", "overall": "Two repos <b>moved</b>.",
-             "repos": {"hai-os": "One and two <img src=x> landed."}}
+             "repos": {"pronis": "One and two <img src=x> landed."}}
 #: What the fake gateway answers {type:"memory.review"} with (facts.py's shape),
 #: and the lists the page asked it to archive. One fact is markup, to prove it
 #: renders as text.
@@ -1210,7 +1210,7 @@ def past_view(message: dict) -> dict:
     if kind == "day":
         return {**DAY_VIEW, "date": when, "journal": {"on": True, "written": kept,
                                                       "text": PAST_NOTE if kept else ""},
-                "commits": [{"repo": "hai-os", "subjects": ["past: one"], "notes": [""],
+                "commits": [{"repo": "pronis", "subjects": ["past: one"], "notes": [""],
                              "changed": {"files": 1, "added": 2, "removed": 0}}] if kept else [],
                 "activity": None, "runs": {"count": 0, "cost_usd": 0}}
     if kind == "brief":
@@ -1234,12 +1234,12 @@ BRIEF_EDITS: list[dict] = []
 #: are both on screen in the same run.
 SETUP_VIEW = {
     "checked": "2026-09-16T09:00:00+00:00",
-    "root": "/home/box/Documents/GitHub/hai-os",
+    "root": "/home/box/Documents/GitHub/pronis",
     "launcher": "install",
     "done": False,
     "steps": [
         {"id": "repositories", "label": "checkouts", "ok": True, "missing": [],
-         "detail": "8/8 in /home/box/Documents/GitHub/hai-os", "blocking": True, "fix": None},
+         "detail": "8/8 in /home/box/Documents/GitHub/pronis", "blocking": True, "fix": None},
         {"id": "tokens", "label": "tokens", "ok": False, "missing": ["cockpit"],
          "detail": "8/9 principals", "blocking": True, "fix": None},
         {"id": "engine", "label": "engine config", "ok": False,
@@ -1255,7 +1255,7 @@ SETUP_VIEW = {
          ]},
         {"id": "model", "label": "model backend", "ok": False, "missing": ["llama-server"],
          "detail": "no model behind the proxy", "blocking": False,
-         "fix": "/home/box/Documents/GitHub/hai-os/machine/install/model-backend.sh"},
+         "fix": "/home/box/Documents/GitHub/pronis/machine/install/model-backend.sh"},
         # Mirrors setup_state._messages on a box that has not answered (D.76).
         {"id": "messages", "label": "messages", "ok": False, "missing": ["a choice"],
          "detail": "chat between HAI OS boxes is off until you choose", "blocking": False,
@@ -1396,7 +1396,7 @@ CHAT_REPLY_ID = "chatcmpl-selftest"
 CHAT_REPLY_FRAMES = [
     {"id": CHAT_REPLY_ID, "choices": [{"delta": {"role": "assistant"}, "finish_reason": None}]},
     # The bold opens in one delta and closes in the next: the bubble is redrawn from the whole reply.
-    {"id": CHAT_REPLY_ID, "choices": [{"delta": {"content": "hai says **hi"}, "finish_reason": None}]},
+    {"id": CHAT_REPLY_ID, "choices": [{"delta": {"content": "it says **hi"}, "finish_reason": None}]},
     {"id": CHAT_REPLY_ID, "choices": [{"delta": {"content": " back**."}, "finish_reason": None}]},
     {"id": CHAT_REPLY_ID, "choices": [{"delta": {}, "finish_reason": "stop"}]},
 ]
@@ -1404,10 +1404,10 @@ CHAT_REPLY_FRAMES = [
 # chat agent publishes it in (recorded live 2026-11-03: agent "orchestrator").
 TOOL_CALL_START_BUS = {"type": "tool_call_start", "data": {
     "agent": "orchestrator", "tool": "research",
-    "arguments": {"question": "hello hai", "depth": "extended"}}}
+    "arguments": {"question": "hello there", "depth": "extended"}}}
 TOOL_CALL_END_BUS = {"type": "tool_call_end", "data": {
     "agent": "orchestrator", "tool": "research", "success": True,
-    "result": "Researching 'hello hai' in the places it matches."}}
+    "result": "Researching 'hello there' in the places it matches."}}
 #: Set by the reload leg: the next connection attaches in the middle of a Talk turn.
 MID_TURN: list[bool] = []
 # A page reloaded after Stop: the gateway's truth has the reply closed as stopped.
@@ -1662,7 +1662,7 @@ class Handler(BaseHTTPRequestHandler):
     def addon(self, body: bytes, kind: str) -> None:
         # The real server wants the token; addons.js reads it before app.js has stored the
         # ?token= this gate loads with, so a first load sends none: only a wrong one is refused.
-        if (self.headers.get("x-pronis-token") or self.headers.get("x-hai-token")) not in (None, "", "selftest"):
+        if (self.headers.get("x-pronis-token")) not in (None, "", "selftest"):
             return self.send_error(401)
         self.send_response(200)
         self.send_header("Content-Type", kind)
@@ -2080,7 +2080,7 @@ class Handler(BaseHTTPRequestHandler):
                     send_frame(self.connection, json.dumps(ev).encode(), mask=False)
                 continue
             if message.get("type") == "privacy.set":
-                # handlers/policy.on_privacy: written, hai-context restarted, then the budget
+                # handlers/policy.on_privacy: written, context restarted, then the budget
                 # carries the ledger the restarted proxy reports.
                 privacy_frames.append(message)
                 mode = message.get("mode")
@@ -2471,7 +2471,7 @@ class Handler(BaseHTTPRequestHandler):
                 SHARE_FRAMES.append(message)
                 value = SHARE_ANSWERS.pop(0) if SHARE_ANSWERS else {
                     "id": message.get("id"),
-                    "path": f"/tmp/Downloads/hai-os-{message.get('id')}-20261125-120000.html"}
+                    "path": f"/tmp/Downloads/pronis-{message.get('id')}-20261125-120000.html"}
                 reply = {"type": "CUSTOM", "name": "library.shared", "value": value}
                 send_frame(self.connection, json.dumps(reply).encode(), mask=False)
                 continue
@@ -2613,7 +2613,7 @@ class Handler(BaseHTTPRequestHandler):
                 continue
             if isinstance(msg.get("cd"), str):
                 send_frame(self.connection, json.dumps({
-                    "cwd": msg["cd"], "up": True, "dirs": ["hai-os"],
+                    "cwd": msg["cd"], "up": True, "dirs": ["pronis"],
                 }).encode(), mask=False)
                 continue
             if isinstance(msg.get("launch"), str):
@@ -4028,7 +4028,7 @@ def main() -> int:
               .map((el) => el.dataset.surface || el.id || el.tagName);
           });""")
         # `mode=cockpit` explicitly: this run grades the nine socket-fed
-        # surfaces, and the page now opens on `board` (the tiles hai-os's
+        # surfaces, and the page now opens on `board` (the tiles the root's
         # observability snapshot fills, which need no gateway). A surface
         # outside the current mode is hidden, so the mode the test needs is
         # the test's to ask for rather than the page's default to supply.
@@ -4807,8 +4807,8 @@ def main() -> int:
         if "@import" in html or "<link" in html:
             return fail("the shared blueprint fetches a stylesheet")
         saved = until(lambda: cdp.evaluate(status_expr),
-                      lambda v: v == "Saved as hai-os-blueprint-20261125-120000.html in /tmp/Downloads", 5)
-        if saved != "Saved as hai-os-blueprint-20261125-120000.html in /tmp/Downloads":
+                      lambda v: v == "Saved as pronis-blueprint-20261125-120000.html in /tmp/Downloads", 5)
+        if saved != "Saved as pronis-blueprint-20261125-120000.html in /tmp/Downloads":
             return fail(f"the blueprint's Share did not say where it saved: {saved!r}")
         missed = click_real(cdp, share_btn, "Show")
         if missed:
@@ -4905,7 +4905,7 @@ def main() -> int:
         if f"SOUL.md, in the {NAME} library" not in html or "data-doc" in html:
             return fail("the shared handbook's library link did not become text")
         saved = until(lambda: cdp.evaluate(status_expr), lambda v: v.startswith("Saved"), 5)
-        if saved != "Saved as hai-os-handbook-20261125-120000.html in /tmp/Downloads":
+        if saved != "Saved as pronis-handbook-20261125-120000.html in /tmp/Downloads":
             return fail(f"the handbook's Share did not say where it saved: {saved!r}")
         SHARE_ANSWERS.append({"error": "the Downloads folder is read-only"})
         missed = click_real(cdp, share_btn, "Share")
@@ -5680,7 +5680,7 @@ def main() -> int:
         # page last (still naming their category), and the Text box after them.
         groups = cdp.evaluate(PICKER_GROUPS)
         heads = [g[0] for g in groups]
-        want_heads = ["Your day", "Ask hai", "Coding agents", "Trust and spend",
+        want_heads = ["Your day", "Ask the box", "Coding agents", "Trust and spend",
                       "Memory and input", "Background", "System", "Not on any page"]
         if heads != want_heads:
             return fail(f"the picker's headings are not the categories in order: {heads}")
@@ -6398,7 +6398,7 @@ def main() -> int:
                                                "value": {"error": "selftest"}}).encode(), mask=False)
         cdp.evaluate("document.querySelector('#compose-research').click()")
         state = until(lambda: cdp.evaluate(rmode), lambda v: v and v[0] == "false", 5)
-        if state != ["false", False, False, True, True, "Message hai…"]:
+        if state != ["false", False, False, True, True, "Message " + NAME + "…"]:
             return fail(f"turning Talk's research switch off: {state}")
         # "hey jarvis" fills the box while Talk's page is hidden: shown again, its line is whole.
         cdp.evaluate("document.dispatchEvent(new CustomEvent('pronis:jump', {detail: {surface: 'talk'}}))")
@@ -7066,7 +7066,7 @@ def main() -> int:
         if boxes != [["ada-box", "lending a model"], ["bo-box", "unavailable: offline"]]:
             return fail(f"the Sharing panel's friends' boxes read {boxes}")
         # What a friend's box says it is doing: the loaded model in words, the count waiting and
-        # a declared busy-until in the owner's local time. A door with no `hai_load`, or one
+        # a declared busy-until in the owner's local time. A door with no `pronis_load`, or one
         # declaring nothing, shows nothing extra and never "free".
         load_js = ("[...document.querySelectorAll('#sharing-remotes .sharing-guest')].map(r =>"
                    " [r.dataset.remote, (r.querySelector('.sharing-load') || {}).textContent])")
@@ -7076,15 +7076,15 @@ def main() -> int:
         if seen != [["ada-box", want], ["bo-box", None]]:
             return fail(f"the friends' boxes' load reads {seen}, not {want!r} then nothing")
         keep = SHARED_VIEW["load"]
-        for hai_load, shown in (
+        for pronis_load, shown in (
                 ({}, None),
                 ({"ada-box": {"models": [{"id": "Tiny-Model-1B", "loaded": False}], "waiting": 0}},
                  "Tiny-Model-1B · nobody waiting")):
-            SHARED_VIEW["load"] = hai_load
+            SHARED_VIEW["load"] = pronis_load
             cdp.evaluate("document.getElementById('sharing-remote-check').click()")
             seen = until(lambda: cdp.evaluate(load_js)[0][1], lambda v, shown=shown: v == shown, 5)
             if seen != shown or any(w in (seen or "") for w in ("free", "busy")):
-                return fail(f"a friend's box with load {hai_load} reads {seen!r}, not {shown!r}")
+                return fail(f"a friend's box with load {pronis_load} reads {seen!r}, not {shown!r}")
         SHARED_VIEW["load"] = keep
         cdp.evaluate("document.getElementById('sharing-remote-check').click()")
         until(lambda: cdp.evaluate(load_js)[0][1], lambda v: v == want, 5)
@@ -8568,20 +8568,20 @@ def main() -> int:
         # The fake gateway piggybacks the broken-page rewrite on this same
         # reply (PAGE_FORMAT.md), sent well after the valid page's round-trip
         # was already graded above.
-        cdp.evaluate(send_expr("hello hai"))
+        cdp.evaluate(send_expr("hello there"))
         chatted = until(lambda: cdp.evaluate(SUMMARY),
                         lambda s: len(s["transcript"]) >= 2 and s["page"]["unknown"] >= 1
-                        and s["transcript"][-2] == {"role": "user", "text": "hello hai"}
+                        and s["transcript"][-2] == {"role": "user", "text": "hello there"}
                         # The whole reply, not the first chunk: the bubble exists before the
-                        # stream ends, and a grade taken then reads '' or 'hai says **hi'.
-                        and s["transcript"][-1] == {"role": "assistant", "text": "hai says hi back."}, 10)
+                        # stream ends, and a grade taken then reads '' or 'it says **hi'.
+                        and s["transcript"][-1] == {"role": "assistant", "text": "it says hi back."}, 10)
         if not chatted or len(chatted["transcript"]) < 2:
             return fail("compose send never rendered a reply", chatted)
         # The last two bubbles, not the first two: every voice leg above sends a
         # turn of its own now, so this exchange sits at the end of the transcript.
-        if chatted["transcript"][-2] != {"role": "user", "text": "hello hai"}:
+        if chatted["transcript"][-2] != {"role": "user", "text": "hello there"}:
             return fail(f"user bubble wrong: {chatted['transcript'][-2]}")
-        if chatted["transcript"][-1] != {"role": "assistant", "text": "hai says hi back."}:
+        if chatted["transcript"][-1] != {"role": "assistant", "text": "it says hi back."}:
             return fail(f"assistant bubble wrong: {chatted['transcript'][-1]}")
         bold = cdp.evaluate("[...document.querySelectorAll('#transcript .msg-assistant')].at(-1)"
                             "?.querySelector('strong')?.textContent")
@@ -9042,9 +9042,9 @@ def main() -> int:
             cdp.call("Emulation.clearDeviceMetricsOverride")
         # Beta is on: its switch turns it off from the details view; the Marketplace stays open and the
         # state shows installing, then done. No terminal is started and the dialog is not closed.
-        STACK_RESTARTING[:] = ["hai-gateway"]
+        STACK_RESTARTING[:] = ["pronis-gateway"]
         # A stale gateway alone (git_sync held its restart back) is not this page's business: no control yet.
-        cdp.evaluate("document.dispatchEvent(new CustomEvent('pronis:stack', {detail: {restarting: ['hai-gateway'], cuts: []}}))")
+        cdp.evaluate("document.dispatchEvent(new CustomEvent('pronis:stack', {detail: {restarting: ['pronis-gateway'], cuts: []}}))")
         time.sleep(0.3)
         if not cdp.evaluate("document.getElementById('market-restart').hidden"):
             return fail("the restart control showed before any switch here needed it")
@@ -9098,9 +9098,9 @@ def main() -> int:
             return fail(f"Back did not return to the grid and its card: {back}")
         BETA["on"] = True
         cdp.evaluate("window.startTerminal = window.__realTerm")
-        # Companions an addon brings or suggests (hai-os addons.py rows): the card says what comes with it, the details
+        # Companions an addon brings or suggests (addons.py rows): the card says what comes with it, the details
         # list both, and right after a switch-on made here succeeds each suggestion not on the box is offered, never
-        # installed by itself. Alpha's row carries neither key (an older hai-os): it says nothing.
+        # installed by itself. Alpha's row carries neither key (an older root): it says nothing.
         BETA["on"] = False
         send_frame(PAGE_SOCKET[0], json.dumps({"type": "CUSTOM", "name": "addons.read",
                    "value": {"addons": current_rows()}}).encode(), mask=False)
@@ -9141,7 +9141,7 @@ def main() -> int:
                 cdp.evaluate("document.getElementById('market-addons').style.width = 'calc(2 * 248px + 16px + 8px)'")
             for theme in THEME_IDS:
                 cdp.evaluate(look_js(f"{theme}-dark"))
-                # The chips a real addon carries (every one HAI OS ships is supported): its stability, the longest
+                # The chips a real addon carries (every one the composition ships is supported): its stability, the longest
                 # word, alone and after the "new" mark.
                 for name, new in [(n, f) for n in names for f in (False, True)]:
                     rows = [{**r, "name": name, "new": new, "tier": "supported", "stability": "experimental"}
@@ -9660,7 +9660,7 @@ def main() -> int:
         print("ok trust     unsafe shows locked and a click names the unlock command", flush=True)
 
         # Privacy mode: lit is what the proxy reports; a press holds the switch still while
-        # hai-context restarts, then lights the new position; pressing the lit one sends nothing.
+        # context restarts, then lights the new position; pressing the lit one sends nothing.
         lit = "[...document.querySelectorAll('#trust-privacy .lit')].map(s => s.dataset.privacy)"
         note = "document.getElementById('trust-privacy-note').textContent"
         if cdp.evaluate(lit) != ["cloud"] or cdp.evaluate(note) != "" or "friends' boxes still answer" \
@@ -9678,7 +9678,7 @@ def main() -> int:
         (Path(tempfile.gettempdir()) / "cockpit-trust-privacy.png").write_bytes(base64.b64decode(
             cdp.call("Page.captureScreenshot", format="png", clip=box)["data"]))
         modes = [f.get("mode") for f in privacy_frames]
-        if "restarting hai-context" not in (held or "") or strict != ["strict"] \
+        if "restarting the model proxy" not in (held or "") or strict != ["strict"] \
                 or modes != ["strict"] or cdp.evaluate(note) != "":
             return fail(f"the privacy switch is wrong: {held!r} {strict} {modes} {cdp.evaluate(note)!r}")
         cdp.evaluate("document.querySelector('#trust-privacy [data-privacy=cloud]').click()")
@@ -10312,7 +10312,7 @@ def main() -> int:
             return fail("the agenda's last row is hidden under the suggestions")
         if not dawn["agenda_one_scroll"]:
             return fail("the agenda's lists scroll on their own instead of with the panel")
-        # The "+" under the agenda opens the form for a calendar HAI OS keeps itself; an add
+        # The "+" under the agenda opens the form for a calendar the composition keeps itself; an add
         # lists it with its host and fetch time, a failed fetch shows its error, and a remove
         # arms on the first click and goes on the second. Reaching each control is graded by
         # elementFromPoint, and nothing may cross the panel's right edge (the scrollbar strip).
@@ -10599,9 +10599,9 @@ def main() -> int:
         if evening_form is not True:
             return fail("the mail + did not open its form in the evening")
         cdp.evaluate("document.getElementById('mail-plus').click()")
-        want_day = ["feat: one", "fix: two", "docs: three", "konsole", "brave", "konsole: hai-os",
+        want_day = ["feat: one", "fix: two", "docs: three", "konsole", "brave", "konsole: pronis",
                     "1 coding and research run"]
-        want_repos = ["hai-os: 2 commits, 3 files +40 −2$0.25 paid$12.40 API equiv.2k local tokens",
+        want_repos = ["pronis: 2 commits, 3 files +40 −2$0.25 paid$12.40 API equiv.2k local tokens",
                       "loci: 1 commit, 1 file +5 −0"]
         if (dusk["resumes"] != ["One and two <img src=x> landed.", "docs: three"]
                 or dusk["overall"] != "Two repos <b>moved</b>." or dusk["injected_work"]
@@ -10959,7 +10959,7 @@ def main() -> int:
                 or past["mail_shown"]
                 or past["note"] != PAST_NOTE or past["read_only"]
                 or past["hint"] != "Add to that day's journal"
-                or past["day"] != ["Work", "hai-os: 1 commit, 1 file +2 −0"]
+                or past["day"] != ["Work", "pronis: 1 commit, 1 file +2 −0"]
                 or past["agenda"] != ["Past standup"]):
             return fail(f"previous did not show yesterday as it was stored: {past}")
         if (YESTERDAY[:4] not in past["label"] or str(int(YESTERDAY[8:])) not in past["label"]
@@ -11489,7 +11489,7 @@ def main() -> int:
                         " return {here: document.getElementById('terminal-here').title,"
                         " hops: [...r.querySelectorAll('button')].map(b => b.textContent)}; })()"
                     ), lambda v: v and v["here"] == "/home/owner/Documents/GitHub", 5)
-                if not walked or walked["hops"] != ["..", "hai-os"]:
+                if not walked or walked["hops"] != ["..", "pronis"]:
                     return fail(f"clicking a hop did not refresh the row: {walked}")
                 # The path itself asks the gateway to open that folder on the desktop.
                 at = cdp.evaluate("(() => { const r = document.getElementById('terminal-here')"
@@ -14138,7 +14138,7 @@ def main() -> int:
         cdp.evaluate("window.__focus = []; window.webkit = {messageHandlers: {hai: {"
                      "postMessage: (m) => window.__focus.push(m)}}}")
         # Stands in for the terminal panel's launcher: a row with a target must not
-        # start a Claude, and only an HAI OS notice with none may.
+        # start a Claude, and only a notice of the system with none may.
         cdp.evaluate("window.__asked = []; window.__realStart = window.startTerminal; "
                      "window.startTerminal = (k, o) => window.__asked.push([k, o])")
         send_frame(PAGE_SOCKET[0], json.dumps(
@@ -14158,12 +14158,12 @@ def main() -> int:
 
         if cdp.evaluate("window.__asked") != []:
             return fail("a row that already had a target started a Claude Code tab")
-        # Another app's notice, a quiet HAI OS report and a low one lead nowhere: a
+        # Another app's notice, a quiet report of the system and a low one lead nowhere: a
         # double-click does nothing, and no tooltip promises it.
         for i, value in enumerate([
                 {"app": "Spotify", "summary": "Now playing"},
                 {"app": "HAI OS", "summary": "research wrote a page", "quiet": True},
-                {"app": "HAI OS", "summary": "git sync: hai-os merged", "importance": 0}]):
+                {"app": "HAI OS", "summary": "git sync: pronis merged", "importance": 0}]):
             mark = f"nowhere-{i}"
             value["body"] = mark
             send_frame(PAGE_SOCKET[0], json.dumps(
@@ -14199,7 +14199,7 @@ def main() -> int:
         cdp.evaluate(dblclick_row(row))
         asked = until(lambda: cdp.evaluate("window.__asked"), bool, 5)
         ask = asked and asked[0]
-        if not ask or ask[0] != "omp-cloud" or ask[1].get("cd") != "@hai-os" \
+        if not ask or ask[0] != "omp-cloud" or ask[1].get("cd") != "@composition" \
                 or "signal bridge update v0.2610.0: held" not in ask[1].get("prefill", "") \
                 or "too large to review" not in ask[1]["prefill"] \
                 or "background/" not in ask[1]["prefill"] \
@@ -14509,7 +14509,7 @@ def main() -> int:
         # The duplicate panels folded away (2026-11-16): what they alone showed
         # is a line on the panel that kept the job, drawn from the snapshot,
         # and what another panel already shows is gone. The fixture is the
-        # producer's shape (hai-os background/observe.py); every other leg runs
+        # producer's shape (the composition's background/observe.py); every other leg runs
         # with no snapshot, where those lines are left out.
         cdp.call("Page.navigate", url=f"http://127.0.0.1:{PORT}/index.html?gw=ws://127.0.0.1:{PORT}/ws"
                  "&token=selftest&mode=cockpit&snapshot=data/snapshot-gate.json")

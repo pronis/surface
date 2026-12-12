@@ -157,8 +157,8 @@ async def on_wake_stop(
 async def voice_toggle(gw, sender: _Client) -> None:
     """Ask the attached bodies to start or stop recording.
 
-    This is how a key pressed with no hai window focused reaches the
-    microphone: the compositor runs `hai-surface --voice-toggle`, which
+    This is how a key pressed with no window of this cockpit focused reaches the
+    microphone: the compositor runs `pronis-surface --voice-toggle`, which
     connects, sends this, and leaves. Only a page can open a microphone, so
     the gateway can do nothing here but pass the press on.
 
@@ -429,7 +429,7 @@ async def say(gw, text: str, *, asked: bool = False) -> asyncio.Future[bool] | N
 
     Returns as soon as it is queued, never when it is heard — same
     contract as `voice.Speaker.say` — but with a future that resolves once
-    hai-voice reports this utterance finished (True if a barge-in cut it
+    voice reports this utterance finished (True if a barge-in cut it
     off), so a caller feeding a reply piece by piece can wait for one
     before sending the next. None if the box does not speak, the text is
     blank, or the synthesizer would not take it — never raises at the
@@ -461,7 +461,7 @@ async def hush(gw) -> None:
     """Cut off whatever is being said, and stop the turn behind it from
     queuing its next sentence. Silent when nothing is being said.
 
-    hai-voice's own `stop` cuts the line playing and the ones already queued
+    voice's own `stop` cuts the line playing and the ones already queued
     behind it (`run_speak`'s stop generation), but not a line sent after it:
     without the flag below, the turn would go on sending the rest of its
     sentences once the cut ones answer.
@@ -505,7 +505,7 @@ async def _voice_out(gw) -> voice.Speaker | None:
 
 
 async def _pump_speaking(gw) -> None:
-    """Resolve each `say()` waiter, in the order hai-voice reports them finished.
+    """Resolve each `say()` waiter, in the order voice reports them finished.
 
     `Speaker.finished()` yields once per queued utterance in queued order,
     and every `say()` appended its waiter to `_say_waiters` in that same
@@ -543,10 +543,10 @@ async def _speak_turn(
 ) -> None:
     """Feed one turn's sentences to the speaker, one ahead of the one being heard.
 
-    hai-voice synthesizes the sentence sent ahead while the current one still
+    voice synthesizes the sentence sent ahead while the current one still
     plays, so a reply runs on without a pause per sentence. Never more than
     one ahead: `hush()` setting `hushed` stops the turn sending a third, and
-    hai-voice's stop cuts the one playing and the one queued behind it, each
+    voice's stop cuts the one playing and the one queued behind it, each
     answered "stopped". `voice.speaking` brackets each stretch of speech, not
     each utterance, or the orb would strobe between every sentence: it goes off
     only once all that was sent is heard and no line follows for QUIET_S, as

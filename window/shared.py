@@ -351,7 +351,7 @@ def read_token(path):
     try:
         return pathlib.Path(path).expanduser().read_text(encoding="utf-8").strip()
     except OSError as exc:
-        print(f"hai-window: no shared token at {path} ({exc}); the cockpit will not connect",
+        print(f"window: no shared token at {path} ({exc}); the cockpit will not connect",
               file=sys.stderr)
         return ""
 
@@ -430,11 +430,11 @@ def read_window_size(path=WINDOW_STATE_FILE):
     except FileNotFoundError:
         return None
     except (OSError, ValueError, TypeError, KeyError) as exc:
-        print(f"hai-window: {path} is not a saved window size ({exc}); using the default",
+        print(f"window: {path} is not a saved window size ({exc}); using the default",
               file=sys.stderr)
         return None
     if width <= 0 or height <= 0:
-        print(f"hai-window: {path} holds a non-positive size {width}x{height}; using the default",
+        print(f"window: {path} holds a non-positive size {width}x{height}; using the default",
               file=sys.stderr)
         return None
     return width, height
@@ -447,7 +447,7 @@ def _read_state(path):
     except FileNotFoundError:
         return {}
     except (OSError, ValueError) as exc:
-        print(f"hai-window: {path} is unreadable ({exc}); starting it again", file=sys.stderr)
+        print(f"window: {path} is unreadable ({exc}); starting it again", file=sys.stderr)
         return {}
     return data if isinstance(data, dict) else {}
 

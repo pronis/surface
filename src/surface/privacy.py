@@ -1,6 +1,6 @@
 """Privacy mode's switch (pronis D.199): off, the cloud only, or strict (friends' boxes too).
 
-hai-context reads `PRONIS_CONTEXT_LOCAL_ONLY` once, at start, from the file its unit names
+context reads `PRONIS_CONTEXT_LOCAL_ONLY` once, at start, from the file its unit names
 (`EnvironmentFile=-%h/.config/pronis/privacy.env`, written by install.sh on a first install).
 So a switch writes that file and restarts the unit; the panel then shows what the running
 proxy reports (`/v1/cloud/ledger` `local_only`, `strict`) beside what the file says, and a
@@ -19,7 +19,7 @@ from surface.pronis_env import env as read_env
 
 PRIVACY_FILE = Path(read_env("PRONIS_PRIVACY_FILE") or Path.home() / ".config/pronis/privacy.env")
 CONTEXT_UNIT = "pronis-context.service"
-#: The panel's positions and the value hai-context reads for each (context `Privacy.from_env`).
+#: The panel's positions and the value context reads for each (context `Privacy.from_env`).
 VALUES = {"off": "0", "cloud": "cloud", "strict": "1"}
 MODES = tuple(VALUES)
 #: `time.monotonic()` when the last switch finished its restart: a budget poll that began
@@ -32,7 +32,7 @@ class PrivacyError(Exception):
 
 
 def chosen(path: Path | None = None) -> str:
-    """The position the file holds, read as hai-context reads it: no file, empty or `0` is
+    """The position the file holds, read as context reads it: no file, empty or `0` is
     off, `cloud` the cloud only, any other word strict."""
     try:
         lines = (path or PRIVACY_FILE).read_text().splitlines()
@@ -65,7 +65,7 @@ def _restart(unit: str) -> None:
 
 def switch(mode: str, *, path: Path | None = None,
            restart: Callable[[str], None] | None = None) -> str:
-    """Write `mode` where hai-context's unit reads it, atomically, then restart the unit.
+    """Write `mode` where context's unit reads it, atomically, then restart the unit.
     A failed restart is raised; the file keeps the choice, so the next start applies it."""
     if mode not in VALUES:
         raise PrivacyError(f"privacy mode is one of {', '.join(MODES)}, not {mode!r}")

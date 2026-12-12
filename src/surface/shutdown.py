@@ -76,15 +76,12 @@ def idle_minutes(path: Path | None = None, key: str = ENV_KEY, default: float = 
     for line in lines:
         name, _, value = line.strip().removeprefix("export ").partition("=")
         found[name.strip()] = value
-    # The new spelling wins, as `pronis_env.env` reads it.
-    suffix = key.removeprefix("PRONIS_").removeprefix("HAI_")
-    for name in ("PRONIS_" + suffix, "HAI_" + suffix):
-        if name in found:
-            try:
-                minutes = float(found[name].strip().strip("'\""))
-            except ValueError:
-                return default
-            return minutes if minutes > 0 else default
+    if key in found:
+        try:
+            minutes = float(found[key].strip().strip("'\""))
+        except ValueError:
+            return default
+        return minutes if minutes > 0 else default
     return default
 
 
@@ -351,7 +348,7 @@ async def run(watch: Watch, on_poweroff: Callable[[], object] | None = None) -> 
 
 def now_state(now: float | None = None) -> dict:
     """The watch as `ARMED_FILE` last recorded it, for readers outside the gateway
-    (hai-os `machine/system/status.py`, which the local model's system_status calls)."""
+    (the composition's `machine/system/status.py`, which the local model's system_status calls)."""
     now = time.time() if now is None else now
     saved = statefile.read_json(ARMED_FILE)
     out: dict = {"armed": saved is not None, "at": schedule()["at"]}

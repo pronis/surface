@@ -7,7 +7,7 @@ adds in `PRONIS_MORNING_LINKS` (`Label|url` pairs separated by `;`). Only `http`
 `https` and `obsidian` links pass: the variable is his, but a link the page draws
 is one click from running whatever its scheme opens.
 
-The suggestions themselves (the store, the answers, the panel) belong to the hai-prospects
+The suggestions themselves (the store, the answers, the panel) belong to the prospects
 addon, which registers into `suggestions.py`. What stays here is what core needs with the
 addon off: the folder and WHY.md paths, the links row, the clash check against the calendar
 and the drawer's Calendar tab (`calendar`).

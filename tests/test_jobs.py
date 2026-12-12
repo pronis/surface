@@ -12,7 +12,7 @@ from pathlib import Path
 
 import pytest
 
-from surface.jobs import JobsError, read, save, set_key, start
+from surface.jobs import JobsError, enabled, read, save, set_key, start
 from surface.name import NAME
 
 JOBS = """# the manifest's own comment
@@ -94,6 +94,14 @@ def test_the_overlay_wins_key_by_key_over_the_tracked_manifest(files):
     assert by_id["observe"]["enabled"] is False and by_id["observe"]["gates"] == ["afk"]
     assert by_id["dream-tick"]["enabled"] is True, "an untouched job keeps the tracked value"
     assert by_id["dream-tick"]["gates"] == ["afk", "change", "soft-budget"]
+
+
+def test_enabled_reads_this_boxs_overlay_and_says_on_when_it_cannot_read(files, tmp_path):
+    jobs, _ = files
+    overlay(jobs).write_text("[jobs.observe]\nenabled = false\n")
+    assert enabled(jobs, "dream-tick") and not enabled(jobs, "observe")
+    assert enabled(jobs, "no-such-job"), "a job no file lists (its addon off): as before"
+    assert enabled(str(tmp_path / "missing.toml"), "observe"), "unreadable: as before the check"
 
 
 def test_an_overlay_entry_for_a_job_the_manifest_dropped_is_ignored(files):

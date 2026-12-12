@@ -535,6 +535,16 @@ def _manifest(path: Path) -> dict:
     return dreamfile.load_jobs_table(path)
 
 
+def enabled(jobs_toml: str, job_id: str) -> bool:
+    """False only when this box switched the job off; a job no file lists (its addon off)
+    or a file that cannot be read says on, as before the check."""
+    try:
+        spec = _manifest(Path(jobs_toml).expanduser()).get(job_id)
+    except (JobsError, OSError, ValueError):
+        return True
+    return not isinstance(spec, dict) or spec.get("enabled", True) is not False
+
+
 def _tracked(path: Path) -> dict:
     """The jobs that ship: the tracked file's and the enabled addons'."""
     _text(path)  # unreadable: JobsError

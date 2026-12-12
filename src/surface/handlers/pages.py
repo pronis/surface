@@ -15,6 +15,7 @@ from surface import (
     day,
     drawer_calendar,
     facts,
+    jobs,
     mail_picks,
     morning,
     proposals,
@@ -310,8 +311,10 @@ def read_brief(gw, client, part, force, when=None):
         # A day that is over is read from the cache and never written: no model call.
         return brief.past(part, day.noon(past))
     # A chat part reads that day's chats as they stood, kept like today's once read.
+    job = brief.WRITTEN_BY.get(part)
     return brief.read(token_for(gw.config.tokens, SURFACE), part, force is True,
-                      now=brief.as_of(part, past) if past else None)
+                      now=brief.as_of(part, past) if past else None,
+                      job_off=bool(job) and not jobs.enabled(gw.config.jobs_toml, job))
 
 
 def switch_brief(gw, client, part, on, count=None, when=None):

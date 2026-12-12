@@ -10649,6 +10649,18 @@ def main() -> int:
         asks = [(a["part"], a.get("force")) for a in BRIEF_ASKS]
         if ("dawn", False) not in asks or ("dusk", False) not in asks:
             return fail(f"the page did not ask the gateway for each part's text: {BRIEF_ASKS}")
+        # Its job off on this box and no note from the other one: the page says so, with
+        # the ↻ that writes it now and no pencil, and asks no model on its own.
+        off = cdp.evaluate(
+            "import('./morning.js').then((m) => { m.briefRead({part: 'dusk', date: '"
+            + time.strftime("%Y-%m-%d") + "', off: 'work-summary'});"
+            " const g = (id) => document.getElementById(id);"
+            " return {text: g('reflection-text').textContent, again: !g('reflection-again').hidden,"
+            " title: g('reflection-again').title, edit: !g('reflection-edit').hidden}; })")
+        if off != {"text": "The evening reflection is not written on its own here: press ↻ to write"
+                           " it now, or turn on the work-summary job in Background.",
+                   "again": True, "title": "Write it now", "edit": False}:
+            return fail(f"a reflection whose job is off did not say so beside its ↻: {off}")
         cdp.evaluate("document.getElementById('reflection-again').click()")
         until(lambda: [a.get("force") for a in BRIEF_ASKS], lambda f: True in f, 5)
         if True not in [a.get("force") for a in BRIEF_ASKS]:

@@ -44,7 +44,7 @@ export function talkReplyClosed(id) {
 
 /** Under a finished answer: Copy, Speak, and on the live thread's last answer, Regenerate. The row is
     beside the bubble, never in it: the history reads the bubble's text. */
-function answerActions(bubble, text, box) {
+function answerActions(bubble, text, box, routed) {
   if (!text) return;
   const row = node("div", "msg-actions");
   const copied = node("button", "msg-action", "Copy");
@@ -75,8 +75,23 @@ function answerActions(bubble, text, box) {
     again.onclick = regenerate;
     row.append(again);
   }
+  if (routed) row.append(routedNote(routed));
   bubble.after(row);
   showSpeaking();
+}
+
+/* Under "best", which model answered, with context's reason on hover (surface best.py). */
+function routedNote(routed) {
+  const said = node("span", "msg-routed", `via ${routed.model || "the loaded model"}`);
+  said.title = routed.text || "";
+  said.tabIndex = 0;
+  return said;
+}
+
+/** `talk.routed` comes once the answer has closed: it belongs to the last answer's row. */
+export function answerRouted(routed) {
+  const row = [...el.transcript.querySelectorAll(".msg-actions")].at(-1);
+  if (row && !row.querySelector(".msg-routed")) row.append(routedNote(routed));
 }
 
 /* While the box talks, the Speak of the answer being said reads Stop: the one pressed (kept across
@@ -261,7 +276,7 @@ export function drawThread(box, messages) {
       openId = m.id;
     }
     if (m.stopped) bubble.classList.add("stopped", "ended");
-    if (m.role === "assistant" && !m.open) answerActions(bubble, text, box);
+    if (m.role === "assistant" && !m.open) answerActions(bubble, text, box, m.routed);
   }
 }
 

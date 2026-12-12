@@ -32,7 +32,8 @@ const mounted = new Set();
 // One order everywhere, the subscription always last (the owner, 2026-10-21); each box of the
 // owner's own (its group is the box's name) sits directly below the local models, then the
 // friends' models.
-const ORDER = ["local", "shared", "cloud", "subscription"];
+// "best" (each turn picks its model, surface best.py) heads them all.
+const ORDER = ["best", "local", "shared", "cloud", "subscription"];
 
 export const tierName = (id) => (id.startsWith("tier:") ? id.slice(5) : id);
 
@@ -42,7 +43,7 @@ const node = (tag, text) => {
   return el;
 };
 
-const GROUP_NAME = { local: "this computer", power: "settings" };
+const GROUP_NAME = { best: "chosen per turn", local: "this computer", power: "settings" };
 const MENU_W = 340, MENU_H = 600, GAP = 4, EDGE = 8;
 const TIP_DELAY = 400;  // ms a pointer rests on a row before its card shows
 let serial = 0;
@@ -119,7 +120,7 @@ function paint(m) {
     }
   }
   const own = Object.keys(groups).filter((name) => !ORDER.includes(name));
-  for (const name of [ORDER[0], ...own, ...ORDER.slice(1)]) {
+  for (const name of [...ORDER.slice(0, 2), ...own, ...ORDER.slice(2)]) {
     if (!groups[name]) continue;
     const box = node("optgroup");
     box.label = name;

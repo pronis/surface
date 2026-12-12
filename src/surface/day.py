@@ -160,7 +160,12 @@ def split(note: str) -> tuple[str, str, dict[str, str], dict[str, str]]:
         # The vault tags a machine-written part `#llmwritten`, ours or pasted in by hand.
         if (heading in MACHINE or heading == OBJECTIVE
                 or (heading.startswith("## ") and "#llmwritten" in heading)):
-            into = sections.setdefault(heading, [])
+            # Obsidian Sync merges two boxes' writes of one note into both copies of a
+            # section (2026-12-10): the newer stays, the other is dropped.
+            if heading in sections and _stamp_key(at) < _stamp_key(stamps.get(heading)):
+                into = []
+                continue
+            into = sections[heading] = []
         elif heading == JOURNAL or line.startswith("## "):
             if into is not owner and owner and owner[-1].strip():
                 owner.append("")  # owner text from apart in the note stays a paragraph apart
@@ -174,7 +179,30 @@ def split(note: str) -> tuple[str, str, dict[str, str], dict[str, str]]:
         if at:
             stamps[heading] = at
     return (front, "\n".join(owner).strip(),
-            {h: "\n".join(lines).strip() for h, lines in sections.items()}, stamps)
+            {h: _one_copy(h, "\n".join(lines).strip()) for h, lines in sections.items()}, stamps)
+
+
+def _one_copy(heading: str, text: str) -> str:
+    """Our own section as one box wrote it. Both boxes writing it before Obsidian Sync
+    carried either leaves both bodies under the one heading, two blank lines apart,
+    which no writer of ours puts inside a section (2026-12-11); the first is kept.
+    A section the owner tagged himself is his text and stays whole."""
+    return text.split("\n\n\n", 1)[0].rstrip() if heading in MACHINE else text
+
+
+def _stamp_key(at: str | None) -> tuple:
+    """A heading's time in order: none, then the note's own day, then a later day."""
+    if not at:
+        return (0,)
+    if " " not in at:
+        return (1, at.zfill(5))
+    d, month, hm = at.split()
+    # shortcut: a 31 Dec note rewritten on 1 Jan sorts the January copy first; the
+    # note's own date would settle it if two boxes ever collide across New Year.
+    try:
+        return (2, datetime.strptime(month, "%b").month, int(d), hm.zfill(5))
+    except ValueError:
+        return (2, 0, int(d), hm.zfill(5))
 
 
 def _unstamp(line: str) -> tuple[str, str | None]:

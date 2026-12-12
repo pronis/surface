@@ -114,7 +114,7 @@ NETWORKS = {
     "gmessages": "Google Messages", "gvoice": "Google Voice", "meta": "Messenger",
     "discord": "Discord", "slack": "Slack", "googlechat": "Google Chat",
     "linkedin": "LinkedIn", "twitter": "X", "bluesky": "Bluesky", "zulip": "Zulip",
-    "irc": "IRC",
+    "irc": "IRC", "matrix": "Matrix",
 }
 #: A network whose bridge delivered within this long is live: its desktop app's
 #: notifications are then copies and are dropped. Past it, or before the bridge's

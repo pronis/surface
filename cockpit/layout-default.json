@@ -20,14 +20,14 @@
           "x": 7,
           "y": 0,
           "w": 5,
-          "h": 11
+          "h": 10
         },
         {
           "surface": "agenda",
           "x": 7,
-          "y": 11,
+          "y": 10,
           "w": 5,
-          "h": 6
+          "h": 7
         }
       ],
       "description": "Where the day starts: the clock and greeting, the night's mail, and today's agenda. Sources under the greeting opens the sites the prospecting jobs read, and what they found, on top of the page."

@@ -482,11 +482,12 @@ export function notificationRead(value, ev) {
   } else if (!value.terminal && value.open) {
     row._open = value.open;
     row.title = "Double-click to open it";
-  } else if (!row.title && (value.app === NAME || value.app === "HAI OS") && !value.quiet && rank > 0) {
+  } else if (!row.title && (value.app === NAME || value.app === "HAI OS") && (!value.quiet || value.key) && rank > 0) {
     // Nowhere to lead: the notice itself goes to a new Claude Code, typed into
     // its input box and left for the owner to read and send (openRow). Only this
     // composition's own condition notices: another app's, a quiet report or a low one
-    // (a merge done) is nothing for Claude to look into.
+    // (a merge done) is nothing for Claude to look into. A keyed one is a job's
+    // `notice`, never sent quiet: its quiet is do not disturb, which hides the toast only.
     row._ask = askAbout(value, ev.timestamp);
     row.title = "Double-click to ask about it";
   }

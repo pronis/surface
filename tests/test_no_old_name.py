@@ -52,6 +52,8 @@ ALLOWED: list[tuple[str, str, str]] = [
     ("tests/test_terminal_orphan.py", r"x/hai", "the old tmux socket name"),
     ("tests/test_transcripts.py", r"hai-omp-|profiles / \"hai\"|\"hai\":|`hai`", "an older surface's tab folders and the omp profile folder"),
     ("tests/test_terminal_serve.py", r"hai-os", "the folder an older checkout was renamed from stays a link"),
+    ("src/surface/privacy.py", r"HAI_CONTEXT_LOCAL_ONLY", "privacy mode only refuses, so the panel reads the old spelling as context does"),
+    ("tests/test_privacy.py", r"HAI_CONTEXT_LOCAL_ONLY|_hai_line", "privacy mode only refuses, so the panel reads the old spelling as context does"),
     ("tests/test_day.py", r"hai-os", "the folder an older checkout was renamed from stays a link"),
     ("tests/test_tailnet.py", r"hai", "the tailnet node is named hai"),
     ("tests/test_brief.py", r"hai-surface", "fixture repo name"),

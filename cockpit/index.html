@@ -724,10 +724,13 @@ try {
       </span>
     </h2>
     <div class="trust">
+      <!-- The day's money against the per-day cap (the one the dream loop
+           stops at), then the month's against the per-month cap. -->
+      <div id="trust-bar" class="bar" title="Today's spend against the per-day cap"><i id="trust-fill"></i><b id="trust-soft"></b></div>
+      <div id="trust-month-bar" class="bar" title="This month's spend against the per-month cap"><i id="trust-month-fill"></i></div>
       <!-- The lit level's money, in the three periods the owner thinks in.
            Each level presets all three; typing over one holds only that one
-           and an emptied box hands it back to the preset. The bar below is
-           the per-day cap, which is the one the dream loop stops at. -->
+           and an emptied box hands it back to the preset. -->
       <div id="trust-caps" class="caps">
         <label>per task <input data-cap="per_task_usd" type="number" step="0.01" min="0"
                                inputmode="decimal" autocomplete="off"></label>
@@ -736,13 +739,26 @@ try {
         <label>per month <input data-cap="per_month_usd" type="number" step="0.01" min="0"
                                 inputmode="decimal" autocomplete="off"></label>
       </div>
-      <div id="trust-caps-note" class="trust-line">the level's presets</div>
-      <div id="trust-bar" class="bar"><i id="trust-fill"></i><b id="trust-soft"></b></div>
       <div class="trust-line"><em id="trust-spend">—</em> <span id="trust-mode"></span></div>
       <div class="trust-line"><em id="trust-tokens">—</em></div>
       <!-- Today's tokens split by where they ran, from the snapshot (snapshot.js). -->
       <div id="trust-split" class="trust-line" hidden></div>
       <div id="trust-cloud" class="trust-line">no budget yet</div>
+      <!-- Privacy mode (trust.js, privacy.py), one line: the column has no row to spare. Lit is
+           what the running context applies; a press writes ~/.config/pronis/privacy.env and
+           restarts it. The note names only what is not steady (restarting, failed, not yet
+           applied); what each position does is in its hover. -->
+      <div class="trust-line trust-privacy">privacy
+        <span id="trust-privacy" class="dial" role="radiogroup" aria-label="Privacy mode">
+          <span data-privacy="off" role="radio" tabindex="0"
+                title="Off: the cloud lanes work as configured">off</span>
+          <span data-privacy="cloud" role="radio" tabindex="0"
+                title="Cloud only: no cloud model is called; friends' boxes still answer">cloud only</span>
+          <span data-privacy="strict" role="radio" tabindex="0"
+                title="Strict: no cloud model and no friend's box; only your own machines">strict</span>
+        </span>
+        <span id="trust-privacy-note"></span>
+      </div>
       <div id="trust-runs" class="trust-line"></div>
       <div id="trust-agents" class="trust-line"></div>
       <!-- What this box lends (sharing.js) and where its own calls to friends are counted. -->
@@ -750,9 +766,9 @@ try {
       <!-- Chat turns on the owner's Claude subscription (sources.claude_frames): flat-rate, so
            no money, only the usage windows Claude reports; the limit refuses further turns. -->
       <div id="trust-subscription" class="trust-line"></div>
-      <label class="trust-line trust-sublimit">subscription limit
+      <label class="trust-line trust-sublimit">subscription limit %
         <input id="trust-sub-limit" type="number" step="1" min="1" max="100" inputmode="numeric"
-               autocomplete="off" placeholder="off" title="Refuse subscription chat turns once a usage window reaches this percent; empty is off"> %</label>
+               autocomplete="off" placeholder="off" title="Refuse subscription chat turns once a usage window reaches this percent; empty is off"></label>
     </div>
   </section>
   <!-- Lending the loaded model to friends (sharing.js, handlers/sharing.py): the switch, who
@@ -1000,21 +1016,24 @@ try {
       <div id="drawer-handles" class="drawer-handles">
         <button id="calendar-open" class="news-open" type="button" data-tab="calendar" aria-expanded="false" aria-controls="news-drawer" title="The next fortnight">Calendar</button>
       </div>
+      <!-- Earlier mornings (morning.js): a past day shows only what was stored for it. -->
+      <nav class="day-nav" aria-label="Day">
+        <button id="day-prev" type="button" title="The day before" aria-label="The day before">‹</button>
+        <span id="day-label" class="day-label" aria-live="polite">Today</span>
+        <button id="day-next" type="button" title="The day after" aria-label="The day after" disabled>›</button>
+        <button id="day-today" type="button" title="Back to today" hidden>Today</button>
+      </nav>
       <canvas id="day-line" class="day-line" aria-hidden="true"></canvas>
       <!-- What a block or the sunset arc on the line is, over it while hovered (morning.js setHover). -->
       <div id="day-card" class="day-card" role="tooltip" hidden></div>
     </div>
-    <!-- Earlier mornings (morning.js): a past day shows only what was stored for it. -->
-    <nav class="day-nav" aria-label="Day">
-      <button id="day-prev" type="button" title="The day before" aria-label="The day before">‹</button>
-      <span id="day-label" class="day-label" aria-live="polite">Today</span>
-      <button id="day-next" type="button" title="The day after" aria-label="The day after" disabled>›</button>
-      <button id="day-today" type="button" title="Back to today" hidden>Today</button>
-    </nav>
     <p id="dawn-hello" class="dawn-hello"></p>
-    <!-- The owner's ways out of the page: the Prospects clippings, Focus point and
-         his own PRONIS_MORNING_LINKS (prospects.py links()). -->
-    <nav id="dawn-links" class="dawn-links" aria-label="Links" hidden></nav>
+    <!-- One row: the day in numbers on the left, the owner's ways out of the page on the
+         right (the Prospects clippings, Focus point, his PRONIS_MORNING_LINKS; prospects.py links()). -->
+    <div class="dawn-facts">
+      <p id="dawn-brief" class="dawn-brief" aria-live="polite"></p>
+      <nav id="dawn-links" class="dawn-links" aria-label="Links" hidden></nav>
+    </div>
     <!-- The local model's direction for the day (morning.js, brief.py). -->
     <div id="direction" class="brief" data-label="Morning" aria-live="polite">
       <p class="brief-text"><span id="direction-text" tabindex="0"></span>
@@ -1028,7 +1047,6 @@ try {
     </div>
     <!-- A past day: its direction (left) and reflection (right) are moved in here (morning.js placeBriefs). -->
     <div id="brief-pair" class="brief-pair" hidden></div>
-    <p id="dawn-brief" class="dawn-brief" aria-live="polite"></p>
     <!-- The drawer (drawer.js): the Calendar of the next fortnight, and the tabs an addon adds. -->
     <aside id="news-drawer" class="news-drawer" aria-label="Calendar" hidden>
       <div class="news-head">

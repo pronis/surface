@@ -76,10 +76,7 @@
   const hint = (host, why, cmd) => {
     const p = node("p", "empty");
     p.append(document.createTextNode(why));
-    if (cmd) {
-      p.append(document.createElement("br"));
-      p.append(node("code", null, cmd));
-    }
+    if (cmd) p.append(" ", node("code", null, cmd));
     host.append(p);
   };
 
@@ -270,7 +267,9 @@
              "machine/install/model-backend.sh --dry-run");
         if (m.beside.length) {
           host.append(node("h3", null, "Already in that directory"));
-          rows(host, m.beside, (f) => [["k", ""], ["d", f], ["v", ""]]);
+          const files = node("div", "beside-files");
+          for (const f of m.beside) { const c = node("span", "beside-file", f); c.title = f; files.append(c); }
+          host.append(files);
         }
         return;
       }

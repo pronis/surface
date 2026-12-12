@@ -31,6 +31,9 @@ TIER = "tier:"
 SHARED = "shared/"
 #: A model on the owner's own box, plugged in by USB: `box/<box>/<model>` (context boxes.py).
 BOX = "box/"
+#: The header's "best": each Talk turn goes to the model context's `/v1/route` names for it
+#: (pronis D.200, surface best.py).
+BEST = "best"
 #: The header's switch for lending this box's model, beside "load when needed".
 SHARING = "sharing"
 #: The header's switch for transcribing the microphone on the owner's own box (`voice.stt`).
@@ -93,7 +96,7 @@ def chat_modes(pick: str) -> tuple[str, ...]:
     engine chat (an agent, tools and memory) or one context completion. A cloud or
     subscription pick answers in one completion until its agent path is built
     (docs/plans/model-picker.md, chunk 4)."""
-    agent = pick == "" or pick.startswith((SHARED, BOX))
+    agent = pick in ("", BEST) or pick.startswith((SHARED, BOX))
     return (AGENT, COMPLETION) if agent else (COMPLETION,)
 
 
@@ -423,6 +426,12 @@ def model_options(consumer: str, *, local: list[dict], cloud: dict, tiers: list[
                 "id": STT, "kind": "power", "label": "transcribe on " + stt_box, "on": stt,
                 "hint": "Your words go to your own box for their transcript; the laptop "
                         "transcribes when the box is away"})
+        options.append({
+            "id": BEST, "label": "best", "kind": "best", "group": "best",
+            "modes": list(chat_modes(BEST)),
+            "hint": "Each turn goes to the model that fits it: what the turn asks (code, a "
+                    "search, a sum, a talk, your notes) and how much work it is decide, "
+                    "among the models running now. The reason shows under each answer."})
         options += [{"id": m["id"], "label": m.get("label") or short_model(m["name"]),
                      "kind": "local", "modes": list(chat_modes("")),
                      **_local_state(m)}
@@ -444,7 +453,7 @@ def model_options(consumer: str, *, local: list[dict], cloud: dict, tiers: list[
             option["mode"] = tier_mode(tier)
         options.append(option)
     for option in options:
-        option["group"] = option["kind"] if option["kind"] in KINDS else "power"
+        option.setdefault("group", option["kind"] if option["kind"] in KINDS else "power")
     return options
 
 

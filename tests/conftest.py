@@ -9,7 +9,7 @@ from pathlib import Path
 import httpx
 import pytest
 
-from surface import agent_spend, boxes, dnd, inbox, morning, runs, sources, talks
+from surface import agent_spend, boxes, dnd, inbox, morning, privacy, runs, sources, talks
 from surface.handlers import inbox as inbox_area
 from surface.terminals import records as terminal_records
 from surface.terminals import table as terminal_table
@@ -37,6 +37,12 @@ def no_outside_root(monkeypatch):
 def talks_in_tmp(monkeypatch, tmp_path):
     """Every chat turn saves the talk (talks.py): never into the owner's state."""
     monkeypatch.setattr(talks, "talks_dir", lambda: tmp_path / "talks")
+
+
+@pytest.fixture(autouse=True)
+def privacy_in_tmp(monkeypatch, tmp_path):
+    """The budget frame reads privacy mode's file (privacy.py): never the owner's."""
+    monkeypatch.setattr(privacy, "PRIVACY_FILE", tmp_path / "privacy.env")
 
 
 @pytest.fixture(autouse=True)

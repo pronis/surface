@@ -94,7 +94,7 @@ from shared import (  # noqa: E402,F401  (re-exported: the tests and checks read
     anchored,
     beside,
     checkout_head,
-    cinny_bases,
+    cinny_base,
     coalesced,
     comfortable_zoom,
     default_dashboard_size,
@@ -105,7 +105,6 @@ from shared import (  # noqa: E402,F401  (re-exported: the tests and checks read
     face_script,
     fitted_size,
     guarded,
-    has_other_account,
     head_moved,
     idle_size,
     loopback_base,
@@ -164,11 +163,6 @@ def parse_args(argv=None):
         "--token-file",
         default=env("PRONIS_TOKEN_FILE") or default_token_file(),
         help="the cockpit's own token, handed to its pages as window.haiToken",
-    )
-    p.add_argument(
-        "--other-file",
-        default="~/.config/pronis/matrix_other",
-        help="setup's answer on a second Matrix account; yes loads its Messages view at start",
     )
     p.add_argument(
         "--dashboard-size",
@@ -309,10 +303,6 @@ def main(argv=None):
     # Before Gtk is imported: its init freezes the X11 res_class from the
     # prgname, and the class is what a KDE window rule matches.
     GLib.set_prgname("hai-window")
-    # The app name WebKit puts on the other Matrix account's web notifications
-    # (messages.py): not a messaging name, so the inbox never collects these
-    # text-free notices for a draft no one could send from here.
-    GLib.set_application_name("Other Matrix account")
 
     gi.require_version("Gdk", "3.0")
     gi.require_version("GdkPixbuf", "2.0")
@@ -432,13 +422,7 @@ def main(argv=None):
     # avatar/index.html then does nothing here until that expires, however
     # many times the window is restarted.
     context.set_cache_model(WebKit2.CacheModel.DOCUMENT_VIEWER)
-    # Cinny notifies only where `Notification.permission` already reads "granted" (it
-    # never asks), so the other account's origin is granted as each web process starts.
-    # Not the HAI account's: its notices come from matrix_notify through the gateway.
-    pronis_base, other_base = cinny_bases(args.cockpit_url or derive_cockpit_url(args.url))
-    context.connect("initialize-notification-permissions", lambda ctx: (
-        ctx.initialize_notification_permissions(
-            [WebKit2.SecurityOrigin.new_for_uri(other_base)] if other_base else [], [])))
+    messages_base = cinny_base(args.cockpit_url or derive_cockpit_url(args.url))
 
     # The script runs only in the top frame and only where `location.origin` is one of
     # this window's own, so neither a frame inside the cockpit nor a page on another
@@ -664,11 +648,9 @@ def main(argv=None):
     def open_messages(path):
         """Open the cockpit's Messages on a message, as `open_terminal` does a tab.
 
-        `path` is a Messages notice's Cinny route (the messages addon's `matrix_notify.route`), or "other:"
-        for the owner's other account; the page's `window.openMessages` opens the
-        dialog and hands it to `on_cinny`."""
-        if not (isinstance(path, str) and (path.startswith("/") or path == "other:")
-                and cockpit_url):
+        `path` is a Messages notice's Cinny route (the messages addon's `matrix_notify.route`);
+        the page's `window.openMessages` opens the dialog and hands it to `on_cinny`."""
+        if not (isinstance(path, str) and path.startswith("/") and cockpit_url):
             return
         if pages.cockpit_stale():
             show(1, route=path)
@@ -1057,10 +1039,8 @@ def main(argv=None):
     # Messages starts syncing now, not on its first open: a first catch-up over
     # hundreds of bridged rooms took long enough to be noticed (MESSAGING.md B13).
     messages.watch_dnd()
-    if pronis_base:
-        messages.make_cinny(pronis_base, True)
-    if other_base and other_base != pronis_base and has_other_account(args.other_file):
-        messages.make_cinny(other_base, False)
+    if messages_base:
+        messages.make_cinny(messages_base)
     feed_watchdog(GLib)
     Gtk.main()
     return LOGOUT_EXIT if closed_for_logout else 0

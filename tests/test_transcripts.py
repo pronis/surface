@@ -10,6 +10,7 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import pathlib
 import sys
 import time
 
@@ -728,6 +729,28 @@ def test_recent_cwds_counts_only_sessions_a_person_started(stores, tmp_path):
     omp_log(omp, "/home/someone/bench", 3_000_000)
     omp_log(records.STATE_DIR / "omp" / "hai-omp-1", "/home/someone/tab", 4_000_000)
     assert transcripts.recent_cwds() == ["/home/someone/tab", "/home/someone/typed"]
+
+
+def test_a_second_listing_reads_only_the_logs_written_since(stores, monkeypatch):
+    claude, _ = stores
+    still = claude_session(claude, "-home-someone-code", "still001")
+    grown = claude_session(claude, "-home-someone-code", "grown001")
+    before = {s["id"]: s for s in transcripts.sessions()}
+    assert set(before) == {"still001", "grown001"}
+
+    with grown.open("a") as f:
+        f.write(json.dumps({"type": "custom-title", "customTitle": "Renamed"}) + "\n")
+        f.write(json.dumps({"type": "user", "timestamp": "2030-01-01T00:00:00Z",
+                            "message": {"role": "user", "content": "more"}}) + "\n")
+    opened: list = []
+    real_open = pathlib.Path.open
+    monkeypatch.setattr(pathlib.Path, "open", lambda self, *a, **k: opened.append(self) or real_open(self, *a, **k))
+    after = {s["id"]: s for s in transcripts.sessions()}
+
+    assert grown in opened and still not in opened
+    assert after["still001"] == before["still001"]
+    assert after["grown001"]["title"] == "Renamed"
+    assert after["grown001"]["used"] > before["grown001"]["used"]
 
 
 # -- saving a session for later -----------------------------------------------

@@ -18,13 +18,13 @@
 .dawn.playing { box-shadow: inset 0 1px 0 rgba(255, 255, 255, .05), inset 0 -40px 60px -40px rgba(var(--amber), .18); }
 
 /* The stage is three columns under the heading: the quote, the time in the middle,
-   the drawer's handles; the day line spans all three under them. The block starts under
+   the drawer's handles with the day switcher in the top-right corner; the day line spans all three under them. The block starts under
    the heading and the day's note box sits at the foot, about six lines tall; the height
    left is split over and under the greeting and brief, so they sit between the day line
    and the box (2026-11-25: a box filling the rest was too big and kept the brief high).
    A day with no box centres the block instead. */
 .dawn > .panel-body:has(> .journal[hidden]) { justify-content: center; }
-.dawn > .panel-body:has(> .journal:not([hidden])) > .day-nav { margin-top: auto; }
+.dawn > .panel-body:has(> .journal:not([hidden])) > .dawn-hello { margin-top: auto; }
 .dawn-stage {
   display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center;
   column-gap: 40px; row-gap: 8px; align-self: stretch; padding: 10px 12px 0;
@@ -104,7 +104,9 @@ body[data-phase="dusk"] .phase-moon, body:not([data-phase="dusk"]) .phase-sun { 
 }
 .dawn-weather[hidden] { display: none; }
 
-.day-nav { display: flex; align-items: center; gap: 8px; margin: 6px 0 0; color: var(--dim); font: 300 var(--fs-3)/1.3 var(--sans); }
+.day-nav {
+  grid-column: 3; grid-row: 1; justify-self: end; align-self: start;
+  display: flex; align-items: center; gap: 8px; margin: 0; color: var(--dim); font: 300 var(--fs-3)/1.3 var(--sans); }
 .day-nav button {
   padding: 0 8px; border: 1px solid var(--hair); border-radius: var(--r-s); background: none; color: var(--ink);
   font: inherit; cursor: pointer;
@@ -122,8 +124,13 @@ body[data-phase="dusk"] .phase-moon, body:not([data-phase="dusk"]) .phase-sun { 
   background: var(--accent); animation: caret .8s steps(1) infinite;
 }
 @keyframes caret { 50% { opacity: 0; } }
-/* Under the greeting: Prospects, Focus point and the owner's own links. */
-.dawn-links { display: flex; flex-wrap: wrap; gap: 6px 14px; margin: 2px 0 6px; }
+/* Under the greeting, one row as wide as the brief under it: the day's numbers on the
+   left, Prospects, Focus point and the owner's own links on the right. */
+.dawn-facts {
+  display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 2px 20px;
+  width: 100%; max-width: calc(100% - (100% - 52ch) / 3); margin: 6px 0 8px; text-align: left;
+}
+.dawn-links { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px 14px; margin: 0 0 0 auto; }
 .dawn-links[hidden] { display: none; }
 .dawn-link {
   font: 400 var(--fs-2) var(--sans); color: var(--dim); text-decoration: none;
@@ -131,7 +138,7 @@ body[data-phase="dusk"] .phase-moon, body:not([data-phase="dusk"]) .phase-sun { 
 }
 .dawn-link:hover, .dawn-link:focus-visible { color: var(--ink); border-bottom-color: var(--accent); }
 .dawn-brief:empty { display: none; }
-.dawn-brief { margin: 6px 0 10px; color: var(--dim); font: 400 var(--fs-4)/1.45 var(--sans); max-width: 52ch; }
+.dawn-brief { margin: 0; color: var(--dim); font: 400 var(--fs-4)/1.45 var(--sans); max-width: 52ch; }
 
 /* The local model's direction and the day's quote: quieter than the greeting,
    so the time stays the loudest thing on the page. */
@@ -205,7 +212,7 @@ body[data-phase="dusk"] .dawn {
     radial-gradient(60% 50% at 50% 42%, rgba(var(--teal), .04), transparent 70%),
     var(--layer-1);
 }
-.journal { align-self: stretch; flex: 0 1 auto; display: flex; flex-direction: column; gap: 6px; margin: auto 12px 10px; padding-top: 4px; text-align: left; }
+.journal { min-height: 0; align-self: stretch; flex: 0 1 auto; display: flex; flex-direction: column; gap: 6px; margin: auto 12px 10px; padding-top: 4px; text-align: left; }
 .journal[hidden] { display: none; }
 .journal-ask { font: 300 var(--fs-4) var(--sans); color: var(--ink); }
 .journal textarea {

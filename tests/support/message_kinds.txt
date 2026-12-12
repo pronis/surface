@@ -61,6 +61,7 @@ packup.set
 policy
 policy.bar
 policy.rule
+privacy.set
 proposals.act
 proposals.list
 replay

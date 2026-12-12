@@ -13,6 +13,12 @@ import { link, send } from "./wire.js";
 
 export function renderHistory() {
   el.history.replaceChildren();
+  // The old order's rows under the new order's name read as a broken filter (owner, 2026-12-11).
+  if (model.historyShown !== model.historyOrder) {
+    el.historyCount.textContent = "…";
+    el.history.append(node("p", "empty", "Reading the sessions…"));
+    return;
+  }
   el.historyCount.textContent = model.history.length;
   if (!model.history.length) {
     el.history.append(node("p", "empty", model.historyOrder === "saved"
@@ -150,6 +156,7 @@ el.historyOrder.onclick = () => {
   const names = Object.keys(ORDERS);
   model.historyOrder = names[(names.indexOf(model.historyOrder) + 1) % names.length];
   [el.historyOrder.textContent, el.historyOrder.title] = ORDERS[model.historyOrder];
+  renderHistory();
   askHistory();
 };
 
@@ -187,6 +194,9 @@ function openSession(session) {
 }
 
 export function transcriptList(value) {
+  // An answer to an earlier click can land after the latest one's. An error names no view.
+  if (value.order && (value.order !== model.historyOrder || value.limit !== model.historyLimit)) return;
+  model.historyShown = model.historyOrder;
   model.history = value.sessions || [];
   if (value.saved) setSaved(value.saved);
   renderHistory();

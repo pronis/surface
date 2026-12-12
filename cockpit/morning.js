@@ -1401,8 +1401,9 @@ function applyPhase() {
   if (agendaLabel && viewDate) agendaLabel.textContent = "Agenda and memory ";
   $("suggest-list").hidden = dusk || !$("suggest-list").childElementCount;
   $("memory").hidden = !dusk;
-  // A past day's facts are looked at, not acted on, and its changes are not listed.
-  $("memory-archive").hidden = !!viewDate;
+  // A past day's facts are looked at, not acted on, and its changes are not listed;
+  // with no fact listed there is nothing to archive.
+  $("memory-archive").hidden = !!viewDate || !memoryToday.length;
   for (const el of document.querySelectorAll(".prop-head, #proposals-list, #proposals-foot")) el.hidden = !!viewDate;
   $("journal-entry").placeholder = viewDate ? "Add to that day's journal"
     : dusk ? "A few lines for the Daily Journal" : "It opens today's note in the Daily Journal";
@@ -1457,7 +1458,7 @@ function renderMemory(value) {
       node("li", "empty", `Not reviewed yet (${value.backlog_total}${more})`));
   }
   $("memory-list").replaceChildren(...rows);
-  $("memory-archive").disabled = !memoryToday.length;
+  $("memory-archive").hidden = !!viewDate || !memoryToday.length;
 }
 
 export function memoryRead(value, archived = false) {

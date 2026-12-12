@@ -191,6 +191,9 @@ def watch_js(pid: int, bus_name: str, titles) -> str:
         "    if (suffix(w) === null) return;\n"
         "    w.noBorder = true; w.keepAbove = true; w.skipTaskbar = true; w.skipPager = true;\n"
         "    w.skipSwitcher = true;\n"
+        # KWin keeps a new window on the activity it was born on: the orb would
+        # stay behind on that one, out of sight on every other (2026-12-11).
+        "    w.activities = [];\n"
         "  };\n"
         "  own();\n"
         "  if (mapping && suffix(w) !== null && workspace.activeWindow === w && before && !before.deleted)\n"

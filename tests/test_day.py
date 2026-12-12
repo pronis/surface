@@ -609,3 +609,40 @@ def test_the_journal_read_takes_an_obsidian_edit_and_nothing_of_the_day(quiet_da
     assert found == {"date": f"{date.today():%Y-%m-%d}",
                      "journal": {"on": True, "written": True, "text": "Typed in Obsidian."},
                      "objective": {"on": True, "text": "Ship it."}}
+
+
+def test_a_section_two_boxes_wrote_at_once_keeps_one_copy(quiet_day):
+    """2026-12-11: both boxes wrote the evening at 18:15 and Obsidian Sync merged the
+    two bodies under one heading, a blank line doubled between them; the page then
+    showed both reflections, filling the brief to its eight lines."""
+    note = quiet_day / "2026-10-07.md"
+    quiet_day.mkdir()
+    note.write_text("## Journal\n\nWords.\n\n"
+                    "## The day · 18:15\n\n- Desk 7 h.\n- 3 commits.\n\n\n- Desk 7 h.\n- 4 commits.\n\n"
+                    "## Reflection #llmwritten · 18:15\n\nThis box.\nSecond line.\n\n\nOther box.\n\n"
+                    "## Notes #llmwritten\n\nPasted.\n\n\nKept whole.\n")
+    sections = day.split(note.read_text())[2]
+    assert sections[day.REFLECTION] == "This box.\nSecond line."
+    assert sections[day.THE_DAY] == "- Desk 7 h.\n- 3 commits."
+    # A section the owner pasted and tagged is his text: never cut.
+    assert sections["## Notes #llmwritten"] == "Pasted.\n\n\nKept whole."
+    # Left under two headings, the stamps say which is newer: that copy stays.
+    assert day.split("## Reflection #llmwritten · 18:10\n\nA.\n\n"
+                     "## Reflection #llmwritten · 18:15\n\nB.\n")[2] == {day.REFLECTION: "B."}
+    # The next write puts the one copy back.
+    day.set_reflection("This box.\nSecond line.", now=NOW)
+    assert "Other box." not in note.read_text() and "Kept whole." in note.read_text()
+
+
+def test_a_section_two_boxes_both_wrote_keeps_only_the_newer_copy():
+    """Obsidian Sync merged two boxes' writes of 2026-12-10 into one note holding
+    `## The day` and `## Reflection` twice; the copies were glued under one heading
+    on every later write. The newer copy of each wins, wherever the merge put it."""
+    note = ("---\ndescription: x\n---\n\n## Journal\n\nmine\n\n"
+            f"## The day · 18:22\n\n- evening facts\n\n{day.REFLECTION} · 18:22\n\nlater words\n\n"
+            f"## The day · 11 Dec 04:01\n\n- whole-day facts\n\n{day.REFLECTION} · 16:58\n\nearlier words\n")
+    _, owner, sections, stamps = day.split(note)
+    assert owner == "mine"
+    assert sections[day.THE_DAY] == "- whole-day facts"
+    assert sections[day.REFLECTION] == "later words"
+    assert stamps == {day.THE_DAY: "11 Dec 04:01", day.REFLECTION: "18:22"}

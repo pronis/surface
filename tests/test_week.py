@@ -188,3 +188,14 @@ def test_the_page_asks_for_the_week_of_the_day_on_screen(seams):
     assert out["date"] == "2026-11-02" and out["note"] == "2026-W45.md"
     with pytest.raises(ValueError):
         pages.read_brief(gw, None, "week", None, "not a date")
+
+
+def test_a_section_left_twice_by_two_boxes_is_read_once(seams):
+    journal, calls = seams
+    (journal / "2026-11-09.md").write_text(
+        "## Reflection #llmwritten · 18:22\nNewer words.\n\n"
+        "## Reflection #llmwritten · 16:58\nOlder words.\n", encoding="utf-8")
+    week.read("token", now=SUNDAY)
+    days = [c for c in calls if c["system"].startswith(week.DAY_SYSTEM)]
+    assert len(days) == 1
+    assert "Newer words." in days[0]["user"] and "Older words." not in days[0]["user"]

@@ -216,7 +216,10 @@ FRAMES = [
                 "daily_usd": 2.0, "spent_usd": 1.51, "usd_mode": "normal",
                 "spent_month_usd": 5.4,
                 "cloud": {"spent_today_usd": 0.31, "spent_this_month_usd": 4.2,
-                          "configured": True, "allow_auto": False},
+                          "configured": True, "allow_auto": False,
+                          # A new box: privacy mode for the cloud only (pronis D.199).
+                          "local_only": True, "strict": False},
+                "privacy": "cloud",
                 # What the box spent driving agents itself, and what the owner's
                 # own sessions would have cost. The runs line prints the whole
                 # figure; only its unfenced part is in the headline above, and
@@ -293,6 +296,8 @@ TRANSCRIPT_LIST = {"sessions": [
 ]}
 TRANSCRIPT_ASKS: list[dict] = []
 TRANSCRIPT_LIST_ASKS: list[dict] = []
+#: While it holds True the fake answers no `transcripts` ask: a leg sends the replies itself, in its own order.
+TRANSCRIPT_LIST_HELD: list[bool] = [False]
 TRANSCRIPT_DELETE_ASKS: list[dict] = []
 #: The ids the fake gateway holds saved for later, as transcripts.save keeps them.
 TRANSCRIPT_SAVED: list[str] = []
@@ -479,16 +484,11 @@ ADDONS_STEP = {"id": "addons", "label": "new addons", "ok": False, "missing": ["
 setup_apply_frames: list[dict] = []
 # Every {type:"setup.messages"} the page sends: the owner's Messages answer.
 setup_messages_frames: list[dict] = []
-# Every {type:"setup.other"} the page sends: "Do you already have a Matrix account?" (B11).
-setup_other_frames: list[dict] = []
 # Every {type:"setup.companions"} the page sends: the card's and the Marketplace's Save and install.
 setup_companions_frames: list[dict] = []
 #: While on, the fake gateway refuses an `omp` launch as pronis-surface does on a box
 #: without omp (tmux._create_session), naming the companion that installs it.
 OMP_MISSING = {"on": False}
-#: Set once the owner has chosen their own server: the check then asks the Matrix-account
-#: question, and `other` carries the answer once given (setup_state._messages).
-SETUP_OWN = {"on": False, "other": None}
 # tailnet.read, answered only once the dots' leg turns it on: the Messages leg
 # before it grades the button with no tailnet partner around.
 #: The Sharing panel's fake: what {type:"sharing"} is answered with (handlers/sharing.py `view`),
@@ -616,6 +616,8 @@ TAILNET_VIEW = {
 }
 # Every {type:"dial"} the page sends.
 dial_frames: list[dict] = []
+# Every {type:"privacy.set"} the page sends.
+privacy_frames: list[dict] = []
 POLICY_VIEW = {
     "context": "autonomous",
     "bars": {"interactive": "write", "autonomous": "write", "headless": "read"},
@@ -812,6 +814,8 @@ _HEADER_OPTS = [
     {"id": "sharing", "label": "share with friends", "kind": "power", "group": "power", "on": False},
     # Listed by the gateway only with a keyed box; this one is the owner's tiiny, keyed.
     {"id": "stt", "label": "transcribe on tiiny", "kind": "power", "group": "power", "on": False},
+    {"id": "best", "label": "best", "kind": "best", "group": "best", "modes": ["agent", "completion"],
+     "hint": "Each turn goes to the model that fits it. The reason shows under each answer."},
     *_GGUF_OPTS,
     *({**o, "modes": ["completion"]} for o in _TIER_OPTS[1:]),
 ]
@@ -1264,17 +1268,6 @@ SETUP_VIEW = {
     ],
 }
 
-def own_view():
-    """SETUP_VIEW on a box that chose its own server (setup_state._messages)."""
-    answered = SETUP_OWN["other"] is not None
-    step = {"id": "messages", "label": "messages", "ok": answered,
-            "missing": [] if answered else ["an answer"],
-            "detail": "your own chat server", "blocking": False, "fix": None,
-            "chosen": None, "other": SETUP_OWN["other"],
-            "options": SETUP_VIEW["steps"][-1]["options"]}
-    return {**SETUP_VIEW, "steps": [*SETUP_VIEW["steps"][:-1], step]}
-
-
 #: Set while the fake gateway leaves the morning's mail and texts unanswered,
 #: so what a reload shows can only be the copy the page kept from before.
 MORNING_HELD = threading.Event()
@@ -1282,6 +1275,9 @@ MORNING_HELD = threading.Event()
 #: Set once the setup leg's installer tab has finished: the re-check the page
 #: sends off that answers with a box whose every step is ok.
 SETUP_FINISHED = threading.Event()
+#: How many {type:"setup"} re-checks the fake has answered: a leg that changes what the next one
+#: answers waits for the page's pending one first, or its late answer overwrites the leg's view.
+SETUP_ASKS = [0]
 #: With SETUP_FINISHED: the companions step answered "none" while an app is absent.
 
 # Every {type:"chat"} frame the fake gateway receives, in order — what the voice
@@ -2062,12 +2058,6 @@ class Handler(BaseHTTPRequestHandler):
                 reply = {"type": "CUSTOM", "name": "setup.read", "value": view}
                 send_frame(self.connection, json.dumps(reply).encode(), mask=False)
                 continue
-            if message.get("type") == "setup.other":
-                setup_other_frames.append(message)
-                SETUP_OWN["other"] = message.get("choice") == "yes"
-                reply = {"type": "CUSTOM", "name": "setup.read", "value": own_view()}
-                send_frame(self.connection, json.dumps(reply).encode(), mask=False)
-                continue
             if message.get("type") == "setup.apply":
                 setup_apply_frames.append(message)
                 applied = {"applied": message.get("keys"), "gateway": "restarting"}
@@ -2087,6 +2077,20 @@ class Handler(BaseHTTPRequestHandler):
                 reply = {"type": "CUSTOM", "name": "dial.saved", "value": value}
                 send_frame(self.connection, json.dumps(reply).encode(), mask=False)
                 for ev in translator.named(*next(f for f in FRAMES if f[0] == "budget")):
+                    send_frame(self.connection, json.dumps(ev).encode(), mask=False)
+                continue
+            if message.get("type") == "privacy.set":
+                # handlers/policy.on_privacy: written, context restarted, then the budget
+                # carries the ledger the restarted proxy reports.
+                privacy_frames.append(message)
+                mode = message.get("mode")
+                budget = next(f for f in FRAMES if f[0] == "budget")[1]
+                budget["privacy"] = mode
+                budget["cloud"].update(local_only=mode != "off", strict=mode == "strict")
+                time.sleep(0.4)  # the restart: the switch must hold still meanwhile
+                reply = {"type": "CUSTOM", "name": "privacy.saved", "value": {"mode": mode}}
+                send_frame(self.connection, json.dumps(reply).encode(), mask=False)
+                for ev in translator.named("budget", budget):
                     send_frame(self.connection, json.dumps(ev).encode(), mask=False)
                 continue
             if message.get("type") == "shutdown.schedule":
@@ -2183,7 +2187,7 @@ class Handler(BaseHTTPRequestHandler):
                     send_frame(self.connection, json.dumps(reply).encode(), mask=False)
                 continue
             if message.get("type") == "setup":
-                view = own_view() if SETUP_OWN["on"] else SETUP_VIEW
+                view = SETUP_VIEW
                 if SETUP_FINISHED.is_set():
                     view = {**SETUP_VIEW, "done": True,
                             "steps": [{**st, "ok": True} for st in SETUP_VIEW["steps"]]}
@@ -2191,6 +2195,7 @@ class Handler(BaseHTTPRequestHandler):
                     view = {**view, "steps": [*view["steps"], apps_step()]}
                 reply = {"type": "CUSTOM", "name": "setup.read", "value": view}
                 send_frame(self.connection, json.dumps(reply).encode(), mask=False)
+                SETUP_ASKS[0] += 1
                 continue
             if message.get("date") and message.get("type") in PAST_KINDS:
                 PAST_ASKS.append(message)
@@ -2320,7 +2325,8 @@ class Handler(BaseHTTPRequestHandler):
                 continue
             if message.get("type") == "memory.archive":
                 MEMORY_ARCHIVES.append(message.get("texts"))
-                left = [f for f in MEMORY_VIEW["today"] if f["text"] not in message["texts"]]
+                gone = {t for texts in MEMORY_ARCHIVES for t in texts}  # the store keeps every archive
+                left = [f for f in MEMORY_VIEW["today"] if f["text"] not in gone]
                 reply = {"type": "CUSTOM", "name": "memory.archived", "restored": False,
                          "value": {**MEMORY_VIEW, "today": left, "moved": 1}}
                 send_frame(self.connection, json.dumps(reply).encode(), mask=False)
@@ -2395,9 +2401,12 @@ class Handler(BaseHTTPRequestHandler):
                 continue
             if message.get("type") == "transcripts":
                 TRANSCRIPT_LIST_ASKS.append(message)
+                if TRANSCRIPT_LIST_HELD[0]:
+                    continue
                 # As the gateway: a deleted session is gone from every list asked for after it.
                 gone = {(a.get("agent"), a.get("id")) for a in TRANSCRIPT_DELETE_ASKS}
-                reply = {"type": "CUSTOM", "name": "transcript.list", "value": {**TRANSCRIPT_LIST, "sessions": [
+                reply = {"type": "CUSTOM", "name": "transcript.list", "value": {
+                    "order": message.get("order"), "limit": message.get("limit"), "sessions": [
                     s for s in TRANSCRIPT_LIST["sessions"] if (s["agent"], s["id"]) not in gone]}}
                 send_frame(self.connection, json.dumps(reply).encode(), mask=False)
                 continue
@@ -3077,7 +3086,12 @@ SUMMARY = """(() => {
       softHidden: document.getElementById('trust-soft').hidden,
       caps: [...document.querySelectorAll('#trust-caps input[data-cap]')].map(
         i => [i.dataset.cap, i.value, i.classList.contains('set'), i.disabled]),
-      capsNote: document.getElementById('trust-caps-note').textContent,
+      monthPct: document.getElementById('trust-month-fill').dataset.pct || null,
+      // Bars first, then the cap boxes; the subscription box as wide as one cap box.
+      barsFirst: !!(document.getElementById('trust-month-bar').compareDocumentPosition(
+        document.getElementById('trust-caps')) & Node.DOCUMENT_POSITION_FOLLOWING),
+      subWidth: Math.round(document.getElementById('trust-sub-limit').getBoundingClientRect().width),
+      capWidth: Math.round(document.querySelector('#trust-caps input').getBoundingClientRect().width),
       // The side column squeezes panels, so every line this panel gained has
       // to be shown to have fitted: text in the DOM below the fold reads as
       // a passing assertion and an invisible number.
@@ -3760,12 +3774,14 @@ MODE_IDS = ["strip", "transcript", "stream", "page", "approvals", "senses-body",
 #: its own size (no stretched canvas), `centred` the block under the heading centred to
 #: within 24px (the stage's top gap against the last shown row's bottom gap), `clear`
 #: the time centred in the stage and above the line, the handles right of it and inside
-#: the stage, a shown quote left of it.
+#: the stage, the day switcher right of the handles in the stage's top-right corner, a shown
+#: quote left of it.
 DAWN_FIT = """(() => { const st = document.querySelector('.dawn-stage'),
   b = st.getBoundingClientRect(),
   c = document.getElementById('day-line'), cb = c.getBoundingClientRect(),
   core = st.querySelector('.dawn-core').getBoundingClientRect(),
   hd = document.getElementById('drawer-handles').getBoundingClientRect(),
+  dn = st.querySelector('.day-nav').getBoundingClientRect(),
   q = document.getElementById('direction-quote').getBoundingClientRect(),
   body = st.parentElement.getBoundingClientRect(),
   shown = [...st.parentElement.children].filter((c) => c.checkVisibility()
@@ -3777,6 +3793,7 @@ DAWN_FIT = """(() => { const st = document.querySelector('.dawn-stage'),
    centred: Math.abs(above - below) <= 24,
    clear: Math.abs((core.left + core.right) / 2 - (b.left + b.right) / 2) <= 2
     && core.bottom <= cb.top && hd.left >= core.right && hd.right <= b.right + 1
+    && dn.left >= hd.right && Math.abs(dn.right - b.right) <= 13 && dn.bottom <= cb.top
     && (!q.width || q.right <= core.left)}; })()"""
 
 
@@ -3893,6 +3910,8 @@ def dismiss_setup(cdp) -> bool:
             return True
         # A click on the × left the card up once in some 27 integration runs (2026-12-02),
         # cause not caught: say what was under the click, then click where the × is now.
+        # 2026-12-11, one full gate: `reader-body` was under all three clicks (a reader open
+        # over the card); the cockpit leg alone passed before and after it.
         print("the setup card stayed after a click on its ×: clicked, × now, under the click:",
               pos, cdp.evaluate(DISMISS_SETUP), cdp.evaluate(
             "(() => { const p = " + json.dumps(pos) + "; const e = document.elementFromPoint(p.x, p.y);"
@@ -6245,7 +6264,7 @@ def main() -> int:
         # One list everywhere, in one order: local, cloud, the subscription last (2026-10-21).
         tiers = ["tier:ctx-local", "tier:ctx-flash", "tier:haiku", "tier:sonnet", "tier:opus"]
         ggufs = ["local:/m/Qwen3-0.6B-Q8_0.gguf", "local:/m/Nemotron-4B.gguf"]
-        if offered != [["none", "on-demand", "sharing", "stt", *ggufs, *tiers[1:]], ["", *tiers],
+        if offered != [["none", "on-demand", "sharing", "stt", "best", *ggufs, *tiers[1:]], ["", *tiers],
                        ["", *tiers], tiers]:
             return fail(f"the pickers did not list what the gateway sent each: {offered}")
         disabled = cdp.evaluate("[...document.querySelectorAll('#model-select option,"
@@ -6512,6 +6531,16 @@ def main() -> int:
         if not drawn or drawn["expanded"] != "true" or not drawn["inside"] or not drawn["active"] \
                 or not any(r.startswith("Nemotron 4B") for r in drawn["rows"]):
             return fail(f"clicking the model button did not draw a usable listbox: {drawn}")
+        # best heads the models, in a group of its own, above this computer's.
+        heads = cdp.evaluate("[...document.querySelectorAll('.model-menu .model-group')]"
+                             ".map(h => h.firstChild.textContent)")
+        if heads[:2] != ["chosen per turn", "this computer"] or not drawn["rows"][0].startswith("best"):
+            return fail(f"best does not head the models in a group of its own: {heads} {drawn['rows'][:2]}")
+        region = cdp.evaluate("(() => { const r = document.querySelector('.model-menu')"
+                              ".getBoundingClientRect();"
+                              " return {x: r.x, y: r.y, width: r.width, height: r.height}; })()")
+        shot.with_name("cockpit-model-menu.png").write_bytes(base64.b64decode(cdp.call(
+            "Page.captureScreenshot", format="png", clip={**region, "scale": 1})["data"]))
         model_frames.clear()
         cdp.key("ArrowDown", "ArrowDown")
         cdp.key("Enter", "Enter", text="\r")
@@ -9604,28 +9633,6 @@ def main() -> int:
             return fail(f"the card did not say what was chosen: {said}")
         print("ok messages  the setup card asked, and Off was sent alone", flush=True)
 
-        # B11: with the own server chosen the card asks "Do you already have a
-        # Matrix account?"; Yes is sent alone and Messages then offers the switcher
-        # (the addon's own, so only where it is checked out).
-        if HAVE_MESSAGES and cdp.evaluate("document.getElementById('chat-account')?.hidden") is not True:
-            return fail("the switcher is offered before the owner has an account")
-        SETUP_OWN["on"] = True
-        cdp.evaluate("document.querySelector('#setup .setup-again').click()")
-        asks = until(lambda: cdp.evaluate(
-            "[...document.querySelectorAll('#setup .setup-matrix-other .setup-pick')]"
-            ".map(b => b.dataset.other)"), lambda v: bool(v), 5)
-        if asks != ["yes", "no"]:
-            return fail(f"the Matrix-account question is not asked as Yes / No: {asks}")
-        cdp.evaluate("document.querySelector('#setup .setup-pick[data-other=yes]').click()")
-        shown = until(lambda: cdp.evaluate("document.getElementById('chat-account')?.hidden"),
-                      lambda v: v is False if HAVE_MESSAGES else bool(setup_other_frames), 5)
-        if [f.get("choice") for f in setup_other_frames] != ["yes"] or (HAVE_MESSAGES and shown is not False):
-            return fail(f"Yes did not reach Messages as a switcher: {setup_other_frames} {shown}")
-        if cdp.evaluate("document.querySelector('#setup .setup-matrix-other')"):
-            return fail("the Matrix-account question is asked again after an answer")
-        print("ok messages  the Matrix-account question was asked once; Yes showed the switcher",
-              flush=True)
-
         # A dial click the engine only half made names the bar it kept, and the
         # budget repaint right behind the answer must not wipe that; a clean
         # click after it clears the line back to the mode word.
@@ -9651,6 +9658,33 @@ def main() -> int:
         cdp.evaluate("document.querySelector('#trust-dial [data-dial=assistant]').click()")
         until(lambda: cdp.evaluate(mode), lambda t: t == "normal", 5)
         print("ok trust     unsafe shows locked and a click names the unlock command", flush=True)
+
+        # Privacy mode: lit is what the proxy reports; a press holds the switch still while
+        # context restarts, then lights the new position; pressing the lit one sends nothing.
+        lit = "[...document.querySelectorAll('#trust-privacy .lit')].map(s => s.dataset.privacy)"
+        note = "document.getElementById('trust-privacy-note').textContent"
+        if cdp.evaluate(lit) != ["cloud"] or cdp.evaluate(note) != "" or "friends' boxes still answer" \
+                not in cdp.evaluate("document.getElementById('trust-privacy').title"):
+            return fail(f"privacy mode not shown as cloud only: {cdp.evaluate(lit)} {cdp.evaluate(note)!r}")
+        cdp.evaluate("document.querySelector('#trust-privacy [data-privacy=cloud]').click()")
+        cdp.evaluate("document.querySelector('#trust-privacy [data-privacy=strict]').click()")
+        held = cdp.evaluate(note)
+        cdp.evaluate("document.querySelector('#trust-privacy [data-privacy=off]').click()")
+        strict = until(lambda: cdp.evaluate(lit), lambda v: v == ["strict"], 5)
+        box = cdp.evaluate("(() => { const r = document.querySelector("
+                           "'section[data-surface=\"trust\"]').getBoundingClientRect();"
+                           " return {x: r.x, y: r.y, width: r.width, height: r.height,"
+                           " scale: 1}; })()")
+        (Path(tempfile.gettempdir()) / "cockpit-trust-privacy.png").write_bytes(base64.b64decode(
+            cdp.call("Page.captureScreenshot", format="png", clip=box)["data"]))
+        modes = [f.get("mode") for f in privacy_frames]
+        if "restarting the model proxy" not in (held or "") or strict != ["strict"] \
+                or modes != ["strict"] or cdp.evaluate(note) != "":
+            return fail(f"the privacy switch is wrong: {held!r} {strict} {modes} {cdp.evaluate(note)!r}")
+        cdp.evaluate("document.querySelector('#trust-privacy [data-privacy=cloud]').click()")
+        until(lambda: cdp.evaluate(lit), lambda v: v == ["cloud"], 5)
+        print("ok trust     privacy mode lights what the proxy reports and holds still while it restarts",
+              flush=True)
 
         # The setup card floats over the top-right of the page (#notify-stack,
         # absolute under the header) — which is where the approvals panel sits
@@ -10726,6 +10760,17 @@ def main() -> int:
             lambda st: st[0] == "Archived 1.", 5)
         if archived != ["Archived 1.", 1]:
             return fail(f"the archived fact stayed on the page: {archived}")
+        # With a fact still listed the button stays; with none, there is nothing to archive.
+        if not cdp.evaluate("document.getElementById('memory-archive').checkVisibility()"):
+            return fail("Archive ticked hid while a fact was still listed")
+        cdp.evaluate("document.querySelector('#memory-list input').click();"
+                     "document.getElementById('memory-archive').click()")
+        gone = until(lambda: cdp.evaluate(
+            "[document.querySelectorAll('#memory-list input').length,"
+            " document.getElementById('memory-archive').checkVisibility()]"),
+            lambda st: st[0] == 0, 5)
+        if gone != [0, False]:
+            return fail(f"Archive ticked showed with no fact to archive: {gone}")
         # Under the facts, one card per open change, oldest first: kind, title as text, buttons
         # by state, a long diff collapsed. Cancel arms on its first click, runs on its second.
         cards = until(lambda: cdp.evaluate(
@@ -10837,7 +10882,7 @@ def main() -> int:
             " return {...f, journal: j.height >= 84 && j.bottom <= p.bottom + 1,"
             " box: Math.round(document.querySelector('#journal textarea').getBoundingClientRect().height),"
             # The room left over goes over and under the greeting and brief, not into the box.
-            " above: Math.round(document.querySelector('.day-nav').getBoundingClientRect().top"
+            " above: Math.round(document.getElementById('dawn-hello').getBoundingClientRect().top"
             " - document.querySelector('.dawn-stage').getBoundingClientRect().bottom),"
             " below: (() => { let e = document.getElementById('journal').previousElementSibling;"
             " while (e && !e.getClientRects().length) e = e.previousElementSibling;"
@@ -10845,6 +10890,21 @@ def main() -> int:
         if not all(dusk_fit[k] for k in ("line", "centred", "journal")) or not 84 <= dusk_fit["box"] <= 200 \
                 or abs(dusk_fit["above"] - dusk_fit["below"]) > 10:
             return fail(f"the evening's day line or journal does not fit the Today panel: {dusk_fit}")
+        # A reflection that fills its eight lines (2026-12-11: two boxes' texts merged in the
+        # note) takes its room from the journal box, never a scrollbar on the whole panel;
+        # measured at the size the owner's window gave the panel that evening.
+        long_fit = cdp.evaluate(
+            "(() => { const t = document.getElementById('reflection-text'), was = t.textContent,"
+            " d = document.getElementById('dawn'), size = d.getAttribute('style');"
+            " d.style.setProperty('width', '735px', 'important'); d.style.setProperty('height', '640px', 'important');"
+            " t.textContent = Array(10).fill('A line of the evening long enough to wrap once"
+            " across the panel at the width it has tonight, and a few words more.').join('\\n');"
+            " const b = document.querySelector('#dawn > .panel-body'),"
+            " out = {scroll: b.scrollHeight - b.clientHeight, box: Math.round(document"
+            ".querySelector('#journal textarea').getBoundingClientRect().height)};"
+            " t.textContent = was; d.setAttribute('style', size || ''); return out; })()")
+        if long_fit["scroll"] > 0 or long_fit["box"] < 84:
+            return fail(f"a long evening reflection makes the Today panel scroll: {long_fit}")
         time.sleep(0.3)
         (shot.with_name("cockpit-selftest-dusk.png")).write_bytes(
             base64.b64decode(cdp.call("Page.captureScreenshot", format="png")["data"]))
@@ -11129,7 +11189,8 @@ def main() -> int:
             # Two finished exchanges: Copy under each answer, Regenerate only under the last,
             # and pressing it asks the last question again with the context before it.
             thread = [{"id": "rq1", "role": "user", "content": "first question"},
-                      {"id": "ra1", "role": "assistant", "content": "first answer"},
+                      {"id": "ra1", "role": "assistant", "content": "first answer",
+                       "routed": {"model": "qwen3.6-35b", "text": "human · light: kept"}},
                       {"id": "rq2", "role": "user", "content": "second question"},
                       {"id": "ra2", "role": "assistant", "content": "second answer"}]
             for ev in [*Translator("thread-selftest").flag("chat_turn", False),
@@ -11138,9 +11199,40 @@ def main() -> int:
             rows = until(lambda: cdp.evaluate(
                 "[...document.querySelectorAll('#transcript > *')].map(n =>"
                 " n.classList.contains('msg-actions') ? n.textContent : n.className.includes('msg-') ? 'msg' : '')"),
-                lambda r: r.count("CopySpeak") + r.count("CopySpeakRegenerate") == 2, 5)
-            if rows != ["msg", "msg", "CopySpeak", "msg", "msg", "CopySpeakRegenerate"]:
-                return fail(f"the answer buttons are not Copy and Speak under each answer, Regenerate under the last: {rows}")
+                lambda r: r.count("CopySpeakvia qwen3.6-35b") + r.count("CopySpeakRegenerate") == 2,
+                5)  # fmt: skip
+            if rows != ["msg", "msg", "CopySpeakvia qwen3.6-35b", "msg", "msg", "CopySpeakRegenerate"]:
+                return fail(f"the answer buttons are not Copy and Speak under each answer, Regenerate under the last, best's model beside them: {rows}")
+            # "best": the reason shows on hover, and a live `talk.routed` marks the last answer.
+            send_frame(PAGE_SOCKET[0], json.dumps(snapshot_event(
+                AG.CUSTOM, "thread-selftest", name="talk.routed",
+                value={"model": "lucy", "text": "research · light: lucy on tiiny"})).encode(),
+                mask=False)  # fmt: skip
+            notes = until(lambda: cdp.evaluate(
+                "[...document.querySelectorAll('#transcript .msg-routed')].map(n =>"
+                " [n.textContent, n.title || n.dataset.tip])"),
+                lambda v: len(v or []) == 2, 5)  # fmt: skip
+            if notes != [["via qwen3.6-35b", "human · light: kept"],
+                         ["via lucy", "research · light: lucy on tiiny"]]:
+                return fail(f"best's model and reason are not under the answers they explain: {notes}")
+            # Graded by eye: the leg runs on another page, so the picture is taken on the Cockpit's.
+            back = cdp.evaluate("document.body.dataset.mode")
+            cdp.evaluate("document.querySelector('#modes button[data-mode=cockpit]').click()")
+            region = until(lambda: cdp.evaluate(
+                "(() => { const t = document.getElementById('transcript');"
+                " t.querySelector('.msg-routed')?.scrollIntoView({block: 'center'});"
+                " const r = t.getBoundingClientRect();"
+                " const out = [...t.querySelectorAll('.msg-routed')].filter(n => {"
+                " const b = n.getBoundingClientRect(); return b.right > r.right + 1 || b.height > 30; })"
+                ".map(n => n.textContent);"
+                " return r.width ? {x: r.x, y: r.y, width: r.width, height: r.height, out} : null; })()"),
+                bool, 5)  # fmt: skip
+            if out := region and region.pop("out"):
+                return fail(f"best's note runs past the Talk column or breaks over two lines: {out}")
+            if region:
+                shot.with_name("cockpit-answer-routed.png").write_bytes(base64.b64decode(cdp.call(
+                    "Page.captureScreenshot", format="png", clip={**region, "scale": 1})["data"]))
+            cdp.evaluate(f"document.querySelector('#modes button[data-mode={back}]').click()")
             known = len(regen_frames)
             cdp.evaluate("[...document.querySelectorAll('#transcript .msg-action')]"
                          ".find((b) => b.textContent === 'Speak').click()")
@@ -11175,7 +11267,7 @@ def main() -> int:
             said = [(m["role"], m["content"]) for m in (sent or [{}])[-1].get("messages") or []]
             if said != [("user", "first question"), ("assistant", "first answer"), ("user", "second question")]:
                 return fail(f"Regenerate did not ask the last question again with its context: {said}")
-            print("ok regen     Copy and Speak under each answer (Stop while it is read, the music button too), Regenerate under the last asks it again", flush=True)
+            print("ok regen     Copy and Speak under each answer (Stop while it is read, the music button too), Regenerate under the last asks it again; best's model and reason beside them", flush=True)
         failed = regenerate_leg()
         if failed is not None:
             return failed
@@ -12376,8 +12468,12 @@ def main() -> int:
                 send_frame(PAGE_SOCKET[0], json.dumps({"type": "CUSTOM", "name": "setup.read", "value": {
                     **SETUP_VIEW, "done": True, "steps": [{**st, "ok": True} for st in SETUP_VIEW["steps"]]},
                 }).encode(), mask=False)
+                asks = SETUP_ASKS[0]
                 send_frame(PAGE_SOCKET[0], json.dumps({"type": "CUSTOM", "name": "setup.finished",
                            "value": {}}).encode(), mask=False)
+                # setup.finished re-checks the box: its answer must land before the views below change.
+                if until(lambda: SETUP_ASKS[0], lambda n, asks=asks: n > asks, 5) <= asks:
+                    return fail("setup.finished did not re-check the box")
                 auto_card = until(lambda: cdp.evaluate(
                     "(() => { const s = document.getElementById('setup');"
                     " return {hidden: s.hidden, text: s.textContent}; })()"),
@@ -12758,6 +12854,38 @@ def main() -> int:
                         or labels != ["by start", "saved", "by use"]:
                     return fail("clicking the order did not cycle started, saved, used: "
                                 f"{orders} {labels}")
+                # A slow answer: the old order's rows leave at the click, and an earlier ask's
+                # answer landing late never fills the list under the new order's name.
+                listed = until(lambda: cdp.evaluate(HISTORY_ROWS), lambda v: len(v) == 1, 5)
+                if len(listed) != 1:
+                    return fail(f"the list did not come back by use: {listed}")
+                history_text = "document.getElementById('history').textContent"
+
+                def history_answer(order: str, title: str) -> None:
+                    send_frame(PAGE_SOCKET[0], json.dumps({
+                        "type": "CUSTOM", "name": "transcript.list", "value": {
+                            "order": order, "limit": 50, "saved": [], "sessions": [
+                                {**TRANSCRIPT_LIST["sessions"][0], "title": title}]}}).encode(), mask=False)
+
+                TRANSCRIPT_LIST_HELD[0] = True
+                cdp.click(order["x"], order["y"])
+                cdp.click(order["x"], order["y"])
+                waiting = cdp.evaluate(history_text)
+                if waiting != "Reading the sessions…":
+                    return fail(f"the saved view kept other rows while it waited: {waiting!r}")
+                history_answer("saved", "Kept one")
+                kept = until(lambda: cdp.evaluate(HISTORY_ROWS), bool, 5)
+                history_answer("started", "Late one")
+                time.sleep(0.3)  # a wrong answer would be drawn by now; nothing signals a dropped one
+                late = cdp.evaluate(HISTORY_ROWS)
+                if kept != [[False, "Kept one"]] or late != kept:
+                    return fail(f"a late answer by start replaced the saved list: {kept} then {late}")
+                TRANSCRIPT_LIST_HELD[0] = False
+                cdp.click(order["x"], order["y"])
+                rows = until(lambda: cdp.evaluate(HISTORY_ROWS),
+                             lambda v: v == [[False, "Autostart configuration"]], 5)
+                if rows != [[False, "Autostart configuration"]]:
+                    return fail(f"the list did not come back by use after the saved view: {rows}")
                 del TRANSCRIPT_ASKS[:]
                 cdp.evaluate("document.querySelector('#history .session').click()")
                 until(lambda: list(TRANSCRIPT_ASKS), lambda v: len(v) == 1, 5)
@@ -14054,12 +14182,14 @@ def main() -> int:
                 return fail(f"{value['summary']!r}'s double-click did something: {bare} {asked}")
         # A notice that leads nowhere (a background job's, like a held bridge update) asks
         # the default agent: Claude Code, or (claude missing in this fake) the first installed
-        # one; new tab in the composition root, the notice typed in but not sent.
+        # one; new tab in the composition root, the notice typed in but not sent. Do not
+        # disturb marks it quiet (Gateway.emit); its key says a job's `notice` sent it,
+        # which never sends a quiet report, so it still asks (git sync's, 2026-12-11).
         send_frame(PAGE_SOCKET[0], json.dumps(
             {"type": "CUSTOM", "name": "notification", "timestamp": time.time(),
              "value": {"app": "HAI OS", "summary": "signal bridge update v0.2610.0: held",
                        "body": "The diff was too large to review in one pass.",
-                       "importance": 1}}
+                       "importance": 1, "key": "bridges-update:signal:held", "quiet": True}}
         ).encode(), mask=False)
         row = '#stream .kind-notice[title="Double-click to ask about it"]'
         until(lambda: cdp.evaluate(f"!!document.querySelector({json.dumps(row)})"), bool, 5)
@@ -14072,7 +14202,8 @@ def main() -> int:
         if not ask or ask[0] != "omp-cloud" or ask[1].get("cd") != "@composition" \
                 or "signal bridge update v0.2610.0: held" not in ask[1].get("prefill", "") \
                 or "too large to review" not in ask[1]["prefill"] \
-                or "background/" not in ask[1]["prefill"]:
+                or "background/" not in ask[1]["prefill"] \
+                or "`bridges-update`" not in ask[1]["prefill"]:
             return fail(f"a target-less notice's double-click did not ask about it: {asked}")
 
         # The agent an ask opens is a setting in the Terminal panel's heading, Claude Code
@@ -14653,8 +14784,11 @@ def check_render(s: dict) -> list[str]:
                          ["per_day_usd", "2", True, False],
                          ["per_month_usd", "20", False, False]]:
         bad.append(f"trust caps wrong: {trust['caps']!r}")
-    if "1 of 3 set by you" not in trust["capsNote"]:
-        bad.append(f"trust caps note wrong: {trust['capsNote']!r}")
+    # $4.20 cloud + $1.20 coder runs of the $20 per-month cap.
+    if trust["monthPct"] != "27.0" or not trust["barsFirst"]:
+        bad.append(f"trust month bar wrong: {trust['monthPct']}% bars first {trust['barsFirst']}")
+    if abs(trust["subWidth"] - trust["capWidth"]) > 1:
+        bad.append(f"subscription box {trust['subWidth']}px, cap box {trust['capWidth']}px")
     if trust["softHidden"]:
         bad.append("soft line hidden while the dial has a cap")
     if trust["clipped"] > 0:

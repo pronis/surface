@@ -366,7 +366,8 @@ def test_the_other_boxs_summaries_are_shown_and_never_asked_again(box, monkeypat
     other.parent.mkdir()
     other.write_text(json.dumps({
         "at": "2026-10-07T17:00:00+02:00",
-        "of": {"pronis/hai-surface": brief._signature(subjects), "ingram": "x"},
+        "of": {"pronis/hai-surface": brief._signature(subjects),
+               "ingram": brief._signature(["ingram work"])},
         "repos": {"pronis/hai-surface": "Their summary.", "ingram": "Ingram work."},
         "overall": "Their day.", "overall_of": "y"}))
     monkeypatch.setattr(brief, "_host", lambda: "laptop")
@@ -375,6 +376,8 @@ def test_the_other_boxs_summaries_are_shown_and_never_asked_again(box, monkeypat
     out = brief.work("tok", EVENING)
     # Only the day's overall is asked: pronis-surface's commits match the other box's.
     assert [c["system"] for c in box] == [brief.WORK_ALL_SYSTEM]
+    # The day's overview is the whole day: the other box's repository is in it too.
+    assert "ingram: Ingram work." in box[0]["user"] and "loci: deploy" in box[0]["user"]
     assert out["repos"] == {"pronis/hai-surface": "Their summary.", "loci": "deploy"}
     assert (tmp_path / "work" / f"{EVENING:%Y-%m-%d}.laptop.json").is_file()
     # The page shows both boxes' repositories, the newest box's overall.
@@ -384,12 +387,44 @@ def test_the_other_boxs_summaries_are_shown_and_never_asked_again(box, monkeypat
     assert kept["overall"] == "Start with the gate."
     # The other box, once it has pulled the same commits, asks the model nothing.
     monkeypatch.setattr(brief, "_host", lambda: "desk")
+    monkeypatch.setattr(day, "commits", lambda root, since, until=None: [
+        _repo("pronis/hai-surface", subjects), _repo("loci", ["deploy"]),
+        _repo("ingram", ["ingram work"])])
     again = brief.work("tok", EVENING.replace(hour=19))
     assert len(box) == 1 and again["overall"] == "Start with the gate."
     assert again["repos"]["loci"] == "deploy"
     # A day from before the shared folder is read from the old cache.
     brief._put("2026-10-06", "work", {"repos": {"old": "Kept."}, "overall": ""})
     assert brief.work_cached(day.noon(datetime(2026, 10, 6).date()))["repos"] == {"old": "Kept."}
+
+
+def test_a_box_with_one_repository_still_gets_the_days_overview(box, monkeypatch, tmp_path):
+    """The other box committed elsewhere: two repositories in the day, so one overview,
+    though this box alone saw one (2026-12-11: the Galaxy Book summed up none)."""
+    other = tmp_path / "work" / f"{EVENING:%Y-%m-%d}.desk.json"
+    other.parent.mkdir()
+    other.write_text(json.dumps({
+        "at": "2026-10-07T17:00:00+02:00", "of": {"loci": brief._signature(["deploy"])},
+        "repos": {"loci": "deploy"}, "overall": "", "overall_of": None}))
+    monkeypatch.setattr(brief, "_host", lambda: "laptop")
+    monkeypatch.setattr(day, "commits", lambda root, since, until=None: [
+        _repo("pronis", ["fix: a"])])
+    out = brief.work("tok", EVENING)
+    assert [c["system"] for c in box] == [brief.WORK_ALL_SYSTEM]
+    assert out["overall"] == "Start with the gate."
+    assert brief.work_cached(EVENING)["overall"] == "Start with the gate."
+
+
+def test_the_days_overview_is_read_from_the_note_when_no_box_shared_one(box, tmp_path):
+    """The note's `## The day` carries the overview too (Obsidian Sync): a box whose
+    shared work folder has none takes it from there."""
+    journal = tmp_path / "Daily Journal"
+    journal.mkdir()
+    (journal / f"{EVENING:%Y-%m-%d}.md").write_text(
+        "## Journal\n\n## The day · 18:22\n\n- 2 h at the desk.\n"
+        "- 9 commits in 3 repositories: The other box's day.\n  - a (5): x\n",
+        encoding="utf-8")
+    assert brief.work_cached(EVENING)["overall"] == "The other box's day."
 
 
 def test_a_failed_work_call_keeps_what_was_written(box, monkeypatch):

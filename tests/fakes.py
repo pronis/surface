@@ -110,6 +110,9 @@ CLOUD_LEDGER_BODY = {
     "spent_this_month_usd": 0.0,
     "configured": False,
     "allow_auto": False,
+    # Privacy mode off, as context's ledger reports it (`strict` only counts while it is on).
+    "local_only": False,
+    "strict": False,
     "routes": [],
 }
 #: `agent_spend.AgentSpend.totals` for a box with coding agents running. Fixed,

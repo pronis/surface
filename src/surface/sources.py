@@ -19,7 +19,7 @@ import httpx
 import websockets
 
 from surface import agent_spend as spend
-from surface import caps, choices, dreamfile, llm, subscription
+from surface import caps, choices, dreamfile, llm, privacy, subscription
 from surface.agent_spend import run_totals
 from surface.config import COCKPIT, GATEWAY, SURFACE, Config, token_for
 from surface.models import CLOUD_PREFIX
@@ -74,7 +74,8 @@ DAILY_TOKENS: dict[str, int | None] = {
 #: day, per month), preset from the same table and edited by the owner in
 #: `dream.toml`'s `[operator.budget.<dial>]`.
 SOFT_BUDGET_RATIO = 0.8
-CLOUD_FIELDS = ("spent_today_usd", "spent_this_month_usd", "configured", "allow_auto")
+CLOUD_FIELDS = ("spent_today_usd", "spent_this_month_usd", "configured", "allow_auto",
+                "local_only", "strict")
 
 
 async def bus_events(config: Config) -> AsyncIterator[dict]:
@@ -288,12 +289,23 @@ def budget_frame(
             "soft_ratio": SOFT_BUDGET_RATIO,
             "mode": budget_mode(tokens_spent, daily_tokens, unlimited=unlimited),
             "cloud": {field: ledger.get(field) for field in CLOUD_FIELDS},
+            # What privacy.env holds; `cloud` above says what the running proxy applies.
+            "privacy": _privacy_chosen(),
             "runs": runs,
             # The subscription's open usage windows and the owner's limit (subscription.py).
             "subscription": usage or {},
             "agents": agents or {},
         },
     }
+
+
+def _privacy_chosen() -> str | None:
+    """None when the file cannot be read: the panel then says so rather than guessing."""
+    try:
+        return privacy.chosen()
+    except privacy.PrivacyError as exc:
+        logger.warning("%s", exc)
+        return None
 
 
 async def poll_budget(
@@ -326,6 +338,7 @@ async def poll_budget(
     read_runs = run_spend or run_totals
     async with httpx.AsyncClient(timeout=10.0, transport=transport) as client:
         while True:
+            began = time.monotonic()
             try:
                 spent = await client.get(f"{CONTEXT_URL}/v1/tokens/spent", headers=headers)
                 spent.raise_for_status()
@@ -346,6 +359,8 @@ async def poll_budget(
                 logger.info("budget poll failed (%s); retrying", exc)
                 await asyncio.sleep(config.budget_poll_s)
                 continue
+            if began < privacy.switched_at:
+                continue  # read the proxy a switch has since restarted: ask again, not publish
             yield frame
             await asyncio.sleep(config.budget_poll_s)
 
@@ -619,6 +634,18 @@ def forget_engine_model() -> None:
     _engine_model = None
 
 
+async def cloud_mode(
+    config: Config, *, transport: httpx.BaseTransport | None = None
+) -> dict:
+    """The ledger's privacy fields once, read right after a switch restarted the proxy."""
+    headers = {"Authorization": f"Bearer {token_for(config.tokens, SURFACE)}"}
+    async with httpx.AsyncClient(timeout=10.0, transport=transport) as client:
+        response = await client.get(f"{CONTEXT_URL}/v1/cloud/ledger", headers=headers)
+        response.raise_for_status()
+        body = response.json()
+    return {field: body.get(field) for field in ("local_only", "strict")}
+
+
 async def cloud_options(
     config: Config, *, transport: httpx.BaseTransport | None = None
 ) -> dict:
@@ -670,6 +697,25 @@ async def shared_models(
         listed = response.json().get("data") or []
     rows = [m for m in listed if isinstance(m, dict)]
     return [m for m in rows if isinstance(m.get("pronis_shared"), dict) or isinstance(m.get("pronis_box"), dict)]
+
+
+#: The owner is waiting on the turn this names a model for; past this, the loaded model answers.
+ROUTE_TIMEOUT_S = 8.0
+
+
+async def route_turn(
+    config: Config, body: dict, *, transport: httpx.BaseTransport | None = None
+) -> dict | None:
+    """context's word on which model takes one "best" turn (`POST /v1/route`, pronis
+    D.200), or None from a context that predates the route (404). No `x-pronis-kind` goes
+    with it or with the turn: context queues a `code` request as background work."""
+    headers = {"Authorization": f"Bearer {token_for(config.tokens, SURFACE)}"}
+    async with httpx.AsyncClient(timeout=ROUTE_TIMEOUT_S, transport=transport) as client:
+        response = await client.post(f"{CONTEXT_URL}/v1/route", json=body, headers=headers)
+    if response.status_code == 404:
+        return None
+    response.raise_for_status()
+    return response.json()
 
 
 #: Short because the owner is waiting on his own sentence: the box answers a clip in

@@ -1202,9 +1202,13 @@ button[disabled] { cursor: default; opacity: .5; }
 .msg-assistant > :last-child { margin-bottom: 0; }
 .msg-assistant .md-p { white-space: normal; }
 /* Copy and Regenerate under a finished answer (compose.js): quiet until hovered. */
-.msg-actions { align-self: flex-start; display: flex; gap: 6px; margin-top: -6px; }
+.msg-actions { align-self: flex-start; display: flex; flex-wrap: wrap; max-width: 100%; gap: 6px; margin-top: -6px; }
 .msg-action { padding: 1px 8px; font-size: var(--fs-2); color: var(--dim); background: none; border-color: transparent; }
 .msg-action:hover { color: var(--ink); }
+/* In a narrow Talk column the note takes its own line, never cut mid-name or past the edge. */
+.msg-routed { align-self: center; max-width: 100%; padding: 1px 8px; font-size: var(--fs-2); color: var(--dim); cursor: help;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.msg-routed:hover, .msg-routed:focus-visible { color: var(--ink); }
 .compose { display: flex; gap: 8px; padding-top: 8px; border-top: 1px solid var(--hair); }
 /* The research form's single-line input is the same field, just not a
    textarea — one rule for both rather than a second one that would only ever
@@ -1386,6 +1390,12 @@ select.chat-mode {
 h2 > .dial { margin-block: -3px; letter-spacing: normal; }
 h2 > .dial span { flex: none; padding: 1px 6px; }
 .dial span.lit { color: var(--ok); background: rgba(var(--green), .12); text-shadow: 0 0 8px rgba(var(--green), .6); }
+/* Privacy mode rides in a text line (index.html), as the Trust dial rides in its heading:
+   as wide as its words and no taller than the line, since the column has no row to spare. */
+.trust-line > .dial { display: inline-flex; vertical-align: middle; margin-block: -3px; letter-spacing: normal; }
+.trust-line > .dial span { flex: none; padding: 0 6px; }
+/* Privacy mode while context restarts: the switch holds still until the proxy answers. */
+#trust-privacy.pending span { cursor: progress; opacity: .6; }
 /* Experimental drops Claude Code's own permission gate (local only, never the
    cloud lane) — lit red rather than green, so the one dial position that
    costs a real safety property never reads as just another notch up. */
@@ -1415,13 +1425,19 @@ h2 > .dial span { flex: none; padding: 1px 6px; }
 .trust-line { color: var(--dim); }
 .trust-line em { color: var(--ink); font-style: normal; }
 #trust-spend { font-size: var(--fs-4); }
+/* Dressed as a fourth cap box, as wide as one of the three above it. */
+.trust-sublimit {
+  display: flex; flex-direction: column; gap: 2px;
+  font-size: var(--fs-0); letter-spacing: var(--track-tight); text-transform: uppercase;
+}
 .trust-sublimit input {
-  width: 4.5em; padding: 2px 4px; border: 1px solid var(--hair); border-radius: var(--r-s);
-  background: var(--layer-1); color: var(--ink); font: inherit; font-size: var(--fs-1);
+  width: calc((100% - 12px) / 3); padding: 3px 5px; border: 1px solid var(--hair); border-radius: var(--r-s);
+  background: var(--layer-1); color: var(--ink); font: inherit; font-size: var(--fs-2);
+  text-transform: none; letter-spacing: normal;
 }
 #trust-mode { text-transform: uppercase; font-size: var(--fs-1); letter-spacing: var(--track); }
-.bar.warn ~ .trust-line #trust-mode { color: var(--warn); }
-.bar.bad ~ .trust-line #trust-mode { color: var(--bad); }
+#trust-bar.warn ~ .trust-line #trust-mode { color: var(--warn); }
+#trust-bar.bad ~ .trust-line #trust-mode { color: var(--bad); }
 
 .replay { display: flex; flex-direction: column; gap: 6px; }
 .replay-controls { display: flex; gap: 8px; }
@@ -2048,6 +2064,13 @@ html[data-mode="light"] .market { --sel: #0b8576; --sel-rgb: 11, 133, 118; --sel
   text-transform: uppercase; color: var(--dim); font-weight: 600;
 }
 .board-panel .lede { margin: 0 0 6px; color: var(--dim); }
+/* An empty state runs the panel's full width, its command inline after the sentence. */
+.board-panel .empty { max-width: none; }
+.board-panel .empty code { margin: 0 0 0 4px; }
+/* Files already beside the model: a wrapping run of chips, not a row each. */
+.beside-files { display: flex; flex-wrap: wrap; gap: 4px 6px; }
+.beside-file { padding: 1px 6px; border-radius: 3px; background: var(--layer-2); color: var(--dim); font-family: var(--mono);
+  font-size: var(--fs-1); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* A counts line snapshot.js adds above a socket-fed panel's own rows (history, senses). */
 .snap-line { margin: 0 0 6px; color: var(--dim); font-size: var(--fs-1); white-space: pre-line; }
 .board-panel .err { color: var(--warn, #f59e0b); }
@@ -2789,8 +2812,8 @@ button.job-gate:hover .job-gate-dot { opacity: .9; }
 [data-surface="jobs"] .jobs { flex-shrink: 0; overflow: visible; }
 
 /* The Local model panel's clearance section (clearance.js): text and checkboxes, nothing animated. */
-.clearance { display: flex; flex-direction: column; gap: 6px; font-size: var(--fs-2); margin-top: 8px; }
-.clearance h3 { margin: 6px 0 0; font-size: var(--fs-2); color: var(--dim); }
+.clearance { display: flex; flex-direction: column; gap: 4px; font-size: var(--fs-2); margin-top: 4px; }
+.clearance h3 { margin: 4px 0 0; font-size: var(--fs-2); color: var(--dim); }
 .clearance-model { display: flex; flex-direction: column; gap: 2px; padding: 4px 0; border-top: 1px solid var(--line); }
 .clearance-kinds { display: flex; flex-wrap: wrap; gap: 2px 12px; }
 .clearance-kind { display: inline-flex; align-items: center; gap: 4px; }

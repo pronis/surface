@@ -47,8 +47,9 @@ export const el = { strip: $("strip"), setup: $("setup"), stream: $("stream"), s
   trustCloud: $("trust-cloud"), trustRuns: $("trust-runs"),
   trustAgents: $("trust-agents"),
   trustSpend: $("trust-spend"), trustCaps: $("trust-caps"),
-  trustCapsNote: $("trust-caps-note"), trustSubscription: $("trust-subscription"),
-  trustSubLimit: $("trust-sub-limit"), trustSharing: $("trust-sharing") };
+  trustMonthBar: $("trust-month-bar"), trustMonthFill: $("trust-month-fill"), trustSubscription: $("trust-subscription"),
+  trustSubLimit: $("trust-sub-limit"), trustSharing: $("trust-sharing"),
+  trustPrivacy: $("trust-privacy"), trustPrivacyNote: $("trust-privacy-note") };
 
 export const model = {
   state: { avatar: { mode: "idle" }, impaired: {}, activity: {} },
@@ -75,6 +76,7 @@ export const model = {
   setupCut: false,     // that tab closed before it ended: the card says so in amber
   setupRan: null,      // which run's end the pending re-check answers: "install.sh", "Update" or "companions.sh" (the gateway's background run)
   dialNote: "",       // a dial click the box refused or only half made
+  capNote: "",        // a cap the box refused (trust.js)
   // The three facts the title's dot is: what the socket is, what is impaired,
   // which installer steps are short. Derived, kept here so renderLight() reads
   // them without re-deriving what the two renderers above already have.
@@ -92,6 +94,7 @@ export const model = {
   history: [],           // past coding-agent sessions, listed by transcripts.py
   historyLimit: 50,      // the gateway lists 50 or, after a click on the count, 100
   historyOrder: "used",  // then "started", then "saved": the button beside the count cycles them
+  historyShown: "",      // the order `history` was listed in; another than historyOrder while an answer is awaited
   saved: new Set(),      // session ids saved for later (transcripts.py saved-sessions.json)
   replaySessions: [],    // R8: past sessions the gateway's log can replay
   replayEvents: [],      // the loaded session's full logged sequence

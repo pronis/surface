@@ -85,7 +85,10 @@ def notes(start: date) -> dict[str, str]:
             text = path.read_text(encoding="utf-8") if path and path.is_file() else ""
         except OSError:
             text = ""
-        text = day.FRONT_MATTER.sub("", text).strip()
+        # Through split, so a section two boxes' syncs left twice is read once.
+        _, owner, sections, stamps = day.split(text)
+        text = day.compose("", owner, sections, stamps).strip() if owner or any(
+            sections.values()) else ""
         if text:
             found[_label(d)] = text[:MAX_NOTE_CHARS]
     return found

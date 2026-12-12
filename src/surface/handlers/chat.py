@@ -85,6 +85,8 @@ async def on_chat_regenerate(
         ))))
         return
     gw.state.replace_messages(gw.state.messages[:asked[-1]])
+    # The discarded answer's model must not hold the new one in place (best.resolve's `last`).
+    gw._best_last.pop(gw._talk_id, None)
     await gw.emit([event(AG.MESSAGES_SNAPSHOT, gw.translator.session_id,
                          messages=list(gw.state.messages))])
     await on_chat(gw, connection, client, {"type": "chat", "messages": history})

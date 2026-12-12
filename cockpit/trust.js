@@ -45,6 +45,72 @@ el.trustSubLimit.onchange = () => {
   sendGate({ type: "subscription.limit", percent: raw === "" ? null : Number(raw) });
 };
 
+// Privacy mode: a press writes the file and restarts context (privacy.py), which takes a
+// few seconds; until the answer the switch holds still and says so, then the budget behind
+// the answer lights what the running proxy reports.
+const PRIVACY_SAYS = {
+  off: "the cloud lanes work as configured",
+  cloud: "no cloud model; friends' boxes still answer",
+  strict: "only your own machines answer",
+};
+let privacyPending = "";
+let privacyError = "";
+function pressPrivacy(s) {
+  if (privacyPending || s.classList.contains("lit")) return;
+  privacyPending = s.dataset.privacy;
+  privacyError = "";
+  sendGate({ type: "privacy.set", mode: privacyPending });
+  renderPrivacy(model.state.budget);
+}
+for (const s of el.trustPrivacy.children) {
+  s.onclick = () => pressPrivacy(s);
+  s.onkeydown = (e) => {
+    if (e.key === "Enter" || e.key === " ") { e.preventDefault(); pressPrivacy(s); }
+  };
+}
+
+/** What the running proxy applies, from the ledger: "" when this context does not say. */
+function privacyInForce(cloud) {
+  if (cloud.local_only === undefined || cloud.local_only === null) return "";
+  if (!cloud.local_only) return "off";
+  // A proxy from before the cloud-only mode sends no `strict`: it was always strict.
+  return cloud.strict === false ? "cloud" : "strict";
+}
+
+const privacyLabel = (mode) =>
+  el.trustPrivacy.querySelector(`[data-privacy="${mode}"]`)?.textContent || mode;
+
+function renderPrivacy(b) {
+  const inForce = privacyInForce((b && b.cloud) || {});
+  const chosen = (b && b.privacy) || "";
+  for (const s of el.trustPrivacy.children) {
+    const lit = s.dataset.privacy === inForce;
+    s.classList.toggle("lit", lit);
+    s.setAttribute("aria-checked", String(lit));
+    s.setAttribute("aria-disabled", String(!!privacyPending));
+  }
+  el.trustPrivacy.classList.toggle("pending", !!privacyPending);
+  el.trustPrivacyNote.textContent = privacyPending
+    ? `restarting the model proxy…`
+    : privacyError
+      ? privacyError
+      : !inForce
+        ? "the model proxy has not said yet"
+        : chosen && chosen !== inForce
+          ? `${privacyLabel(chosen)} applies when the model proxy restarts`
+          : "";
+  el.trustPrivacy.title = inForce
+    ? `Privacy mode: ${PRIVACY_SAYS[inForce]}. A switch restarts the model proxy, ending open guest chats.`
+    : "";
+}
+
+export function privacySaved(value) {
+  // The budget frame right behind this answer lights the position the proxy now reports.
+  privacyPending = "";
+  privacyError = value.error || "";
+  renderPrivacy(model.state.budget);
+}
+
 function renderCaps(b) {
   const caps = b.caps || null;
   const own = new Set(b.caps_set_here || []);
@@ -54,12 +120,9 @@ function renderCaps(b) {
     // Never overwrite the box he is typing in: the poll lands every 30s.
     if (document.activeElement !== input) input.value = cap == null ? "" : cap;
     input.classList.toggle("set", own.has(input.dataset.cap));
+    input.title = !caps ? "No caps for this dial"
+      : own.has(input.dataset.cap) ? "Set by you; empty the box for the level's preset" : "The level's preset";
   }
-  el.trustCapsNote.textContent = !caps
-    ? "no caps for this dial"
-    : own.size
-      ? `${[...own].length} of 3 set by you · empty a box for the preset`
-      : "the level's presets";
 }
 
 export function renderTrust() {
@@ -68,6 +131,7 @@ export function renderTrust() {
   const unsafe = el.trustDial.querySelector("[data-dial=experimental]");
   unsafe.classList.toggle("locked", unsafeLocked());
   unsafe.title = unsafeLocked() ? UNLOCK_NOTE : UNSAFE_TITLE;
+  renderPrivacy(b);
   if (!b) return;
   renderCaps(b);
   // The bar is the money cap — the dial's daily_usd, which every dial has.
@@ -83,6 +147,17 @@ export function renderTrust() {
   el.trustSoft.style.left = (Number(b.soft_ratio) * 100 || 0) + "%";
   const usdMode = b.usd_mode;
   el.trustBar.className = "bar" + (usdMode === "blocked" ? " bad" : usdMode === "terse" ? " warn" : "");
+  // The month in the headline's terms: the cloud line's month plus the coder runs it misses.
+  const monthUsd = (Number((b.cloud || {}).spent_this_month_usd) || 0)
+    + (Number((b.runs || {}).unfenced_this_month_usd) || 0);
+  const monthCap = Number((b.caps || {}).per_month_usd) || 0;
+  const monthPct = monthCap ? Math.min(100, (monthUsd / monthCap) * 100) : 0;
+  el.trustMonthFill.style.width = monthPct.toFixed(1) + "%";
+  el.trustMonthFill.dataset.pct = monthPct.toFixed(1);
+  el.trustMonthBar.className = "bar" + (monthPct >= 100 ? " bad" : "");
+  el.trustMonthBar.title = monthCap
+    ? `This month ${usd(monthUsd)} of the ${usd(monthCap)} per-month cap`
+    : `This month ${usd(monthUsd)}, no per-month cap for this dial`;
   // The headline is the day's money: the fenced spend plus the part of the
   // lane's runs no ledger row holds (`sources.budget_frame`). The cloud line
   // below still shows the fenced half on its own, and the agents line stays
@@ -95,7 +170,8 @@ export function renderTrust() {
     ? `${usd(spentUsd)}/${usd(capUsd)}`
     : `${usd(spentUsd)} today, no cap for this dial`;
   el.trustSpend.title = "Today's total: the cloud line plus the coder-runs line below it.";
-  el.trustMode.textContent = model.dialNote ? "dial: " + model.dialNote : usdMode || "";
+  el.trustMode.textContent = model.dialNote ? "dial: " + model.dialNote
+    : model.capNote ? "cap: " + model.capNote : usdMode || "";
   const tokens = Number(b.tokens_spent) || 0;
   const capTokens = Number(b.daily_tokens) || 0;
   // Three token lines, not two: a dial with an allowance, Experimental with
@@ -186,7 +262,9 @@ export function subscriptionSaved(value) {
 export function capSaved(value) {
   // Same shape as a dial click: the budget STATE_DELTA behind it repaints
   // the boxes off disk, so a refused number never sits in one looking saved.
-  if (value.error) el.trustCapsNote.textContent = "cap: " + value.error;
+  // The refusal borrows the mode line, held in the model like the dial's.
+  model.capNote = value.error || "";
+  if (model.capNote) el.trustMode.textContent = "cap: " + model.capNote;
 }
 
 /** The Trust panel's line on lending the model: what is shared, with how many, under which

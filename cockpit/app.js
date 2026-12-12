@@ -43,11 +43,11 @@ import { sendQuiet, link, useLink } from "./wire.js";
 import { doing, startDoing, endDoing, noticesSeen, oneLine, showSaid } from "./dock.js";
 import {
   msgNodes, transcriptReset, addBubble, appendBubble, replyStopped, stopControls,
-  talkReplyOpened, talkReplyClosed, setSpeaking, toolCallStarted, toolCallArgs, toolCallDone, thoughtWritten, modelReading, noteAdded, saidSoFar,
+  talkReplyOpened, talkReplyClosed, answerRouted, setSpeaking, toolCallStarted, toolCallArgs, toolCallDone, thoughtWritten, modelReading, noteAdded, saidSoFar,
 } from "./compose.js";
 import { modelsList, sharedList } from "./answering.js";
 import { ledgerRow, renderLedger, ingestActivity } from "./ledger.js";
-import { renderTrust, dialSaved, subscriptionSaved, capSaved } from "./trust.js";
+import { renderTrust, dialSaved, subscriptionSaved, capSaved, privacySaved } from "./trust.js";
 import { renderReplaySessions, loadReplay } from "./replay.js";
 import { renderStrip, loadDoctor } from "./health.js";
 import { followCompanions, renderSetup, setupFinished, setupRunUpdate } from "./setup.js";
@@ -346,6 +346,8 @@ function custom(ev) {
     modelReading(value.reading);
   } else if (ev.name === "talk.stopped") {
     replyStopped(value.id);
+  } else if (ev.name === "talk.routed") {
+    answerRouted(value);
   } else if (ev.name === "security.event") {
     pushRow("security", value.event || "security", value, ev.timestamp);
   } else if (ev.name === "sense.message") {
@@ -356,6 +358,8 @@ function custom(ev) {
     subscriptionSaved(value);
   } else if (ev.name === "cap.saved") {
     capSaved(value);
+  } else if (ev.name === "privacy.saved") {
+    privacySaved(value);
   } else if (ev.name?.startsWith("layout.")) {
     // layout.js holds the document and every placement decision; this file
     // holds the socket. The frame crosses between them as an event rather

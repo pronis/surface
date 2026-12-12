@@ -82,7 +82,10 @@ export function showSaid(text, notice = false) {
 function dragRegion(region) {
   if (!region) return;
   region.addEventListener("mousedown", (e) => {
-    if (e.button === 0 && !e.target.closest("input, textarea, button, a, select")) {
+    // The menu, the faces row and the setup card sit in the header but are not its bar: a press
+    // on a slider's track or a gap there moved the whole window (2026-12-09).
+    if (e.button === 0
+        && !e.target.closest("input, textarea, button, a, select, #head-win-menu, #head-faces, #setup")) {
       window.webkit?.messageHandlers?.hai?.postMessage({ drag: true });
     }
   });

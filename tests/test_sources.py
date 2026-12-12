@@ -424,7 +424,7 @@ async def test_chat_reasoning_reads_context_as_the_surface():
     frame = await anext(frames)
     await frames.aclose()
     assert frame == {"type": "chat_reasoning", "data": {"exchange": 7, "delta": "hm"}}
-    assert str(seen[0].url) == "http://127.0.0.1:18701/v1/chat/reasoning"
+    assert str(seen[0].url) == f"{sources.llm.CONTEXT_URL}/v1/chat/reasoning"
     assert seen[0].headers["authorization"] == "Bearer surface-token"
 
 

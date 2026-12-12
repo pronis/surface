@@ -47,6 +47,17 @@ def test_the_cockpit_hooks_and_the_profile_hooks_both_run():
     assert "**/.claude/CLAUDE.md" in merged["claudeMdExcludes"], "the person's own CLAUDE.md would load too"
 
 
+def test_every_kit_plugin_the_installer_installs_is_enabled_in_the_tab():
+    # install-plugins.sh installs kit's own plugins at user scope but restores the person's settings,
+    # so only the profile's enabledPlugins turns them on (2026-12-12: research and grilling were missing)
+    market = json.loads((PROFILE.parent / ".claude-plugin" / "marketplace.json").read_text())
+    kit = [f"{p['name']}@kit" for p in market["plugins"]
+           if isinstance(p["source"], str) and p["source"].startswith("./") and not p.get("description", "").startswith("old name of")]
+    assert "research@kit" in kit and "think@kit" in kit, f"kit's marketplace no longer lists its plugins: {kit}"
+    enabled = claude_profile.merged_settings(PROFILE, OVERLAY)["enabledPlugins"]
+    assert not [k for k in kit if not enabled.get(k)], f"kit plugins installed but never enabled: {kit}"
+
+
 def test_the_prompt_carries_the_profile_instructions_and_the_every_session_rule():
     prompt = claude_profile.merged_prompt(PROFILE)
     assert "## How you work" in prompt

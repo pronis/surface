@@ -886,6 +886,7 @@ class Gateway:
         for row in listed["talks"]:
             if chats.jarvis_running(row["id"]):  # a chat's turn, saved only when it ends
                 row["answering"] = True
+                row["steps"] = chats.jarvis_steps(row["id"])  # the page viewing it reads it again
         if not any(t["id"] == self._talk_id for t in listed["talks"]):
             # The live talk has no file until its first reply is saved: listed from
             # memory, on top, so the one just started is where the owner looks.

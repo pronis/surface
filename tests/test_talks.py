@@ -550,7 +550,7 @@ async def test_a_talk_an_at_jarvis_hit_is_writing_is_listed_as_answering_on_ever
 
     try:
         seen = await chat_area.answering_once(gateway, frozenset())
-        assert seen == {"aaaaaaaaaaaa"}
+        assert seen == {("aaaaaaaaaaaa", 0)}
         [listed] = lists("cockpit")
         assert [t.get("answering") for t in listed["talks"] if t["id"] == "aaaaaaaaaaaa"] == [True]
         assert len(lists("phone")) == 1 and lists("omp") == []
@@ -565,5 +565,43 @@ async def test_a_talk_an_at_jarvis_hit_is_writing_is_listed_as_answering_on_ever
         # No turn, none before: the folder is not even read.
         assert await chat_area.answering_once(gateway, frozenset()) == frozenset()
         assert lists("cockpit") == []
+    finally:
+        chats.restore(saved)
+
+
+async def test_a_talk_an_at_jarvis_hit_is_writing_shows_its_reply_so_far_tool_by_tool():
+    """The owner watches an `@axela` turn in Talk: each tool call it makes shows as it makes it,
+    not "..." until the turn ends (owner, 2026-12-12). The list says how far the turn is; the
+    page viewing the talk opens it again and reads the saved request with the reply so far."""
+    from surface.handlers import chat as chat_area
+    gateway, pages = _quiet_gateway(said=False)
+    asked = [{"id": "u1", "role": "user", "content": "what is in the notes"}]
+    talks.save("aaaaaaaaaaaa", asked, {"source": {"kind": "bot", "bot": "axela"}})
+    reply = {"id": "asst-1", "role": "assistant", "content": "",
+             "tools": [{"id": "call-1", "name": "vault_find", "args": "{}", "result": None, "at": 0}]}
+    saved = chats.snapshot()
+    chats.register(jarvis_running=lambda talk_id="": talk_id in ("", "aaaaaaaaaaaa"),
+                   jarvis_partial=lambda talk_id: reply if talk_id == "aaaaaaaaaaaa" else None)
+
+    def lists(page):
+        q = pages[page].queue
+        return [f["value"] for f in (q.get_nowait() for _ in range(q.qsize())) if f.get("name") == "talk.list"]
+
+    try:
+        seen = await chat_area.answering_once(gateway, frozenset())
+        [listed] = lists("cockpit")
+        assert [t.get("steps") for t in listed["talks"] if t["id"] == "aaaaaaaaaaaa"] == [1]
+        assert await chat_area.answering_once(gateway, seen) == seen and lists("cockpit") == []
+        # The tool answers and a second one starts: every page hears the turn moved on.
+        reply["tools"][0]["result"] = "2 notes"
+        reply["tools"].append({"id": "call-2", "name": "vault_read", "args": "{}", "result": None, "at": 0})
+        seen = await chat_area.answering_once(gateway, seen)
+        [listed] = lists("cockpit")
+        assert [t.get("steps") for t in listed["talks"] if t["id"] == "aaaaaaaaaaaa"] == [3]
+        # Opened (again), the talk reads as saved plus the reply so far, tool rows and all.
+        opened = await chat_area.switch_talk(gateway, chat_area._Owner(),
+                                             {"type": "talk.open", "id": "aaaaaaaaaaaa"})
+        assert opened["view"]["messages"] == [*asked, reply]
+        assert talks.load("aaaaaaaaaaaa")["messages"] == asked  # nothing written beside the hit
     finally:
         chats.restore(saved)

@@ -11394,9 +11394,20 @@ def main() -> int:
             seen = until(lambda: cdp.evaluate(shapes), lambda r: r["view"], 5)
             time.sleep(1)  # a page that asks again on every list would have asked many times by now
             asks = [(a["type"], a.get("id")) for a in TALK_ASKS]
-            if not seen or not cdp.evaluate(waiting) or "still answering" not in seen["note"] \
+            if not seen or not cdp.evaluate(waiting) or "Still answering" not in seen["note"] \
                     or asks != [("talk.open", "bbbbbbbbbbbb")]:
                 return fail(f"a talk @jarvis is answering did not show it waits: {asks} {seen}")
+            # The turn makes a tool call: the page reads the talk again, once, so the call shows
+            # as it is made; the same list again asks nothing (owner, 2026-12-12).
+            TALK_LIST["talks"] = [plain[0], {**plain[1], "answering": True, "steps": 1}]
+            del TALK_ASKS[:]
+            live({"type": "CUSTOM", "name": "talk.list", "value": TALK_LIST})
+            live({"type": "CUSTOM", "name": "talk.list", "value": TALK_LIST})
+            until(lambda: TALK_ASKS, bool, 5)
+            time.sleep(1)  # room for a second ask the page must not make
+            asks = [(a["type"], a.get("id")) for a in TALK_ASKS]
+            if asks != [("talk.open", "bbbbbbbbbbbb")] or not cdp.evaluate(waiting):
+                return fail(f"a tool call of the turn on screen was not read again once: {asks}")
             TALK_LIST["talks"] = plain
             del TALK_ASKS[:]
             live({"type": "CUSTOM", "name": "talk.list", "value": TALK_LIST})
@@ -11405,7 +11416,7 @@ def main() -> int:
             if not seen or asks != [("talk.open", "bbbbbbbbbbbb")] or cdp.evaluate(dots):
                 return fail(f"the @jarvis turn's end did not open its talk: {asks} {seen}")
             live({"type": "CUSTOM", "name": "talk.list", "value": TALK_LIST})
-            print("ok talk view a talk @jarvis is answering is marked and opens when it ends", flush=True)
+            print("ok talk view a talk @jarvis is answering is marked, shows each tool call and opens when it ends", flush=True)
         failed = talk_view_leg()
         if failed is not None:
             return failed

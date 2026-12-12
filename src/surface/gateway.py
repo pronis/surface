@@ -968,7 +968,7 @@ class Gateway:
         return True
 
     BOX_EVERY_S = 30.0  # slower than the 2 s dot: hai-context asks the box for its list
-    BOX_TIMEOUT_S = 3.0
+    BOX_TIMEOUT_S = 5.0  # owner: a context list under 5 s never reads the box as down
     BOX_RETRY_S = 2.0
 
     def _refresh_box(self) -> None:

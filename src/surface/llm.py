@@ -49,6 +49,11 @@ OWNER_FIRST = "owner_first"
 CUT_TRIES = 4
 CUT_WAIT_CAP_S = 300.0
 CUT_WAIT_DEFAULT_S = 60.0
+# A call that met a restart of hai-context (500, a refused or dropped connection) or outran its
+# read timeout behind the box's queue is posted again after these waits, then raises: one such
+# call failed a whole morning brief that the next call would have served (2026-12-12).
+TRANSIENT_WAITS_S = (30.0, 90.0)
+TRANSIENT_STATUSES = (500, 502, 504)
 
 
 class AskError(RuntimeError):
@@ -155,24 +160,37 @@ def complete(token: str, system: str, user: str, *, max_tokens: int, local_extra
             raise LocalOnly("the pick names a cloud model")
         answer = ask(chosen.removeprefix(choices.TIER), f"{system}\n\n---\n\n{user}", parent=parent)
         return str(answer["text"])
-    for attempt in range(1, CUT_TRIES + 1):
-        response = httpx.post(
-            f"{CONTEXT_URL}/v1/chat/completions",
-            headers={"Authorization": f"Bearer {token}", TASK_HEADER: parent,
-                     **({PRIORITY_HEADER: "background"}
-                        if read_env(RUNNER_JOB_ENV, "").strip()
-                        or (not waited_on and desk_idle.unattended())
-                        else {})},
-            json={
-                "model": local or DEFAULT_MODEL,
-                "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
-                "stream": False,
-                "max_tokens": max_tokens,
-                **local_extra,
-            },
-            timeout=timeout,
-        )
-        if not _cut(response) or attempt == CUT_TRIES:
+    cuts = failures = 0
+    while True:
+        try:
+            response = httpx.post(
+                f"{CONTEXT_URL}/v1/chat/completions",
+                headers={"Authorization": f"Bearer {token}", TASK_HEADER: parent,
+                         **({PRIORITY_HEADER: "background"}
+                            if read_env(RUNNER_JOB_ENV, "").strip()
+                            or (not waited_on and desk_idle.unattended())
+                            else {})},
+                json={
+                    "model": local or DEFAULT_MODEL,
+                    "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
+                    "stream": False,
+                    "max_tokens": max_tokens,
+                    **local_extra,
+                },
+                timeout=timeout,
+            )
+        except httpx.TransportError:
+            if failures == len(TRANSIENT_WAITS_S):
+                raise
+            sleep(TRANSIENT_WAITS_S[failures])
+            failures += 1
+            continue
+        if response.status_code in TRANSIENT_STATUSES and failures < len(TRANSIENT_WAITS_S):
+            sleep(TRANSIENT_WAITS_S[failures])
+            failures += 1
+            continue
+        cuts += 1
+        if not _cut(response) or cuts == CUT_TRIES:
             break
         sleep(_wait(response))
     response.raise_for_status()

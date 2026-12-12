@@ -634,6 +634,44 @@ def test_a_503_that_is_not_a_cut_is_not_posted_again(monkeypatch):
     assert len(sent) == 1
 
 
+@pytest.mark.parametrize("fault", [
+    httpx.ReadTimeout("timed out"), httpx.ConnectError("refused"),
+    httpx.RemoteProtocolError("closed"), 500, 502, 504])
+def test_a_completion_that_met_a_restart_or_a_timeout_is_posted_again_after_a_wait(
+        monkeypatch, fault):
+    """hai-context restarted under a morning brief (500, ConnectError) or the box's queue outlasted
+    the read timeout: the next call served it (2026-12-12)."""
+    monkeypatch.delenv(llm.JOB_ENV, raising=False)
+    sent = []
+
+    def post(url, **kw):
+        sent.append(kw)
+        if len(sent) == 1:
+            if isinstance(fault, int):
+                return httpx.Response(fault, json={}, request=httpx.Request("POST", url))
+            raise fault
+        return httpx.Response(200, json={"choices": [{"message": {"content": "late answer"}}]},
+                              request=httpx.Request("POST", url))
+
+    monkeypatch.setattr(llm.httpx, "post", post)
+    slept = []
+    assert complete(sleep=slept.append) == "late answer"
+    assert slept == [llm.TRANSIENT_WAITS_S[0]] and len(sent) == 2
+
+
+def test_a_completion_that_fails_every_time_raises_after_the_last_try(monkeypatch):
+    monkeypatch.delenv(llm.JOB_ENV, raising=False)
+
+    def post(url, **kw):
+        raise httpx.ReadTimeout("timed out")
+
+    monkeypatch.setattr(llm.httpx, "post", post)
+    slept = []
+    with pytest.raises(httpx.ReadTimeout):
+        complete(sleep=slept.append)
+    assert slept == list(llm.TRANSIENT_WAITS_S)
+
+
 def test_a_resting_box_tells_its_rows_when_the_rest_ends_and_how_many_wait():
     """hai-context's queue route says each USB box's rest left and the requests waiting it out
     (`pace`); the model menu shows them on that box's group. Rows of other groups are untouched,

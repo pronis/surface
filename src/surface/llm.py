@@ -13,6 +13,7 @@ penalty, thinking off) is sent to the local model only; another model gets the p
 from __future__ import annotations
 
 import json
+import logging
 import os
 import subprocess
 import time
@@ -21,6 +22,8 @@ import httpx
 
 from surface import choices, desk_idle
 from surface.pronis_env import env as read_env
+
+logger = logging.getLogger(__name__)
 
 CONTEXT_URL = "http://127.0.0.1:18701"
 JOB_ENV = "PRONIS_JOB_MODEL"
@@ -107,6 +110,19 @@ def local_name(chosen: str) -> str:
     return _local(chosen.removeprefix(choices.TIER)) if chosen.startswith(choices.TIER) else ""
 
 
+def _box_gone(token: str, model: str) -> bool:
+    """True when the box lists its models and `model` is not one. A saved pick outlives the
+    model it named: hai-context stops the running model to start the missing one (2026-12-12).
+    A list that cannot be read says nothing, so the pick stands."""
+    try:
+        response = httpx.get(f"{CONTEXT_URL}/v1/models", params={"shared": "boxes"},
+                             headers={"Authorization": f"Bearer {token}"}, timeout=15.0)
+        response.raise_for_status()
+        return model not in {m.get("id") for m in response.json().get("data") or []}
+    except (httpx.HTTPError, ValueError, AttributeError):
+        return False
+
+
 def _cut(response: httpx.Response) -> bool:
     if response.status_code != 503:
         return False
@@ -130,6 +146,9 @@ def complete(token: str, system: str, user: str, *, max_tokens: int, local_extra
     an empty desk does not make it background work."""
     chosen = pick(settings=settings)
     local = local_name(chosen)
+    if local.startswith(choices.BOX) and _box_gone(token, local):
+        logger.warning("%s is not on its box any more; asking for any-local instead", local)
+        local = ""
     if chosen.startswith(choices.TIER) and not local:
         # Checked on the pick this call uses: the owner can change it mid-run.
         if local_only:

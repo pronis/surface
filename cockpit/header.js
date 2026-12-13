@@ -321,6 +321,11 @@ export function renderGpu(f = gpuFrame) {
   else if (rows.some((b) => b.state === "running")) el.gpuDot.dataset.box = "loaded";
   else delete el.gpuDot.dataset.box;
   const text = gpuSummary(f);
+  // The amber dot says "something else" and nothing more: name who, beside it.
+  const who = other ? (f.holders || []).filter((h) => h.kind !== "model").map((h) => h.name) : [];
+  el.gpuLabel.hidden = !who.length;
+  el.gpuLabel.textContent = !who.length ? "" : `${who[0]}${who.length > 1 ? ` +${who.length - 1}` : ""} ${who.length > 1 ? "hold" : "holds"} the GPU`;
+  el.gpuLabel.title = text;
   el.gpuDot.title = text;
   el.gpuDot.setAttribute("aria-label", text.replaceAll("\n", ", "));
 }
@@ -411,7 +416,7 @@ const paletteBtn = $("palette-open");
 // Moved, never copied: this file and app.js hold these elements' handlers. A comment
 // node keeps each one's place in the row for the way back.
 const folds = [
-  ["head-more", [el.headDnd, el.headPower.closest(".power-wrap"), el.gpuDot]],
+  ["head-more", [el.headDnd, el.headPower.closest(".power-wrap"), el.gpuWrap]],
 ].map(([id, nodes]) => ({
   wrap: $(`${id}-wrap`), btn: $(id), menu: $(`${id}-menu`),
   nodes: nodes.map((node) => ({ node, mark: document.createComment("") })),

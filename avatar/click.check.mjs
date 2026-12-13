@@ -104,15 +104,17 @@ try {
   assert.ok(!(await value("document.getElementById('dock').innerText")).includes("a reply"), "the reply is in the dock");
   console.log("ok dock      nothing under the compose row");
 
-  // The dot's order: down and unfinished outrank stale, stale outranks live.
+  // The dot's order: down outranks stale, stale outranks live. An unfinished install is the
+  // tooltip's to say, never the colour's.
   const dot = (expr) => value(`${expr}; document.getElementById('link').className`);
   assert.equal(await dot("__link.setLink('live')"), "live");
   assert.equal(await dot("haiStale(true)"), "stale", "a page older than HEAD shows dark green");
   assert.equal(await dot("haiStale(false)"), "live");
   assert.equal(await dot(`haiStale(true); __link.feed({ type: "CUSTOM", name: "setup.read",
-    value: { steps: [{ ok: false, label: "tokens" }] } })`), "unfinished", "unfinished outranks stale");
+    value: { steps: [{ ok: false, label: "tokens" }] } })`), "stale", "an unfinished install does not colour the dot");
+  assert.match(await value("document.getElementById('link').title"), /setup short: tokens/, "the tooltip still names it");
   assert.equal(await dot("__link.setLink('offline')"), "offline", "down outranks stale");
-  console.log("ok dot       stale is dark green under offline and unfinished");
+  console.log("ok dot       stale is dark green under offline; unfinished stays in the tooltip");
 
   // The wake word's service records with no page of its own (the composition's D.145): the
   // mic lights while it does, as if this page were recording (2026-11-19).

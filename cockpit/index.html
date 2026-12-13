@@ -139,8 +139,12 @@ try {
          chevron, the select is transparent over it. -->
     <!-- The NVIDIA card as the gateway reads it from sysfs and /proc (gpu.py), never
          from the card itself: asking would wake it. Its text is set by app.js. -->
-    <span id="gpu-dot" class="gpu-dot" role="img" data-state="off"
-          title="GPU: no reading yet" aria-label="GPU: no reading yet"></span>
+    <span id="gpu-wrap" class="gpu-wrap">
+      <span id="gpu-dot" class="gpu-dot" role="img" data-state="off"
+            title="GPU: no reading yet" aria-label="GPU: no reading yet"></span>
+      <!-- Only while another program holds the card (amber dot): says which, in words (header.js). -->
+      <span id="gpu-label" class="gpu-label" hidden></span>
+    </span>
     <span class="model-pick">
       <select id="model-select" class="model-select" title="Which model answers"
               aria-label="Which model answers">

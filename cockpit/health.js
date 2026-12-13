@@ -57,18 +57,20 @@ export function renderStrip() {
 }
 
 // -- the health light -------------------------------------------------------
-/* One dot, three questions: is the socket up, is every part wired, was this box
-   ever installed. It is green only when all three answer yes, amber while
-   something is merely unfinished, red when something is down — and its tooltip
-   spells all three out in words. Nothing else on the page says "healthy": the
-   strip and the setup banner draw only what is wrong, so a good box has a
-   header with a title in it and nothing more. The avatar window's own dot
-   (avatar/link.js) is fed the same three facts, so the small window answers
-   the question without opening this one. */
+/* One dot, one question: is the interface itself working. Green when the socket
+   is up and every part is wired, red when either is not (amber only while the
+   socket connects). An unfinished install and a program never installed are the
+   setup card's and the strip's "missing" chips to say: they need the owner, they
+   are not a fault, so they stay out of the dot and only in its tooltip, which
+   spells out all of it in words. Nothing else on the page says "healthy": the
+   strip and the setup banner draw only what is wrong. The avatar window's own
+   dot (avatar/link.js) answers the same question for the small window. */
 export function renderLight() {
   const short = model.setupShort;
   const down = model.link !== "live" || model.impaired.length;
-  const health = down ? "bad" : short.length || model.missing.length ? "warn" : "ok";
+  // Only the interface itself turns it red; an unfinished setup or a missing program needs the
+  // owner but is no fault here, so it stays in the help and on the setup card.
+  const health = down ? "bad" : "ok";
   el.link.dataset.health = health;
   el.link.querySelector(".brand").title = "Personal Reasoning Orchestrator:\nNotices, Interprets, Serves\n\n"
     + `click: what ${NAME} is`;
@@ -80,8 +82,9 @@ export function renderLight() {
     ...short.map((s) => `setup short, ${s.label}: ${s.detail || "not done"}`),
     ...model.missing.map((c) => `not installed: ${c.part}`),
   ].filter(Boolean);
-  const head = { ok: "Green: link live, every part wired, install.sh has finished here.",
-    warn: "Amber: something is unfinished, nothing is down.", bad: "Red: something is down." }[health];
+  const head = health === "bad" ? "Red: something is down."
+    : short.length || model.missing.length ? "Green: link live, every part wired; setup is unfinished (below)."
+      : "Green: link live, every part wired, install.sh has finished here.";
   // No setup line at all until the gateway has answered: an absent claim beats a wrong one.
   const unknown = !model.setup || model.setup.error ? "\n(setup not checked yet)" : "";
   el.health.title = [head + unknown, why.join("\n"), "click: run the doctor in a terminal tab"]

@@ -35,7 +35,7 @@ export const el = { strip: $("strip"), setup: $("setup"), stream: $("stream"), s
   transcript: $("transcript"), composeForm: $("compose-form"), composeInput: $("compose-input"),
   composeSend: $("compose-send"), composeStopResearch: $("compose-stop-research"), researchStop: $("research-stop"),
   composeMic: $("compose-mic"), composeMode: $("compose-mode"), composeThink: $("compose-think"), composeVoice: $("compose-voice"), composeTools: $("compose-tools"), composeToolsMenu: $("compose-tools-menu"), composeToolsList: $("compose-tools-list"), composeWake: $("compose-wake"), composeWakeEdit: $("compose-wake-edit"), composeWakePhrase: $("compose-wake-phrase"), talkFresh: $("talk-fresh"), headMic: $("head-mic"), headEdit: $("head-edit"),
-  modelSelect: $("model-select"), gpuDot: $("gpu-dot"),
+  modelSelect: $("model-select"), gpuDot: $("gpu-dot"), gpuWrap: $("gpu-wrap"), gpuLabel: $("gpu-label"),
   headDnd: $("head-dnd"), headPower: $("head-power"), headPowerLabel: $("head-power-label"),
   timeAt: $("time-at"), timeWake: $("time-wake"), timeNote: $("time-note"),
   timeSoft: $("time-soft"), timeSoftRow: $("time-soft-row"),

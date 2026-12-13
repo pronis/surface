@@ -38,12 +38,13 @@ function warn(text) {
   window.showToast?.(appName, text, "", 1);
 }
 
-/* The dot on the orb's ring is this window's whole health readout — the point of
-   an always-on window is that the question "is my box fine" is answered without
-   opening anything, so it answers the same three questions the cockpit's does:
-   is the socket up, is every part wired, did install.sh ever finish here. Green
-   is all three; amber is a box that is merely unfinished; red is something down.
-   The words are the dot's tooltip, because there is no room here for a strip. */
+/* The dot on the orb's ring is this window's health readout — the point of an
+   always-on window is that the question "is the interface fine" is answered without
+   opening anything, so it answers the cockpit's: is the socket up, is every part
+   wired. Green is both; red is either down; amber only while connecting. An
+   unfinished install is told in the tooltip, never by colour: it needs the owner,
+   it is not a fault. The words are the dot's tooltip, because there is no room
+   here for a strip. */
 let linkStatus = "connecting";
 const impaired = new Map();   // part -> what impaired it, off STATE_SNAPSHOT/DELTA
 let setupShort = null;        // installer steps still short, or null: never asked
@@ -58,10 +59,9 @@ function showLink() {
   const dot = $("link");
   if (!dot) return;
   const down = linkStatus !== "live" || impaired.size;
-  // `connecting` keeps its own class: it is the one state that animates, and a
-  // still amber dot would read as a box that is only unfinished.
+  // `connecting` keeps its own class: it is the one state that animates.
   dot.className = linkStatus === "connecting" ? "connecting"
-    : down ? "offline" : setupShort?.length ? "unfinished" : stale ? "stale" : "live";
+    : down ? "offline" : stale ? "stale" : "live";
   dot.title = [
     linkStatus === "live" ? "link live" : `link ${linkStatus}`,
     stale ? "newer code on disk: open and close the cockpit to load it" : null,

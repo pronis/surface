@@ -183,10 +183,18 @@ body[data-phase="dusk"] .phase-moon, body:not([data-phase="dusk"]) .phase-sun { 
 .brief-switch[hidden] { display: none; }
 .brief-switch label { cursor: pointer; }
 .brief-switch input[type="number"] { width: 3.5em; font: inherit; color: inherit; background: transparent; border: 1px solid var(--line); border-radius: 4px; padding: 0 4px; }
+/* The text itself, writable: the same font, size and place as the paragraph it replaces (no box
+   of its own to read as a second one); a hairline under it says it is open. */
 .brief-edit {
-  display: block; box-sizing: border-box; width: 100%; resize: vertical; padding: 6px 8px; border: 1px solid var(--hair);
-  border-radius: var(--r-s); background: var(--layer-2); color: var(--ink); font: 300 var(--fs-3)/1.5 var(--sans);
+  display: block; box-sizing: border-box; width: 100%; max-height: 12em; margin: 0; padding: 0; border: 0;
+  border-radius: 0; background: none; color: inherit; font: inherit; font-style: normal; resize: none;
+  overflow-y: auto; scrollbar-width: thin; white-space: pre-wrap; outline: none; box-shadow: 0 1px 0 var(--accent);
 }
+.brief-edit::placeholder { color: var(--dim); font-style: italic; }
+.brief-ok:not(:disabled) { color: var(--accent); }
+.brief-again:disabled { color: var(--hair); cursor: default; }
+.brief-again:disabled:hover { color: var(--hair); }
+.brief-again:active:not(:disabled) { color: var(--ink); }
 /* Left of the time, in the room it leaves; a long quote stops at five lines. */
 .dawn-stage .brief-quote {
   grid-column: 1; grid-row: 1; justify-self: start; text-align: left; overflow: hidden;

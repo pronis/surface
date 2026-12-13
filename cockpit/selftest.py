@@ -2352,8 +2352,9 @@ class Handler(BaseHTTPRequestHandler):
             if message.get("type") == "brief.edit":
                 BRIEF_EDITS.append(message)
                 reply = {"type": "CUSTOM", "name": "brief.read",
-                         "value": {**BRIEF[message["part"]], "text": message["text"],
-                                   "date": time.strftime("%Y-%m-%d")}}
+                         "value": {**BRIEF.get(message["part"], {"part": message["part"]}),
+                                   "text": message["text"],
+                                   "date": message.get("date") or time.strftime("%Y-%m-%d")}}
                 send_frame(self.connection, json.dumps(reply).encode(), mask=False)
                 continue
             if message.get("type") == "journal.read":
@@ -10713,7 +10714,7 @@ def main() -> int:
         if ("dawn", False) not in asks or ("dusk", False) not in asks:
             return fail(f"the page did not ask the gateway for each part's text: {BRIEF_ASKS}")
         # Its job off on this box and no note from the other one: the page says so, with
-        # the ↻ that writes it now and no pencil, and asks no model on its own.
+        # the ↻ that writes it now and the pencil to write it by hand, and asks no model on its own.
         off = cdp.evaluate(
             "import('./morning.js').then((m) => { m.briefRead({part: 'dusk', date: '"
             + time.strftime("%Y-%m-%d") + "', off: 'work-summary'});"
@@ -10722,7 +10723,7 @@ def main() -> int:
             " title: g('reflection-again').title, edit: !g('reflection-edit').hidden}; })")
         if off != {"text": "The evening reflection is not written on its own here: press ↻ to write"
                            " it now, or turn on the work-summary job in Background.",
-                   "again": True, "title": "Write it now", "edit": False}:
+                   "again": True, "title": "Write it now", "edit": True}:
             return fail(f"a reflection whose job is off did not say so beside its ↻: {off}")
         cdp.evaluate("document.getElementById('reflection-again').click()")
         until(lambda: [a.get("force") for a in BRIEF_ASKS], lambda f: True in f, 5)
@@ -10737,12 +10738,55 @@ def main() -> int:
             lambda v: v == BRIEF["dusk"]["text"], 10)
         if settled != BRIEF["dusk"]["text"]:
             return fail(f"the regenerated reflection never came back: {settled!r}")
-        # The pencil opens the model's words in a box; Enter sends the owner's own,
-        # Shift+Enter is a line break inside them, and markup stays text.
+        # One edit for every review: the pencil turns the text itself into a box (same place,
+        # same type, nothing below it), ✗ puts the old words back, ✓ sends the new ones and
+        # Enter is only a line break.
+        def tip_of(sel):
+            js = ("(() => { const b = document.querySelector(" + json.dumps(sel) + ");"
+                  " b.scrollIntoView({block: 'center'}); const r = b.getBoundingClientRect();"
+                  " return {x: r.left + r.width / 2, y: r.top + r.height / 2}; })()")
+
+            def read():
+                at = cdp.evaluate(js)
+                cdp.call("Input.dispatchMouseEvent", type="mouseMoved", x=at["x"], y=at["y"])
+                return cdp.evaluate("(() => { const t = document.getElementById('tip');"
+                                    " return t?.classList.contains('on') ? t.textContent : null; })()")
+            got = until(read, bool, 15)
+            cdp.call("Input.dispatchMouseEvent", type="mouseMoved", x=0, y=0)
+            return got
+
+        def box_of(block):
+            return cdp.evaluate(
+                "(() => { const t = document.querySelector('#" + block + " .brief-edit');"
+                " return t && document.activeElement === t ? t.value : null; })()")
+
+        def type_into(block, text):
+            cdp.evaluate("(() => { const t = document.querySelector('#" + block + " .brief-edit');"
+                         " t.value = " + json.dumps(text) + ";"
+                         " t.dispatchEvent(new Event('input', {bubbles: true})); })()")
+
+        def text_of(block):
+            return cdp.evaluate(f"document.getElementById('{block}-text').textContent")
+
+        # The ↻ sits right of the model picker, on the same line.
+        order = cdp.evaluate(
+            "(() => { const a = document.getElementById('reflection-again').getBoundingClientRect(),"
+            " m = document.getElementById('reflection-model').getBoundingClientRect();"
+            " return {right_of: a.left >= m.right - 0.5, same_row: Math.abs(a.top - m.top) < 12,"
+            " seen: !!(a.width && m.width)}; })()")
+        if order != {"right_of": True, "same_row": True, "seen": True}:
+            return fail(f"the ↻ is not right of the model picker: {order}")
+        row = cdp.evaluate(OVERLAPPING % json.dumps(
+            "#reflection-edit, #reflection-again, #reflection-week, #reflection-chats,"
+            " #reflection-conduct, #reflection-model"))
+        if not row or row["seen"] < 5 or row["out"]:
+            return fail(f"the reflection's buttons overlap: {row}")
+        for sel, tip in (("#reflection-edit", "Edit it"), ("#reflection-again", "Write it again")):
+            got = tip_of(sel)
+            if got != tip:
+                return fail(f"hovering {sel} showed {got!r}, not {tip!r}")
         cdp.evaluate("document.getElementById('reflection-edit').click()")
-        opened = until(lambda: cdp.evaluate(
-            "(() => { const t = document.querySelector('#reflection .brief-edit');"
-            " return t && document.activeElement === t ? t.value : null; })()"), lambda v: v, 5)
+        opened = until(lambda: box_of("reflection"), bool, 5)
         if opened != BRIEF["dusk"]["text"]:
             state = cdp.evaluate(
                 "(() => { const t = document.querySelector('#reflection .brief-edit'),"
@@ -10753,18 +10797,66 @@ def main() -> int:
                 " pencil_hidden: document.getElementById('reflection-edit').hidden}; })()")
             return fail(f"the reflection's pencil opened no box holding its text: "
                         f"{opened!r} {state}")
+        in_place = cdp.evaluate(
+            "(() => { const b = document.querySelector('#reflection .brief-edit'),"
+            " p = document.querySelector('#reflection .brief-text'),"
+            " rb = b.getBoundingClientRect(), rp = p.getBoundingClientRect(),"
+            " cb = getComputedStyle(b), cp = getComputedStyle(p);"
+            " return {left: Math.abs(rb.left - rp.left) < 1, top: Math.abs(rb.top - rp.top) < 1,"
+            " font: cb.fontSize === cp.fontSize && cb.fontFamily === cp.fontFamily"
+            " && cb.lineHeight === cp.lineHeight,"
+            " alone: document.querySelectorAll('#reflection textarea').length === 1"
+            " && b.parentElement === p,"
+            " buttons: ['ok', 'cancel'].map((k) => !document.getElementById('reflection-' + k).hidden),"
+            " gone: ['edit', 'again', 'model', 'week'].map((k) => document.getElementById('reflection-' + k).hidden)"
+            "}; })()")
+        if in_place != {"left": True, "top": True, "font": True, "alone": True,
+                        "buttons": [True, True], "gone": [True, True, True, True]}:
+            return fail(f"the reflection is not edited in its own place and size: {in_place}")
+        shot.with_name("cockpit-selftest-review-edit.png").write_bytes(
+            base64.b64decode(cdp.call("Page.captureScreenshot", format="png")["data"]))
+        controls = "#reflection-ok, #reflection-cancel, #reflection .brief-edit"
+        covered = cdp.evaluate(COVERED % json.dumps(controls))
+        overlapping = cdp.evaluate(OVERLAPPING % json.dumps(controls))
+        if (not covered or covered["seen"] != 3 or covered["out"]
+                or not overlapping or overlapping["seen"] != 3 or overlapping["out"]):
+            return fail(f"the edit box or its ✓ ✗ is covered or overlapped: {covered} {overlapping}")
+        for sel, tip in (("#reflection-ok", "Keep what you wrote"),
+                         ("#reflection-cancel", "Put the old text back")):
+            got = tip_of(sel)
+            if got != tip:
+                return fail(f"hovering {sel} showed {got!r}, not {tip!r}")
+        # ✗: what was typed is dropped, nothing is sent, and a second edit starts from the old text.
+        type_into("reflection", "Typed and dropped.")
+        cdp.evaluate("document.getElementById('reflection-cancel').click()")
+        back = until(lambda: cdp.evaluate(
+            "[document.getElementById('reflection-text').textContent,"
+            " document.querySelectorAll('#reflection .brief-edit').length,"
+            " document.getElementById('reflection-edit').hidden]"),
+            lambda st: st[1] == 0, 5)
+        if back != [BRIEF["dusk"]["text"], 0, False] or BRIEF_EDITS:
+            return fail(f"✗ did not put the reflection back untouched: {back} {BRIEF_EDITS}")
+        # Enter is a line break in the box, never a save; clicking away keeps it open.
+        cdp.evaluate("document.getElementById('reflection-edit').click()")
+        if until(lambda: box_of("reflection"), bool, 5) != BRIEF["dusk"]["text"]:
+            return fail("the second edit did not start from the kept text")
         mine = "My <b>own</b> words."
-        cdp.evaluate(f"(() => {{ const t = document.querySelector('#reflection .brief-edit');"
-                     f" t.value = {json.dumps(mine)};"
-                     " t.dispatchEvent(new KeyboardEvent('keydown',"
-                     " {key: 'Enter', bubbles: true})); })()")
+        type_into("reflection", mine)
+        cdp.evaluate("document.querySelector('#reflection .brief-edit')"
+                     ".dispatchEvent(new KeyboardEvent('keydown', {key: 'Enter', bubbles: true}))")
+        cdp.evaluate("document.getElementById('journal-entry').focus()")
+        time.sleep(0.3)
+        if BRIEF_EDITS or box_of("reflection") is None and not cdp.evaluate(
+                "!!document.querySelector('#reflection .brief-edit')"):
+            return fail(f"Enter or a click away saved or closed the box: {BRIEF_EDITS}")
+        cdp.evaluate("document.getElementById('reflection-ok').click()")
         reflected = until(lambda: cdp.evaluate(
             "[document.getElementById('reflection-text').textContent,"
             " document.querySelectorAll('#reflection .brief-edit, #reflection b').length]"),
             # The page shows the text as it sends; the fake's thread records it a moment later.
             lambda st: st[0] == mine and bool(BRIEF_EDITS), 5)
         if [(e["part"], e["text"]) for e in BRIEF_EDITS] != [("dusk", mine)] \
-                or reflected != [mine, 0]:
+                or reflected != [mine, 0] or "date" in BRIEF_EDITS[0]:
             return fail(f"the edited reflection did not reach the gateway or the page as text: "
                         f"{BRIEF_EDITS} {reflected}")
         # A line typed into the note in Obsidian shows once the page is back on screen.
@@ -11060,7 +11152,7 @@ def main() -> int:
                 or not past["today_shown"]
                 or not past["direction_shown"] or not past["side"]
                 or past["direction"] != "No morning direction was kept for that day."
-                or past["buttons"] != ["direction-chats", "reflection-week", "reflection-conduct"]
+                or past["buttons"] != ["direction-edit", "direction-chats", "reflection-edit", "reflection-week", "reflection-conduct"]
                 or past["mail_shown"]
                 or past["note"] != PAST_NOTE or past["read_only"]
                 or past["hint"] != "Add to that day's journal"
@@ -11112,6 +11204,36 @@ def main() -> int:
                 or "A walk after." in edited[1]):
             return fail(f"an earlier day's journal edit did not reach that day's note alone: "
                         f"{PAST_JOURNAL_SAVES} {edited}")
+        # An earlier day's texts take the same edit, and what is sent names that day: its evening,
+        # its (empty) morning and its week.
+        def past_edit(button, block, part, words, want_text):
+            n = len(BRIEF_EDITS)
+            cdp.evaluate(f"document.getElementById('{block}-edit').click()")
+            if until(lambda: cdp.evaluate(
+                    "!!document.querySelector('#" + block + " .brief-edit')"), bool, 5) is not True:
+                return f"the {part} pencil of a past day opened no box"
+            type_into(block, words)
+            cdp.evaluate(f"document.getElementById('{block}-ok').click()")
+            seen = until(lambda: text_of(block), lambda t: t == words, 5)
+            sent = BRIEF_EDITS[n:]
+            if seen != words or [(e["part"], e["text"], e.get("date")) for e in sent] \
+                    != [(part, words, YESTERDAY)]:
+                return f"a past day's {part} edit did not reach the gateway with its day: {sent} {seen!r}"
+            return None
+        cdp.evaluate("document.getElementById('reflection-week').click()")
+        until(lambda: cdp.evaluate(PAST_VIEW), lambda v: v["reflection"] == PAST_WEEK, 5)
+        problem = past_edit("week", "reflection", "week", "That week, in my words.", None)
+        if problem:
+            return fail(problem)
+        cdp.evaluate("document.getElementById('reflection-week').click()")
+        until(lambda: cdp.evaluate(PAST_VIEW), lambda v: v["reflection"] == PAST_TEXT, 5)
+        for block, part, words in (("reflection", "dusk", "That evening, in my words."),
+                                   ("direction", "dawn", "That morning, in my words.")):
+            problem = past_edit("", block, part, words, None)
+            if problem:
+                return fail(problem)
+        shot.with_name("cockpit-selftest-past-edit.png").write_bytes(
+            base64.b64decode(cdp.call("Page.captureScreenshot", format="png")["data"]))
         cdp.evaluate("document.getElementById('day-prev').click()")
         gone = until(lambda: cdp.evaluate(PAST_VIEW),
                      lambda v: v["date"] == TWO_DAYS_AGO and not v["agenda"]

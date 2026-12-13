@@ -209,8 +209,7 @@ export const TOURS = {
         text: "openjarvis starts the engine if it is down and opens the engine's own page in your browser, "
           + "with all its agents and settings. It is the same engine that answers in Talk." },
       { title: "Checks", target: launcher("doctor"),
-        text: "doctor, status and smoke each run one check. doctor shows what every part reports about itself, "
-          + "status shows what is up, and smoke runs one test end to end. install runs the installer again. "
+        text: "doctor shows what every part reports about itself, in one check. install runs the installer again. "
           + "Their output stays on screen." },
       { title: "shell and nvim", target: launcher("shell"),
         text: "shell opens your own login shell, and nvim opens Neovim on the folder below. "

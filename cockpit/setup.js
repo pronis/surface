@@ -345,15 +345,6 @@ export function renderSetup() {
     model.setupNote = note;
     renderSetup();
   };
-  // Update pulls the waiting code and restarts what changed, without the installer (D.192).
-  if (updates) {
-    const pull = node("button", "setup-run", "Update");
-    pull.type = "button";
-    pull.title = "pulls the waiting code into each checkout and restarts what changed, in a terminal tab";
-    pull.onclick = () => start("update", "Update is running in its tab: this card says when it has finished");
-    pull.disabled = Boolean(model.setupRunning);
-    buttons.append(pull);
-  }
   // The installer fixes tokens, units and venvs; a config key it only prints.
   if (blocking.some((s) => s !== engine)) {
     const run = node("button", "setup-run", "Run setup");
@@ -373,8 +364,8 @@ export function renderSetup() {
   renderLight();
 }
 
-// The card's two runs, by launcher key: what the card calls each, and the button that starts it again.
-const RUNS = { install: ["install.sh", "Run setup"], update: ["Update", "Update"] };
+// The card's run, by launcher key: what the card calls it, and the button that starts it again.
+const RUNS = { install: ["install.sh", "Run setup"] };
 
 // A run's tab finishing is the moment to grade the box again — the
 // owner should not have to press "check again" to learn whether it worked.

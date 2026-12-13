@@ -12540,58 +12540,25 @@ def main() -> int:
                 if not auto_card or not auto_card["hidden"] or "checks out" in auto_card["text"]:
                     return fail(f"a box that updates itself still got the finished card: {auto_card}")
                 print("ok setup     a box that updates itself gets no finished card", flush=True)
-                # Update: a box with only code waiting offers Update alone, which starts the `update`
-                # launcher (git_sync.py --update), never the installer, and the card follows its tab (D.192).
+                # Code waiting no longer offers an Update button (removed 2026-12-13, owner: the box's
+                # own sync / the installer take the updates). The card still opens on a non-quiet
+                # updates step, but its only action is "check again", beside the "update automatically" tick.
                 upd_view = {**SETUP_VIEW, "steps": [SETUP_VIEW["steps"][0], {
                     "id": "updates", "label": "updates", "ok": False, "missing": ["surface"],
-                    "detail": "2 update(s) waiting in surface; Update takes them", "blocking": False,
+                    "detail": "2 update(s) waiting in surface", "blocking": False,
                     "fix": None, "titles": ["surface: the first title", "surface: the second title"]}]}
                 send_frame(PAGE_SOCKET[0], json.dumps({"type": "CUSTOM", "name": "setup.read",
                            "value": upd_view}).encode(), mask=False)
                 upd_buttons = ("[...document.querySelectorAll('#setup .setup-buttons button')]"
                                ".map(b => b.textContent + (b.disabled ? ' (off)' : ''))")
                 upd_offered = until(lambda js=upd_buttons: cdp.evaluate(js),
-                                    lambda v: isinstance(v, list) and "Update" in v, 5)
+                                    lambda v: isinstance(v, list) and "check again" in v, 5)
                 shot.with_name("cockpit-setup-update.png").write_bytes(
                     base64.b64decode(cdp.call("Page.captureScreenshot", format="png")["data"]))
-                if upd_offered != ["Update", "check again"]:
-                    return fail(f"a box with only code waiting must offer Update alone: {upd_offered}")
-                cdp.evaluate("[...document.querySelectorAll('#setup .setup-run')]"
-                             ".find(b => b.textContent === 'Update').click()")
-                upd_started = until(
-                    lambda: cdp.evaluate(
-                        "[...document.querySelectorAll('#terminal-tabs button')]"
-                        ".map(b => b.textContent)"
-                    ), lambda v: isinstance(v, list) and "update" in v, 5)
-                if not isinstance(upd_started, list) or "update" not in upd_started \
-                        or upd_started.count("install") != started.count("install"):
-                    return fail(f"Update did not start the update tab alone: {upd_started}")
-                upd_running = until(lambda js=upd_buttons: cdp.evaluate(js), lambda v: v == ["Update (off)", "check again"], 5)
-                upd_note = cdp.evaluate("document.getElementById('setup').textContent")
-                if upd_running != ["Update (off)", "check again"] or "Update is running in its tab" not in upd_note:
-                    return fail(f"the card does not say Update is still running: {upd_running} {upd_note!r}")
-                if not until(lambda: any(t["key"] == "update" for t in TERMINAL_STATE), bool, 5):
-                    return fail("the fake never recorded the update session")
-                _terminal_broadcast()
-                if not until(lambda: cdp.evaluate(
-                        "[...document.querySelectorAll('#terminal-tabs button')]"
-                        ".some(b => b.textContent === 'update' && b.dataset.state)"),
-                        bool, 10):
-                    return fail("the page never learned the update session")
-                SETUP_FINISHED.set()
-                with TERMINAL_LOCK:
-                    for sess in TERMINAL_STATE:
-                        if sess["key"] == "update":
-                            sess["state"] = "done"
-                _terminal_broadcast()
-                upd_card = until(lambda: cdp.evaluate("document.getElementById('setup').textContent"),
-                                 lambda v: v and "Update finished — every step checks out" in v, 5)
-                SETUP_FINISHED.clear()
-                if not upd_card:
-                    return fail("a finished Update was not confirmed on the card: "
-                                + cdp.evaluate("document.getElementById('setup').textContent"))
-                print("ok setup     code waiting offers Update alone; it starts the update tab and the "
-                      "card follows it to its end", flush=True)
+                if upd_offered != ["check again"]:
+                    return fail(f"code waiting must offer no Update button, only check again: {upd_offered}")
+                print("ok setup     code waiting opens the card with no Update button, only check again",
+                      flush=True)
                 # Only a service still on the old code: the run is over, the sync restarts it by
                 # itself, so the card reads finished and says so, with Restart now and Later.
                 settle_view = {**SETUP_VIEW, "steps": [SETUP_VIEW["steps"][0], {

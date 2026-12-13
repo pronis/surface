@@ -34,6 +34,7 @@ import tempfile
 import threading
 import time
 
+from name import NAME
 from pronis_env import env as read_env
 
 HERE = pathlib.Path(__file__).resolve().parent
@@ -139,8 +140,10 @@ def main():
     log = tempfile.TemporaryFile("w+")
     # The window runs from a throwaway git repo of its own files: the stale-page
     # leg commits there to move HEAD, and the real checkout is never touched.
-    copy = state_dir / "win"
-    copy.mkdir()
+    # Laid out as a box has it (`<root>/surface/window`), so `name.py` finds `<root>/NAME`.
+    copy = state_dir / "root" / "surface" / "win"
+    copy.mkdir(parents=True)
+    (state_dir / "root" / "NAME").write_text(NAME + "\n", encoding="utf-8")
     # Every module, never a list: a list missed kwin.py and the window never mapped.
     for module in HERE.glob("*.py"):
         (copy / module.name).write_bytes(module.read_bytes())

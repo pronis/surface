@@ -54,6 +54,14 @@ def test_working_waiting_and_drawing_keep_the_box_up():
     assert shutdown.busy(listed, now) == ["hai-claude-1", "hai-claude-2", "hai-shell-1"]
 
 
+def test_a_hooked_agent_never_prompted_does_not_hold_by_redrawing():
+    # Tabs restored in the morning and never used read `idle` (`_listed_sessions`) and
+    # Claude Code redraws them once a minute: each redraw reset the quiet clock (2026-12-13).
+    now = 1000.0
+    listed = [("claude-1", "idle", now - 1), ("claude-2", "idle", now - 600)]
+    assert shutdown.busy(listed, now) == []
+
+
 def test_a_waiting_tab_stops_holding_after_the_wait_limit(tmp_path):
     now = 1000.0
     listed = [("hai-claude-1", "waiting", None)]

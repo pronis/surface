@@ -131,3 +131,22 @@ def test_a_missing_cli_is_reported_not_raised_raw(field, monkeypatch, tmp_path):
     monkeypatch.setenv("PRONIS_MEMORY_CLI", str(tmp_path / "absent"))
     with pytest.raises(LibraryError, match="pronis-memory"):
         library.write("memory:omp-seam-aaaa1111", "x", "Omp reads its rules from `AGENTS.md`.")
+
+
+def test_a_box_page_or_a_seeded_one_is_read_only(field, cli):
+    seeded = field / "memoryfield" / "pages" / "skill-x-eeee5555.md"
+    seeded.write_text("---\ntitle: \"skill: x\"\ngenerated_by: \"skill_seed\"\n---\n\nSeeded.\n")
+    for page_id, body in (("box-page-cccc3333", "One box."), ("skill-x-eeee5555", "Seeded.")):
+        assert library.read(f"memory:{page_id}")["editable"] is False
+        with pytest.raises(LibraryError, match="seeded"):
+            library.write(f"memory:{page_id}", "changed", body)
+    listed = {e["id"]: e["editable"] for g in library.index()["tabs"][-1]["groups"] for e in g["entries"]}
+    assert listed["memory:box-page-cccc3333"] is False and listed["memory:omp-seam-aaaa1111"] is True
+    assert not (field / "cli.jsonl").exists(), "a refused save never reaches the CLI"
+
+
+def test_a_save_names_the_pages_still_linking_to_the_old_id(field, cli):
+    (field / "memoryfield" / "pages" / "loose-note-bbbb2222.md").write_text(
+        TOP.replace("No category folder.", "See omp-seam-aaaa1111."))
+    got = library.write("memory:omp-seam-aaaa1111", "Fixed line.", "Omp reads its rules from `AGENTS.md`.")
+    assert got["note"] == "Saved, and pushed to every box. These pages still link to the old one: A loose note."

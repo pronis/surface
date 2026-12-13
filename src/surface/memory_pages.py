@@ -101,6 +101,25 @@ def _load(path: Path) -> tuple[dict[str, str], str]:
     return _split(path.read_text(encoding="utf-8", errors="replace"))
 
 
+def _editable(header: dict[str, str], folder: Path) -> bool:
+    """Only a shared page in the checkout: a seeded one (`generated_by`) is rewritten by its seed,
+    and saving it through `write` would publish this box's skill or tool page to every box."""
+    return folder == page_dirs()[0] and "generated_by" not in header
+
+
+def _linking(page_id: str) -> list[str]:
+    """The titles of the live pages whose text still names `page_id`."""
+    titles = []
+    for other, (path, _) in _files().items():
+        try:
+            header, body = _load(path)
+        except (OSError, PageError):
+            continue
+        if other != page_id and page_id in body:
+            titles.append(header.get("title") or other)
+    return titles
+
+
 def groups() -> list[dict]:
     """The tab's groups: one per category, pages by title."""
     by_category: dict[str, list[dict]] = {}
@@ -114,7 +133,7 @@ def groups() -> list[dict]:
             "id": PREFIX + page_id,
             "title": header.get("title") or page_id,
             "blurb": header.get("source", ""),
-            "editable": True,
+            "editable": _editable(header, folder),
             "kind": "markdown",
             "panels": [],
             "hub": "",
@@ -127,6 +146,7 @@ def read(entry_id: object) -> dict:
     """One page as the reader's `library.file` answer: its body, titled from the header."""
     page_id = _page_id(entry_id)
     path = _find(page_id)
+    folder = _files()[page_id][1]
     try:
         header, body = _load(path)
     except OSError as exc:
@@ -134,7 +154,7 @@ def read(entry_id: object) -> dict:
     return {
         "id": PREFIX + page_id, "path": str(path), "rel": None,
         "title": header.get("title") or page_id, "text": body, "chars": len(body), "max_chars": 0,
-        "editable": True, "kind": "markdown", "drift": False, "addons": "",
+        "editable": _editable(header, folder), "kind": "markdown", "drift": False, "addons": "",
         "category": header.get("category", ""),
     }
 
@@ -151,7 +171,11 @@ def write(entry_id: object, text: object, base: object) -> dict:
         raise PageError("a memory save carries the text it was edited from")
     if len(text.encode("utf-8")) > MAX_BYTES:
         raise PageError(f"a page is over {MAX_BYTES} bytes")
-    header, body = _load(_find(page_id))
+    path = _find(page_id)
+    header, body = _load(path)
+    if not _editable(header, _files()[page_id][1]):
+        raise PageError("This page is seeded from a skill or tool on this box and rewritten by its seed: "
+                        "change the skill or tool instead.")
     if body != base.strip():
         raise PageError("This page changed on this box since you opened it: reopen it to see the new text.")
     args = {
@@ -176,4 +200,8 @@ def write(entry_id: object, text: object, base: object) -> dict:
     if proc.returncode or not isinstance(new_id, str) or not PAGE_ID.fullmatch(new_id):
         reason = answer.get("error") if isinstance(answer, dict) else None
         raise PageError(reason or f"pronis-memory failed (exit {proc.returncode}): {proc.stderr.strip()[-300:]}")
-    return read(PREFIX + new_id)
+    page = read(PREFIX + new_id)
+    linked = _linking(page_id)
+    page["note"] = "Saved, and pushed to every box." + (
+        f" These pages still link to the old one: {', '.join(linked)}." if linked else "")
+    return page

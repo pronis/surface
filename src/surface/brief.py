@@ -789,7 +789,8 @@ def _clean(text: str, sep: str = " ") -> str:
 
 
 #: The background job that writes each part before the page opens.
-WRITTEN_BY = {"dawn": "morning-brief", "dusk": "work-summary"}
+WRITTEN_BY = {"dawn": "morning-brief", "dusk": "work-summary", "conduct": "chat-review",
+              "week": "week-review"}
 
 
 def _local_pick() -> bool:
@@ -804,7 +805,8 @@ def read(token: str, part: str, force: bool = False, now: datetime | None = None
 
     Returns {part, date, text} or {part, date, error}; the quote rides along either way.
     `job_off`: the job that writes the part (WRITTEN_BY) is off on this box, so only a
-    press (`force`) writes it; until then {part, date, off: <job>}.
+    press (`force`) writes it; until then {part, date, off: <job>}. A chat part's own
+    `off: True` is its unticked switch.
     """
     if part not in PARTS:
         raise ValueError(f"brief part must be one of {PARTS}")

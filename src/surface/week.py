@@ -145,9 +145,10 @@ def is_recap(text: str) -> bool:
 
 
 def read(token: str, force: bool = False, now: datetime | None = None,
-         seen: date | None = None) -> dict:
+         seen: date | None = None, job_off: bool = False) -> dict:
     """{part: "week", date: its Monday, text, cached} or {..., error}; `missing` names the
-    workdays without a note."""
+    workdays without a note. `job_off`: the week-review job is off on this box, so with
+    nothing kept or in the note only a press (`force`) writes it: {..., off: <job>}."""
     now = (now or datetime.now()).astimezone()
     start = monday(now, seen)
     key = f"week-{start:%Y-%m-%d}"
@@ -162,6 +163,8 @@ def read(token: str, force: bool = False, now: datetime | None = None,
         if hit:
             brief._store(key, "week", hit)
             return {**out, "text": hit, "cached": True, "note": f"{start:%G-W%V}.md"}
+        if job_off and not force:
+            return {**out, "off": brief.WRITTEN_BY["week"]}
         days = notes(start)
         out["missing"] = [_label(d) for d in workdays(start) if _label(d) not in days]
         if not days:

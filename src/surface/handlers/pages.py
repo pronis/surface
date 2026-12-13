@@ -302,19 +302,21 @@ def review_proposals(gw, client, message):
 
 def read_brief(gw, client, part, force, when=None):
     # The model reads the owner's private files and mail: the cockpit alone.
+    job = brief.WRITTEN_BY.get(part)
+    job_off = False
+    if job:
+        job_off = not jobs.enabled(gw.config.jobs_toml, job)
     if part == "week":
         # The last finished work week, or a past day's own week, read from its journal notes (week.py).
         return week.read(token_for(gw.config.tokens, SURFACE), force is True,
-                         seen=day.parse_date(when))
+                         seen=day.parse_date(when), job_off=job_off)
     past = day.parse_date(when)
     if past and part not in brief.CHAT_PARTS:
         # A day that is over is read from the cache and never written: no model call.
         return brief.past(part, day.noon(past))
     # A chat part reads that day's chats as they stood, kept like today's once read.
-    job = brief.WRITTEN_BY.get(part)
     return brief.read(token_for(gw.config.tokens, SURFACE), part, force is True,
-                      now=brief.as_of(part, past) if past else None,
-                      job_off=bool(job) and not jobs.enabled(gw.config.jobs_toml, job))
+                      now=brief.as_of(part, past) if past else None, job_off=job_off)
 
 
 def switch_brief(gw, client, part, on, count=None, when=None):

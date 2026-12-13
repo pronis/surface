@@ -1541,7 +1541,8 @@ function renderPast() {
 
 function askExtra(part, force = false) {
   const have = extras[part];
-  if (!send || (!force && have && (have === "pending" || !have.error))) return;
+  // One whose job is off asks again, in case the other box's text has come since.
+  if (!send || (!force && have && (have === "pending" || !(have.error || typeof have.off === "string")))) return;
   if (!ask("brief", { part, force })) return;
   extrasFor[part] = viewDate;
   extras[part] = "pending";
@@ -1559,13 +1560,16 @@ function renderSwap(label) {
   const value = extras[swap];
   const kind = SWAPS[swap];
   const waiting = !value || value === "pending";
-  const off = !waiting && !!value.off;
+  // `off: true` is a chat part's tick left off; a string is the job that writes it, off here.
+  const off = !waiting && value.off === true;
+  const jobOff = !waiting && typeof value.off === "string";
   $(label).hidden = false;
   $(`${label}-text`).textContent = waiting ? kind.waiting
     : off ? "Reading your chats for this is off. Tick the box to let the model on your computers read them."
+      : jobOff ? `${kind.what} is not written on its own here: press ↻ to write it now, or turn on the ${value.off} job in Background.`
       : value.error ? `${kind.what} could not be written: ${value.error}.`
         : value.text || kind.none || "";
-  $(`${label}-text`).parentElement.classList.toggle("quiet", waiting || off || !!value.error || !value.text);
+  $(`${label}-text`).parentElement.classList.toggle("quiet", waiting || off || jobOff || !!value.error || !value.text);
   for (const id of [`${label}-edit`, `${label}-model`]) $(id).hidden = true;
   $(`${label}-again`).hidden = waiting || off;
   const chat = CHAT_PARTS.includes(swap);

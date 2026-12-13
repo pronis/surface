@@ -336,7 +336,7 @@ def test_how_he_chatted_reads_todays_chats_stamped_and_counts_them_in_code(seams
 def test_a_past_day_on_the_page_reads_its_own_chats_up_to_its_end(seams):
     from surface.handlers import pages
 
-    gw = type("Gw", (), {"config": type("C", (), {"tokens": {"surface": "t"}})()})()
+    gw = type("Gw", (), {"config": type("C", (), {"tokens": {"surface": "t"}, "jobs_toml": ""})()})()
     seams.told[ROOM_A] = [{"at": today(-2), "text": "THE DAY BEFORE", "who": "Bob"},
                           {"at": today(9), "text": "can you call?", "who": "Bob"},
                           {"at": today(25), "text": "THE NEXT DAY", "who": "Bob"}]
@@ -428,3 +428,21 @@ def test_a_reading_another_process_is_writing_waits_and_takes_its_text(seams):
     reader.join(5)
     assert out[0]["text"] == "the job's text" and out[0]["cached"] is True
     assert seams.chat_calls == [] and seams.history_rooms == []
+
+
+def test_how_he_chatted_waits_for_a_press_while_its_job_is_off(seams):
+    # chat-review off on this box (2026-12-13): the page read the chats with this box's model
+    # unasked. Its tick stays `off: True`; the job being off is the job's name.
+    thread("whatsapp", ROOM_A, at(10))
+    out = brief.read("tok", "conduct", now=NOW, job_off=True)
+    assert out["off"] == "chat-review" and "text" not in out and "error" not in out
+    assert seams.chat_calls == [] and seams.history_rooms == []
+    brief._store(f"{NOW - timedelta(days=1):%Y-%m-%d}", "conduct", "Kept here.")
+    assert brief.read("tok", "conduct", now=NOW, job_off=True)["text"] == "Kept here."
+    out = brief.read("tok", "conduct", force=True, now=NOW, job_off=True)
+    assert out["text"] == "one line" and seams.chat_calls
+
+
+def test_a_part_unticked_stays_off_true_whatever_its_job_says(seams, tmp_path):
+    switch(tmp_path, {})
+    assert brief.read("tok", "conduct", now=NOW, job_off=True)["off"] is True

@@ -10267,6 +10267,19 @@ def main() -> int:
         if (BRIEF_SWITCHES[-1:] != [{"type": "brief.switch", "part": "conduct", "on": True}]
                 or on["text"] != BRIEF["conduct"]["text"] or not on["ticked"]):
             return fail(f"ticking How you chatted did not switch it back on: {on}, {BRIEF_SWITCHES}")
+        # Its job off on this box (a string, where the tick's own off is `true`): the page says
+        # so beside the ↻, keeps the tick on, and puts the text back once the answer carries it.
+        job_off = cdp.evaluate(
+            "import('./morning.js').then((m) => { m.briefRead({part: 'conduct', off: 'chat-review'});"
+            " const g = (id) => document.getElementById(id);"
+            " return {text: g('direction-text').textContent, again: !g('direction-again').hidden,"
+            " ticked: g('direction-switch').querySelector('input').checked}; })")
+        if job_off != {"text": "How you chatted is not written on its own here: press ↻ to write it"
+                               " now, or turn on the chat-review job in Background.",
+                       "again": True, "ticked": True}:
+            return fail(f"How you chatted with its job off did not say so beside its ↻: {job_off}")
+        cdp.evaluate("import('./morning.js').then((m) => m.briefRead({part: 'conduct', text: "
+                     + json.dumps(BRIEF["conduct"]["text"]) + "}))")
         # The number beside it sets how many chats are read, sent with the tick as it stands.
         cdp.evaluate("(() => { const n = document.querySelector('#direction-switch input[type=number]');"
                      " n.value = '30'; n.dispatchEvent(new Event('change')); })()")

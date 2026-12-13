@@ -158,7 +158,7 @@ header::after {
 }
 h1 {
   margin: 0; font-size: var(--fs-4); letter-spacing: var(--track-wide); text-transform: uppercase;
-  display: flex; align-items: center; gap: 10px; cursor: pointer;
+  display: flex; align-items: center; gap: 10px;
 }
 /* The title's dot is the whole box's health, not just the socket's: green when
    the link is live, every part is wired and install.sh has finished here; amber
@@ -170,16 +170,24 @@ h1 {
 /* The name is a button inside the title so Tab reaches it; it looks like the title. */
 h1 .brand { all: unset; cursor: pointer; border-radius: var(--r-s); }
 h1 .brand:focus-visible { outline: 1px solid rgba(var(--teal), .7); outline-offset: 3px; }
-h1::before {
-  content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--accent);
+/* The dot is a button of its own: hover says why it has its colour, a click runs the doctor.
+   Its box is larger than the dot it draws, so the pointer finds it. */
+h1 .health {
+  all: unset; box-sizing: border-box; width: 17px; height: 17px; margin: -5px; cursor: pointer;
+  border-radius: 50%; display: grid; place-items: center;
+}
+h1 .health:focus-visible { outline: 1px solid rgba(var(--teal), .7); }
+h1 .health:hover::before { transform: scale(1.5); }
+h1 .health::before {
+  content: ""; width: 7px; height: 7px; transition: transform var(--t) var(--ease); border-radius: 50%; background: var(--accent);
   box-shadow: 0 0 8px var(--glow);
 }
-h1[data-health="ok"]::before { background: var(--ok); box-shadow: var(--live); }
-h1[data-health="warn"]::before { background: var(--warn); box-shadow: var(--live-warn); }
-h1[data-health="bad"]::before { background: var(--bad); box-shadow: var(--live-bad); }
+h1[data-health="ok"] .health::before { background: var(--ok); box-shadow: var(--live); }
+h1[data-health="warn"] .health::before { background: var(--warn); box-shadow: var(--live-warn); }
+h1[data-health="bad"] .health::before { background: var(--bad); box-shadow: var(--live-bad); }
 /* Connecting is the one state that moves: it is transient by definition, and a
    still amber dot would read as a box that is merely unfinished. */
-h1[data-link="connecting"]::before { background: var(--warn); box-shadow: var(--live-warn); animation: breathe 1.2s ease-in-out infinite; }
+h1[data-link="connecting"] .health::before { background: var(--warn); box-shadow: var(--live-warn); animation: breathe 1.2s ease-in-out infinite; }
 
 /* The mode strip: one segmented control, 1-4 switch, ⌘K opens the palette. */
 .modes {

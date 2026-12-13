@@ -68,23 +68,28 @@ export function renderStrip() {
 export function renderLight() {
   const short = model.setupShort;
   const down = model.link !== "live" || model.impaired.length;
-  el.link.dataset.health = down ? "bad" : short.length || model.missing.length ? "warn" : "ok";
-  // The name's letters first, then the three answers: the name is what the pointer is on.
-  el.link.title = "Personal Reasoning Orchestrator:\nNotices, Interprets, Serves\n\n" + [
-    model.link === "live" ? "link live"
+  const health = down ? "bad" : short.length || model.missing.length ? "warn" : "ok";
+  el.link.dataset.health = health;
+  el.link.querySelector(".brand").title = "Personal Reasoning Orchestrator:\nNotices, Interprets, Serves\n\n"
+    + `click: what ${NAME} is`;
+  // The dot's help answers "why this colour" first, in the words of whatever made it so.
+  const why = [
+    model.link === "live" ? null
       : `link ${model.link}${model.linkWhy ? ` (${model.linkWhy})` : ""}`,
-    model.impaired.length
-      ? `impaired: ${model.impaired.map((c) => c.part).join(", ")}`
-      : "every part wired",
-    model.missing.length ? `missing: ${model.missing.map((c) => c.part).join(", ")}` : null,
-    // No setup line at all until the gateway has answered: an absent claim
-    // beats a wrong one, and the dot stays keyed off the two facts it has.
-    !model.setup || model.setup.error ? null
-      : short.length ? `setup short: ${short.map((s) => s.label).join(", ")}`
-        : "install.sh has finished here",
-    `click: what ${NAME} is`,
-  ].filter(Boolean).join(" · ");
+    ...model.impaired.map((c) => `impaired: ${c.part}${c.detail ? ` (${c.detail})` : ""}`),
+    ...short.map((s) => `setup short, ${s.label}: ${s.detail || "not done"}`),
+    ...model.missing.map((c) => `not installed: ${c.part}`),
+  ].filter(Boolean);
+  const head = { ok: "Green: link live, every part wired, install.sh has finished here.",
+    warn: "Amber: something is unfinished, nothing is down.", bad: "Red: something is down." }[health];
+  // No setup line at all until the gateway has answered: an absent claim beats a wrong one.
+  const unknown = !model.setup || model.setup.error ? "\n(setup not checked yet)" : "";
+  el.health.title = [head + unknown, why.join("\n"), "click: run the doctor in a terminal tab"]
+    .filter(Boolean).join("\n\n");
 }
+
+// The dot's click runs the doctor where its verbatim answers are readable; the name beside it opens the manual.
+el.health.addEventListener("click", () => window.startTerminal?.("doctor"));
 
 export async function loadDoctor() {
   // "When present": hai-doctor writes machine/doctor/last.json, and nothing breaks without it.

@@ -4852,9 +4852,27 @@ def main() -> int:
             return fail(f"Tab onto the name did not spell out its letters: {tip_text!r}")
         cdp.evaluate("document.activeElement.blur()")
 
+        # The dot beside the name is its own control: its help says why it has its colour and that a
+        # click runs the doctor, and that click starts the doctor's tab, never the manual.
+        cdp.evaluate("document.getElementById('health').focus()")
+        dot_tip = until(lambda: cdp.evaluate(
+            "(() => { const t = document.getElementById('tip');"
+            " return document.activeElement?.id === 'health' && t?.classList.contains('on') ? t.textContent : ''; })()"),
+            lambda v: "run the doctor" in (v or ""), 5)
+        if not re.match(r"(Green|Amber|Red): ", dot_tip or "") or "run the doctor" not in dot_tip:
+            return fail(f"the health dot's help does not say why it has its colour and what a click does: {dot_tip!r}")
+        cdp.evaluate("document.activeElement.blur()")
+        cdp.evaluate("window.__startTerminal = window.startTerminal;"
+                     " window.startTerminal = (key) => { window.__started = key; }")
+        cdp.evaluate("document.getElementById('health').click()")
+        started = cdp.evaluate("[window.__started, document.getElementById('reader').open]")
+        cdp.evaluate("window.startTerminal = window.__startTerminal")
+        if started != ["doctor", False]:
+            return fail(f"a click on the health dot did not run the doctor alone: [started, reader open] = {started}")
+
         # The name top left is the way to the introduction, before any panel. It is drawn natively:
         # the handbook's article, a section list beside it, and a link that opens a library entry.
-        cdp.evaluate("document.getElementById('link').click()")
+        cdp.evaluate("document.querySelector('#link .brand').click()")
         doc_state = ("(() => { const a = document.querySelector('#reader-body .doc-page article.doc');"
                      " return {title: document.getElementById('reader-title').textContent,"
                      " frame: !!document.querySelector('#reader-body iframe'),"
@@ -4872,7 +4890,7 @@ def main() -> int:
         # The file came off a disk: its script and handler attribute are rebuilt away, never reaching the DOM.
         if intro["hostile"] or intro["ran"]:
             return fail(f"markup outside the page's vocabulary reached the cockpit: {intro}")
-        if "click" not in (cdp.evaluate("document.getElementById('link').title") or ""):
+        if "click" not in (cdp.evaluate("(b => b.title || b.dataset.tip)(document.querySelector('#link .brand'))") or ""):
             return fail("the hai title does not say it opens anything")
         missed = click_real(cdp, "#reader-body .doc-page a[data-doc=soul]", "SOUL.md")
         if missed:

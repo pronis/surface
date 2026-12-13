@@ -9,10 +9,12 @@
   --layer-3: rgba(255, 255, 255, .11); --hair: rgba(255, 255, 255, .13);
   /* One hue per state, and only the avatar ring's own (avatar/body.js RING and
      CUE_RING) so the face and the page agree on what a colour means: teal is
-     idle/listening, violet thinking, amber speaking/working, green success,
+     idle/listening/working, violet thinking, amber speaking, green success,
      red warning, blue uncertainty. Channels, so a rule can pick its own alpha. */
   --teal: 0, 229, 204; --violet: 139, 92, 246; --amber: 245, 158, 11;
   --green: 74, 222, 128; --red: 239, 68, 68; --blue: 96, 165, 250;
+  /* A setting that is on and needs nobody: quiet slate, never a hue that asks for attention. */
+  --slate: 148, 163, 184;
   --ok: rgb(var(--green)); --warn: rgb(var(--amber)); --bad: rgb(var(--red));
   --accent: rgb(var(--teal)); --think: rgb(var(--violet)); --note: rgb(var(--blue));
   --glow: rgba(var(--teal), .28); --edge: rgba(var(--teal), .14);
@@ -81,6 +83,7 @@ html[data-mode="light"] {
   --layer-1: rgba(255, 255, 255, .84); --panel: #ffffff;
   --chip-bad-ink: #8a2317; --approve-ink: #14532d; --deny-ink: #7f1d1d;
   --st-up: #15803d; --st-impaired: #9a5b00; --st-absent: #b91c1c;
+  --slate: 71, 85, 105;
 }
 /* Accent is text here too (links, the active page): each theme's neon on white read under 2:1,
    so it is the same hue deepened: Default's teal to 6:1, Synthwave's cyan 5.8:1, Cyberpunk's green 6.1:1, Pronis's
@@ -158,28 +161,36 @@ header::after {
 }
 h1 {
   margin: 0; font-size: var(--fs-4); letter-spacing: var(--track-wide); text-transform: uppercase;
-  display: flex; align-items: center; gap: 10px; cursor: pointer;
+  display: flex; align-items: center; gap: 10px;
 }
-/* The title's dot is the whole box's health, not just the socket's: green when
-   the link is live, every part is wired and install.sh has finished here; amber
-   while something is only unfinished; red when something is down. It is the one
+/* The title's dot is the interface's own health, not the box's setup: green when
+   the link is live and every part is wired; red when either is down. Amber is
+   never a verdict here (only the connecting breath below), so an orange or red dot
+   always means something is wrong with the cockpit itself. It is the one
    indicator on the page, so nothing else has to draw a pill saying "fine" — the
    strip and the setup banner beside it draw only what is wrong. app.js keys it
    off data-health and leaves data-link carrying the socket's own word; the
-   tooltip spells all three out. */
+   tooltip spells it out. */
 /* The name is a button inside the title so Tab reaches it; it looks like the title. */
 h1 .brand { all: unset; cursor: pointer; border-radius: var(--r-s); }
 h1 .brand:focus-visible { outline: 1px solid rgba(var(--teal), .7); outline-offset: 3px; }
-h1::before {
-  content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--accent);
+/* The dot is a button of its own: hover says why it has its colour, a click runs the doctor.
+   Its box is larger than the dot it draws, so the pointer finds it. */
+h1 .health {
+  all: unset; box-sizing: border-box; width: 17px; height: 17px; margin: -5px; cursor: pointer;
+  border-radius: 50%; display: grid; place-items: center;
+}
+h1 .health:focus-visible { outline: 1px solid rgba(var(--teal), .7); }
+h1 .health:hover::before { transform: scale(1.5); }
+h1 .health::before {
+  content: ""; width: 7px; height: 7px; transition: transform var(--t) var(--ease); border-radius: 50%; background: var(--accent);
   box-shadow: 0 0 8px var(--glow);
 }
-h1[data-health="ok"]::before { background: var(--ok); box-shadow: var(--live); }
-h1[data-health="warn"]::before { background: var(--warn); box-shadow: var(--live-warn); }
-h1[data-health="bad"]::before { background: var(--bad); box-shadow: var(--live-bad); }
+h1[data-health="ok"] .health::before { background: var(--ok); box-shadow: var(--live); }
+h1[data-health="bad"] .health::before { background: var(--bad); box-shadow: var(--live-bad); }
 /* Connecting is the one state that moves: it is transient by definition, and a
-   still amber dot would read as a box that is merely unfinished. */
-h1[data-link="connecting"]::before { background: var(--warn); box-shadow: var(--live-warn); animation: breathe 1.2s ease-in-out infinite; }
+   still amber dot would read as a standing fault. */
+h1[data-link="connecting"] .health::before { background: var(--warn); box-shadow: var(--live-warn); animation: breathe 1.2s ease-in-out infinite; }
 
 /* The mode strip: one segmented control, 1-4 switch, ⌘K opens the palette. */
 .modes {
@@ -278,7 +289,7 @@ header[data-tight="7"] .modes .palette-open { margin-left: 0; border-left: 0; bo
 .head-btn.music.playing .glyph-pause { display: inline; }
 .head-btn.music.playing { color: var(--ink); border-color: rgba(var(--teal), .8); }
 .head-btn[hidden] { display: none; }
-/* Not do-not-disturb: its own amber (below) says it is on, and this rule's id outranks it. */
+/* Not do-not-disturb: its own slate (below) says it is on, and this rule's id outranks it. */
 .head-btn[aria-pressed="true"]:not(#head-mini, #head-dnd) { color: var(--ink); border-color: rgba(var(--teal), .8); }
 /* The small orb says it is on by its icon becoming the small orb, the dot without its
    ring, rather than the lit border the power button uses for armed. */
@@ -296,9 +307,9 @@ header[data-tight="7"] .modes .palette-open { margin-left: 0; border-left: 0; bo
 .confirm-actions button { padding: 5px 12px; border: 1px solid var(--hair); border-radius: var(--r-s);
   background: var(--layer-2); color: var(--ink); font: inherit; }
 .confirm-actions button:hover, .confirm-actions button:focus-visible { border-color: rgba(var(--teal), .6); outline: 0; }
-/* Do not disturb on: the sign filled, and amber like the other "the box is holding
-   something back" state. */
-.head-btn.dnd.on { color: rgb(var(--amber)); border-color: rgba(var(--amber), .6); }
+/* Do not disturb on: the sign filled, in slate. Amber means something needs the owner and
+   this is a choice he made, so it takes the quiet colour. */
+.head-btn.dnd.on { color: rgb(var(--slate)); border-color: rgba(var(--slate), .6); }
 /* The phones' do-not-disturb sign: on, the disc fills and the bar is cut out of it. */
 .head-btn.dnd.on .dnd-disc { fill: currentColor; }
 .head-btn.dnd.on .dnd-bar { stroke: var(--bg); }
@@ -476,7 +487,7 @@ body[data-edit] #head-win { color: var(--accent); border-color: rgba(var(--teal)
 .model-btn:focus-visible { outline: 0; }
 .model-btn:disabled { cursor: default; }
 .model-name { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-/* One dot says what a model is doing: green running or loaded, amber busy, hollow idle, fainter
+/* One dot says what a model is doing: green running or loaded, blue busy, hollow idle, fainter
    when the gateway says nothing. No motion: a still dot is read, a pulsing one is looked at. */
 .model-dot {
   flex: none; width: 7px; height: 7px; border-radius: 50%; border: 1px solid var(--dim); opacity: .4;
@@ -485,7 +496,7 @@ body[data-edit] #head-win { color: var(--accent); border-color: rgba(var(--teal)
 .model-dot[data-state="running"], .model-dot[data-state="loaded"] {
   background: rgb(var(--green)); border-color: transparent; box-shadow: var(--live); opacity: 1;
 }
-.model-dot[data-state="busy"] { background: rgb(var(--amber)); border-color: transparent; opacity: 1; }
+.model-dot[data-state="busy"] { background: rgb(var(--blue)); border-color: transparent; opacity: 1; }
 .model-dot[data-state="switch"] { visibility: hidden; }
 /* The header's GPU dot beside it already lights for this computer and its box. */
 .head-controls .model-btn .model-dot { display: none; }
@@ -545,7 +556,7 @@ body[data-edit] #head-win { color: var(--accent); border-color: rgba(var(--teal)
 .model-tip b[hidden] { display: none; }
 /* The GPU dot, left of the picker. Off is near-invisible, idle is a steady teal,
    a local model generating glows, and another
-   process holding the card is amber. Hover text is the title (tip.js). */
+   process holding the card is blue (amber is kept for what needs the owner). Hover text is the title (tip.js). */
 .gpu-dot {
   flex: none; width: 10px; height: 10px; margin: 0 2px; border-radius: 50%;
   background: var(--dim); opacity: .25;
@@ -553,7 +564,7 @@ body[data-edit] #head-win { color: var(--accent); border-color: rgba(var(--teal)
 .gpu-dot[data-state="idle"] { background: rgb(var(--teal)); opacity: .75; }
 /* Generating is a steady glow, never motion (the owner, 2026-11-08). */
 .gpu-dot[data-state="busy"] { background: rgb(var(--teal)); opacity: 1; box-shadow: 0 0 8px var(--glow); }
-.gpu-dot[data-state="other"] { background: rgb(var(--amber)); opacity: 1; box-shadow: var(--live-warn); }
+.gpu-dot[data-state="other"] { background: rgb(var(--blue)); opacity: 1; box-shadow: 0 0 8px rgba(var(--blue), .5); }
 /* The owner's box is a second ring round the same dot: teal while it serves a request,
    grey while a model is only loaded on it. */
 .gpu-dot[data-box] { margin: 0 5px; outline: 2px solid var(--dim); outline-offset: 2px; }

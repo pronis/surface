@@ -24,7 +24,7 @@ export const $ = (id) => document.getElementById(id);
 export const el = { strip: $("strip"), setup: $("setup"), stream: $("stream"), streamCount: $("stream-count"),
   approvals: $("approvals"), approvalsCount: $("approvals-count"), ledger: $("ledger-body"),
   approvalNotices: $("approval-notices"),
-  tokens: $("total-tokens"), cost: $("total-cost"), link: $("link"),
+  tokens: $("total-tokens"), cost: $("total-cost"), link: $("link"), health: $("health"),
   senses: $("senses-body"), sensesCount: $("senses-count"),
   sensesDrops: $("senses-drops"),
   panels: $("panels"), panelsCount: $("panels-count"),

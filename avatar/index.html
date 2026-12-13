@@ -92,7 +92,7 @@ html.mini #dock,html.mini #hush,html.mini #dnd,html.mini #toast{display:none}
   display:flex;align-items:center;padding:5px 8px;border-radius:6px;font:inherit;color:#d9e1e8;
   border:1px solid rgba(255,255,255,.14);background:#0d1117;opacity:0;transition:opacity .15s}
 body:hover #dnd,#dnd.on{opacity:1}
-#dnd.on{color:#f59e0b;border-color:rgba(245,158,11,.5)}
+#dnd.on{color:#94a3b8;border-color:rgba(148,163,184,.5)}
 /* The phones' do-not-disturb sign, as the cockpit's: on, the disc fills and the bar is cut out. */
 #dnd.on .dnd-disc{fill:currentColor}
 #dnd.on .dnd-bar{stroke:#0d1117}
@@ -106,12 +106,10 @@ body:hover #dnd,#dnd.on{opacity:1}
   width:7px;height:7px;border-radius:50%;background:#7d8a96}
 #link.live{background:#4ade80;box-shadow:0 0 6px rgba(74,222,128,.55)}
 #link.offline,#link.unauthorized{background:#ef4444}
-/* Connecting breathes; unfinished does not. The dot is the whole box's health,
-   not only the socket's (link.js), so both states are amber and what separates
-   them is that one is transient — a socket being opened — and the other is a
-   standing fact: install.sh never got to the end here. */
+/* Connecting breathes: the one amber the dot shows, transient by definition. Red
+   (offline) is the interface itself down; an unfinished install is not the dot's to
+   say (link.js keeps it in the tooltip). */
 #link.connecting{background:#f59e0b;animation:link-breathe 1.2s ease-in-out infinite}
-#link.unfinished{background:#f59e0b;box-shadow:0 0 6px rgba(245,158,11,.5)}
 /* Healthy, but running code older than the checkout: live's green, darker. */
 #link.stale{background:#15803d;box-shadow:0 0 6px rgba(21,128,61,.55)}
 @keyframes link-breathe{50%{opacity:.35}}
@@ -143,7 +141,7 @@ html[data-mode="light"] #hush{color:#16324a;border-color:rgba(22,50,74,.18);
 html[data-mode="light"] #hush[data-act="stop"]{color:#b45309;border-color:rgba(180,83,9,.4)}
 html[data-mode="light"] #dnd{color:#16324a;border-color:rgba(22,50,74,.18);
   background:#eaf3fb}
-html[data-mode="light"] #dnd.on{color:#b45309;border-color:rgba(180,83,9,.4)}
+html[data-mode="light"] #dnd.on{color:#475569;border-color:rgba(71,85,105,.4)}
 html[data-mode="light"] #toast{background:rgba(255,255,255,.96);
   border-color:rgba(22,50,74,.18);color:#16324a;box-shadow:0 6px 20px rgba(22,50,74,.18)}
 html[data-mode="light"] #toast .app{color:#0f766e}

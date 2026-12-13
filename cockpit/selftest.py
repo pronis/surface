@@ -3605,7 +3605,7 @@ DND_STATE = """(() => {
     return r.left < o.right && o.left < r.right && r.top < o.bottom && o.top < r.bottom; };
   return {cx: r.x + r.width / 2, cy: r.y + r.height / 2, w: r.width,
           on: b.classList.contains('on'), pressed: b.getAttribute('aria-pressed'),
-          color: getComputedStyle(b).color, amber: (p => { p.style.color = 'rgb(var(--amber))';
+          color: getComputedStyle(b).color, slate: (p => { p.style.color = 'rgb(var(--slate))';
             document.body.append(p); const c = getComputedStyle(p).color; p.remove(); return c; })(document.createElement('i')),
           touches: {music: hit('head-music'), power: hit('head-power')}};
 })()"""
@@ -4853,9 +4853,27 @@ def main() -> int:
             return fail(f"Tab onto the name did not spell out its letters: {tip_text!r}")
         cdp.evaluate("document.activeElement.blur()")
 
+        # The dot beside the name is its own control: its help says why it has its colour and that a
+        # click runs the doctor, and that click starts the doctor's tab, never the manual.
+        cdp.evaluate("document.getElementById('health').focus()")
+        dot_tip = until(lambda: cdp.evaluate(
+            "(() => { const t = document.getElementById('tip');"
+            " return document.activeElement?.id === 'health' && t?.classList.contains('on') ? t.textContent : ''; })()"),
+            lambda v: "run the doctor" in (v or ""), 5)
+        if not re.match(r"(Green|Amber|Red): ", dot_tip or "") or "run the doctor" not in dot_tip:
+            return fail(f"the health dot's help does not say why it has its colour and what a click does: {dot_tip!r}")
+        cdp.evaluate("document.activeElement.blur()")
+        cdp.evaluate("window.__startTerminal = window.startTerminal;"
+                     " window.startTerminal = (key) => { window.__started = key; }")
+        cdp.evaluate("document.getElementById('health').click()")
+        started = cdp.evaluate("[window.__started, document.getElementById('reader').open]")
+        cdp.evaluate("window.startTerminal = window.__startTerminal")
+        if started != ["doctor", False]:
+            return fail(f"a click on the health dot did not run the doctor alone: [started, reader open] = {started}")
+
         # The name top left is the way to the introduction, before any panel. It is drawn natively:
         # the handbook's article, a section list beside it, and a link that opens a library entry.
-        cdp.evaluate("document.getElementById('link').click()")
+        cdp.evaluate("document.querySelector('#link .brand').click()")
         doc_state = ("(() => { const a = document.querySelector('#reader-body .doc-page article.doc');"
                      " return {title: document.getElementById('reader-title').textContent,"
                      " frame: !!document.querySelector('#reader-body iframe'),"
@@ -4873,7 +4891,7 @@ def main() -> int:
         # The file came off a disk: its script and handler attribute are rebuilt away, never reaching the DOM.
         if intro["hostile"] or intro["ran"]:
             return fail(f"markup outside the page's vocabulary reached the cockpit: {intro}")
-        if "click" not in (cdp.evaluate("document.getElementById('link').title") or ""):
+        if "click" not in (cdp.evaluate("(b => b.title || b.dataset.tip)(document.querySelector('#link .brand'))") or ""):
             return fail("the hai title does not say it opens anything")
         missed = click_real(cdp, "#reader-body .doc-page a[data-doc=soul]", "SOUL.md")
         if missed:
@@ -5364,12 +5382,13 @@ def main() -> int:
             return fail(f"the do-not-disturb button overlaps {crowded} or has no size: {dnd}")
         cdp.click(dnd["cx"], dnd["cy"])
         # Waits for the colour too: buttons fade theirs over --t, so the first lit frame is still grey.
-        lit = until(dnd_state, lambda d: d["on"] and d["color"] == d["amber"], 5)
+        lit = until(dnd_state, lambda d: d["on"] and d["color"] == d["slate"], 5)
         if [f.get("on") for f in dnd_frames] != [True] or not lit["on"] or lit["pressed"] != "true":
             return fail(f"pressing do-not-disturb did not turn it on: {dnd_frames} {lit}")
-        # Lit amber, not the teal of the other pressed buttons, whose rule outranked it once.
-        if lit["color"] != lit["amber"]:
-            return fail(f"do-not-disturb on is not amber: {lit}")
+        # Lit slate, not the teal of the other pressed buttons, whose rule outranked it once, and
+        # never amber: that colour is for what needs the owner.
+        if lit["color"] != lit["slate"]:
+            return fail(f"do-not-disturb on is not slate: {lit}")
         # The header with the button lit, graded by eye: overlap is not text.
         head = cdp.evaluate("(() => { const r = document.querySelector('header')"
                             ".getBoundingClientRect(); return {x: r.x, y: r.y, width: r.width,"
@@ -5508,6 +5527,14 @@ def main() -> int:
                 return fail(f"the GPU dot does not show the box for {state}: {dot!r}")
             if (dot["outline"] != "none") != bool(want):
                 return fail(f"the GPU dot's ring is drawn wrong for {state}: {dot!r}")
+            # Another program on the card is blue: amber is kept for what needs the owner.
+            if state == "other":
+                col = cdp.evaluate(
+                    "(() => { const p = document.createElement('i'); p.style.color = 'rgb(var(--blue))';"
+                    " document.body.append(p); const blue = getComputedStyle(p).color; p.remove();"
+                    " return {bg: getComputedStyle(document.getElementById('gpu-dot')).backgroundColor, blue}; })()")
+                if col["bg"] != col["blue"]:
+                    return fail(f"the GPU dot for another program is not blue: {col!r}")
             rings[state] = dot["ring"]
             if frame.get("asked") and "asked by morning, context" not in dot["label"]:
                 return fail(f"the GPU dot does not name who asked the model: {dot!r}")
@@ -5521,6 +5548,24 @@ def main() -> int:
         if rings["idle"] == rings["busy"]:
             return fail(f"a loaded box and a working box draw the same ring: {rings!r}")
         cdp.evaluate("window.__renderGpu({type: 'gpu.state', card: 'suspended', holders: []})")
+
+        # The title's dot is the interface's health only: an unfinished install and a program never
+        # installed (both need the owner) leave it green; a down link or an impaired part turn it red.
+        health = cdp.evaluate("""(async () => {
+          const { model } = await import('./model.js'), { renderLight } = await import('./health.js');
+          const was = { link: model.link, impaired: model.impaired, missing: model.missing, short: model.setupShort };
+          const read = (link, impaired, missing, short) => {
+            Object.assign(model, { link, impaired, missing, setupShort: short });
+            renderLight(); return document.getElementById('link').dataset.health; };
+          const out = { clean: read('live', [], [], []),
+            short: read('live', [], [], [{ label: 'engine config' }]),
+            missing: read('live', [], [{ part: 'agent launchers' }], []),
+            impaired: read('live', [{ part: 'tools' }], [], []),
+            down: read('offline', [], [], []) };
+          Object.assign(model, { link: was.link, impaired: was.impaired, missing: was.missing, setupShort: was.short });
+          renderLight(); return out; })()""")
+        if health != {"clean": "ok", "short": "ok", "missing": "ok", "impaired": "bad", "down": "bad"}:
+            return fail(f"the title dot is not the interface's health alone: {health!r}")
 
         edit_pos = press_pencil(cdp)
         edit_on = cdp.evaluate(EDIT_STATE)

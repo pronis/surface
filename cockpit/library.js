@@ -127,6 +127,9 @@ function docButtons(index) {
   }
 }
 
+// An evening-review card opens its memoryfield page here, on the Memory tab's reader.
+document.addEventListener("pronis:memory-page", (e) => openGoverning({ id: `memory:${e.detail.id}`, title: e.detail.title || e.detail.id }));
+
 export function memoryOpened(value) {
   // The opening happened on the desktop; only a failure has anything to show here.
   if (value.error) {
@@ -159,9 +162,9 @@ export function libraryFile(value) {
         { text: value.text, max: value.max_chars, drift: value.drift, note: "The vault rulebook",
                  // Forgetting every fact is a real edit; every other file empty is a mistake.
                  emptyOk: value.id === "facts" },
-        // The fact store merges against `base`: the engine writes it while this is open.
+        // The fact store and a memory page merge against `base`: another writer changes them while this is open.
         (text) => send({ type: "library.save", id: value.id, text,
-                         ...(value.id === "facts" && { base: value.text }) }),
+                         ...((value.id === "facts" || value.id.startsWith("memory:")) && { base: value.text }) }),
       );
       readerBack(host, () => back(value.id), undefined, trail.length > 0);
     };
@@ -232,6 +235,13 @@ export function librarySaved(value) {
   // The save answers with the file as it now stands, so a refusal leaves the
   // owner's own text in the box to fix rather than throwing it away.
   if (!fileEditor) return;
+  // A saved page has a new id (its content is hashed into it): the reader opens that one.
+  if (!value.error && value.id?.startsWith("memory:")) {
+    fileEditor = null;
+    trail = [];
+    show({ id: value.id, title: value.title });
+    return;
+  }
   // What the personas line says is what each audience will actually be handed
   // on the next turn — the one part of a save nothing else on the page shows.
   fileEditor.done(value.error

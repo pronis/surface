@@ -82,7 +82,7 @@ function show(entry) {
 
 $("avatar-canvas")?.addEventListener("click", () => openLibrary());
 // The name top left opens the introduction: what the box is, before any panel.
-el.link.addEventListener("click", () => openGoverning({ id: "handbook", title: `${NAME} — Documentation`,
+el.link.querySelector(".brand").addEventListener("click", () => openGoverning({ id: "handbook", title: `${NAME} — Documentation`,
   blurb: "What the box is and how its parts fit" }));
 // A file's way back is to the tab it is listed under, not the index's first.
 const tabOf = (id) => libraryIndex?.tabs.find((t) =>

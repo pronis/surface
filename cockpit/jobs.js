@@ -1,4 +1,4 @@
-/* The background jobs panel: every job in hai-os's background/jobs.toml,
+/* The background jobs panel: every job in the composition's background/jobs.toml,
    switched on or off, the gates it waits for and its cadence floor, plus the
    settings every job shares and the dream jobs' own numbers from dream.toml.
    The list order is the priority: the numbers behind it are never shown, and
@@ -582,7 +582,7 @@ function schedulerLine(s) {
 
 function timerRow(t, periods) {
   const info = t.systemd;
-  // `every` is set only for a timer HAI OS lets the panel switch and re-time (git sync).
+  // `every` is set only for a timer the composition lets the panel switch and re-time (git sync).
   const settable = t.every != null;
   const row = node("div", "job job-timer" + ((settable ? !t.enabled : info?.armed === false) ? " off" : ""));
   const head = node("div", "job-head");

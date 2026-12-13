@@ -8,7 +8,7 @@ previous in-person event of the day when it ends before this one starts, else at
 Without a trip time it is `PRONIS_REMIND_PLACE_MIN` before (default 60). Any other timed
 event, online or saying nothing about where, is announced `PRONIS_REMIND_ONLINE_MIN`
 before (default 10). `PRONIS_REMIND=off` turns calendar reminders off. All come from
-`surface.env`, which systemd loads when hai-surface starts, so an edit needs a restart.
+`surface.env`, which systemd loads when surface starts, so an edit needs a restart.
 All-day events get none.
 
 Which events were announced is kept in a state file per day, so a gateway restart

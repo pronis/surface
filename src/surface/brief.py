@@ -9,7 +9,7 @@ mail; dusk reads the day's work summaries (`work`), where the time
 went (`day.read`) and the day's plan (the morning's text, the calendar, the
 tasks due).
 
-The model is reached only through hai-context (:18701) as the `surface`
+The model is reached only through context (:18701) as the `surface`
 principal, with no `x-pronis-escalate` header: the proxy escalates to a paid model
 only on that header, so a request without it can only reach the local
 llama-server (`own-local`). Nothing here can spend.
@@ -250,7 +250,7 @@ def _store(date: str, part: str, text: str) -> None:
 
 @contextmanager
 def _generating(part: str) -> Iterator[None]:
-    """One writer of a part across processes: the page (hai-surface) and the jobs
+    """One writer of a part across processes: the page (surface) and the jobs
     (`addons/morning/morning_brief.py`, `scripts/chat_review.py`) each run the pipeline, and
     `_lock` only holds within one process. The second waits, then reads the first's text."""
     folder = state_dir()
@@ -786,16 +786,23 @@ def _clean(text: str, sep: str = " ") -> str:
                     if line.strip())
 
 
+#: The background job that writes each part before the page opens.
+WRITTEN_BY = {"dawn": "morning-brief", "dusk": "work-summary"}
+
+
 def _local_pick() -> bool:
     """The Morning picker names the default model, one on the owner's box, or a local tier."""
     chosen = llm.pick(settings=True)
     return chosen == "" or bool(llm.local_name(chosen))
 
 
-def read(token: str, part: str, force: bool = False, now: datetime | None = None) -> dict:
+def read(token: str, part: str, force: bool = False, now: datetime | None = None,
+         job_off: bool = False) -> dict:
     """The part's text (cached per day) and, at dawn, the quote.
 
     Returns {part, date, text} or {part, date, error}; the quote rides along either way.
+    `job_off`: the job that writes the part (WRITTEN_BY) is off on this box, so only a
+    press (`force`) writes it; until then {part, date, off: <job>}.
     """
     if part not in PARTS:
         raise ValueError(f"brief part must be one of {PARTS}")
@@ -834,6 +841,8 @@ def read(token: str, part: str, force: bool = False, now: datetime | None = None
         if hit:
             _store(date, part, hit)
             return {**out, "text": hit, "cached": True}
+        if job_off and not force and part in WRITTEN_BY:
+            return {**out, "off": WRITTEN_BY[part]}
         _, out["missing"] = load_files()
         _today.cache_clear()  # a fresh read of the day each run
         if part == "dusk" and _nothing_recorded(_today(now)):
@@ -1040,7 +1049,7 @@ def work(token: str, now: datetime | None = None) -> dict:
     is its own summary and costs no call. Kept in this box's own file in
     `work_dir()`, which syncs; a repository the other box already summarised
     from the same commits takes its text, and the day's overall likewise. Run by the `work-summary` background job
-    (hai-os `background/jobs.toml`), never by the page. Returns
+    (the composition's `background/jobs.toml`), never by the page. Returns
     {date, repos, overall, error?}.
     """
     now = (now or datetime.now()).astimezone()

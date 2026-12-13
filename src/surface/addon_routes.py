@@ -9,7 +9,7 @@
   addon's file all miss. Public like the rest of the cockpit's static files: a
   `<script src>` cannot send a token header.
 
-Pure functions over hai-os's `addons.py` output (`addon_seam`), stdlib only, so the
+Pure functions over the composition's `addons.py` output (`addon_seam`), stdlib only, so the
 cockpit's static server (`machine/boot/cockpit_server.py`, which owns the Host and
 token checks) can load this file by path and call `respond`. Contributions are read at
 request time (a few seconds cached), never at import.

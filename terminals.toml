@@ -114,7 +114,7 @@ cwd = "~/.local/share/pronis/root"
 # is gated: `omp` above is deliberately the agent as the owner already runs it.
 # The second `--hook` is the same tab-row state hook `omp` carries.
 [terminals.omp-hai]
-title = "omp — through hai-context, metered and gated"
+title = "omp — through context, metered and gated"
 argv = [
   "omp",
   "--hook=~/.local/share/pronis/root/machine/policy/omp_hook.js",
@@ -145,7 +145,7 @@ sandbox = "~/.local/share/pronis/root/machine/policy/tab_sandbox.py"
 # here rather than derived is that this table is where a launcher's environment
 # is declared. PRONIS_TOKEN below is what authenticates that call as `omp`, the
 # agents' own principal: it raises rows and may never answer them.
-# PRONIS_MEMORY_TOOLS reaches the hai-memory server omp starts from the project's
+# PRONIS_MEMORY_TOOLS reaches the pronis-memory server omp starts from the project's
 # .mcp.json: the small model searches and reads pages and writes none, until
 # the owner decides it may (the gate's autonomous bar would let a write through).
 env = { OMP_SKIP_SETUP = "1", PRONIS_POLICY_URL = "http://127.0.0.1:8000", PRONIS_MEMORY_TOOLS = "memory_search,memory_read" }
@@ -190,20 +190,6 @@ title = "hai-doctor — what every part says about itself"
 argv = ["~/.local/share/pronis/root/machine/doctor/hai-doctor"]
 cwd = "~/.local/share/pronis/root"
 
-[terminals.status]
-title = "pronis status — what is actually up"
-argv = [
-  "~/.local/share/pronis/root/engine/.venv/bin/python",
-  "~/.local/share/pronis/root/machine/boot/haictl.py",
-  "status",
-]
-cwd = "~/.local/share/pronis/root"
-
-[terminals.smoke]
-title = "hai-smoke — end to end, once"
-argv = ["~/.local/share/pronis/root/machine/doctor/hai-smoke"]
-cwd = "~/.local/share/pronis/root"
-
 # A login shell — inert unless PRONIS_TERMINAL_SHELL=1 is set in the gateway's own
 # environment; terminal.py's load_table drops this entry whenever it is not.
 # Every other launcher above is a program that asks the owner before each
@@ -236,14 +222,6 @@ cwd = "~"
 [terminals.install]
 title = "install.sh — finish or re-run the setup"
 argv = ["~/.local/share/pronis/root/machine/install/install.sh"]
-cwd = "~/.local/share/pronis/root"
-
-# The setup card's Update: the code updates the daily sync fetched and left waiting, pulled into
-# each checkout, then the restarts of what changed (pronis's git_sync.py --update, D.192). No
-# argument reaches it from the page, and it never runs the installer.
-[terminals.update]
-title = "pronis update — take the code updates waiting"
-argv = ["~/.local/share/pronis/root/engine/.venv/bin/python", "~/.local/share/pronis/root/machine/sync/git_sync.py", "--update"]
 cwd = "~/.local/share/pronis/root"
 
 # Start the engine if it is down and open OpenJarvis's own web UI in the

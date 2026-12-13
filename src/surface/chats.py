@@ -1,7 +1,7 @@
 """Where the Messages addon plugs into core: chat history, the unread dot, `@jarvis` talks, `/matrix`.
 
-Core never imports the addon (hai-os guard 1). The addon's hai-surface handler module calls
-`register` when hai-surface imports it (`addon_seam.load_handlers`), the way `suggestions` works.
+Core never imports the addon (the composition's guard 1). The addon's surface handler module calls
+`register` when surface imports it (`addon_seam.load_handlers`), the way `suggestions` works.
 With nothing registered every reader here answers as a box with no chats would, so the Inbox,
 the brief and the talk panel run and never fail: no history, no room, no `@jarvis` talk running,
 no badge, no `/matrix` route.
@@ -16,6 +16,7 @@ The hooks, by name (`register(name=callable, ...)`; an unknown name is a bug and
 - `jarvis_running(talk_id) -> bool`: a `@jarvis` hit is still writing that talk (`""` asks for any).
 - `jarvis_archive(config, agent_id)` (async): retire the talk's managed agent.
 - `jarvis_frames(gateway, request)`: the reply stream of a `local_only` talk.
+- `jarvis_partial(talk_id) -> dict | None`: the reply a running `@jarvis` hit has written so far.
 - `badges(gateway) -> list[dict]`: frames a cockpit that connects owes the page.
 - `notice_seen(gateway, keys, key)` (async): notices were seen (`keys` all of them, or one `key`).
 - `routes`: `{path: async serve(connection, caller)}` for a websocket path of the gateway.
@@ -59,6 +60,7 @@ _DEFAULTS: dict[str, Callable] = {
     "active_rooms": _no_rooms,
     "missed_jarvis": lambda start_ms, end_ms: [],
     "jarvis_running": lambda talk_id="": False,
+    "jarvis_partial": lambda talk_id: None,
     "jarvis_archive": _no_archive,
     "jarvis_frames": _no_frames,
     "badges": lambda gateway: [],
@@ -118,6 +120,16 @@ def missed_jarvis(start_ms: int, end_ms: int) -> list[tuple[int, str]]:
 
 def jarvis_running(talk_id: str = "") -> bool:
     return _hooks["jarvis_running"](talk_id)
+
+
+def jarvis_partial(talk_id: str) -> dict | None:
+    return _hooks["jarvis_partial"](talk_id)
+
+
+def jarvis_steps(talk_id: str) -> int:
+    """How far a running hit's reply is: each tool call started, and each answered, is a step."""
+    reply = jarvis_partial(talk_id) or {}
+    return sum(1 + (row.get("result") is not None) for row in reply.get("tools") or [])
 
 
 async def jarvis_archive(config, agent_id: str) -> None:

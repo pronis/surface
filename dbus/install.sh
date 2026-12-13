@@ -25,17 +25,17 @@ from it means stopping the desktop, not just its popups.
 Use route 2 instead — the avatar sees every notification, Omarchy keeps
 showing them:
 
-    PRONIS_SURFACE_NOTIFICATIONS_ROUTE=monitor hai-surface
+    PRONIS_SURFACE_NOTIFICATIONS_ROUTE=monitor pronis-surface
 
-which is what hai-surface already defaults to on Omarchy. If you really do
+which is what pronis-surface already defaults to on Omarchy. If you really do
 want the takeover, stop the shell yourself first and re-run with
 PRONIS_SURFACE_FORCE_NOTIFICATION_TAKEOVER=1.
 OMARCHY
-  [ "${PRONIS_SURFACE_FORCE_NOTIFICATION_TAKEOVER:-${HAI_SURFACE_FORCE_NOTIFICATION_TAKEOVER:-}}" = "1" ] || exit 1
+  [ "${PRONIS_SURFACE_FORCE_NOTIFICATION_TAKEOVER:-}" = "1" ] || exit 1
   echo "install.sh: forced past the Omarchy guard." >&2
 fi
 
-EXEC="$REPO/.venv/bin/hai-surface"
+EXEC="$REPO/.venv/bin/pronis-surface"
 if [ ! -x "$EXEC" ]; then
   echo "install.sh: $EXEC not found — run 'uv sync --all-extras' first" >&2
   exit 1
@@ -53,4 +53,4 @@ if systemctl --user is-enabled dunst >/dev/null 2>&1 || systemctl --user is-acti
   echo "dunst stopped and masked (undo: dbus/uninstall.sh)"
 fi
 
-echo "start hai-surface (uv run hai-surface, or systemd) to take ownership of the name."
+echo "start pronis-surface (uv run pronis-surface, or systemd) to take ownership of the name."

@@ -3,7 +3,7 @@
 variant at a time: frames presented, the gap between frames (p50/p90/max ms) and
 the web process's CPU while the panel scrolls 12px every animation frame.
 
-    cd hai-surface && GDK_BACKEND=x11 WEBKIT_DISABLE_DMABUF_RENDERER=1 \
+    cd surface && GDK_BACKEND=x11 WEBKIT_DISABLE_DMABUF_RENDERER=1 \
       PROBE=base,flat xvfb-run -a -s "-screen 0 1440x900x24 -extension GLX" \
       sh -c "PYTHONPATH=src:$(ls -d .venv/lib/python3*/site-packages) \\
              python3 window/scrollprobe.py cockpit 1440 900 30"
@@ -61,7 +61,7 @@ TARGET = "#market-addons" if PAGE == "market" else "#jobs-list"
 
 
 def market_rows() -> list[dict]:
-    """Each addon's card picture beside this repo (hai-os/hai-*/docs), inlined, three times over."""
+    """Each addon's card picture beside this repo (hai-*/docs), inlined, three times over."""
     root = COCKPIT.parent.parent
     pics = sorted(root.glob("hai-*/docs/marketplace-card.png")) + sorted(root.glob("surface/addons/*/docs/marketplace-card.png"))
     assert pics, f"no card pictures under {root}"

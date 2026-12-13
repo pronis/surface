@@ -92,7 +92,9 @@ MAX_PASTE_BYTES = 10 * 1024 * 1024
 
 #: The `cd` that means "the composition root" (the parent of this checkout), so
 #: the page asks for it without knowing where the home is.
-PRONIS_OS_CD = "@hai-os"
+PRONIS_OS_CD = "@composition"
+#: The same token as a cockpit page loaded before the rename sends it, until it reloads.
+OLD_OS_CD = "@hai-os"
 PRONIS_OS_ROOT = Path(__file__).resolve().parents[4]
 
 #: Prefill typing in flight; the loop keeps only weak references to tasks.
@@ -105,7 +107,7 @@ def _resolve(path: str) -> Path:
     Anything outside it, or not a directory, silently becomes the root: the page
     offers buttons built from what this returns, so there is nothing to report.
     """
-    return _inside(PRONIS_OS_ROOT if path == PRONIS_OS_CD else Path(path).expanduser()) or BROWSE_ROOT
+    return _inside(PRONIS_OS_ROOT if path in (PRONIS_OS_CD, OLD_OS_CD) else Path(path).expanduser()) or BROWSE_ROOT
 
 
 def _inside(here: Path) -> Path | None:

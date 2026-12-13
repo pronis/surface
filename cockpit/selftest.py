@@ -309,6 +309,7 @@ PACKUP: dict = {"at": "19:00", "hour": "19:00", "hooked": True}
 TERMINAL_LAUNCH_MSGS: list[dict] = []
 #: Every `library.ask` the fake gateway received, and the prefill its answer names (library.ask's shape).
 ASK_FRAMES: list[dict] = []
+LIBRARY_ASKS: list[dict] = []
 #: Every `tour.state` the page sent, and whether the fake gateway's box has had its welcome tour
 #: (handlers/speech.py keeps one file per box; done until a leg says otherwise, so the cue
 #: lights in no other leg).
@@ -387,7 +388,7 @@ ADDON_ROWS = [
      "adds": {"panels": [{"id": "radar", "category": "monitor"}], "jobs": [{"id": "radar-scan", "description": "Scans a feed"}],
               "units": ["hai-radar.service"], "tools": ["radar_search"]},
      "requires": {"addons": ["alpha"], "apps": ["tailscale"]},
-     # hai-os addons.py rows(): present before a clone; alpha above has neither (an older hai-os sends none).
+     # addons.py rows(): present before a clone; alpha above has neither (an older root sends none).
      "brings": [{"id": "actual", "label": "Actual Budget", "installed": False, "image": None}],
      "needs": [{"id": "tailscale", "label": "Tailscale", "installed": False, "image": None}],
      "suggests": [{"id": "obsidian", "label": "Obsidian", "installed": False, "image": "/companion-images/obsidian.png"},
@@ -407,7 +408,7 @@ ADDON_ROWS = [
 BETA = {"on": True, "polls": 0}
 RUN_ASKS: list[dict] = []
 DOC_ASKS: list[dict] = []
-#: What `stack.check` says restarts: the Marketplace shows its restart control when it names hai-gateway.
+#: What `stack.check` says restarts: the Marketplace shows its restart control when it names pronis-gateway.
 STACK_RESTARTING = ["hai-surface"]
 
 
@@ -527,12 +528,12 @@ SHARED_VIEW = {"options": [
     {"id": "shared/ada-box/Tiny-Model-1B", "label": "Tiny-Model-1B", "kind": "shared",
      "group": "shared", "meta": "ada-box", "hint": "answers on ada-box's box", "modes": ["completion"]},
 ], "status": {"ada-box": "", "bo-box": "offline", "tiiny": ""},
-    # choices.shared_load's shape: bo-box is offline and sent no `hai_load`, so it has none.
+    # choices.shared_load's shape: bo-box is offline and sent no `pronis_load`, so it has none.
     "load": {"ada-box": {"models": [{"id": "Tiny-Model-1B", "loaded": True},
                                     {"id": "Small-Model-2B", "loaded": False}],
                          "waiting": 2, "busy_until": SHARED_BUSY_UNTIL.isoformat()}},
     "boxes": [{"name": "tiiny", "url": "http://172.16.7.177", "keyed": False}]}
-#: The clearance section's fake (handlers/clearance.py): the rows the three hai-os tools would
+#: The clearance section's fake (handlers/clearance.py): the rows the three tools would
 #: print for the made-up models above, changed by clearance.set/reset the way capabilities.py would.
 clearance_frames: list[dict] = []
 _NO_CODE = ["research", "reasoning", "human", "memory"]
@@ -609,9 +610,9 @@ TAILNET_VIEW = {
                 "matrix": "@here:pc.tail.test"},
                {"who": "away", "host": "lap", "online": False,
                 "last_seen": "2026-10-15T09:00:00Z", "servers": ["lap.tail.test"]}],
-    "commits": [{"who": "Newest", "repo": "hai-os", "at": "2026-10-15T09:00:00+00:00",
+    "commits": [{"who": "Newest", "repo": "pronis", "at": "2026-10-15T09:00:00+00:00",
                  "sha": "b" * 40, "subject": "newer"},
-                {"who": "Older", "repo": "hai-os", "at": "2026-10-14T09:00:00+00:00",
+                {"who": "Older", "repo": "pronis", "at": "2026-10-14T09:00:00+00:00",
                  "sha": "a" * 40, "subject": "older"}],
 }
 # Every {type:"dial"} the page sends.
@@ -647,7 +648,7 @@ shutdown_frames: list[dict] = []
 shutdown_schedule: dict = {}  # the daily times the page last sent (shutdown.schedule)
 # Every {type:"dnd.set"} the page sent; the fake gateway keeps the switch as dnd.py does.
 dnd_frames: list[dict] = []
-# Every {type:"stack.down"} the page sent: the header's "Shut down HAI OS" button.
+# Every {type:"stack.down"} the page sent: the header's "Shut down" button.
 stack_frames: list[dict] = []
 # What the fake gateway answers `stack.check` with: the work a forced restart would cut.
 STACK_CUTS: list[str] = []
@@ -682,7 +683,7 @@ CLAUDE_VIEW = {
     # Hard-wrapped the way the real files are: one paragraph over two lines, a
     # code span broken across them, a bullet with an indented continuation,
     # and a table right under the bullet.
-    "text": ("# hai-os\n\nCompose, never import. The engine's `[memory]\n"
+    "text": ("# pronis\n\nCompose, never import. The engine's `[memory]\n"
              "default_backend` names the backend.\n\n- one bullet\n  wrapped onto two\n"
              "| Job | Model |\n| --- | :-: |\n| `prospect-event` | sonnet |\n| news | local |\n"),
 }
@@ -733,7 +734,7 @@ LIBRARY_INDEX = {"tabs": [
 # The blueprint as the gateway sends it: kind "blueprint", its JSON as the text. The real data, so the
 # drawing, the inspector's library links and Ask an AI's Markdown are the ones the owner gets.
 BLUEPRINT_JSON = HERE.parents[1] / "docs" / "hai-os-blueprint.json"
-#: The addons' catalogue (hai-os), whose names the Marketplace cards must each fit on one line.
+#: The addons' catalogue (the root's), whose names the Marketplace cards must each fit on one line.
 CATALOGUE_TOML = HERE.parents[1] / "machine" / "addons" / "catalogue.toml"
 PAGE_VIEW = {
     "id": "blueprint", "editable": False, "path": str(BLUEPRINT_JSON),
@@ -1000,7 +1001,7 @@ MORNING_VIEW = {
                           "details": {"description": "Notes <img src=x> end", "calendar": "Work",
                                       "response": "tentative"}}],
               "tasks": [{"text": "renew passport", "due": "2026-10-01", "overdue": True}],
-              # The calendars HAI OS keeps: the fake gateway edits this list in place.
+              # The calendars the composition keeps: the fake gateway edits this list in place.
               "calendars": []},
     "weather": {"temp": 18, "sky": "drizzle", "high": 23, "low": 15, "rain": 100,
                 "sunset": "19:07"},
@@ -1085,13 +1086,13 @@ PROSPECT_ASKS: list[dict] = []
 #: What the fake gateway answers {type:"day"} with (day.py's shape), and the
 #: texts the page asked it to save as journal entries.
 DAY_VIEW = {
-    "commits": [{"repo": "hai-os", "subjects": ["feat: one", "fix: two"],
+    "commits": [{"repo": "pronis", "subjects": ["feat: one", "fix: two"],
                  "notes": ["why one", ""], "changed": {"files": 3, "added": 40, "removed": 2},
                  "cost": {"paid_usd": 0.25, "subscription_usd": 12.4, "local_tokens": 1500}},
                 {"repo": "loci", "subjects": ["docs: three"], "notes": [""],
                  "changed": {"files": 1, "added": 5, "removed": 0}}],
     "activity": {"active_s": 3 * 3600 + 300, "apps": [["konsole", 7200], ["brave", 3600]],
-                 "titles": [["konsole: hai-os", 5400]]},
+                 "titles": [["konsole: pronis", 5400]]},
     "runs": {"count": 1, "cost_usd": 0.25},
     "journal": {"on": True, "written": False, "text": ""},
 }
@@ -1114,7 +1115,7 @@ MAIL_SEEN: list[dict] = []
 #: What the fake gateway answers {type:"work"} with (brief.work's shape); loci has
 #: no summary yet, so its newest subject stands in. Markup proves it renders as text.
 WORK_VIEW = {"date": "2026-10-07", "overall": "Two repos <b>moved</b>.",
-             "repos": {"hai-os": "One and two <img src=x> landed."}}
+             "repos": {"pronis": "One and two <img src=x> landed."}}
 #: What the fake gateway answers {type:"memory.review"} with (facts.py's shape),
 #: and the lists the page asked it to archive. One fact is markup, to prove it
 #: renders as text.
@@ -1210,7 +1211,7 @@ def past_view(message: dict) -> dict:
     if kind == "day":
         return {**DAY_VIEW, "date": when, "journal": {"on": True, "written": kept,
                                                       "text": PAST_NOTE if kept else ""},
-                "commits": [{"repo": "hai-os", "subjects": ["past: one"], "notes": [""],
+                "commits": [{"repo": "pronis", "subjects": ["past: one"], "notes": [""],
                              "changed": {"files": 1, "added": 2, "removed": 0}}] if kept else [],
                 "activity": None, "runs": {"count": 0, "cost_usd": 0}}
     if kind == "brief":
@@ -1234,12 +1235,12 @@ BRIEF_EDITS: list[dict] = []
 #: are both on screen in the same run.
 SETUP_VIEW = {
     "checked": "2026-09-16T09:00:00+00:00",
-    "root": "/home/box/Documents/GitHub/hai-os",
+    "root": "/home/box/Documents/GitHub/pronis",
     "launcher": "install",
     "done": False,
     "steps": [
         {"id": "repositories", "label": "checkouts", "ok": True, "missing": [],
-         "detail": "8/8 in /home/box/Documents/GitHub/hai-os", "blocking": True, "fix": None},
+         "detail": "8/8 in /home/box/Documents/GitHub/pronis", "blocking": True, "fix": None},
         {"id": "tokens", "label": "tokens", "ok": False, "missing": ["cockpit"],
          "detail": "8/9 principals", "blocking": True, "fix": None},
         {"id": "engine", "label": "engine config", "ok": False,
@@ -1255,7 +1256,7 @@ SETUP_VIEW = {
          ]},
         {"id": "model", "label": "model backend", "ok": False, "missing": ["llama-server"],
          "detail": "no model behind the proxy", "blocking": False,
-         "fix": "/home/box/Documents/GitHub/hai-os/machine/install/model-backend.sh"},
+         "fix": "/home/box/Documents/GitHub/pronis/machine/install/model-backend.sh"},
         # Mirrors setup_state._messages on a box that has not answered (D.76).
         {"id": "messages", "label": "messages", "ok": False, "missing": ["a choice"],
          "detail": "chat between HAI OS boxes is off until you choose", "blocking": False,
@@ -1396,7 +1397,7 @@ CHAT_REPLY_ID = "chatcmpl-selftest"
 CHAT_REPLY_FRAMES = [
     {"id": CHAT_REPLY_ID, "choices": [{"delta": {"role": "assistant"}, "finish_reason": None}]},
     # The bold opens in one delta and closes in the next: the bubble is redrawn from the whole reply.
-    {"id": CHAT_REPLY_ID, "choices": [{"delta": {"content": "hai says **hi"}, "finish_reason": None}]},
+    {"id": CHAT_REPLY_ID, "choices": [{"delta": {"content": "it says **hi"}, "finish_reason": None}]},
     {"id": CHAT_REPLY_ID, "choices": [{"delta": {"content": " back**."}, "finish_reason": None}]},
     {"id": CHAT_REPLY_ID, "choices": [{"delta": {}, "finish_reason": "stop"}]},
 ]
@@ -1404,10 +1405,10 @@ CHAT_REPLY_FRAMES = [
 # chat agent publishes it in (recorded live 2026-11-03: agent "orchestrator").
 TOOL_CALL_START_BUS = {"type": "tool_call_start", "data": {
     "agent": "orchestrator", "tool": "research",
-    "arguments": {"question": "hello hai", "depth": "extended"}}}
+    "arguments": {"question": "hello there", "depth": "extended"}}}
 TOOL_CALL_END_BUS = {"type": "tool_call_end", "data": {
     "agent": "orchestrator", "tool": "research", "success": True,
-    "result": "Researching 'hello hai' in the places it matches."}}
+    "result": "Researching 'hello there' in the places it matches."}}
 #: Set by the reload leg: the next connection attaches in the middle of a Talk turn.
 MID_TURN: list[bool] = []
 # A page reloaded after Stop: the gateway's truth has the reply closed as stopped.
@@ -1662,7 +1663,7 @@ class Handler(BaseHTTPRequestHandler):
     def addon(self, body: bytes, kind: str) -> None:
         # The real server wants the token; addons.js reads it before app.js has stored the
         # ?token= this gate loads with, so a first load sends none: only a wrong one is refused.
-        if (self.headers.get("x-pronis-token") or self.headers.get("x-hai-token")) not in (None, "", "selftest"):
+        if (self.headers.get("x-pronis-token")) not in (None, "", "selftest"):
             return self.send_error(401)
         self.send_response(200)
         self.send_header("Content-Type", kind)
@@ -2080,7 +2081,7 @@ class Handler(BaseHTTPRequestHandler):
                     send_frame(self.connection, json.dumps(ev).encode(), mask=False)
                 continue
             if message.get("type") == "privacy.set":
-                # handlers/policy.on_privacy: written, hai-context restarted, then the budget
+                # handlers/policy.on_privacy: written, context restarted, then the budget
                 # carries the ledger the restarted proxy reports.
                 privacy_frames.append(message)
                 mode = message.get("mode")
@@ -2451,6 +2452,7 @@ class Handler(BaseHTTPRequestHandler):
                 send_frame(self.connection, json.dumps(reply).encode(), mask=False)
                 continue
             if message.get("type") == "library":
+                LIBRARY_ASKS.append(message)
                 reply = {"type": "CUSTOM", "name": "library.index", "value": LIBRARY_INDEX}
                 send_frame(self.connection, json.dumps(reply).encode(), mask=False)
                 continue
@@ -2471,7 +2473,7 @@ class Handler(BaseHTTPRequestHandler):
                 SHARE_FRAMES.append(message)
                 value = SHARE_ANSWERS.pop(0) if SHARE_ANSWERS else {
                     "id": message.get("id"),
-                    "path": f"/tmp/Downloads/hai-os-{message.get('id')}-20261125-120000.html"}
+                    "path": f"/tmp/Downloads/pronis-{message.get('id')}-20261125-120000.html"}
                 reply = {"type": "CUSTOM", "name": "library.shared", "value": value}
                 send_frame(self.connection, json.dumps(reply).encode(), mask=False)
                 continue
@@ -2613,7 +2615,7 @@ class Handler(BaseHTTPRequestHandler):
                 continue
             if isinstance(msg.get("cd"), str):
                 send_frame(self.connection, json.dumps({
-                    "cwd": msg["cd"], "up": True, "dirs": ["hai-os"],
+                    "cwd": msg["cd"], "up": True, "dirs": ["pronis"],
                 }).encode(), mask=False)
                 continue
             if isinstance(msg.get("launch"), str):
@@ -3087,6 +3089,7 @@ SUMMARY = """(() => {
       caps: [...document.querySelectorAll('#trust-caps input[data-cap]')].map(
         i => [i.dataset.cap, i.value, i.classList.contains('set'), i.disabled]),
       monthPct: document.getElementById('trust-month-fill').dataset.pct || null,
+      subInCaps: !!document.querySelector('#trust-caps #trust-sub-limit'),
       // Bars first, then the cap boxes; the subscription box as wide as one cap box.
       barsFirst: !!(document.getElementById('trust-month-bar').compareDocumentPosition(
         document.getElementById('trust-caps')) & Node.DOCUMENT_POSITION_FOLLOWING),
@@ -4028,7 +4031,7 @@ def main() -> int:
               .map((el) => el.dataset.surface || el.id || el.tagName);
           });""")
         # `mode=cockpit` explicitly: this run grades the nine socket-fed
-        # surfaces, and the page now opens on `board` (the tiles hai-os's
+        # surfaces, and the page now opens on `board` (the tiles the root's
         # observability snapshot fills, which need no gateway). A surface
         # outside the current mode is hidden, so the mode the test needs is
         # the test's to ask for rather than the page's default to supply.
@@ -4807,8 +4810,8 @@ def main() -> int:
         if "@import" in html or "<link" in html:
             return fail("the shared blueprint fetches a stylesheet")
         saved = until(lambda: cdp.evaluate(status_expr),
-                      lambda v: v == "Saved as hai-os-blueprint-20261125-120000.html in /tmp/Downloads", 5)
-        if saved != "Saved as hai-os-blueprint-20261125-120000.html in /tmp/Downloads":
+                      lambda v: v == "Saved as pronis-blueprint-20261125-120000.html in /tmp/Downloads", 5)
+        if saved != "Saved as pronis-blueprint-20261125-120000.html in /tmp/Downloads":
             return fail(f"the blueprint's Share did not say where it saved: {saved!r}")
         missed = click_real(cdp, share_btn, "Show")
         if missed:
@@ -4849,9 +4852,27 @@ def main() -> int:
             return fail(f"Tab onto the name did not spell out its letters: {tip_text!r}")
         cdp.evaluate("document.activeElement.blur()")
 
+        # The dot beside the name is its own control: its help says why it has its colour and that a
+        # click runs the doctor, and that click starts the doctor's tab, never the manual.
+        cdp.evaluate("document.getElementById('health').focus()")
+        dot_tip = until(lambda: cdp.evaluate(
+            "(() => { const t = document.getElementById('tip');"
+            " return document.activeElement?.id === 'health' && t?.classList.contains('on') ? t.textContent : ''; })()"),
+            lambda v: "run the doctor" in (v or ""), 5)
+        if not re.match(r"(Green|Amber|Red): ", dot_tip or "") or "run the doctor" not in dot_tip:
+            return fail(f"the health dot's help does not say why it has its colour and what a click does: {dot_tip!r}")
+        cdp.evaluate("document.activeElement.blur()")
+        cdp.evaluate("window.__startTerminal = window.startTerminal;"
+                     " window.startTerminal = (key) => { window.__started = key; }")
+        cdp.evaluate("document.getElementById('health').click()")
+        started = cdp.evaluate("[window.__started, document.getElementById('reader').open]")
+        cdp.evaluate("window.startTerminal = window.__startTerminal")
+        if started != ["doctor", False]:
+            return fail(f"a click on the health dot did not run the doctor alone: [started, reader open] = {started}")
+
         # The name top left is the way to the introduction, before any panel. It is drawn natively:
         # the handbook's article, a section list beside it, and a link that opens a library entry.
-        cdp.evaluate("document.getElementById('link').click()")
+        cdp.evaluate("document.querySelector('#link .brand').click()")
         doc_state = ("(() => { const a = document.querySelector('#reader-body .doc-page article.doc');"
                      " return {title: document.getElementById('reader-title').textContent,"
                      " frame: !!document.querySelector('#reader-body iframe'),"
@@ -4869,7 +4890,7 @@ def main() -> int:
         # The file came off a disk: its script and handler attribute are rebuilt away, never reaching the DOM.
         if intro["hostile"] or intro["ran"]:
             return fail(f"markup outside the page's vocabulary reached the cockpit: {intro}")
-        if "click" not in (cdp.evaluate("document.getElementById('link').title") or ""):
+        if "click" not in (cdp.evaluate("(b => b.title || b.dataset.tip)(document.querySelector('#link .brand'))") or ""):
             return fail("the hai title does not say it opens anything")
         missed = click_real(cdp, "#reader-body .doc-page a[data-doc=soul]", "SOUL.md")
         if missed:
@@ -4905,7 +4926,7 @@ def main() -> int:
         if f"SOUL.md, in the {NAME} library" not in html or "data-doc" in html:
             return fail("the shared handbook's library link did not become text")
         saved = until(lambda: cdp.evaluate(status_expr), lambda v: v.startswith("Saved"), 5)
-        if saved != "Saved as hai-os-handbook-20261125-120000.html in /tmp/Downloads":
+        if saved != "Saved as pronis-handbook-20261125-120000.html in /tmp/Downloads":
             return fail(f"the handbook's Share did not say where it saved: {saved!r}")
         SHARE_ANSWERS.append({"error": "the Downloads folder is read-only"})
         missed = click_real(cdp, share_btn, "Share")
@@ -5328,6 +5349,18 @@ def main() -> int:
         cdp.evaluate("document.querySelector('#head-win-menu button').dispatchEvent(new PointerEvent('pointerdown', {bubbles: true}))")
         if not cdp.evaluate(menu_open):
             return fail("the window menu did not stay pinned open through a press inside it")
+        # The header is the window's title bar (dock.js dragRegion), but the menu and the setup card inside
+        # it are not: a press on a look row's slider, a gap between buttons or the card moved the whole window
+        # (2026-12-09).
+        drags = cdp.evaluate(
+            "(() => { const was = window.webkit, sent = [];"
+            " window.webkit = {messageHandlers: {hai: {postMessage: (m) => sent.push(m)}}};"
+            " const press = (el) => el.dispatchEvent(new MouseEvent('mousedown', {bubbles: true, button: 0}));"
+            " press(document.getElementById('head-faces')); press(document.getElementById('head-win-menu')); press(document.getElementById('setup'));"
+            " const menu = sent.length; press(document.querySelector('header'));"
+            " window.webkit = was; return {menu, header: sent.length - menu}; })()")
+        if drags != {"menu": 0, "header": 1}:
+            return fail(f"a press inside the window menu or the setup card drags the window, or the header no longer does: {drags}")
         cdp.evaluate("document.body.dispatchEvent(new PointerEvent('pointerdown', {bubbles: true}))")
         if not until(lambda: not cdp.evaluate(menu_open), bool, 5):
             return fail("a press outside the pinned window menu did not close it")
@@ -5680,7 +5713,7 @@ def main() -> int:
         # page last (still naming their category), and the Text box after them.
         groups = cdp.evaluate(PICKER_GROUPS)
         heads = [g[0] for g in groups]
-        want_heads = ["Your day", "Ask hai", "Coding agents", "Trust and spend",
+        want_heads = ["Your day", "Ask the box", "Coding agents", "Trust and spend",
                       "Memory and input", "Background", "System", "Not on any page"]
         if heads != want_heads:
             return fail(f"the picker's headings are not the categories in order: {heads}")
@@ -6398,7 +6431,7 @@ def main() -> int:
                                                "value": {"error": "selftest"}}).encode(), mask=False)
         cdp.evaluate("document.querySelector('#compose-research').click()")
         state = until(lambda: cdp.evaluate(rmode), lambda v: v and v[0] == "false", 5)
-        if state != ["false", False, False, True, True, "Message hai…"]:
+        if state != ["false", False, False, True, True, "Message " + NAME + "…"]:
             return fail(f"turning Talk's research switch off: {state}")
         # "hey jarvis" fills the box while Talk's page is hidden: shown again, its line is whole.
         cdp.evaluate("document.dispatchEvent(new CustomEvent('pronis:jump', {detail: {surface: 'talk'}}))")
@@ -7066,7 +7099,7 @@ def main() -> int:
         if boxes != [["ada-box", "lending a model"], ["bo-box", "unavailable: offline"]]:
             return fail(f"the Sharing panel's friends' boxes read {boxes}")
         # What a friend's box says it is doing: the loaded model in words, the count waiting and
-        # a declared busy-until in the owner's local time. A door with no `hai_load`, or one
+        # a declared busy-until in the owner's local time. A door with no `pronis_load`, or one
         # declaring nothing, shows nothing extra and never "free".
         load_js = ("[...document.querySelectorAll('#sharing-remotes .sharing-guest')].map(r =>"
                    " [r.dataset.remote, (r.querySelector('.sharing-load') || {}).textContent])")
@@ -7076,15 +7109,15 @@ def main() -> int:
         if seen != [["ada-box", want], ["bo-box", None]]:
             return fail(f"the friends' boxes' load reads {seen}, not {want!r} then nothing")
         keep = SHARED_VIEW["load"]
-        for hai_load, shown in (
+        for pronis_load, shown in (
                 ({}, None),
                 ({"ada-box": {"models": [{"id": "Tiny-Model-1B", "loaded": False}], "waiting": 0}},
                  "Tiny-Model-1B · nobody waiting")):
-            SHARED_VIEW["load"] = hai_load
+            SHARED_VIEW["load"] = pronis_load
             cdp.evaluate("document.getElementById('sharing-remote-check').click()")
             seen = until(lambda: cdp.evaluate(load_js)[0][1], lambda v, shown=shown: v == shown, 5)
             if seen != shown or any(w in (seen or "") for w in ("free", "busy")):
-                return fail(f"a friend's box with load {hai_load} reads {seen!r}, not {shown!r}")
+                return fail(f"a friend's box with load {pronis_load} reads {seen!r}, not {shown!r}")
         SHARED_VIEW["load"] = keep
         cdp.evaluate("document.getElementById('sharing-remote-check').click()")
         until(lambda: cdp.evaluate(load_js)[0][1], lambda v: v == want, 5)
@@ -8568,20 +8601,20 @@ def main() -> int:
         # The fake gateway piggybacks the broken-page rewrite on this same
         # reply (PAGE_FORMAT.md), sent well after the valid page's round-trip
         # was already graded above.
-        cdp.evaluate(send_expr("hello hai"))
+        cdp.evaluate(send_expr("hello there"))
         chatted = until(lambda: cdp.evaluate(SUMMARY),
                         lambda s: len(s["transcript"]) >= 2 and s["page"]["unknown"] >= 1
-                        and s["transcript"][-2] == {"role": "user", "text": "hello hai"}
+                        and s["transcript"][-2] == {"role": "user", "text": "hello there"}
                         # The whole reply, not the first chunk: the bubble exists before the
-                        # stream ends, and a grade taken then reads '' or 'hai says **hi'.
-                        and s["transcript"][-1] == {"role": "assistant", "text": "hai says hi back."}, 10)
+                        # stream ends, and a grade taken then reads '' or 'it says **hi'.
+                        and s["transcript"][-1] == {"role": "assistant", "text": "it says hi back."}, 10)
         if not chatted or len(chatted["transcript"]) < 2:
             return fail("compose send never rendered a reply", chatted)
         # The last two bubbles, not the first two: every voice leg above sends a
         # turn of its own now, so this exchange sits at the end of the transcript.
-        if chatted["transcript"][-2] != {"role": "user", "text": "hello hai"}:
+        if chatted["transcript"][-2] != {"role": "user", "text": "hello there"}:
             return fail(f"user bubble wrong: {chatted['transcript'][-2]}")
-        if chatted["transcript"][-1] != {"role": "assistant", "text": "hai says hi back."}:
+        if chatted["transcript"][-1] != {"role": "assistant", "text": "it says hi back."}:
             return fail(f"assistant bubble wrong: {chatted['transcript'][-1]}")
         bold = cdp.evaluate("[...document.querySelectorAll('#transcript .msg-assistant')].at(-1)"
                             "?.querySelector('strong')?.textContent")
@@ -9042,9 +9075,9 @@ def main() -> int:
             cdp.call("Emulation.clearDeviceMetricsOverride")
         # Beta is on: its switch turns it off from the details view; the Marketplace stays open and the
         # state shows installing, then done. No terminal is started and the dialog is not closed.
-        STACK_RESTARTING[:] = ["hai-gateway"]
+        STACK_RESTARTING[:] = ["pronis-gateway"]
         # A stale gateway alone (git_sync held its restart back) is not this page's business: no control yet.
-        cdp.evaluate("document.dispatchEvent(new CustomEvent('pronis:stack', {detail: {restarting: ['hai-gateway'], cuts: []}}))")
+        cdp.evaluate("document.dispatchEvent(new CustomEvent('pronis:stack', {detail: {restarting: ['pronis-gateway'], cuts: []}}))")
         time.sleep(0.3)
         if not cdp.evaluate("document.getElementById('market-restart').hidden"):
             return fail("the restart control showed before any switch here needed it")
@@ -9098,9 +9131,9 @@ def main() -> int:
             return fail(f"Back did not return to the grid and its card: {back}")
         BETA["on"] = True
         cdp.evaluate("window.startTerminal = window.__realTerm")
-        # Companions an addon brings or suggests (hai-os addons.py rows): the card says what comes with it, the details
+        # Companions an addon brings or suggests (addons.py rows): the card says what comes with it, the details
         # list both, and right after a switch-on made here succeeds each suggestion not on the box is offered, never
-        # installed by itself. Alpha's row carries neither key (an older hai-os): it says nothing.
+        # installed by itself. Alpha's row carries neither key (an older root): it says nothing.
         BETA["on"] = False
         send_frame(PAGE_SOCKET[0], json.dumps({"type": "CUSTOM", "name": "addons.read",
                    "value": {"addons": current_rows()}}).encode(), mask=False)
@@ -9141,7 +9174,7 @@ def main() -> int:
                 cdp.evaluate("document.getElementById('market-addons').style.width = 'calc(2 * 248px + 16px + 8px)'")
             for theme in THEME_IDS:
                 cdp.evaluate(look_js(f"{theme}-dark"))
-                # The chips a real addon carries (every one HAI OS ships is supported): its stability, the longest
+                # The chips a real addon carries (every one the composition ships is supported): its stability, the longest
                 # word, alone and after the "new" mark.
                 for name, new in [(n, f) for n in names for f in (False, True)]:
                     rows = [{**r, "name": name, "new": new, "tier": "supported", "stability": "experimental"}
@@ -9608,6 +9641,14 @@ def main() -> int:
         if problem or until(lambda: cdp.evaluate("document.getElementById('reader').open"), lambda v: v is True, 5) is not True:
             return fail(f"the face no longer opens the library once the tour was taken {problem}")
         cdp.evaluate("document.getElementById('reader').close()")
+        # Closed before the gateway's index lands, the library stays closed: the late answer
+        # reopened it over the setup card's × (2026-12-11 and 2026-12-13 gates).
+        asked = len(LIBRARY_ASKS)
+        cdp.evaluate("document.getElementById('avatar-canvas').click(); document.getElementById('reader').close(); null")
+        if until(lambda: len(LIBRARY_ASKS), lambda n: n > asked, 5) <= asked:
+            return fail("the face did not ask the gateway for the library")
+        if until(lambda: cdp.evaluate("document.getElementById('reader').open"), lambda v: v is True, 1) is True:
+            return fail("the library reopened when its index arrived after the reader was closed")
         cdp.evaluate(f"document.querySelector('#modes button[data-mode={json.dumps(home_page)}]').click()")
         send_frame(PAGE_SOCKET[0], json.dumps({"type": "CUSTOM", "name": "setup.read",
                    "value": SETUP_VIEW}).encode(), mask=False)
@@ -9643,8 +9684,8 @@ def main() -> int:
         if not half or "kept its bar for sandboxed" not in (cdp.evaluate(mode) or ""):
             return fail(f"a half-made dial click left no note: {cdp.evaluate(mode)!r}")
         cdp.evaluate("document.querySelector('#trust-dial [data-dial=assistant]').click()")
-        cleared = until(lambda: cdp.evaluate(mode), lambda t: t == "normal", 5)
-        if cleared != "normal" or [f.get("dial") for f in dial_frames] != ["partner", "assistant"]:
+        cleared = until(lambda: cdp.evaluate(mode), lambda t: t == "", 5)
+        if cleared != "" or [f.get("dial") for f in dial_frames] != ["partner", "assistant"]:
             return fail(f"a clean dial click did not clear the note: {cleared!r} {dial_frames}")
         print("ok trust     a bar the engine kept stays named until a clean click", flush=True)
 
@@ -9656,11 +9697,11 @@ def main() -> int:
         if not locked or not marked or [f.get("dial") for f in dial_frames] != ["partner", "assistant"]:
             return fail(f"the locked unsafe position is wrong: {locked!r} {marked} {dial_frames}")
         cdp.evaluate("document.querySelector('#trust-dial [data-dial=assistant]').click()")
-        until(lambda: cdp.evaluate(mode), lambda t: t == "normal", 5)
+        until(lambda: cdp.evaluate(mode), lambda t: t == "", 5)
         print("ok trust     unsafe shows locked and a click names the unlock command", flush=True)
 
         # Privacy mode: lit is what the proxy reports; a press holds the switch still while
-        # hai-context restarts, then lights the new position; pressing the lit one sends nothing.
+        # context restarts, then lights the new position; pressing the lit one sends nothing.
         lit = "[...document.querySelectorAll('#trust-privacy .lit')].map(s => s.dataset.privacy)"
         note = "document.getElementById('trust-privacy-note').textContent"
         if cdp.evaluate(lit) != ["cloud"] or cdp.evaluate(note) != "" or "friends' boxes still answer" \
@@ -9678,7 +9719,7 @@ def main() -> int:
         (Path(tempfile.gettempdir()) / "cockpit-trust-privacy.png").write_bytes(base64.b64decode(
             cdp.call("Page.captureScreenshot", format="png", clip=box)["data"]))
         modes = [f.get("mode") for f in privacy_frames]
-        if "restarting hai-context" not in (held or "") or strict != ["strict"] \
+        if "restarting the model proxy" not in (held or "") or strict != ["strict"] \
                 or modes != ["strict"] or cdp.evaluate(note) != "":
             return fail(f"the privacy switch is wrong: {held!r} {strict} {modes} {cdp.evaluate(note)!r}")
         cdp.evaluate("document.querySelector('#trust-privacy [data-privacy=cloud]').click()")
@@ -10312,7 +10353,7 @@ def main() -> int:
             return fail("the agenda's last row is hidden under the suggestions")
         if not dawn["agenda_one_scroll"]:
             return fail("the agenda's lists scroll on their own instead of with the panel")
-        # The "+" under the agenda opens the form for a calendar HAI OS keeps itself; an add
+        # The "+" under the agenda opens the form for a calendar the composition keeps itself; an add
         # lists it with its host and fetch time, a failed fetch shows its error, and a remove
         # arms on the first click and goes on the second. Reaching each control is graded by
         # elementFromPoint, and nothing may cross the panel's right edge (the scrollbar strip).
@@ -10599,9 +10640,9 @@ def main() -> int:
         if evening_form is not True:
             return fail("the mail + did not open its form in the evening")
         cdp.evaluate("document.getElementById('mail-plus').click()")
-        want_day = ["feat: one", "fix: two", "docs: three", "konsole", "brave", "konsole: hai-os",
+        want_day = ["feat: one", "fix: two", "docs: three", "konsole", "brave", "konsole: pronis",
                     "1 coding and research run"]
-        want_repos = ["hai-os: 2 commits, 3 files +40 −2$0.25 paid$12.40 API equiv.2k local tokens",
+        want_repos = ["pronis: 2 commits, 3 files +40 −2$0.25 paid$12.40 API equiv.2k local tokens",
                       "loci: 1 commit, 1 file +5 −0"]
         if (dusk["resumes"] != ["One and two <img src=x> landed.", "docs: three"]
                 or dusk["overall"] != "Two repos <b>moved</b>." or dusk["injected_work"]
@@ -10630,6 +10671,18 @@ def main() -> int:
         asks = [(a["part"], a.get("force")) for a in BRIEF_ASKS]
         if ("dawn", False) not in asks or ("dusk", False) not in asks:
             return fail(f"the page did not ask the gateway for each part's text: {BRIEF_ASKS}")
+        # Its job off on this box and no note from the other one: the page says so, with
+        # the ↻ that writes it now and no pencil, and asks no model on its own.
+        off = cdp.evaluate(
+            "import('./morning.js').then((m) => { m.briefRead({part: 'dusk', date: '"
+            + time.strftime("%Y-%m-%d") + "', off: 'work-summary'});"
+            " const g = (id) => document.getElementById(id);"
+            " return {text: g('reflection-text').textContent, again: !g('reflection-again').hidden,"
+            " title: g('reflection-again').title, edit: !g('reflection-edit').hidden}; })")
+        if off != {"text": "The evening reflection is not written on its own here: press ↻ to write"
+                           " it now, or turn on the work-summary job in Background.",
+                   "again": True, "title": "Write it now", "edit": False}:
+            return fail(f"a reflection whose job is off did not say so beside its ↻: {off}")
         cdp.evaluate("document.getElementById('reflection-again').click()")
         until(lambda: [a.get("force") for a in BRIEF_ASKS], lambda f: True in f, 5)
         if True not in [a.get("force") for a in BRIEF_ASKS]:
@@ -10902,9 +10955,20 @@ def main() -> int:
             " const b = document.querySelector('#dawn > .panel-body'),"
             " out = {scroll: b.scrollHeight - b.clientHeight, box: Math.round(document"
             ".querySelector('#journal textarea').getBoundingClientRect().height)};"
+            # The day's numbers stay left of every link on the one row, however long and
+            # however narrow the panel.
+            " d.style.setProperty('width', '520px', 'important');"
+            " const br = document.getElementById('dawn-brief'), said = br.textContent;"
+            " br.textContent = '7 h 00 at the desk, 439 commits across 12 repos, 3 meetings,"
+            " 41 mails read and 2 answered, 5 tasks closed.';"
+            " const r = br.getBoundingClientRect(), ls = [...document.querySelectorAll('#dawn-links a')]"
+            ".map((a) => a.getBoundingClientRect());"
+            " out.links = ls.length; out.row = ls.length > 0 && ls.every((l) => l.left >= r.right"
+            " && l.top < r.bottom && Math.abs(l.top - ls[0].top) <= 1);"
+            " br.textContent = said;"
             " t.textContent = was; d.setAttribute('style', size || ''); return out; })()")
-        if long_fit["scroll"] > 0 or long_fit["box"] < 84:
-            return fail(f"a long evening reflection makes the Today panel scroll: {long_fit}")
+        if long_fit["scroll"] > 0 or long_fit["box"] < 84 or not long_fit["row"]:
+            return fail(f"a long evening reflection makes the Today panel scroll, or the day's numbers left the links' row: {long_fit}")
         time.sleep(0.3)
         (shot.with_name("cockpit-selftest-dusk.png")).write_bytes(
             base64.b64decode(cdp.call("Page.captureScreenshot", format="png")["data"]))
@@ -10959,7 +11023,7 @@ def main() -> int:
                 or past["mail_shown"]
                 or past["note"] != PAST_NOTE or past["read_only"]
                 or past["hint"] != "Add to that day's journal"
-                or past["day"] != ["Work", "hai-os: 1 commit, 1 file +2 −0"]
+                or past["day"] != ["Work", "pronis: 1 commit, 1 file +2 −0"]
                 or past["agenda"] != ["Past standup"]):
             return fail(f"previous did not show yesterday as it was stored: {past}")
         if (YESTERDAY[:4] not in past["label"] or str(int(YESTERDAY[8:])) not in past["label"]
@@ -11352,9 +11416,20 @@ def main() -> int:
             seen = until(lambda: cdp.evaluate(shapes), lambda r: r["view"], 5)
             time.sleep(1)  # a page that asks again on every list would have asked many times by now
             asks = [(a["type"], a.get("id")) for a in TALK_ASKS]
-            if not seen or not cdp.evaluate(waiting) or "still answering" not in seen["note"] \
+            if not seen or not cdp.evaluate(waiting) or "Still answering" not in seen["note"] \
                     or asks != [("talk.open", "bbbbbbbbbbbb")]:
                 return fail(f"a talk @jarvis is answering did not show it waits: {asks} {seen}")
+            # The turn makes a tool call: the page reads the talk again, once, so the call shows
+            # as it is made; the same list again asks nothing (owner, 2026-12-12).
+            TALK_LIST["talks"] = [plain[0], {**plain[1], "answering": True, "steps": 1}]
+            del TALK_ASKS[:]
+            live({"type": "CUSTOM", "name": "talk.list", "value": TALK_LIST})
+            live({"type": "CUSTOM", "name": "talk.list", "value": TALK_LIST})
+            until(lambda: TALK_ASKS, bool, 5)
+            time.sleep(1)  # room for a second ask the page must not make
+            asks = [(a["type"], a.get("id")) for a in TALK_ASKS]
+            if asks != [("talk.open", "bbbbbbbbbbbb")] or not cdp.evaluate(waiting):
+                return fail(f"a tool call of the turn on screen was not read again once: {asks}")
             TALK_LIST["talks"] = plain
             del TALK_ASKS[:]
             live({"type": "CUSTOM", "name": "talk.list", "value": TALK_LIST})
@@ -11363,7 +11438,7 @@ def main() -> int:
             if not seen or asks != [("talk.open", "bbbbbbbbbbbb")] or cdp.evaluate(dots):
                 return fail(f"the @jarvis turn's end did not open its talk: {asks} {seen}")
             live({"type": "CUSTOM", "name": "talk.list", "value": TALK_LIST})
-            print("ok talk view a talk @jarvis is answering is marked and opens when it ends", flush=True)
+            print("ok talk view a talk @jarvis is answering is marked, shows each tool call and opens when it ends", flush=True)
         failed = talk_view_leg()
         if failed is not None:
             return failed
@@ -11489,7 +11564,7 @@ def main() -> int:
                         " return {here: document.getElementById('terminal-here').title,"
                         " hops: [...r.querySelectorAll('button')].map(b => b.textContent)}; })()"
                     ), lambda v: v and v["here"] == "/home/owner/Documents/GitHub", 5)
-                if not walked or walked["hops"] != ["..", "hai-os"]:
+                if not walked or walked["hops"] != ["..", "pronis"]:
                     return fail(f"clicking a hop did not refresh the row: {walked}")
                 # The path itself asks the gateway to open that folder on the desktop.
                 at = cdp.evaluate("(() => { const r = document.getElementById('terminal-here')"
@@ -12483,58 +12558,25 @@ def main() -> int:
                 if not auto_card or not auto_card["hidden"] or "checks out" in auto_card["text"]:
                     return fail(f"a box that updates itself still got the finished card: {auto_card}")
                 print("ok setup     a box that updates itself gets no finished card", flush=True)
-                # Update: a box with only code waiting offers Update alone, which starts the `update`
-                # launcher (git_sync.py --update), never the installer, and the card follows its tab (D.192).
+                # Code waiting no longer offers an Update button (removed 2026-12-13, owner: the box's
+                # own sync / the installer take the updates). The card still opens on a non-quiet
+                # updates step, but its only action is "check again", beside the "update automatically" tick.
                 upd_view = {**SETUP_VIEW, "steps": [SETUP_VIEW["steps"][0], {
                     "id": "updates", "label": "updates", "ok": False, "missing": ["surface"],
-                    "detail": "2 update(s) waiting in surface; Update takes them", "blocking": False,
+                    "detail": "2 update(s) waiting in surface", "blocking": False,
                     "fix": None, "titles": ["surface: the first title", "surface: the second title"]}]}
                 send_frame(PAGE_SOCKET[0], json.dumps({"type": "CUSTOM", "name": "setup.read",
                            "value": upd_view}).encode(), mask=False)
                 upd_buttons = ("[...document.querySelectorAll('#setup .setup-buttons button')]"
                                ".map(b => b.textContent + (b.disabled ? ' (off)' : ''))")
                 upd_offered = until(lambda js=upd_buttons: cdp.evaluate(js),
-                                    lambda v: isinstance(v, list) and "Update" in v, 5)
+                                    lambda v: isinstance(v, list) and "check again" in v, 5)
                 shot.with_name("cockpit-setup-update.png").write_bytes(
                     base64.b64decode(cdp.call("Page.captureScreenshot", format="png")["data"]))
-                if upd_offered != ["Update", "check again"]:
-                    return fail(f"a box with only code waiting must offer Update alone: {upd_offered}")
-                cdp.evaluate("[...document.querySelectorAll('#setup .setup-run')]"
-                             ".find(b => b.textContent === 'Update').click()")
-                upd_started = until(
-                    lambda: cdp.evaluate(
-                        "[...document.querySelectorAll('#terminal-tabs button')]"
-                        ".map(b => b.textContent)"
-                    ), lambda v: isinstance(v, list) and "update" in v, 5)
-                if not isinstance(upd_started, list) or "update" not in upd_started \
-                        or upd_started.count("install") != started.count("install"):
-                    return fail(f"Update did not start the update tab alone: {upd_started}")
-                upd_running = until(lambda js=upd_buttons: cdp.evaluate(js), lambda v: v == ["Update (off)", "check again"], 5)
-                upd_note = cdp.evaluate("document.getElementById('setup').textContent")
-                if upd_running != ["Update (off)", "check again"] or "Update is running in its tab" not in upd_note:
-                    return fail(f"the card does not say Update is still running: {upd_running} {upd_note!r}")
-                if not until(lambda: any(t["key"] == "update" for t in TERMINAL_STATE), bool, 5):
-                    return fail("the fake never recorded the update session")
-                _terminal_broadcast()
-                if not until(lambda: cdp.evaluate(
-                        "[...document.querySelectorAll('#terminal-tabs button')]"
-                        ".some(b => b.textContent === 'update' && b.dataset.state)"),
-                        bool, 10):
-                    return fail("the page never learned the update session")
-                SETUP_FINISHED.set()
-                with TERMINAL_LOCK:
-                    for sess in TERMINAL_STATE:
-                        if sess["key"] == "update":
-                            sess["state"] = "done"
-                _terminal_broadcast()
-                upd_card = until(lambda: cdp.evaluate("document.getElementById('setup').textContent"),
-                                 lambda v: v and "Update finished — every step checks out" in v, 5)
-                SETUP_FINISHED.clear()
-                if not upd_card:
-                    return fail("a finished Update was not confirmed on the card: "
-                                + cdp.evaluate("document.getElementById('setup').textContent"))
-                print("ok setup     code waiting offers Update alone; it starts the update tab and the "
-                      "card follows it to its end", flush=True)
+                if upd_offered != ["check again"]:
+                    return fail(f"code waiting must offer no Update button, only check again: {upd_offered}")
+                print("ok setup     code waiting opens the card with no Update button, only check again",
+                      flush=True)
                 # Only a service still on the old code: the run is over, the sync restarts it by
                 # itself, so the card reads finished and says so, with Restart now and Later.
                 settle_view = {**SETUP_VIEW, "steps": [SETUP_VIEW["steps"][0], {
@@ -14138,7 +14180,7 @@ def main() -> int:
         cdp.evaluate("window.__focus = []; window.webkit = {messageHandlers: {hai: {"
                      "postMessage: (m) => window.__focus.push(m)}}}")
         # Stands in for the terminal panel's launcher: a row with a target must not
-        # start a Claude, and only an HAI OS notice with none may.
+        # start a Claude, and only a notice of the system with none may.
         cdp.evaluate("window.__asked = []; window.__realStart = window.startTerminal; "
                      "window.startTerminal = (k, o) => window.__asked.push([k, o])")
         send_frame(PAGE_SOCKET[0], json.dumps(
@@ -14158,12 +14200,12 @@ def main() -> int:
 
         if cdp.evaluate("window.__asked") != []:
             return fail("a row that already had a target started a Claude Code tab")
-        # Another app's notice, a quiet HAI OS report and a low one lead nowhere: a
+        # Another app's notice, a quiet report of the system and a low one lead nowhere: a
         # double-click does nothing, and no tooltip promises it.
         for i, value in enumerate([
                 {"app": "Spotify", "summary": "Now playing"},
                 {"app": "HAI OS", "summary": "research wrote a page", "quiet": True},
-                {"app": "HAI OS", "summary": "git sync: hai-os merged", "importance": 0}]):
+                {"app": "HAI OS", "summary": "git sync: pronis merged", "importance": 0}]):
             mark = f"nowhere-{i}"
             value["body"] = mark
             send_frame(PAGE_SOCKET[0], json.dumps(
@@ -14199,7 +14241,7 @@ def main() -> int:
         cdp.evaluate(dblclick_row(row))
         asked = until(lambda: cdp.evaluate("window.__asked"), bool, 5)
         ask = asked and asked[0]
-        if not ask or ask[0] != "omp-cloud" or ask[1].get("cd") != "@hai-os" \
+        if not ask or ask[0] != "omp-cloud" or ask[1].get("cd") != "@composition" \
                 or "signal bridge update v0.2610.0: held" not in ask[1].get("prefill", "") \
                 or "too large to review" not in ask[1]["prefill"] \
                 or "background/" not in ask[1]["prefill"] \
@@ -14509,7 +14551,7 @@ def main() -> int:
         # The duplicate panels folded away (2026-11-16): what they alone showed
         # is a line on the panel that kept the job, drawn from the snapshot,
         # and what another panel already shows is gone. The fixture is the
-        # producer's shape (hai-os background/observe.py); every other leg runs
+        # producer's shape (the composition's background/observe.py); every other leg runs
         # with no snapshot, where those lines are left out.
         cdp.call("Page.navigate", url=f"http://127.0.0.1:{PORT}/index.html?gw=ws://127.0.0.1:{PORT}/ws"
                  "&token=selftest&mode=cockpit&snapshot=data/snapshot-gate.json")
@@ -14761,9 +14803,9 @@ def check_render(s: dict) -> list[str]:
     # The bar is money now: $1.51 of Assistant's $2.00 cap, not the tokens.
     if trust["pct"] != "75.5" or trust["barClass"] != "bar":
         bad.append(f"trust bar wrong: {trust['pct']}% class {trust['barClass']!r}")
-    if trust["spend"] != "$1.51/$2.00" or trust["mode"] != "normal":
+    if trust["spend"] != "$1.51/$2.00" or trust["mode"] != "":
         bad.append(f"trust spend line wrong: {trust['spend']!r} {trust['mode']!r}")
-    if trust["tokens"] != "18,422 / 150,000 tokens · normal":
+    if trust["tokens"] != "18,422/150,000 tokens":
         bad.append(f"trust token line wrong: {trust['tokens']!r}")
     if trust["cloud"] != "cloud $0.31 billed today, $4.20 month · asks first":
         bad.append(f"trust cloud line wrong: {trust['cloud']!r}")
@@ -14787,7 +14829,7 @@ def check_render(s: dict) -> list[str]:
     # $4.20 cloud + $1.20 coder runs of the $20 per-month cap.
     if trust["monthPct"] != "27.0" or not trust["barsFirst"]:
         bad.append(f"trust month bar wrong: {trust['monthPct']}% bars first {trust['barsFirst']}")
-    if abs(trust["subWidth"] - trust["capWidth"]) > 1:
+    if abs(trust["subWidth"] - trust["capWidth"]) > 1 or not trust["subInCaps"]:
         bad.append(f"subscription box {trust['subWidth']}px, cap box {trust['capWidth']}px")
     if trust["softHidden"]:
         bad.append("soft line hidden while the dial has a cap")

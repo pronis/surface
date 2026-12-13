@@ -100,7 +100,7 @@ async def test_the_cloud_routes_are_read_under_the_surface_principal():
 
 
 async def test_a_privacy_locked_box_offers_no_cloud_route():
-    """`local_only` is hai-context refusing to build the upstream at all."""
+    """`local_only` is context refusing to build the upstream at all."""
     transport = httpx.MockTransport(
         lambda _r: httpx.Response(200, json={**LEDGER, "local_only": True})
     )
@@ -144,7 +144,7 @@ async def test_a_cloud_pick_leaves_by_the_escalation_lane_as_the_gateway():
     assert frames[0]["choices"][0]["finish_reason"] == "stop"
 
 
-async def test_a_refused_escalation_is_raised_in_hai_contexts_own_words():
+async def test_a_refused_escalation_is_raised_in_context_own_words():
     transport = httpx.MockTransport(lambda _r: httpx.Response(
         402, json={"error": {"message": "per-day cap reached"}}
     ))
@@ -210,7 +210,7 @@ async def test_a_chosen_cloud_route_carries_the_next_turn(models_dir, monkeypatc
 
 
 async def test_the_compose_box_switch_steers_the_turn_on_the_loaded_gguf(monkeypatch):
-    """Agent is the engine chat; one completion is a hai-context call (`local`). A cloud or
+    """Agent is the engine chat; one completion is a context call (`local`). A cloud or
     subscription pick has only one completion, so the switch cannot turn it into an agent."""
     gateway = Gateway(config())
     monkeypatch.setattr(sources, "cloud_options", _options)
@@ -246,7 +246,7 @@ async def test_the_compose_box_switch_steers_the_turn_on_the_loaded_gguf(monkeyp
         await gateway.select_chat_mode(_Client(SURFACE), {"mode": "completion"})
 
 
-async def test_a_local_one_completion_goes_to_hai_context_as_the_surface():
+async def test_a_local_one_completion_goes_to_context_as_the_surface():
     seen: list[httpx.Request] = []
 
     def context(request: httpx.Request) -> httpx.Response:
@@ -585,7 +585,7 @@ async def test_the_poll_pushes_a_fresh_menu_when_the_picked_box_flips(models_dir
     monkeypatch.setattr(boxes, "names", lambda: ["tiiny"])
     cockpit, surface = _Client(COCKPIT), _Client(SURFACE)
     gateway._clients |= {cockpit, surface}
-    answers: list = [None]  # hai-context lists nothing: the box reads down
+    answers: list = [None]  # context lists nothing: the box reads down
 
     async def shared(_config, **_kwargs):
         return answers[0]
@@ -609,8 +609,8 @@ async def test_the_poll_pushes_a_fresh_menu_when_the_picked_box_flips(models_dir
     assert pushed["value"]["away"] == ""
 
 
-def _m(model, **hai_box):
-    return {"id": f"box/tiiny/{model}", "hai_box": {"box": "tiiny", **hai_box}}
+def _m(model, **pronis_box):
+    return {"id": f"box/tiiny/{model}", "pronis_box": {"box": "tiiny", **pronis_box}}
 
 
 @pytest.mark.parametrize(("server", "up"), [("active", True), ("activating", True),
@@ -619,3 +619,23 @@ async def test_the_model_is_resident_only_while_its_server_runs(monkeypatch, ser
     monkeypatch.setattr(models, "_systemctl", _show(server, "active"))
 
     assert await models.server_running() is up
+
+
+async def test_one_slow_context_answer_does_not_take_the_box_off_the_header(models_dir, monkeypatch):
+    # The box answered every poll of 2026-12-12 evening; one list that context took past
+    # BOX_TIMEOUT_S read as "not answering" for a whole tick and dropped the pick to local.
+    gateway, _, _ = await _boxed_gateway(models_dir, monkeypatch, None)
+    monkeypatch.setattr(boxes, "names", lambda: ["tiiny"])
+    monkeypatch.setattr(gateway, "BOX_RETRY_S", 0.0)
+    calls: list[int] = []
+
+    async def shared(_config, **_kwargs):
+        calls.append(1)
+        if len(calls) == 1:
+            raise TimeoutError
+        return [_m("Qwen/Qwen3.6-35B-A3B", available=True, loaded=True)]
+
+    monkeypatch.setattr(sources, "shared_models", shared)
+    await gateway._fetch_box()
+    assert [r["state"] for r in gateway._box_rows] == ["running"]
+    assert len(calls) == 2

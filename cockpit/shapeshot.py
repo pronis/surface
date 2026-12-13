@@ -77,7 +77,7 @@ st.CHAT_REPLY_FRAMES[:] = [
     {"id": st.CHAT_REPLY_ID, "choices": [{"delta": {"content": REPLY}, "finish_reason": None}]},
     {"id": st.CHAT_REPLY_ID, "choices": [{"delta": {}, "finish_reason": "stop"}]},
 ]
-# The research tool the turn calls, asked about this thesis rather than the gate's "hello hai".
+# The research tool the turn calls, asked about this thesis rather than the gate's "hello there".
 st.TOOL_CALL_START_BUS["data"]["arguments"] = {"question": "sampling bias in online surveys"}
 st.TOOL_CALL_END_BUS["data"]["result"] = "Found your page on sampling bias in online surveys."
 st.TALK_LIST.update(current="aaaaaaaaaaaa", talks=[

@@ -98,7 +98,7 @@ def watch_download(download, open_folder, bus=None):
     FileManager1 service, `open_folder` gets the folder's URI instead."""
     download.connect("decide-destination", lambda d, name: (d.set_destination(free_download_uri(name)), True)[1])
     download.connect("failed", lambda _d, err: print(
-        f"hai-window: a download failed: {err.message}", flush=True))
+        f"window: a download failed: {err.message}", flush=True))
 
     def finished(d):
         uri = d.get_destination()
@@ -194,7 +194,7 @@ class Messages:
     def on_cinny_load(self, v, event):
         if event == WebKit2.LoadEvent.FINISHED and self.pages.served(v):
             if self.cinny["retry"].pop(v, None) is not None:
-                print(f"hai-window: the Messages view loaded {v.get_uri()}", flush=True)
+                print(f"window: the Messages view loaded {v.get_uri()}", flush=True)
         if event == WebKit2.LoadEvent.STARTED:
             self.cinny["ready"] = False
         elif event == WebKit2.LoadEvent.FINISHED:
@@ -211,7 +211,7 @@ class Messages:
             return False  # a newer load replaced it: not a failure
         delay = self.cinny["retry"].get(v)
         if delay is None:
-            print(f"hai-window: the Messages view could not load {uri} ({error.message});"
+            print(f"window: the Messages view could not load {uri} ({error.message});"
                   " trying again until it answers", flush=True)
         delay = min(CINNY_RETRY_MAX_S, (delay or CINNY_RETRY_S / 2) * 2)
         self.cinny["retry"][v] = delay
@@ -226,7 +226,7 @@ class Messages:
     def on_cinny_gone(self, v, reason):
         # A dead web process leaves the view its bare background, a black panel that
         # never recovers on its own: say why in the journal, then load Cinny again.
-        print(f"hai-window: the Messages view's web process ended ({reason.value_nick}); "
+        print(f"window: the Messages view's web process ended ({reason.value_nick}); "
               "reloading it", flush=True)
         self.cinny["ready"] = False
         v.load_uri(f"{self.cinny['base']}/hai-start.html")

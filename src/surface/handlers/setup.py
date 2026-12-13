@@ -18,7 +18,7 @@ if TYPE_CHECKING:
 async def on_setup(
     gw, connection: ServerConnection, client: _Client, message: dict
 ) -> None:
-    # Has install.sh finished on this box — asked of hai-os's own check,
+    # Has install.sh finished on this box — asked of the composition's own check,
     # private like a layout: nothing happened, and every open client
     # asks for itself on connect anyway.
     gw._background(gw.private_async(connection, "setup.read", read_state))

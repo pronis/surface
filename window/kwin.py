@@ -290,7 +290,7 @@ class Session:
         try:
             self.on_change(self.take(params.unpack()[0]))
         except KWinError as exc:
-            print(f"hai-window: {exc}", file=sys.stderr)
+            print(f"window: {exc}", file=sys.stderr)
 
     def take(self, text: str):
         """Fold one report into the cache; the report."""

@@ -1,4 +1,4 @@
-"""Stands in for hai-os's capabilities.py, clearance.py and clearance_bench.py in the tests: logs
+"""Stands in for the composition's capabilities.py, clearance.py and clearance_bench.py in the tests: logs
 its argv to `$STUB_LOG` and prints what those tools print (shapes copied from their docstrings
 and READMEs). `$STUB_FAIL` is `<tool>` or `<tool>:<verb>` to make that call exit 1 with a message;
 `$STUB_RUN_DIR` is the directory a finished run reports."""

@@ -42,13 +42,13 @@ DEFAULT_SESSION_LOG_MAX_BYTES = 64 * 1024 * 1024
 # Every desktop notification on the avatar and only there, on any desktop:
 # own the name where it is free, otherwise watch the bus and switch the
 # holder's popups off (dbus_daemon.takeover_notifications). `daemon` and
-# `monitor` are its two halves alone; `off` ignores the bus, leaving HAI OS's
+# `monitor` are its two halves alone; `off` ignores the bus, leaving the composition's
 # own notices (the socket's `notify` message) as the avatar's only toasts.
 DEFAULT_NOTIFICATIONS_ROUTE = "takeover"
 NOTIFICATIONS_ROUTES = ("takeover", "daemon", "monitor", "off")
 DEFAULT_BUDGET_POLL_S = 30.0
-# hai-os owns the trust dial; this sidecar reads it off disk rather than
-# importing hai-os, which is not a dependency of any sidecar.
+# The composition owns the trust dial; this sidecar reads it off disk rather than
+# importing the composition, which is not a dependency of any sidecar.
 DEFAULT_DREAM_TOML = "~/.local/share/pronis/root/background/dream.toml"
 # Where the lit level's caps are published for context to read per
 # escalation (`caps.publish`). Its own default path, restated for the same

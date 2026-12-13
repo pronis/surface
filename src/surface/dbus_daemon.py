@@ -45,6 +45,7 @@ from jeepney.io.asyncio import open_dbus_connection
 
 from surface import statefile, terminal
 from surface.dbus_notify import urgency_of
+from surface.name import NAME
 from surface.pronis_env import env as read_env
 
 logger = logging.getLogger(__name__)
@@ -63,7 +64,7 @@ _BUS = DBusAddress(
 )
 
 # GetServerInformation reply: (name, vendor, version, spec_version).
-_SERVER_INFO = ("hai-surface", "HAI OS", "0.1", "1.2")
+_SERVER_INFO = ("pronis-surface", NAME, "0.1", "1.2")
 # "actions" so an app hands over its "default" action: a click on its card
 # invokes it (`invoke_default`), which is how WhatsApp in Brave opens its own
 # tab. No other action is drawn as a button, and nothing plays a sound.

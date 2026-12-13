@@ -158,7 +158,7 @@ header::after {
 }
 h1 {
   margin: 0; font-size: var(--fs-4); letter-spacing: var(--track-wide); text-transform: uppercase;
-  display: flex; align-items: center; gap: 10px; cursor: pointer;
+  display: flex; align-items: center; gap: 10px;
 }
 /* The title's dot is the whole box's health, not just the socket's: green when
    the link is live, every part is wired and install.sh has finished here; amber
@@ -170,16 +170,24 @@ h1 {
 /* The name is a button inside the title so Tab reaches it; it looks like the title. */
 h1 .brand { all: unset; cursor: pointer; border-radius: var(--r-s); }
 h1 .brand:focus-visible { outline: 1px solid rgba(var(--teal), .7); outline-offset: 3px; }
-h1::before {
-  content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--accent);
+/* The dot is a button of its own: hover says why it has its colour, a click runs the doctor.
+   Its box is larger than the dot it draws, so the pointer finds it. */
+h1 .health {
+  all: unset; box-sizing: border-box; width: 17px; height: 17px; margin: -5px; cursor: pointer;
+  border-radius: 50%; display: grid; place-items: center;
+}
+h1 .health:focus-visible { outline: 1px solid rgba(var(--teal), .7); }
+h1 .health:hover::before { transform: scale(1.5); }
+h1 .health::before {
+  content: ""; width: 7px; height: 7px; transition: transform var(--t) var(--ease); border-radius: 50%; background: var(--accent);
   box-shadow: 0 0 8px var(--glow);
 }
-h1[data-health="ok"]::before { background: var(--ok); box-shadow: var(--live); }
-h1[data-health="warn"]::before { background: var(--warn); box-shadow: var(--live-warn); }
-h1[data-health="bad"]::before { background: var(--bad); box-shadow: var(--live-bad); }
+h1[data-health="ok"] .health::before { background: var(--ok); box-shadow: var(--live); }
+h1[data-health="warn"] .health::before { background: var(--warn); box-shadow: var(--live-warn); }
+h1[data-health="bad"] .health::before { background: var(--bad); box-shadow: var(--live-bad); }
 /* Connecting is the one state that moves: it is transient by definition, and a
    still amber dot would read as a box that is merely unfinished. */
-h1[data-link="connecting"]::before { background: var(--warn); box-shadow: var(--live-warn); animation: breathe 1.2s ease-in-out infinite; }
+h1[data-link="connecting"] .health::before { background: var(--warn); box-shadow: var(--live-warn); animation: breathe 1.2s ease-in-out infinite; }
 
 /* The mode strip: one segmented control, 1-4 switch, ⌘K opens the palette. */
 .modes {
@@ -1394,7 +1402,7 @@ h2 > .dial span { flex: none; padding: 1px 6px; }
    as wide as its words and no taller than the line, since the column has no row to spare. */
 .trust-line > .dial { display: inline-flex; vertical-align: middle; margin-block: -3px; letter-spacing: normal; }
 .trust-line > .dial span { flex: none; padding: 0 6px; }
-/* Privacy mode while hai-context restarts: the switch holds still until the proxy answers. */
+/* Privacy mode while context restarts: the switch holds still until the proxy answers. */
 #trust-privacy.pending span { cursor: progress; opacity: .6; }
 /* Experimental drops Claude Code's own permission gate (local only, never the
    cloud lane) — lit red rather than green, so the one dial position that
@@ -1424,20 +1432,15 @@ h2 > .dial span { flex: none; padding: 1px 6px; }
 .bar b { position: absolute; top: 0; bottom: 0; width: 2px; background: var(--ink); opacity: .5; }
 .trust-line { color: var(--dim); }
 .trust-line em { color: var(--ink); font-style: normal; }
-#trust-spend { font-size: var(--fs-4); }
-/* Dressed as a fourth cap box, as wide as one of the three above it. */
-.trust-sublimit {
-  display: flex; flex-direction: column; gap: 2px;
-  font-size: var(--fs-0); letter-spacing: var(--track-tight); text-transform: uppercase;
-}
-.trust-sublimit input {
-  width: calc((100% - 12px) / 3); padding: 3px 5px; border: 1px solid var(--hair); border-radius: var(--r-s);
-  background: var(--layer-1); color: var(--ink); font: inherit; font-size: var(--fs-2);
-  text-transform: none; letter-spacing: normal;
-}
+/* The line above each bar names what it draws: the period, its money against the cap, and
+   for the day its tokens, pushed right. A dial or cap note wraps under them. */
+.bar-head { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 6px; }
+.bar-head .bar-name { font-size: var(--fs-0); letter-spacing: var(--track-tight); text-transform: uppercase; }
+#trust-tokens { margin-left: auto; }
 #trust-mode { text-transform: uppercase; font-size: var(--fs-1); letter-spacing: var(--track); }
-#trust-bar.warn ~ .trust-line #trust-mode { color: var(--warn); }
-#trust-bar.bad ~ .trust-line #trust-mode { color: var(--bad); }
+#trust-mode:empty { display: none; }
+#trust-mode[data-tone=warn] { color: var(--warn); }
+#trust-mode[data-tone=bad] { color: var(--bad); }
 
 .replay { display: flex; flex-direction: column; gap: 6px; }
 .replay-controls { display: flex; gap: 8px; }
@@ -2323,7 +2326,7 @@ body[data-mode="board"] .hero { box-shadow: inset 1px 0 0 var(--accent), inset 0
    starts scrolling sideways: border-box, so the floor is 10ch (eight letters
    and the ellipsis) plus padding, border and the state dot. */
 .terminal-panel .launchers.tabs > button { flex-shrink: 1; min-width: calc(10ch + 33px); }
-/* What the agent in a tab is doing, from its hooks (hai-os
+/* What the agent in a tab is doing, from its hooks (the composition
    machine/policy/pane_state.sh): working sits violet, waiting on the owner
    glows amber, done sits green. No state, no dot. Only waiting is lit,
    because it is the only one of the three that wants him.

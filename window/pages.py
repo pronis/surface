@@ -83,7 +83,7 @@ class Pages:
                              stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                              start_new_session=True)
         except OSError as exc:
-            print(f"hai-window: could not open {uri}: {exc}", flush=True)
+            print(f"window: could not open {uri}: {exc}", flush=True)
 
     def on_policy(self, _view, decision, kind):
         """A link asking for a new window opens in the default browser, never in here."""
@@ -112,7 +112,7 @@ class Pages:
         -29). Say why in the journal, then load the page again a second later, so a
         process that dies on every load costs one reload a second, not a spin."""
         uri = view.get_uri()
-        print(f"hai-window: a page's web process ended ({reason.value_nick}); "
+        print(f"window: a page's web process ended ({reason.value_nick}); "
               f"{'reloading it' if uri else 'it had no page loaded'}", flush=True)
         if uri:
             def again():
@@ -158,11 +158,11 @@ class Pages:
         try:
             hypr.no_blur("hai-window")
         except hypr.HyprError as exc:
-            print(f"hai-window: could not turn off the backdrop blur: {exc}", file=sys.stderr)
+            print(f"window: could not turn off the backdrop blur: {exc}", file=sys.stderr)
         try:
             hypr.no_initial_focus("hai-window")
         except hypr.HyprError as exc:
-            print(f"hai-window: could not map without focus: {exc}", file=sys.stderr)
+            print(f"window: could not map without focus: {exc}", file=sys.stderr)
         # The avatar too: mapped tiled, WebKit paints a tile-sized frame, and
         # when the dispatch shrinks it before the page repaints, Hyprland keeps
         # squeezing that frame into 120x188 (seen at boot and after the
@@ -170,7 +170,7 @@ class Pages:
         try:
             hypr.popup_rule(TOAST_TITLE, ASK_TITLE, TITLE)
         except hypr.HyprError as exc:
-            print(f"hai-window: could not float the avatar and its stack: {exc}", file=sys.stderr)
+            print(f"window: could not float the avatar and its stack: {exc}", file=sys.stderr)
 
     def wire(self, view):
         content = view.get_user_content_manager()
@@ -289,7 +289,7 @@ class Pages:
         try:
             write_face(face)
         except OSError as exc:
-            print(f"hai-window: could not save the face: {exc}", file=sys.stderr)
+            print(f"window: could not save the face: {exc}", file=sys.stderr)
             return
         for manager in self.face_scripts:
             self.script_face(manager)

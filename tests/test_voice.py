@@ -5,7 +5,7 @@ decided to say. Both are handled here, so the tests that matter are the two
 about what is *not* kept — the temp file, and the session log.
 
 Every test drives a scripted transcriber (a two-line `python -c`), never
-faster-whisper: the engines live in hai-voice's own `live` venv and this suite
+faster-whisper: the engines live in voice's own `live` venv and this suite
 must run on a box with none of it.
 """
 
@@ -53,7 +53,7 @@ async def test_an_utterance_comes_back_as_text():
 
 
 async def test_the_transcriber_is_handed_the_format_it_documents():
-    """16 kHz mono 16-bit, because hai-voice's CLI refuses anything else."""
+    """16 kHz mono 16-bit, because voice's CLI refuses anything else."""
     out = await voice.transcribe(tone(0.5), voice.RATE, DESCRIBES_WAV)
     channels, width, rate, frames = out.split()
     assert (channels, width, rate) == ("1", "2", str(voice.RATE))
@@ -608,7 +608,7 @@ async def test_prewarm_loads_the_next_streaming_process_before_it_is_needed(tmp_
 
 
 async def test_the_hotkey_reaches_every_page_but_its_own_connection(tmp_path):
-    """`hai-surface --voice-toggle` is a connection with no microphone behind it.
+    """`pronis-surface --voice-toggle` is a connection with no microphone behind it.
 
     It asks, the pages act. Its own socket must not be handed the toggle back,
     and the toggle must not reach the session log, where a replay would reach

@@ -84,7 +84,7 @@ class Tray:
 
     def __init__(self, on_activate, log=None):
         self.on_activate = on_activate
-        self.log = log or (lambda msg: print(f"hai-window: {msg}", file=sys.stderr))
+        self.log = log or (lambda msg: print(f"window: {msg}", file=sys.stderr))
         self.conn = None
         self.reg = None
         self.owner = None

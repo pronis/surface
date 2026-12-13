@@ -36,7 +36,7 @@ def _old_server(old: str, *names: str) -> None:
                        check=True, timeout=5)
 
 
-def test_the_default_socket_is_cockpit_and_the_old_one_is_hai():
+def test_the_default_socket_is_cockpit_and_the_old_one_is_the_older_name():
     assert terminal_tmux.OLD_SOCKETS == {"cockpit": "hai"}
 
 

@@ -1,6 +1,6 @@
 """The microphone's transcript from the owner's box, and the fall back to today's path.
 
-hai-context is a fake httpx transport swapped in for every client the gateway builds;
+context is a fake httpx transport swapped in for every client the gateway builds;
 the local transcriber is a one-line script, so a fallback is told apart from a box answer
 by the words each says.
 """
@@ -48,7 +48,7 @@ def pcm() -> bytes:
 
 @pytest.fixture
 def box(monkeypatch, tmp_path):
-    """A gateway with the box switch ready, and the requests hai-context was sent."""
+    """A gateway with the box switch ready, and the requests context was sent."""
     stub = tmp_path / "stt.py"
     stub.write_text(f"print({LOCAL!r})\n")
     monkeypatch.setenv("PRONIS_VOICE_TRANSCRIBE", f"{sys.executable} {stub}")

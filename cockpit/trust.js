@@ -45,7 +45,7 @@ el.trustSubLimit.onchange = () => {
   sendGate({ type: "subscription.limit", percent: raw === "" ? null : Number(raw) });
 };
 
-// Privacy mode: a press writes the file and restarts hai-context (privacy.py), which takes a
+// Privacy mode: a press writes the file and restarts context (privacy.py), which takes a
 // few seconds; until the answer the switch holds still and says so, then the budget behind
 // the answer lights what the running proxy reports.
 const PRIVACY_SAYS = {
@@ -69,7 +69,7 @@ for (const s of el.trustPrivacy.children) {
   };
 }
 
-/** What the running proxy applies, from the ledger: "" when this hai-context does not say. */
+/** What the running proxy applies, from the ledger: "" when this context does not say. */
 function privacyInForce(cloud) {
   if (cloud.local_only === undefined || cloud.local_only === null) return "";
   if (!cloud.local_only) return "off";
@@ -91,16 +91,16 @@ function renderPrivacy(b) {
   }
   el.trustPrivacy.classList.toggle("pending", !!privacyPending);
   el.trustPrivacyNote.textContent = privacyPending
-    ? `restarting hai-context…`
+    ? `restarting the model proxy…`
     : privacyError
       ? privacyError
       : !inForce
-        ? "hai-context has not said yet"
+        ? "the model proxy has not said yet"
         : chosen && chosen !== inForce
-          ? `${privacyLabel(chosen)} applies when hai-context restarts`
+          ? `${privacyLabel(chosen)} applies when the model proxy restarts`
           : "";
   el.trustPrivacy.title = inForce
-    ? `Privacy mode: ${PRIVACY_SAYS[inForce]}. A switch restarts hai-context, ending open guest chats.`
+    ? `Privacy mode: ${PRIVACY_SAYS[inForce]}. A switch restarts the model proxy, ending open guest chats.`
     : "";
 }
 
@@ -163,24 +163,23 @@ export function renderTrust() {
   // below still shows the fenced half on its own, and the agents line stays
   // out of this figure — the owner's own sessions are not work this box
   // decided to do.
-  // Terse on purpose: this line shares a row with the mode word, and the day
-  // it counts is named in the heading, so "today" is repetition the side
-  // column has no width for.
-  el.trustSpend.textContent = capUsd
-    ? `${usd(spentUsd)}/${usd(capUsd)}`
-    : `${usd(spentUsd)} today, no cap for this dial`;
+  // Terse on purpose: the line names its day and shares its row with the tokens.
+  el.trustSpend.textContent = capUsd ? `${usd(spentUsd)}/${usd(capUsd)}` : `${usd(spentUsd)}, no cap`;
   el.trustSpend.title = "Today's total: the cloud line plus the coder-runs line below it.";
+  // The mode word only once it changes something (terse, blocked): "normal" said nothing.
+  const tight = [usdMode, b.mode].find((m) => m && m !== "normal") || "";
   el.trustMode.textContent = model.dialNote ? "dial: " + model.dialNote
-    : model.capNote ? "cap: " + model.capNote : usdMode || "";
+    : model.capNote ? "cap: " + model.capNote : tight;
+  el.trustMode.dataset.tone = usdMode === "blocked" ? "bad" : tight ? "warn" : "";
   const tokens = Number(b.tokens_spent) || 0;
   const capTokens = Number(b.daily_tokens) || 0;
-  // Three token lines, not two: a dial with an allowance, Experimental with
-  // none by design, and a dial this build does not recognise.
+  // Experimental has no allowance by design, and the dial already says so:
+  // only a dial this build does not recognise earns a suffix.
   el.trustTokens.textContent = capTokens
-    ? `${tokens.toLocaleString()} / ${capTokens.toLocaleString()} tokens${b.mode ? " · " + b.mode : ""}`
+    ? `${tokens.toLocaleString()}/${capTokens.toLocaleString()} tokens`
     : b.unlimited
-      ? `${tokens.toLocaleString()} tokens, no daily limit`
-      : `${tokens.toLocaleString()} tokens, no allowance for this dial`;
+      ? `${tokens.toLocaleString()} tokens`
+      : `${tokens.toLocaleString()} tokens, no allowance`;
   el.trustTokens.title = "Tokens through context today, local and cloud together."
     + " A count, not money.";
   const c = b.cloud || {};
@@ -240,6 +239,7 @@ export function renderTrust() {
     + " The usage shares come from Claude's own report after a call and count your interactive Claude Code too;"
     + " they are unknown until a call, and a window that has reset is dropped.";
   if (document.activeElement !== el.trustSubLimit) el.trustSubLimit.value = sub.limit_percent || "";
+  el.trustSubLimit.classList.toggle("set", !!sub.limit_percent);
 }
 
 export function dialSaved(value) {

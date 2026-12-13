@@ -201,7 +201,7 @@ def test_a_real_notify_is_owned_and_answered(tmp_path):
         },
     }
     assert caps == ["actions", "body"]
-    assert info[0] == "hai-surface"
+    assert info[0] == "pronis-surface"
     # A click on the card reached the app as its own default action.
     assert invoked is True
     assert clicked == [notify_id, "default"]

@@ -1,7 +1,7 @@
 """The Local model panel's clearance section: which kinds of work each model may take, the
 coding rate measured for it, and the benches queued to measure more (surface/clearance.py).
 
-Every kind is the cockpit's alone: a switch changes where hai-context routes work, and a queue
+Every kind is the cockpit's alone: a switch changes where context routes work, and a queue
 starts a run on a model box, so a terminal's child holding the surface token must not send one.
 Each answers `clearance.state`, the whole state read back after the act. The page names no
 model list: the gateway lists the models itself (clearance.listing). `clearance.remove` deletes a

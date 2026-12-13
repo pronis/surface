@@ -1,6 +1,6 @@
-"""The marketplace's Addons tab: hai-os's `machine/addons/addons.py` behind the socket.
+"""The marketplace's Addons tab: the composition's `machine/addons/addons.py` behind the socket.
 
-What an addon is, what enabling does and where the checkouts live is hai-os's
+What an addon is, what enabling does and where the checkouts live is the composition's
 (`machine/addons/README.md`); this module is only the pipe, shaped like the companions'
 (`setup.choose_companions`): the id comes off the socket, so it is matched here before it
 reaches an argv, and nothing is ever run through a shell.
@@ -19,7 +19,7 @@ from surface.pronis_env import env as read_env
 
 from .setup import COMPANION_ID, COMPANIONS_COMMAND, SetupError, _json, command, kill_group
 
-#: hai-os's addon CLI, beside this repo. `PRONIS_ADDONS_CLI` replaces it whole (a test's stand-in).
+#: The composition's addon CLI, beside this repo. `PRONIS_ADDONS_CLI` replaces it whole (a test's stand-in).
 ADDONS_COMMAND = "../machine/addons/addons.py"
 #: Same shape as an addon id in the manifest schema, bounded; one starting `-` would be read as a flag.
 ADDON_ID = re.compile(r"[a-z][a-z-]{0,40}")

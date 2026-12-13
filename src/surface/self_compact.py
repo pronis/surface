@@ -1,6 +1,6 @@
 """When the owner's Claude Code sessions compact themselves, set from the terminal's heading.
 
-hai-memoryfield's `claude/hooks/context-rules.sh` holds a turn's end past this many
+memoryfield's `claude/hooks/context-rules.sh` holds a turn's end past this many
 tokens until the session has queued a compaction, unless the owner switched it off.
 The hook reads the file on every turn's end; this module is the cockpit's only writer.
 """

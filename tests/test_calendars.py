@@ -1,4 +1,4 @@
-"""calendars.py: the calendars HAI OS keeps beside Thunderbird's, merged by agenda.days."""
+"""calendars.py: the calendars the composition keeps beside Thunderbird's, merged by agenda.days."""
 
 from __future__ import annotations
 

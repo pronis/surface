@@ -289,7 +289,7 @@ header[data-tight="7"] .modes .palette-open { margin-left: 0; border-left: 0; bo
 .head-btn.music.playing .glyph-pause { display: inline; }
 .head-btn.music.playing { color: var(--ink); border-color: rgba(var(--teal), .8); }
 .head-btn[hidden] { display: none; }
-/* Not do-not-disturb: its own amber (below) says it is on, and this rule's id outranks it. */
+/* Not do-not-disturb: its own slate (below) says it is on, and this rule's id outranks it. */
 .head-btn[aria-pressed="true"]:not(#head-mini, #head-dnd) { color: var(--ink); border-color: rgba(var(--teal), .8); }
 /* The small orb says it is on by its icon becoming the small orb, the dot without its
    ring, rather than the lit border the power button uses for armed. */
@@ -429,7 +429,6 @@ header:has(.dock-say.notice) .deck-read { display: flex; }
 /* Lit while the layout is being edited: the pencil that ends it is in this menu. */
 body[data-edit] #head-win { color: var(--accent); border-color: rgba(var(--teal), .5); background: rgba(var(--teal), .1); }
 .head-menu .gpu-dot { margin: 9px; }
-.head-menu .gpu-label { max-width: 150px; }
 .head-menu .power-wrap { flex-direction: column; align-items: flex-end; gap: 4px; }
 .head-menu .head-power-label { position: static; order: 1; white-space: normal; max-width: 180px; }
 /* The model menu reads as one more head control: same band, same 28px height,
@@ -488,7 +487,7 @@ body[data-edit] #head-win { color: var(--accent); border-color: rgba(var(--teal)
 .model-btn:focus-visible { outline: 0; }
 .model-btn:disabled { cursor: default; }
 .model-name { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-/* One dot says what a model is doing: green running or loaded, amber busy, hollow idle, fainter
+/* One dot says what a model is doing: green running or loaded, blue busy, hollow idle, fainter
    when the gateway says nothing. No motion: a still dot is read, a pulsing one is looked at. */
 .model-dot {
   flex: none; width: 7px; height: 7px; border-radius: 50%; border: 1px solid var(--dim); opacity: .4;
@@ -497,7 +496,7 @@ body[data-edit] #head-win { color: var(--accent); border-color: rgba(var(--teal)
 .model-dot[data-state="running"], .model-dot[data-state="loaded"] {
   background: rgb(var(--green)); border-color: transparent; box-shadow: var(--live); opacity: 1;
 }
-.model-dot[data-state="busy"] { background: rgb(var(--amber)); border-color: transparent; opacity: 1; }
+.model-dot[data-state="busy"] { background: rgb(var(--blue)); border-color: transparent; opacity: 1; }
 .model-dot[data-state="switch"] { visibility: hidden; }
 /* The header's GPU dot beside it already lights for this computer and its box. */
 .head-controls .model-btn .model-dot { display: none; }
@@ -557,7 +556,7 @@ body[data-edit] #head-win { color: var(--accent); border-color: rgba(var(--teal)
 .model-tip b[hidden] { display: none; }
 /* The GPU dot, left of the picker. Off is near-invisible, idle is a steady teal,
    a local model generating glows, and another
-   process holding the card is amber. Hover text is the title (tip.js). */
+   process holding the card is blue (amber is kept for what needs the owner). Hover text is the title (tip.js). */
 .gpu-dot {
   flex: none; width: 10px; height: 10px; margin: 0 2px; border-radius: 50%;
   background: var(--dim); opacity: .25;
@@ -565,13 +564,7 @@ body[data-edit] #head-win { color: var(--accent); border-color: rgba(var(--teal)
 .gpu-dot[data-state="idle"] { background: rgb(var(--teal)); opacity: .75; }
 /* Generating is a steady glow, never motion (the owner, 2026-11-08). */
 .gpu-dot[data-state="busy"] { background: rgb(var(--teal)); opacity: 1; box-shadow: 0 0 8px var(--glow); }
-.gpu-dot[data-state="other"] { background: rgb(var(--amber)); opacity: 1; box-shadow: var(--live-warn); }
-/* Beside the dot only while another program holds the card: which one, cut with … (the full
-   hover is the dot's). Dim, not amber: the dot carries the colour. */
-.gpu-wrap { display: flex; align-items: center; flex: none; min-width: 0; }
-.gpu-label { max-width: 22ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-  font-size: var(--fs-1); color: var(--dim); }
-.gpu-label[hidden] { display: none; }
+.gpu-dot[data-state="other"] { background: rgb(var(--blue)); opacity: 1; box-shadow: 0 0 8px rgba(var(--blue), .5); }
 /* The owner's box is a second ring round the same dot: teal while it serves a request,
    grey while a model is only loaded on it. */
 .gpu-dot[data-box] { margin: 0 5px; outline: 2px solid var(--dim); outline-offset: 2px; }

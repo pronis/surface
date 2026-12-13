@@ -5526,25 +5526,17 @@ def main() -> int:
                 return fail(f"the GPU dot does not show the box for {state}: {dot!r}")
             if (dot["outline"] != "none") != bool(want):
                 return fail(f"the GPU dot's ring is drawn wrong for {state}: {dot!r}")
+            # Another program on the card is blue: amber is kept for what needs the owner.
+            if state == "other":
+                col = cdp.evaluate(
+                    "(() => { const p = document.createElement('i'); p.style.color = 'rgb(var(--blue))';"
+                    " document.body.append(p); const blue = getComputedStyle(p).color; p.remove();"
+                    " return {bg: getComputedStyle(document.getElementById('gpu-dot')).backgroundColor, blue}; })()")
+                if col["bg"] != col["blue"]:
+                    return fail(f"the GPU dot for another program is not blue: {col!r}")
             rings[state] = dot["ring"]
             if frame.get("asked") and "asked by morning, context" not in dot["label"]:
                 return fail(f"the GPU dot does not name who asked the model: {dot!r}")
-            # Amber says "another program" and nothing more: the words left of it name which, and
-            # only then; the label never covers or overlaps a neighbour.
-            tag = cdp.evaluate(
-                "(() => { const l = document.getElementById('gpu-label'), r = l.getBoundingClientRect();"
-                " return {text: l.textContent, shown: !!(r.width && r.height), title: l.title,"
-                " over: l.scrollWidth > l.clientWidth,"
-                " hit: r.width ? document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2) === l : null,"
-                " right: r.right, left: document.querySelector('.model-pick').getBoundingClientRect().left,"
-                " dot: document.getElementById('gpu-dot').getBoundingClientRect().left}; })()")
-            if state == "other":
-                if not tag["shown"] or tag["text"] != "chrome-headless-shell holds the GPU" \
-                        or tag["title"] != dot["title"] or not tag["hit"] or tag["right"] > tag["left"] \
-                        or tag["right"] > tag["dot"]:
-                    return fail(f"the GPU dot's reason is not in words beside it: {tag!r}")
-            elif tag["shown"] or tag["text"]:
-                return fail(f"the GPU label shows for {state}: {tag!r}")
             if state in ("off", "idle", "busy", "other"):
                 head = cdp.evaluate("(() => { const r = document.querySelector('header')"
                                     ".getBoundingClientRect(); return {x: r.x, y: r.y,"
@@ -7858,11 +7850,11 @@ def main() -> int:
         else:
             skip_messages("the dock button")
         covered = cdp.evaluate(COVERED % json.dumps(
-            "header button, header input, header select:not([data-drawn]), header .gpu-dot, header .gpu-label"))
+            "header button, header input, header select:not([data-drawn]), header .gpu-dot"))
         if not covered or covered["seen"] < 5 or covered["out"]:
             return fail(f"a header control is covered by another one: {covered!r}")
         overlapping = cdp.evaluate(OVERLAPPING % json.dumps(
-            "header button, header input, header select:not([data-drawn]), header .deck-track, header .gpu-dot, header .gpu-label,"
+            "header button, header input, header select:not([data-drawn]), header .deck-track, header .gpu-dot,"
             " header .strip"))
         if not overlapping or overlapping["seen"] < 5 or overlapping["out"]:
             return fail(f"two header controls are drawn over each other: {overlapping!r}")
@@ -8059,7 +8051,7 @@ def main() -> int:
                                 " || document.getElementById('gpu-dot').dataset.tip || '') !== ''"):
                 return "the GPU dot lost its tooltip when it moved into the menu"
             covered_menu = cdp.evaluate(COVERED % json.dumps(
-                "#head-more-menu button, #head-more-menu .gpu-dot, #head-more-menu .gpu-label"))
+                "#head-more-menu button, #head-more-menu .gpu-dot"))
             if not covered_menu or covered_menu["seen"] < 3 or covered_menu["out"]:
                 return f"a control in the open menu is covered: {covered_menu!r}"
             if not clicks:
@@ -8125,7 +8117,7 @@ def main() -> int:
             cdp.call("Emulation.setDeviceMetricsOverride", width=narrow, height=700,
                      deviceScaleFactor=1, mobile=False)
             squeezed = until(lambda: cdp.evaluate(OVERLAPPING % json.dumps(
-                "header h1, header button, header select:not([data-drawn]), header .gpu-dot, header .gpu-label")),
+                "header h1, header button, header select:not([data-drawn]), header .gpu-dot")),
                 lambda v: v and v["seen"] >= 5 and not v["out"], 3)
             # A refit after a width or edit change lands a frame later: wait for the step the
             # table wants, then the check below re-asserts it on what comes back.

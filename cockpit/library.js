@@ -57,6 +57,8 @@ function openLibrary(tabId = null) {
 // The files left by following a link inside the reader, oldest first: the
 // file's button walks back through them before it falls back to the index.
 let trail = [];
+// What a memory save said, shown once on the new page it opens.
+let savedNote = "";
 let current = null;
 
 function openGoverning(entry) {
@@ -193,6 +195,13 @@ export function libraryFile(value) {
         outline(host);
         // The lexicon page defines its words; marking them there would underline every entry.
         if (value.id !== "lexicon") markTerms(host);
+        if (savedNote) {
+          const p = document.createElement("p");
+          p.className = "reader-saved";
+          p.textContent = savedNote;
+          host.prepend(p);
+          savedNote = "";
+        }
       }
       // A document opened from a link is read-only: it has no save path.
       readerBack(host, () => back(value.id), value.editable === false ? undefined : edit, trail.length > 0,
@@ -248,6 +257,7 @@ export function librarySaved(value) {
   if (!fileEditor) return;
   // A saved page has a new id (its content is hashed into it): the reader opens that one.
   if (!value.error && value.id?.startsWith("memory:")) {
+    savedNote = value.note || "";
     fileEditor = null;
     trail = [];
     show({ id: value.id, title: value.title });

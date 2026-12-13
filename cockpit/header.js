@@ -322,7 +322,7 @@ export function renderGpu(f = gpuFrame) {
   else delete el.gpuDot.dataset.box;
   const text = gpuSummary(f);
   // The amber dot says "something else" and nothing more: name who, beside it.
-  const who = other ? (f.holders || []).filter((h) => h.kind !== "model").map((h) => h.name) : [];
+  const who = other ? (f.holders || []).filter((h) => h.kind === "other").map((h) => h.name) : [];
   el.gpuLabel.hidden = !who.length;
   el.gpuLabel.textContent = !who.length ? "" : `${who[0]}${who.length > 1 ? ` +${who.length - 1}` : ""} ${who.length > 1 ? "hold" : "holds"} the GPU`;
   el.gpuLabel.title = text;

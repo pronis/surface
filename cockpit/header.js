@@ -380,7 +380,7 @@ if (windowHost) {
   $("head-minimise").onclick = () => askConfirm(
     "Hide the window?", minimiseText(), "Hide", () => windowPost({ minimise: true }));
 }
-// Shut down HAI OS (the gateway runs `pronis down`; cockpit principal only), also in a browser.
+// Shut down the composition (the gateway runs `pronis down`; cockpit principal only), also in a browser.
 $("head-stop").onclick = () => askConfirm(
   `Shut down ${NAME}?`,
   "This stops the whole interface: the window, the cockpit, the gateway and the background "

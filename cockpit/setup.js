@@ -14,7 +14,7 @@ const PLACE_KEY = "pronis.setup.place";
 // -- the setup notice --------------------------------------------------------
 /* The strip above says what is impaired right now; this says whether the box
    was ever finished being installed — a condition, not an event, so it draws
-   as a standing card in #notify-stack rather than a line in the strip. hai-os
+   as a standing card in #notify-stack rather than a line in the strip. The composition
    grades it off disk (machine/install/setup_state.py) and the gateway relays
    it, so a box with nothing running still gets a straight answer — and the
    button re-runs the installer in the terminal panel, where step 4's key
@@ -133,8 +133,8 @@ export function renderSetup() {
   el.setup.append(chips);
   // An existing engine config is never edited by the installer, so its row
   // offers each absent key as a tick instead: ticking one is the owner's
-  // consent to that key, and hai-os's engine_config.py adds exactly those,
-  // keeps a backup and restarts hai-gateway (setup.apply, cockpit only).
+  // consent to that key, and the composition's engine_config.py adds exactly those,
+  // keeps a backup and restarts pronis-gateway (setup.apply, cockpit only).
   const engine = short.find((s) => s.id === "engine" && s.options?.length);
   const ticked = model.setupTicked;
   // The answer to an add, read before the boxes are drawn so they draw cleared.
@@ -168,7 +168,7 @@ export function renderSetup() {
     add = node("button", "setup-add", "Add ticked");
     add.type = "button";
     add.disabled = !ticked.size;
-    add.title = "adds the ticked keys (the old file is kept beside it), then restarts hai-gateway";
+    add.title = "adds the ticked keys (the old file is kept beside it), then restarts pronis-gateway";
     add.onclick = () => {
       if (sendQuiet({ type: "setup.apply", keys: [...ticked] })) {
         add.disabled = true;

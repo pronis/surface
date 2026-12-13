@@ -33,7 +33,7 @@ USER_BIN = (
     Path.home() / ".npm-global" / "bin",
 )
 
-#: Launcher programs a hai-os companion app (machine/install/companions.py) installs,
+#: Launcher programs a composition companion app (machine/install/companions.py) installs,
 #: by the companion id that installs them; a tab missing one offers the install.
 COMPANION_PROGRAMS = {"omp", "claude"}
 
@@ -78,7 +78,7 @@ TITLE_FORMAT = "#{?#{==:#{pane_title},#{host}},,#{pane_title}}"
 SESSION_ID_OPTION = "@hai_session"
 
 #: The pane option an agent's hooks set to say what it is doing, and the only
-#: values the page is handed from it. hai-os `machine/policy/pane_state.sh` is
+#: values the page is handed from it. The composition's `machine/policy/pane_state.sh` is
 #: the writer; anything else a program in the pane puts there reads as none.
 STATE_OPTION = "@hai_state"
 
@@ -126,11 +126,6 @@ def _desktop_env() -> dict[str, str]:
     return found
 
 
-def token_names(name: str) -> list[str]:
-    """The token variable under both spellings: programs on an older root read only HAI_. F7b: drop HAI_."""
-    return [name, "HAI_" + name.removeprefix("PRONIS_").removeprefix("HAI_")] if name.startswith(("PRONIS_", "HAI_")) else [name]
-
-
 def _child_env(spec: dict[str, Any], token: str) -> dict[str, str]:
     env = {**os.environ, **spec["env"], "TERM": TERM_NAME}
     # systemd's user manager hands a service a PATH of system directories only,
@@ -139,8 +134,24 @@ def _child_env(spec: dict[str, Any], token: str) -> dict[str, str]:
     path = [str(d) for d in USER_BIN] + (env.get("PATH") or os.defpath).split(os.pathsep)
     env["PATH"] = os.pathsep.join(dict.fromkeys(p for p in path if p))
     if spec["token_env"]:
-        env.update(dict.fromkeys(token_names(spec["token_env"]), token))
+        env.update({spec["token_env"]: token})
     return env
+
+
+def _carry_old_names() -> None:
+    """A server started before the rename holds the gateway's settings as `HAI_X` in
+    its global environment, which every pane is built from and nothing reads any
+    more: each gets its `PRONIS_X` name there too, unless that name is already set.
+    shortcut: needed only until no cockpit server older than the rename runs (the
+    box's next reboot); delete it with the old names' last reader."""
+    shown = _tmux("show-environment", "-g")
+    if shown.returncode != 0:
+        return
+    held = dict(line.split("=", 1) for line in shown.stdout.splitlines() if "=" in line)
+    for old, value in held.items():
+        new = "PRONIS_" + old.removeprefix("HAI_")
+        if old.startswith("HAI_") and new not in held:
+            _tmux("set-environment", "-g", new, value)
 
 
 def installed(spec: dict[str, Any]) -> bool:
@@ -164,7 +175,7 @@ def companion(spec: dict[str, Any]) -> str | None:
 #: reloading or crashing this gateway no longer reaches a single terminal.
 SCOPE_RUN = (
     "systemd-run", "--user", "--scope", "--quiet", "--collect",
-    "--description=HAI OS terminal tmux server",
+    "--description=Terminal tmux server",
 )
 
 
@@ -825,7 +836,7 @@ def _create_session(
         # ponytail: the token rides the short-lived client's argv, which another
         # local user could read in /proc; a token file the launcher reads is the
         # upgrade if this box ever has a second user.
-        own.update(dict.fromkeys(token_names(spec["token_env"]), token))
+        own.update({spec["token_env"]: token})
     if prefill:
         # An omp tab's ask: read once by its state hook at a fresh session's start.
         # Only a launch passes it, never a restore, whose tab is a resumed one.
@@ -840,12 +851,15 @@ def _create_session(
             install=companion(spec),
         )
     pane_env = [arg for k, v in own.items() for arg in ("-e", f"{k}={v}")]
+    first = not _list_sessions()
+    if not first:
+        _carry_old_names()
     result = _tmux(
         "new-session", "-d", "-s", name, "-x", str(cols), "-y", str(rows), "-c", cwd,
         *pane_env,
         "--", *_argv_for(key, spec, dream_toml, extra, task),
         env=base,
-        scope=not _list_sessions(),
+        scope=first,
     )
     if result.returncode != 0:
         raise TerminalError(result.stderr.strip() or "tmux refused the session")

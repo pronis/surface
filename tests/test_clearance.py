@@ -1,4 +1,4 @@
-"""The Local model panel's clearance section: the three hai-os tools are replaced by
+"""The Local model panel's clearance section: the three the composition tools are replaced by
 tests/support/clearance_stub.py, which logs every argv it is spawned with. Models and runs are
 made up."""
 
@@ -39,7 +39,7 @@ def job_files(monkeypatch, tmp_path):
 @pytest.fixture
 def fleet(monkeypatch, tmp_path):
     """This computer's models directory (tiny fake files, never a real model) and a fake
-    hai-context's `?shared=boxes` answer. No model menu is ever opened."""
+    context's `?shared=boxes` answer. No model menu is ever opened."""
     root = tmp_path / "models"
     root.mkdir()
     for name in (NANO, SMALL, "bge-m3-embed-Q8_0"):
@@ -52,9 +52,9 @@ def fleet(monkeypatch, tmp_path):
 
     async def shared(config, *, boxes=False, installed=False, transport=None):
         assert installed, "the boxes' installed list, never the friends' list"
-        return [{"id": BIG, "hai_box": {"box": "tiiny", "available": True, "loaded": True}},
-                {"id": "box/tiiny/Qwen/Qwen3.8-27B", "hai_box": {"box": "tiiny", "available": True, "loaded": False}},
-                {"id": "box/spare", "hai_box": {"box": "spare", "available": False, "reason": "no key"}}]
+        return [{"id": BIG, "pronis_box": {"box": "tiiny", "available": True, "loaded": True}},
+                {"id": "box/tiiny/Qwen/Qwen3.8-27B", "pronis_box": {"box": "tiiny", "available": True, "loaded": False}},
+                {"id": "box/spare", "pronis_box": {"box": "spare", "available": False, "reason": "no key"}}]
 
     monkeypatch.setattr(models, "loaded_model", loaded)
     monkeypatch.setattr(sources, "shared_models", shared)
@@ -94,12 +94,12 @@ async def test_a_read_with_no_menu_ever_opened_lists_the_boxes_models(stub):
 
 
 async def test_a_box_model_that_does_not_chat_has_no_kinds_and_is_never_judged(stub, monkeypatch):
-    """hai-context's `chat` decides: a tts/image/music model is not sized into kinds of work."""
+    """context's `chat` decides: a tts/image/music model is not sized into kinds of work."""
     async def shared(config, *, boxes=False, installed=False, transport=None):
-        return [{"id": BIG, "hai_box": {"box": "tiiny", "available": True, "loaded": True,
+        return [{"id": BIG, "pronis_box": {"box": "tiiny", "available": True, "loaded": True,
                                         "chat": True, "type": "main"}},
                 {"id": "box/tiiny/hexgrad/Kokoro-82M",
-                 "hai_box": {"box": "tiiny", "available": True, "loaded": False, "chat": False,
+                 "pronis_box": {"box": "tiiny", "available": True, "loaded": False, "chat": False,
                              "type": "tts"}}]
 
     monkeypatch.setattr(sources, "shared_models", shared)
@@ -353,7 +353,7 @@ async def test_box_remove_sends_the_delete_with_the_id_as_a_path_and_the_surface
 
 @pytest.mark.parametrize(("status", "code"), [(404, "model_not_found"), (409, "box_busy"),
                                               (409, "model_running"), (502, "box_refused")])
-async def test_box_remove_raises_hai_contexts_sentence_on_a_refusal(status, code):
+async def test_box_remove_raises_context_sentence_on_a_refusal(status, code):
     def handler(request):
         return httpx.Response(status, json={"error": {"code": code, "message": f"said {code}"}})
 
@@ -375,7 +375,7 @@ async def test_remove_refuses_the_running_local_model(stub, fleet):
     assert (root / f"{NANO}.gguf").exists() and LNANO in state["models"]
 
 
-async def test_remove_routes_a_box_model_through_hai_context(stub, monkeypatch):
+async def test_remove_routes_a_box_model_through_context(stub, monkeypatch):
     sent = []
     _bench_runs(monkeypatch, [])
 
@@ -397,7 +397,7 @@ async def test_remove_is_refused_on_a_box_with_a_queued_or_running_bench(stub, m
                                "models": [CAT]}])
     state = await clearance.remove(CONFIG, BIG)
     assert state["error"] == f"a benchmark queued or running on tiiny runs {CAT}; cancel it first"
-    assert "done" not in state and called == [], "hai-context is never asked"
+    assert "done" not in state and called == [], "context is never asked"
 
 
 async def test_a_bench_leaves_the_models_it_does_not_run_removable(stub, monkeypatch):

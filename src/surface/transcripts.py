@@ -6,7 +6,7 @@ moment you go looking — the same job Claude Code's own session picker does.
 
 Two decisions this module exists to hold:
 
-  - **Transcripts never enter the snapshot.** `hai-os/background/observe.py`
+  - **Transcripts never enter the snapshot.** `background/observe.py`
     writes `snapshot.json`, a plain file any local process can read; the
     static server asks the cockpit token for it only over HTTP. Counts and
     titles can live there; the turns cannot.

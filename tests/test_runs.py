@@ -103,7 +103,7 @@ def test_a_running_row_whose_process_is_gone_reads_as_lost(tmp_path):
            {"id": "old", "at": "2026-09-28T11:02:00+00:00", "status": "running"},
            # A live pid running some other program is a recycled pid, not the run.
            {"id": "reused", "at": "2026-09-28T11:03:00+00:00", "status": "running",
-            "pid": os.getpid(), "argv": ["hai-research", "ask", "q"]},
+            "pid": os.getpid(), "argv": ["research", "ask", "q"]},
            {"id": "same", "at": "2026-09-28T11:04:00+00:00", "status": "running",
             "pid": os.getpid(), "argv": list(sys.orig_argv)})
 
@@ -173,7 +173,7 @@ def test_a_recurring_job_is_one_row_its_latest_run_replaces(tmp_path):
 
 
 def test_a_no_save_research_run_with_its_question_masked_reads_as_running(tmp_path):
-    """hai-research records `<question>` in place of the question under `--no-save`, so
+    """research records `<question>` in place of the question under `--no-save`, so
     the live argv never equalled the recorded one and the run read `lost`."""
     src = _sources(tmp_path)
     masked = list(sys.orig_argv[:-1]) + ["<question>"]

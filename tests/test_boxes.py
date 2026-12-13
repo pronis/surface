@@ -188,8 +188,8 @@ def _box_env(monkeypatch, tmp_path, names=("tiiny",)):
     monkeypatch.setenv("PRONIS_BOXES_FILE", str(f))
 
 
-def _m(model, **hai_box):
-    return {"id": f"box/tiiny/{model}" if model else "box/tiiny", "hai_box": {"box": "tiiny", **hai_box}}
+def _m(model, **pronis_box):
+    return {"id": f"box/tiiny/{model}" if model else "box/tiiny", "pronis_box": {"box": "tiiny", **pronis_box}}
 
 
 def test_summary_names_the_running_model(monkeypatch, tmp_path):

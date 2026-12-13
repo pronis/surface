@@ -1,19 +1,19 @@
-"""Whether this box is installed — asked of hai-os, never re-derived here.
+"""Whether this box is installed — asked of the composition, never re-derived here.
 
 The banner at the top of the cockpit says "your setup is incomplete" and offers
 the button that re-runs the installer. What counts as complete belongs to the
 installer, so this module owns none of it: it spawns
-`machine/install/setup_state.py`, hai-os's own check, and relays the one JSON
+`machine/install/setup_state.py`, the composition's own check, and relays the one JSON
 object that script prints — the same door `research.py` opens onto
-hai-research's CLI, and for the same reason (RULES.md keeps a lane's code out
+research's CLI, and for the same reason (RULES.md keeps a lane's code out
 of every other lane's imports).
 
 The check reads files and starts nothing, so it answers in milliseconds with
 the whole composition down, which is the box the banner exists for.
 
 The one write is `apply`: the engine-config keys the owner ticked on the card,
-added by hai-os's `machine/install/engine_config.py` — which owns the table,
-the edit and the backup — and followed by a restart of `hai-gateway`, since the
+added by the composition's `machine/install/engine_config.py` — which owns the table,
+the edit and the backup — and followed by a restart of `pronis-gateway`, since the
 engine reads its config once. Only the cockpit's socket
 may ask for it. (The *Messages* answer is the Messages addon's own step.)
 """
@@ -34,12 +34,12 @@ from surface.pronis_env import env as read_env
 
 from .coding import kill_group
 
-#: hai-os's own check, beside the installer it grades. Overridden whole with
+#: The composition's own check, beside the installer it grades. Overridden whole with
 #: `PRONIS_SETUP_CLI` — which is also how a test points this at a stand-in.
 DEFAULT_COMMAND = "../machine/install/setup_state.py"
-#: hai-os's engine-config table, which adds a ticked key. `PRONIS_SETUP_APPLY_CLI`.
+#: The composition's engine-config table, which adds a ticked key. `PRONIS_SETUP_APPLY_CLI`.
 APPLY_COMMAND = "../machine/install/engine_config.py"
-#: hai-os's store for the ticked companion apps. `PRONIS_SETUP_COMPANIONS_CLI`.
+#: The composition's store for the ticked companion apps. `PRONIS_SETUP_COMPANIONS_CLI`.
 COMPANIONS_COMMAND = "../machine/install/companions.py"
 #: The shape of a companion id, and how many one answer may carry; checked here
 #: too, since the list comes off the socket and an id beginning `-` is a flag.
@@ -51,7 +51,7 @@ KEY_ID = re.compile(r"[a-z][a-z_]{0,40}")
 #: Nothing here waits on the network or a model; a check that has not answered
 #: in this long is a hung process, not a slow one.
 TIMEOUT_S = 20.0
-#: The root commit install.sh writes as its last step (hai-os git_sync.SETUP_HEAD): it moves when a run
+#: The root commit install.sh writes as its last step (the composition's git_sync.SETUP_HEAD): it moves when a run
 #: finishes, whoever started it — a cockpit tab, a terminal, or the sync's own setup run.
 SETUP_HEAD = Path("~/.local/state/pronis/setup-head")
 #: A run takes minutes; the card learning of its end a few seconds late costs nothing.
@@ -146,7 +146,7 @@ async def choose_companions(value: object, argv: list[str] | None = None,
 
 
 async def auto_update(value: object, argv: list[str] | None = None) -> dict:
-    """The card's "Update automatically" tick: hai-os's check writes this box's sync setting
+    """The card's "Update automatically" tick: the composition's check writes this box's sync setting
     (`setup_state.py auto-update on|off`, D.188) and answers with the check re-run."""
     if not isinstance(value, bool):
         raise SetupError("setup.auto_update needs true or false")
@@ -156,7 +156,7 @@ async def auto_update(value: object, argv: list[str] | None = None) -> dict:
 async def _json(argv: list[str], *, timeout: float | None = None, what: str = "setup check",
                 array: bool = False) -> dict | list:
     """One subprocess, one JSON object (with `array`, one JSON array) on its stdout.
-    `what` names the tool in the errors: clearance.py runs hai-os's model tools through this too."""
+    `what` names the tool in the errors: clearance.py runs the composition's model tools through this too."""
     timeout = TIMEOUT_S if timeout is None else timeout  # read now, so a test can shorten it
     try:
         proc = await asyncio.create_subprocess_exec(
@@ -164,7 +164,7 @@ async def _json(argv: list[str], *, timeout: float | None = None, what: str = "s
             start_new_session=True,
         )
     except (FileNotFoundError, PermissionError) as exc:
-        raise SetupError(f"no {what} at {argv[0]} — is hai-os beside this repo?") from exc
+        raise SetupError(f"no {what} at {argv[0]} — is the composition beside this repo?") from exc
     try:
         out, err = await asyncio.wait_for(proc.communicate(), timeout)
     except TimeoutError:

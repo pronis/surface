@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The README's picture of the cockpit: the real window (orb in the header) on cockpit/selftest.py's fake gateway.
 
-    cd hai-surface && GDK_BACKEND=x11 WEBKIT_DISABLE_DMABUF_RENDERER=1 \\
+    cd surface && GDK_BACKEND=x11 WEBKIT_DISABLE_DMABUF_RENDERER=1 \\
       xvfb-run -a -s "-screen 0 1600x900x24 -extension GLX" \\
       sh -c "PYTHONPATH=src:$(ls -d .venv/lib/python3*/site-packages) \\
              python3 window/cockpitshot.py OUT.png"

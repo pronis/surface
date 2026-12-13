@@ -18,7 +18,7 @@ Thunderbird stores a recurring series once, with its rule in
 `recurrence_id`. `_occurs()` expands the plain rules a personal calendar uses
 (DAILY, WEEKLY with BYDAY, MONTHLY, YEARLY, INTERVAL, UNTIL, COUNT, EXDATE).
 
-The calendars HAI OS keeps itself (`calendars.py`, added from the Agenda panel) are merged
+The calendars the composition keeps itself (`calendars.py`, added from the Agenda panel) are merged
 into `days()`, so a box with no Thunderbird profile still has a calendar.
 
 Tasks are the open `- [ ]` lines of `PRONIS_TASKS_FILE` (the owner's Focus point
@@ -135,7 +135,7 @@ def events(profile: Path | None, today: date) -> list[dict]:
 
 def days(profile: Path | None, wanted: Iterable[date]) -> dict[date, list[dict]]:
     """The events of each day in `wanted`: Thunderbird's (when there is a profile) and the
-    calendars HAI OS keeps."""
+    calendars the composition keeps."""
     wanted = list(wanted)
     out = _thunderbird(profile, wanted) if profile else {day: [] for day in wanted}
     for day, more in kept.events_on(wanted).items():

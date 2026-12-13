@@ -143,16 +143,16 @@ async def _run_coding(
 async def research_run(
     gw, connection: ServerConnection, message: dict, client: _Client
 ) -> None:
-    """Start one `hai-research ask`, broadcast to every attached body.
+    """Start one `research ask`, broadcast to every attached body.
 
     A refusal below is private — it answers a request only this client
     made — but the run itself is not: the engine starts one through
-    hai-research's plugin, whose socket is not the window the owner is
+    research's plugin, whose socket is not the window the owner is
     watching, so a private `research.started` would leave the cockpit's
     research page blank for the whole run.
 
     Checked and refused here, before anything is spawned: a question that
-    cannot succeed (empty, or past hai-research's own cap) and a second
+    cannot succeed (empty, or past research's own cap) and a second
     run while one is already going, which would either race the first
     into the same wiki or double the minutes-long wait for no reason.
     """

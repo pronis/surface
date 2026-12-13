@@ -89,6 +89,6 @@ async def on_dnd_set(
 
 def stack_down(gw, client: _Client) -> dict:
     """Stop the whole interface (`pronis down`). The cockpit's principal only: an
-    agent's token reaches this socket and must not be able to switch HAI OS off."""
+    agent's token reaches this socket and must not be able to switch the composition off."""
     stack.down()
     return {"stopping": True}

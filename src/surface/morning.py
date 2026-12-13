@@ -2,7 +2,7 @@
 
 Mail is read off Thunderbird's own offline store rather than over IMAP: the
 cache is already on disk, read-only here, and costs no credential — the
-accounts' passwords stay in Thunderbird's key store, which nothing in HAI OS
+accounts' passwords stay in Thunderbird's key store, which nothing in the composition
 opens. The price is freshness and reach: the panel knows what Thunderbird
 last synced, and only for the accounts kept offline there ("Synchronization
 & Storage" in Thunderbird's account settings). Both are shown, never hidden:

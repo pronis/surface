@@ -1,6 +1,6 @@
 /* An enabled addon's panels, mounted into the grid beside the core ones.
 
-   hai-os's cockpit server lists them at /addons/panels.json (token-gated); each is
+   the composition's cockpit server lists them at /addons/panels.json (token-gated); each is
    built here as a `section.panel[data-surface]` in #grid, so the add picker, the
    layout and overlay.js see it exactly like a core panel. A box with no addon, or a
    server that does not answer, mounts nothing and the page is unchanged. */

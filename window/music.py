@@ -205,7 +205,7 @@ class Music:
             self.bin.seek_simple(Gst.Format.TIME, Gst.SeekFlags.FLUSH, 0)
         elif kind == Gst.MessageType.ERROR:
             err, _debug = message.parse_error()
-            print(f"hai-window: music error: {err.message}", file=sys.stderr)
+            print(f"window: music error: {err.message}", file=sys.stderr)
             self._recover()
         elif kind == Gst.MessageType.STATE_CHANGED and message.src == self.bin:
             _old, new, _pending = message.parse_state_changed()
@@ -222,7 +222,7 @@ class Music:
             return
         self.failures += 1
         if self.failures > RETRIES:
-            print("hai-window: music gave up after repeated errors", file=sys.stderr)
+            print("window: music gave up after repeated errors", file=sys.stderr)
             self.playing = False
             self.notify(self.state())
             return

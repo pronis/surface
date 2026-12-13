@@ -80,8 +80,8 @@ TIERS = [{"name": "opus", "runner": "claude"}, {"name": "home", "model": "hai-lo
 
 #: What context lists: one model on a friend's box, one on another of the owner's own.
 SHARED_ROWS = [
-    {"id": "shared/friend/qwen", "hai_shared": {"remote": "friend", "available": True}},
-    {"id": "shared/hai/local", "hai_shared": {"remote": "hai", "own": True, "available": True,
+    {"id": "shared/friend/qwen", "pronis_shared": {"remote": "friend", "available": True}},
+    {"id": "shared/hai/local", "pronis_shared": {"remote": "hai", "own": True, "available": True,
                                               "loaded": True}},
 ]
 
@@ -138,7 +138,7 @@ async def test_a_shared_pick_stays_only_as_far_as_sharing_lets_private_talks_go(
     assert chat.requests[-1].get("model") == (pick if kept else None)
 
 
-async def test_a_shared_pick_leaves_when_hai_context_cannot_say_whose_it_is(monkeypatch):
+async def test_a_shared_pick_leaves_when_context_cannot_say_whose_it_is(monkeypatch):
     async def down(config, **_):
         raise httpx.ConnectError("refused")
 

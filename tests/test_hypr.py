@@ -207,28 +207,28 @@ def test_a_class_that_could_carry_lua_is_refused():
 
 
 def test_the_voice_key_is_bound_in_the_compositor_and_only_once():
-    # The page's own F10 handler only hears the key while a hai window has
+    # The page's own F10 handler only hears the key while a window has
     # focus. On Hyprland nothing else ever bound it, so the key did nothing
     # from anywhere else — which is where it is wanted.
     run = FakeRun(stdout="ok")
-    hypr.bind("F10", "/opt/hai/window/voice-toggle", "HAI voice", run=run)
+    hypr.bind("F10", "/opt/pronis/window/voice-toggle", "Voice", run=run)
     code = run.calls[0][-1]
-    assert "hl.bind('F10', hl.dsp.exec_cmd('/opt/hai/window/voice-toggle')" in code
-    assert "description = 'HAI voice'" in code
+    assert "hl.bind('F10', hl.dsp.exec_cmd('/opt/pronis/window/voice-toggle')" in code
+    assert "description = 'Voice'" in code
     # Unbound first: the window binds on every start, and a key bound twice
     # runs the toggle twice — a recording that starts and stops on one press.
     assert code.index("hl.unbind('F10')") < code.index("hl.bind(")
 
 
 @pytest.mark.parametrize("keys, command", [
-    ("F10') os.execute('x", "/opt/hai/window/voice-toggle"),
+    ("F10') os.execute('x", "/opt/pronis/window/voice-toggle"),
     ("F10", "true') os.execute('x"),
-    ("", "/opt/hai/window/voice-toggle"),
+    ("", "/opt/pronis/window/voice-toggle"),
 ])
 def test_a_binding_that_could_carry_lua_or_names_no_key_is_refused(keys, command):
     run = FakeRun(stdout="ok")
     with pytest.raises(hypr.HyprError):
-        hypr.bind(keys, command, "HAI voice", run=run)
+        hypr.bind(keys, command, "Voice", run=run)
     assert run.calls == []
 
 
@@ -250,7 +250,7 @@ def test_geometry_reads_the_window_or_none_before_it_maps():
 
 
 def test_the_popup_rule_floats_pins_and_never_focuses_by_exact_title():
-    # Both titles: the stack maps as "HAI OS asks" when a question is the
+    # Both titles: the stack maps as "the composition asks" when a question is the
     # first thing in it, and a static rule only sees the title it maps with.
     run = FakeRun(stdout="ok")
     hypr.popup_rule("HAI OS toast", "HAI OS asks", run=run)
@@ -273,7 +273,7 @@ def test_another_window_fullscreen_on_the_visible_workspace_covers_that_monitor(
 
 def test_the_avatar_is_found_while_its_title_names_a_project():
     monitors = [{"id": 0, "activeWorkspace": {"id": 2}}]
-    clients = [_client(42, "hai-os : claude — HAI OS avatar", 0, 2)]
+    clients = [_client(42, "repo : claude — HAI OS avatar", 0, 2)]
     assert hypr.covering(clients, monitors, 42, "HAI OS avatar") == (0, set())
     toast = [_client(42, "HAI OS toast", 0, 2)]
     assert hypr.covering(toast, monitors, 42, "HAI OS avatar") == (None, set())
@@ -334,12 +334,10 @@ def test_focus_nearest_refuses_a_pid_that_is_not_one():
             hypr._focus_lua([900, bad])
 
 
-def test_the_renamed_toggle_replaces_the_binding_an_older_window_made():
-    # The compositor still holds the old script's binding until the new window starts; its first bind unbinds
-    # the key, so the key runs one script, the new one, never both (F4e).
+def test_binding_a_key_again_unbinds_it_first_so_one_script_runs():
     run = FakeRun(stdout="ok")
-    hypr.bind("SUPER + F10", "/opt/window/hai-window-toggle", "Hide or show HAI OS", run=run)
+    hypr.bind("SUPER + F10", "/opt/window/window-toggle", "Hide or show the window", run=run)
     hypr.bind("SUPER + F10", "/opt/window/window-toggle", "Hide or show the window", run=run)
     new = run.calls[-1][-1]
     assert new.startswith("hl.unbind('SUPER + F10') hl.bind('SUPER + F10', hl.dsp.exec_cmd('/opt/window/window-toggle')")
-    assert "hai-window-toggle" not in new
+    assert new.count("hl.bind(") == 1

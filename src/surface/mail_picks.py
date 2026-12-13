@@ -1,7 +1,7 @@
 """Where the morning addon plugs the Morning page's Important mail in.
 
-Core never imports the addon: its hai-surface handler module calls `register` when
-hai-surface imports it (`addon_seam.load_handlers`). With nothing registered `important`
+Core never imports the addon: its surface handler module calls `register` when
+surface imports it (`addon_seam.load_handlers`). With nothing registered `important`
 answers the empty shape the page already draws before the first rating, so the page has no
 mail section and no error, and `active` tells the library and the brief the addon is off.
 

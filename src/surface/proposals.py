@@ -1,4 +1,4 @@
-"""The evening review's door into hai-os's proposals store: a subprocess, never an import.
+"""The evening review's door into the composition's proposals store: a subprocess, never an import.
 
 `machine/proposals.py` keeps every change the machine made or proposes (D.83) and acts on it:
 `list`, `approve`, `approve-share`, `keep`, `keep-applied`, `cancel`, `reject`, each printing one JSON object. This runs that command the
@@ -7,7 +7,7 @@ come from the page, so both are checked before any process exists.
 
 The `work-summary` job has the local model read each listed change once (`review`): a
 sentence on what it does and whether it is worth keeping, and a junk mark. It is shown the
-memoryfield pages nearest the change (`hai-memory search`, the change's own page left out),
+memoryfield pages nearest the change (`pronis-memory search`, the change's own page left out),
 so the sentence can say what the change repeats or adds to; the nearest one rides on the
 card as `nearest`, put there by code, not by the model. The verdicts
 live in this surface's state, keyed by id and a hash of what was read, so a changed
@@ -37,7 +37,7 @@ ID = re.compile(r"[a-z]+-\d{8}T\d{6}-[0-9a-f]{8}")
 ACTIONS = ("approve", "approve-share", "keep", "cancel", "reject")
 #: The one verb with no id: keep every change that is already live.
 KEEP_APPLIED = "keep-applied"
-#: Approving a branch runs git and a page write runs `hai-memory`; past this the card says so.
+#: Approving a branch runs git and a page write runs `pronis-memory`; past this the card says so.
 TIMEOUT_S = 60.0
 #: Changes the local model reads per job run, and how much of a diff it is shown.
 REVIEW_PER_RUN = 10
@@ -72,9 +72,9 @@ def command(root: Path | None = None) -> list[str]:
 
 
 def memory_cli() -> list[str]:
-    """`hai-memory`, as hai-os `machine/proposals.py` finds it; `PRONIS_MEMORY_CLI` replaces it."""
+    """`pronis-memory`, as the composition's `machine/proposals.py` finds it; `PRONIS_MEMORY_CLI` replaces it."""
     override = read_env("PRONIS_MEMORY_CLI")
-    return shlex.split(override) if override else [str(_root() / "context/.venv/bin/hai-memory")]
+    return shlex.split(override) if override else [str(_root() / "context/.venv/bin/pronis-memory")]
 
 
 def nearest(p: dict) -> list[dict]:
@@ -82,7 +82,7 @@ def nearest(p: dict) -> list[dict]:
     search cannot run: a dead embedder costs the review its context, never the review."""
     why = "" if p.get("why") == NO_REASON else str(p.get("why") or "")
     query = f"{p.get('title')}\n{why}\n{str(p.get('diff') or '')[:500]}"
-    # hai-memory opens only the field it is named; the default is the one every unit names.
+    # pronis-memory opens only the field it is named; the default is the one every unit names.
     env = {"PRONIS_MEMORYFIELD_ROOT": str(_root() / ".hai-shared" / "memoryfield"), **os.environ}
     try:
         proc = subprocess.run(

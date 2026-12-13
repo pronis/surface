@@ -8,7 +8,7 @@ The icons right of the model picker run from the computer out to the window, the
 
 The power button and the small arrow beside it are one split button: the left part arms shutting down after the last activity, the arrow opens the daily times.
 
-**Do not disturb** is the sign phones use for it, a circle with a bar across: an outline while it is off, the circle filled amber with the bar cut out while it is on, the same on the orb (`docs/notifications.md` in hai-os says what it holds back).
+**Do not disturb** is the sign phones use for it, a circle with a bar across: an outline while it is off, the circle filled amber with the bar cut out while it is on, the same on the orb (`docs/notifications.md` in Pronis says what it holds back).
 
 The look is picked in the window menu (below), on two lines. The first is a switch of two halves, a sun marked Light and a moon marked Dark; the half in use is lit. Under it come the theme swatches. Each swatch is a small disc in that theme's own colours, in the mode that is on: its ground, with a half and a dot in its two signature colours. Default is teal and grey on black in dark mode, and blue and navy on a pale ground in light mode. Synthwave is magenta and cyan, on violet-black in dark mode and on a pale lilac in light mode. Cyberpunk is phosphor green and lime, on a blue-black ground in dark mode and on a pale mint in light mode. Pronis is gold leaf and sea-glass green on a lapis ground in dark mode, and gold and lapis on a marble white in light mode; in it a warning is orange rather than amber, so it stays apart from the gold frames. Default in dark mode is where a new box starts. The theme in use is outlined, and hovering a swatch names its theme. Both choices are kept in this browser, and the orb follows them, drawn light in light mode. A box that had picked the old Dark or Light blue theme opens in Default, dark or light. Each theme also sets the frame around every panel: a thin line of its own colour a few pixels outside the panel's edge, a band behind the panel's name, and a soft shadow under it, so the background, a panel, its heading and its rows read as four different shades.
 
@@ -51,10 +51,10 @@ A hidden window has no pixels left to click, so it comes back in several ways; n
 - **Hyprland:** the key `SUPER + F10` (`--summon-key` or `PRONIS_SUMMON_KEY`; empty binds nothing). The window binds it itself and binds it again after a compositor config reload.
 - **KDE Plasma 6:** the same key, `SUPER + F10`. The window binds it at start through kglobalaccel (`window/kde.py`) as a command shortcut named "Window toggle", running `window/window-toggle`.
 - **Cinnamon (Linux Mint):** the same key, `SUPER + F10`. At start the window writes a custom shortcut named "Hide or show the window" into Cinnamon's keyboard settings (`window/cinnamon.py`), which runs `window/window-toggle`; it shows in System Settings → Keyboard → Shortcuts → Custom Shortcuts, and the window writes it again on each start, so change the key with `PRONIS_SUMMON_KEY` rather than there.
-- **Any desktop, from a terminal or a shortcut:** run `window/window-toggle`. It sends `SIGUSR1` to the `hai-window` unit, which hides a shown window and shows a hidden one.
+- **Any desktop, from a terminal or a shortcut:** run `window/window-toggle`. It sends `SIGUSR1` to the `pronis-window` unit, which hides a shown window and shows a hidden one.
 - **By itself:** after 30 minutes (`--minimise-minutes` or `PRONIS_WINDOW_MINIMISE_MINUTES`; 0 never). This is the safety net on a desktop the window cannot bind a key on.
 - **A question:** when an agent is blocked waiting for your answer the window returns, because a hidden question would stall it.
-- `systemctl --user restart hai-window` always works.
+- `systemctl --user restart pronis-window` always works.
 
 While hidden, popups are dropped (they stay in the cockpit's Activity), and the window returns as the orb, not the cockpit.
 

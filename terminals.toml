@@ -114,7 +114,7 @@ cwd = "~/.local/share/pronis/root"
 # is gated: `omp` above is deliberately the agent as the owner already runs it.
 # The second `--hook` is the same tab-row state hook `omp` carries.
 [terminals.omp-hai]
-title = "omp — through hai-context, metered and gated"
+title = "omp — through context, metered and gated"
 argv = [
   "omp",
   "--hook=~/.local/share/pronis/root/machine/policy/omp_hook.js",
@@ -145,7 +145,7 @@ sandbox = "~/.local/share/pronis/root/machine/policy/tab_sandbox.py"
 # here rather than derived is that this table is where a launcher's environment
 # is declared. PRONIS_TOKEN below is what authenticates that call as `omp`, the
 # agents' own principal: it raises rows and may never answer them.
-# PRONIS_MEMORY_TOOLS reaches the hai-memory server omp starts from the project's
+# PRONIS_MEMORY_TOOLS reaches the pronis-memory server omp starts from the project's
 # .mcp.json: the small model searches and reads pages and writes none, until
 # the owner decides it may (the gate's autonomous bar would let a write through).
 env = { OMP_SKIP_SETUP = "1", PRONIS_POLICY_URL = "http://127.0.0.1:8000", PRONIS_MEMORY_TOOLS = "memory_search,memory_read" }

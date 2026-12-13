@@ -5,6 +5,7 @@ import json
 import pytest
 
 from surface import away_mail
+from surface.name import NAME
 
 ROW = {"activityType": "approval", "status": "pending", "approval_id": "a1",
        "payload": {"tool": "bash", "agent": "coder", "arguments": {"command": "rm -rf /secret-path"}}}
@@ -50,7 +51,7 @@ def test_idle_desk_runs_the_command_once_after_the_wait(env):
     assert w.step(waiting, True, 1000.0 + 5 * away_mail.WAIT_S, ["/bin/mailer"]) == []
     assert len(ran) == 1
     argv = ran[0]
-    assert argv[0] == "/bin/mailer" and argv[1] == "HAI approval waiting: bash"
+    assert argv[0] == "/bin/mailer" and argv[1] == f"{NAME} approval waiting: bash"
     assert "coder" in argv[2] and "secret-path" not in " ".join(argv)
     # A restart forgets the watch, not what was sent.
     again = away_mail.Watch(run=ran.append)

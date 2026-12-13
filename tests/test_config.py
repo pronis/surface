@@ -100,7 +100,7 @@ def test_the_budget_poll_and_dream_toml_have_defaults(tmp_path):
     config = Config.from_env({"PRONIS_TOKEN_FILE": str(token_file)})
     assert config.budget_poll_s == DEFAULT_BUDGET_POLL_S == 30.0
     assert config.dream_toml == DEFAULT_DREAM_TOML
-    # The dial is hai-os's file; the sidecar only reads it.
+    # The dial is the composition's file; the sidecar only reads it.
     assert DEFAULT_DREAM_TOML.endswith("/.local/share/pronis/root/background/dream.toml")
 
 

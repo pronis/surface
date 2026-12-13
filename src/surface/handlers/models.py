@@ -161,14 +161,14 @@ async def model_menu(gw) -> dict:
 
     Two lists, because they are two different acts: a local model is the GGUF
     `llama-server` has loaded (choosing another restarts it), a cloud route is one of
-    hai-context's pinned purposes (choosing one escalates the next turn instead).
+    context's pinned purposes (choosing one escalates the next turn instead).
     """
     from surface.gateway import WAKE_PHRASE_DEFAULT  # the gateway imports this module
 
     active = await sources.engine_model(gw.config)
     try:
         cloud = await sources.cloud_options(gw.config)
-    except Exception as exc:  # noqa: BLE001 - hai-context down is "no cloud", not an error page
+    except Exception as exc:  # noqa: BLE001 - context down is "no cloud", not an error page
         logger.info("cloud routes unreadable (%s); offering local only", exc)
         cloud = {"configured": False, "local_only": False, "routes": []}
     # What is loaded is the unit's `LLAMA_MODEL`, not `active`: the engine names itself

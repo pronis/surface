@@ -141,11 +141,11 @@
           "h": 6
         }
       ],
-      "description": "Talking to hai; an approval its tools wait on floats under the header. Your own research sits in Talk's list, All research opens every page on top; the vault and the memory writes waiting for you are on the right."
+      "description": "Talking to the box; an approval its tools wait on floats under the header. Your own research sits in Talk's list, All research opens every page on top; the vault and the memory writes waiting for you are on the right."
     }
   ],
   "descriptions": {
-    "talk": "Talk to hai: past conversations on the left, the live one on the right.",
+    "talk": "Talk to the box: past conversations on the left, the live one on the right.",
     "activity": "Everything the box and its agents just did, newest first.",
     "page": "A whole page the AI writes for you and rewrites as things change.",
     "approvals": "Actions an agent wants to take that wait for your yes or no.",

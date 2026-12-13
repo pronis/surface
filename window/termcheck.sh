@@ -22,6 +22,6 @@ python3 -c "import gi; gi.require_version('Gtk','3.0'); gi.require_version('WebK
   2>/dev/null || { echo "SKIP: GTK3/WebKit2 typelib missing, terminal check not run"; exit 0; }
 [ -w /tmp ] || { echo "SKIP: /tmp is read-only, no X server can start here"; exit 0; }
 PY=../.venv/bin/python
-[ -x "$PY" ] || { echo "FAIL: $PY missing — run uv sync in hai-surface"; exit 1; }
+[ -x "$PY" ] || { echo "FAIL: $PY missing — run uv sync in surface"; exit 1; }
 
 exec xvfb-run -a -n "${XVFB_FROM:-99}" -s "-screen 0 1280x900x24 -extension GLX" "$PY" termcheck.py

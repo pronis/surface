@@ -1,6 +1,6 @@
 #!/bin/sh
 # conductor gate: runs after every task's commit, non-zero reverts the task.
-# Sidecar convention (hai-os/RULES.md): pyproject.toml + committed uv.lock,
+# Sidecar convention (RULES.md): pyproject.toml + committed uv.lock,
 # .venv ignored, tests under tests/. Grows with the repo.
 set -eu
 # Re-run at the lowest CPU and IO priority: a gate drives several cores of
@@ -120,10 +120,10 @@ gate_specs() {
 }
 # A `../` row names a file or folder of another checkout of the composition (an addon's pages, the
 # root's NAME): keyed on its content, a missing one as missing (a CI runner has no private addon).
-# The texting rows read PRONIS_MESSAGES_DIR, else HAI_MESSAGES_DIR, when set, as cockpit/selftest.py does.
+# The texting rows read PRONIS_MESSAGES_DIR when set, as cockpit/selftest.py does.
 outside_sums() {
   for s in "$@"; do
-    m=${PRONIS_MESSAGES_DIR:-${HAI_MESSAGES_DIR:-}}
+    m=${PRONIS_MESSAGES_DIR:-}
     case $s in ../texting/*) [ -z "$m" ] || s="$m/${s#../texting/}" ;; esac
     if [ -e "$s" ]; then find -L "$s" -type f -not -path '*/.git/*' -exec sha256sum {} + | sort -k 2
     else echo "absent $s"; fi
@@ -260,7 +260,7 @@ for leg in $legs; do
 done
 [ -n "$ran" ] || { echo "OK: nothing to gate yet"; exit 0; }
 if [ "$partial" -gt 0 ]; then echo "PARTIAL OK:$ran — not the gate, run it with no arguments"; exit 0; fi
-# The test budget (hai-memoryfield rules/slow-tests.md): .test-budget seconds, else TEST_BUDGET_SECONDS, else 300; a gate run in the background is past the hook that times a foreground one.
+# The test budget (memoryfield rules/slow-tests.md): .test-budget seconds, else TEST_BUDGET_SECONDS, else 300; a gate run in the background is past the hook that times a foreground one.
 took=$(( $(date +%s) - gate_t0 ))
 budget=$(cat .test-budget 2>/dev/null || true); case $budget in '' | *[!0-9]*) budget=${TEST_BUDGET_SECONDS:-300} ;; esac
 [ "$took" -le "$budget" ] || echo "WARN: this gate took ${took}s, past this repo's ${budget}s test budget: read ~/.claude/rules/slow-tests.md and fix its speed in this task"

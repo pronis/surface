@@ -33,6 +33,7 @@ cockpit ../prospects/hai-addon.toml
 cockpit ../prospects/cockpit
 window ../NAME
 window ../background/dream.toml
+window ../background/dream.local.toml
 # the Health panel reads hai-doctor's last run through cockpit/data/doctor.json, a link into the root
 window ../machine/doctor/last.json
 

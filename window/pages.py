@@ -18,8 +18,8 @@ import urllib.parse
 
 import hypr
 import kde
-from pick_path import program_name
 from gi.repository import Gdk, GLib, WebKit2
+from pick_path import program_name
 from shared import (
     ASK_TITLE,
     SCREENSHOT_SETTLE_MS,

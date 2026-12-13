@@ -1395,7 +1395,7 @@ async def test_only_the_cockpit_reads_the_brief(monkeypatch, token, allowed):
 async def test_only_the_cockpit_edits_the_brief(monkeypatch, token, allowed):
     """An edited reflection lands in the owner's journal note: no coding agent may write it."""
     asked = []
-    monkeypatch.setattr(brief, "edit", lambda *args: asked.append(args) or {"stub": "edited"})
+    monkeypatch.setattr(brief, "edit", lambda *args, **_: asked.append(args) or {"stub": "edited"})
     gateway = Gateway(Config(tokens={"cockpit": TOKEN, "surface": "surface-secret"},
                              host="127.0.0.1", port=0))
     async with gateway.serve() as server:

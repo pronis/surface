@@ -183,9 +183,9 @@ async def on_brief_switch(
 async def on_brief_edit(
     gw, connection: ServerConnection, client: _Client, message: dict
 ) -> None:
-    # The owner's rewrite of that text; answered as the text itself.
+    # The owner's rewrite of that text, today's or a past day's; answered as the text itself.
     await gw.private(connection, "brief.read", lambda: edit_brief(
-        gw, client, message.get("part"), message.get("text")))
+        gw, client, message.get("part"), message.get("text"), message.get("date")))
 
 
 @handles("work", principal=COCKPIT_ONLY)
@@ -327,9 +327,12 @@ def switch_brief(gw, client, part, on, count=None, when=None):
     return read_brief(gw, client, part, None, when)
 
 
-def edit_brief(gw, client, part, text):
-    # It becomes the journal note's reflection: the cockpit alone.
-    return brief.edit(part, text)
+def edit_brief(gw, client, part, text, when=None):
+    # It becomes the day's note section (the week's, for the week): the cockpit alone.
+    past = day.parse_date(when)
+    if part == "week":
+        return week.edit(text, seen=past)
+    return brief.edit(part, text, now=day.noon(past) if past else None, past=bool(past))
 
 
 def read_work(gw, client, when=None):

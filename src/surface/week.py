@@ -133,6 +133,42 @@ def _from_note(start: date) -> str | None:
         return None
 
 
+_SECTION = re.compile(r"^" + re.escape(WEEK_HEADING) + r"[^\n]*\n.*?(?=^## |\Z)", re.M | re.S)
+
+
+def _set_note(start: date, text: str) -> str | None:
+    """`text` as the week note's section, every other line of the note left as it is; the
+    note is written when there is none. None when the journal is off or cannot be written."""
+    folder = day.journal_dir()
+    if folder is None:
+        return None
+    note = folder / f"{start:%G-W%V}.md"
+    try:
+        if not note.is_file():
+            return _note(start, text, force=True)
+        body = note.read_text(encoding="utf-8")
+        section = f"{WEEK_HEADING}\n\n{text}\n\n"
+        body = (_SECTION.sub(lambda _: section, body, count=1) if _SECTION.search(body)
+                else f"{body.rstrip()}\n\n{section.rstrip()}\n")
+        day._write_atomic(note, body)
+    except OSError as exc:
+        brief.logger.warning("the week note was not written: %s", exc)
+        return None
+    return note.name
+
+
+def edit(text: str, now: datetime | None = None, seen: date | None = None) -> dict:
+    """The owner's own words as the week's text: kept in the cache and written into the
+    week's note, in place of the model's. The week is the one `read` shows for `seen`."""
+    text = brief.checked_edit(text)
+    start = monday((now or datetime.now()).astimezone(), seen)
+    with _lock:
+        brief._store(f"week-{start:%Y-%m-%d}", "week", text)
+        written = _set_note(start, text)
+    return {"part": "week", "date": f"{start:%Y-%m-%d}", "text": text, "cached": True,
+            **({"note": written} if written else {})}
+
+
 def _why() -> str:
     try:
         return prospects.why_path().read_text(encoding="utf-8", errors="replace")[:MAX_NOTE_CHARS]

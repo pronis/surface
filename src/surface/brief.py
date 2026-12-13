@@ -1129,20 +1129,28 @@ def work(token: str, now: datetime | None = None) -> dict:
             **({"error": error} if error else {})}
 
 
-def edit(part: str, text: str, now: datetime | None = None) -> dict:
-    """The owner's own words in place of the model's for today's part.
+def checked_edit(text: object) -> str:
+    """The owner's rewrite of a text, trimmed; refused when empty or over `MAX_EDIT_CHARS`."""
+    if not isinstance(text, str) or not text.strip():
+        raise ValueError("brief.edit needs a text")
+    if len(text) > MAX_EDIT_CHARS:
+        raise ValueError(f"brief text is over {MAX_EDIT_CHARS} characters")
+    return text.strip()
+
+
+def edit(part: str, text: str, now: datetime | None = None, past: bool = False) -> dict:
+    """The owner's own words in place of the model's for the day's part.
 
     Stored where the model's text was, so a reload shows it and the journal
-    note reads it back; asking the model again overwrites it.
+    note reads it back; asking the model again overwrites it. `past`: a day that
+    is over, whose own note section is written (the note started when it has none)
+    and no other day's note is touched.
     """
     if part not in PARTS:
         raise ValueError(f"brief part must be one of {PARTS}")
     if part in CHAT_PARTS:
         raise ValueError("the chat parts are not editable")
-    if not isinstance(text, str) or not text.strip():
-        raise ValueError("brief.edit needs a text")
-    if len(text) > MAX_EDIT_CHARS:
-        raise ValueError(f"brief text is over {MAX_EDIT_CHARS} characters")
+    text = checked_edit(text)
     now = (now or datetime.now()).astimezone()
     if part == "dusk":
         now = _evening(now)  # the reflection the page is showing
@@ -1151,10 +1159,13 @@ def edit(part: str, text: str, now: datetime | None = None) -> dict:
     if part == "dawn":
         out["quote"] = quote(now)
     with _lock:
-        _store(date, part, text.strip())
-    if part == "dusk":
+        _store(date, part, text)
+    if past:
+        out["note"] = (day.set_evening(text, now, work_cached(now)) if part == "dusk"
+                       else day.set_morning(text, now))
+    elif part == "dusk":
         # The note already written today shows the edit too, under the same heading.
         out["note"] = day.set_reflection(text, now)
     else:
         out["note"] = _to_note(part, text, now)
-    return {**out, "text": text.strip(), "cached": True}
+    return {**out, "text": text, "cached": True}

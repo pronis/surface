@@ -53,6 +53,7 @@ RECAP_RETRY = (" Your last answer walked through the week day by day. Write it a
                "the week's threads, naming no weekday.")
 #: Naming this many weekdays is a day-by-day recap, not a look at the week.
 RECAP_DAYS = 2
+WEEK_HEADING = "## The week #llmwritten"
 _WEEKDAY = re.compile(r"\b(?:" + "|".join(brief.DAYS) + r")s?\b")
 
 _lock = threading.Lock()
@@ -112,11 +113,24 @@ def _note(start: date, text: str, force: bool) -> str | None:
     try:
         day._write_atomic(note, f"---\ndescription: Week review for {span}.\n"
                                 f'categories: ["[[{folder.name}]]"]\n---\n\n'
-                                f"## The week #llmwritten\n\n{text}\n\n## Days\n\n{links}")
+                                f"{WEEK_HEADING}\n\n{text}\n\n## Days\n\n{links}")
     except OSError as exc:
         brief.logger.warning("the week note was not written: %s", exc)
         return None
     return note.name
+
+
+def _from_note(start: date) -> str | None:
+    """The week as its journal note holds it, written on either box or edited in Obsidian."""
+    folder = day.journal_dir()
+    note = folder / f"{start:%G-W%V}.md" if folder else None
+    try:
+        if note is None or not note.is_file():
+            return None
+        return day.split(note.read_text(encoding="utf-8"))[2].get(WEEK_HEADING) or None
+    except OSError as exc:
+        brief.logger.warning("the week note was not read: %s", exc)
+        return None
 
 
 def _why() -> str:
@@ -143,6 +157,11 @@ def read(token: str, force: bool = False, now: datetime | None = None,
         if hit:
             written = _note(start, hit, force=False)
             return {**out, "text": hit, "cached": True} | ({"note": written} if written else {})
+        # The cache is this box's alone; the note syncs, so the other box's week is kept.
+        hit = None if force else _from_note(start)
+        if hit:
+            brief._store(key, "week", hit)
+            return {**out, "text": hit, "cached": True, "note": f"{start:%G-W%V}.md"}
         days = notes(start)
         out["missing"] = [_label(d) for d in workdays(start) if _label(d) not in days]
         if not days:

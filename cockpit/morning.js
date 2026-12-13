@@ -1831,9 +1831,11 @@ function setView(date) {
 function renderNav() {
   const iso = viewDate || localDate();
   $("day-label").dataset.date = iso;
+  const day = new Date(`${iso}T12:00:00`);
   $("day-label").textContent = viewDate
-    ? new Date(`${iso}T12:00:00`).toLocaleDateString([], { weekday: "long", day: "numeric", month: "long", year: "numeric" })
+    ? day.toLocaleDateString([], { weekday: "short", day: "numeric", month: "short", year: "numeric" })
     : "Today";
+  $("day-label").title = day.toLocaleDateString([], { weekday: "long", day: "numeric", month: "long", year: "numeric" });
   $("day-next").disabled = !viewDate;
   $("day-today").hidden = !viewDate;
 }

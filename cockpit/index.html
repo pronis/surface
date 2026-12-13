@@ -1019,10 +1019,11 @@ try {
       </div>
       <!-- Earlier mornings (morning.js): a past day shows only what was stored for it. -->
       <nav class="day-nav" aria-label="Day">
+        <!-- Left of the arrows, so showing it never moves them. -->
+        <button id="day-today" type="button" title="Back to today" hidden>Today</button>
         <button id="day-prev" type="button" title="The day before" aria-label="The day before">‹</button>
         <span id="day-label" class="day-label" aria-live="polite">Today</span>
         <button id="day-next" type="button" title="The day after" aria-label="The day after" disabled>›</button>
-        <button id="day-today" type="button" title="Back to today" hidden>Today</button>
       </nav>
       <canvas id="day-line" class="day-line" aria-hidden="true"></canvas>
       <!-- What a block or the sunset arc on the line is, over it while hovered (morning.js setHover). -->

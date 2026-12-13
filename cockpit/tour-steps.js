@@ -167,7 +167,7 @@ export const TOURS = {
       { title: "Under the hood",
         text: "Under all of this runs OpenJarvis, an open agent engine, in our own fork called EvolveJarvis. "
           + "My tools live in it, and the terminal's openjarvis button opens its own page." },
-      { title: "Closing to the orb", when: () => Boolean(window.webkit?.messageHandlers?.hai),
+      { title: "Closing to the orb", when: () => Boolean(window.webkit?.messageHandlers?.pronis),
         text: "A right click anywhere in the cockpit closes it back to the orb, and a click on the orb opens it again. "
           + "A right click on a notification card puts it away without opening it." },
       { title: "Tours any time", target: "#tour-main",
@@ -195,11 +195,11 @@ export const TOURS = {
       { title: "claude", target: launcher("claude"),
         text: "claude starts Claude Code with your own account and settings. When it asks permission, "
           + "the same question shows up in the cockpit's approvals, so you can answer it from anywhere. "
-          + `Its variant claude-hai uses the shared ${NAME} setup instead of yours: `
+          + `Its variant claude-shared uses the shared ${NAME} setup instead of yours: `
           + `the rules, hooks and plugins we advise for working on ${NAME}.` },
-      { title: "omp and omp-hai", target: launcher("omp"),
+      { title: "omp and omp-door", target: launcher("omp"),
         text: "omp starts the oh-my-pi coding agent as you configured it. Click it once and a card lists its variants. "
-          + "omp-hai sends every model call through context, which counts and logs it, to your model box or this computer. "
+          + "omp-door sends every model call through context, which counts and logs it, to your model box or this computer. "
           + "It also checks every tool call at the permission gate first. omp-cloud runs on a ChatGPT plan." },
       { title: "coder", target: launcher("coder"),
         text: "coder hands a goal to the coding lane instead of opening a tab. A strong model plans the work. "

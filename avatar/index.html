@@ -24,7 +24,7 @@ body{position:relative;display:flex;flex-direction:column}
    the face itself. A window wider than the face left the ring in a band of
    empty width, and a notification beside the window far from the ring. */
 #face{position:relative;flex:none;margin:0 0 -7.031%}
-/* The mini orb (the window's option, window.py `haiMini`): the face alone at the
+/* The mini orb (the window's option, window.py `pronisMini`): the face alone at the
    size the cockpit's header draws it. No dock under it, so no pull-up over the canvas,
    and nothing that lived on the dock or over the ring's corners. */
 html.mini #face{margin:0}
@@ -250,8 +250,8 @@ try {
     bodyEl.textContent = said.body || "";
     // What a click opens is link.js's clickNotice, the same as the line under the
     // orb. A terminal's toast is left up: the window growing into the cockpit takes it.
-    var hai = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.hai;
-    var toTerminal = !!(said.terminal && hai);
+    var bridge = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.pronis;
+    var toTerminal = !!(said.terminal && bridge);
     el.onclick = window.clickNotice && (toTerminal || said.open) ? function () {
       window.clickNotice(said.open, said.terminal);
       if (!toTerminal) hide();
@@ -270,8 +270,8 @@ try {
     var said = { app: diag.app, summary: diag.summary, body: diag.body, urgency: diag.urgency,
                  mode: document.documentElement.dataset.mode || "", terminal: terminal || "",
                  open: open || null };
-    var hai = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.hai;
-    if (hai) hai.postMessage({ toast: said });
+    var bridge = window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.pronis;
+    if (bridge) bridge.postMessage({ toast: said });
     else window.showToastHere(said);
     report();
     clearTimeout(timer);

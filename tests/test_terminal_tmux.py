@@ -55,7 +55,7 @@ def test_the_tmux_server_runs_outside_this_process_cgroup(table):
 
 def test_a_launcher_missing_on_this_box_is_refused_with_its_name(table):
     """tmux exec's a multi-word argv itself and keeps the dead pane blank, so a
-    program not installed here opened as an empty tab with no message (omp-hai
+    program not installed here opened as an empty tab with no message (omp-door
     on a second box, 2026-11-11). The launch is refused, naming the program."""
     spec = {**table["cat"], "argv": ["omp-not-installed-here", "--profile", "door"]}
     with pytest.raises(terminal_table.TerminalError, match="omp-not-installed-here is not installed") as err:
@@ -469,7 +469,7 @@ def test_argv_for_appends_the_flag_only_to_claude_at_experimental(tmp_path, monk
             "~/.local/bin/claude", terminal_tmux.SKIP_PERMISSIONS_FLAG,
         ], f"{key} does not follow the dial"
     # A different launcher keeps its own gate even at Experimental.
-    assert terminal_tmux._argv_for("omp-hai", spec, str(dream_toml)) == spec["argv"]
+    assert terminal_tmux._argv_for("omp-door", spec, str(dream_toml)) == spec["argv"]
 
     dream_toml.write_text('dial = "partner"\n')
     assert terminal_tmux._argv_for("claude", spec, str(dream_toml)) == spec["argv"]
@@ -484,12 +484,12 @@ def test_a_sandboxed_launcher_runs_its_whole_argv_inside_the_tab_sandbox(monkeyp
     turns it off: a pane never sees that environment, so the script cannot read it."""
     monkeypatch.delenv("PRONIS_TAB_SANDBOX", raising=False)
     spec = {"argv": ["omp", "--profile", "door"], "sandbox": "/root/machine/policy/tab_sandbox.py"}
-    assert terminal_tmux._argv_for("omp-hai", spec, None, ["--resume", "x"], "fix it") == [
+    assert terminal_tmux._argv_for("omp-door", spec, None, ["--resume", "x"], "fix it") == [
         "python3", "/root/machine/policy/tab_sandbox.py", "--", "omp", "--profile", "door", "--resume", "x", "fix it",
     ]
-    assert terminal_tmux._argv_for("omp-hai", {"argv": ["omp"]}, None) == ["omp"]
+    assert terminal_tmux._argv_for("omp-door", {"argv": ["omp"]}, None) == ["omp"]
     monkeypatch.setenv("PRONIS_TAB_SANDBOX", "0")
-    assert terminal_tmux._argv_for("omp-hai", spec, None) == ["omp", "--profile", "door"]
+    assert terminal_tmux._argv_for("omp-door", spec, None) == ["omp", "--profile", "door"]
 
 
 def test_an_omp_tab_starts_the_profile_folder_this_box_holds(tmp_path, monkeypatch):
@@ -499,12 +499,12 @@ def test_an_omp_tab_starts_the_profile_folder_this_box_holds(tmp_path, monkeypat
     monkeypatch.setenv("PRONIS_OMP_PROFILES", str(profiles))
     spec = {"argv": ["omp", "--profile", "door", "--profile=door"]}
     (profiles / "hai").mkdir(parents=True)
-    assert terminal_tmux._argv_for("omp-hai", spec, None) == ["omp", "--profile", "hai", "--profile=hai"]
+    assert terminal_tmux._argv_for("omp-door", spec, None) == ["omp", "--profile", "hai", "--profile=hai"]
     (profiles / "door").mkdir()
-    assert terminal_tmux._argv_for("omp-hai", spec, None) == spec["argv"]
+    assert terminal_tmux._argv_for("omp-door", spec, None) == spec["argv"]
     (profiles / "hai").rmdir()
     (profiles / "hai").symlink_to("door")
-    assert terminal_tmux._argv_for("omp-hai", spec, None) == spec["argv"]
+    assert terminal_tmux._argv_for("omp-door", spec, None) == spec["argv"]
     assert terminal_tmux._argv_for("cloud", {"argv": ["omp", "--profile", "cloud"]}, None) == [
         "omp", "--profile", "cloud"]
 

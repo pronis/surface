@@ -152,7 +152,7 @@ def resume():
 
 # (javascript run first, milliseconds to wait, picture name or None, pointer target or None)
 STEPS = [
-    ("window.haiPanels.open('marketplace')", 2500, None, None),
+    ("window.pronisPanels.open('marketplace')", 2500, None, None),
     ("", 300, "addons", None),
     (tab("companions"), 900, "companions", None),
     (f"{card_of('companions', 4)}.querySelector('.market-docs').focus()", 400, "companions-focus", None),
@@ -231,7 +231,7 @@ def step():
                 return False
         w, h = SIZES[state["size"]]
         win.resize(w, h)
-        js("window.haiPanels.close('marketplace')")
+        js("window.pronisPanels.close('marketplace')")
         GLib.timeout_add(800, step)
         return False
     if state["i"] == 0:

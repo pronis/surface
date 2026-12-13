@@ -88,7 +88,7 @@ def main() -> int:
         view.execute_editing_command(WebKit2.EDITING_COMMAND_PASTE)
 
     # A real-sized screenshot: 1920x1080, as PNG.
-    shot = os.path.join(tempfile.mkdtemp(prefix="hai-paste-"), "shot.png")
+    shot = os.path.join(tempfile.mkdtemp(prefix="pronis-paste-"), "shot.png")
     # Noise, so the PNG is screenshot-sized (megabytes), not a solid fill compressed to 8 KB.
     pb = GdkPixbuf.Pixbuf.new_from_bytes(GLib.Bytes.new(os.urandom(1920 * 1080 * 3)),
                                          GdkPixbuf.Colorspace.RGB, False, 8, 1920, 1080, 1920 * 3)
@@ -109,7 +109,7 @@ def main() -> int:
     check(until(lambda: loaded), "the page loaded")
     view.grab_focus()
 
-    check(js("typeof (window.webkit && window.webkit.messageHandlers.haiPaste)") == "undefined",
+    check(js("typeof (window.webkit && window.webkit.messageHandlers.pronisPaste)") == "undefined",
           "the page itself cannot ask the window for the clipboard")
 
     set_clipboard(shot, "image")

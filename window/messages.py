@@ -24,9 +24,13 @@ from shared import loopback_base
 DND_FILE = os.path.expanduser(read_env("PRONIS_DND_FILE") or "~/.local/state/pronis/dnd.json")
 
 # A Messages view whose page could not load is retried after this many seconds,
-# doubling up to the cap: the window can start before hai-cinny does (a boot, an
+# doubling up to the cap: the window can start before the Cinny service does (a boot, an
 # install), and a box with Messages off has no Cinny at all, so it stays quiet.
 CINNY_RETRY_S, CINNY_RETRY_MAX_S = 5, 300
+# The Messages start page: texting renamed `hai-start.html` to `start.html`, and a Cinny
+# install it has not rebuilt yet serves only the old name (`on_cinny_load` falls back to it).
+START, OLD_START = "start.html", "hai-start.html"
+START_PATHS = (f"/{START}", f"/{OLD_START}")
 
 FILE_MANAGER = "org.freedesktop.FileManager1"
 
@@ -47,7 +51,7 @@ def free_download_uri(suggested):
 # Cinny uploads a paste only from `clipboardData.files`, and WebKitGTK hands a page no file for
 # an image on the clipboard: a Spectacle screenshot (image/png only) pasted nothing (2026-11-27).
 # In a world of its own, so Cinny's page cannot read the clipboard through the handler.
-PASTE_WORLD, PASTE_MAX_BYTES = "hai-paste", 50 * 1024 * 1024
+PASTE_WORLD, PASTE_MAX_BYTES = "pronis-paste", 50 * 1024 * 1024
 PASTE_SCRIPT = """
 document.addEventListener('paste', ev => {
   const d = ev.clipboardData;
@@ -55,7 +59,7 @@ document.addEventListener('paste', ev => {
   // Nothing for WebKit's own paste to insert: the image arrives through the window.
   ev.preventDefault();
   const target = ev.target;
-  window.webkit.messageHandlers.haiPaste.postMessage(null).then(async b64 => {
+  window.webkit.messageHandlers.pronisPaste.postMessage(null).then(async b64 => {
     if (!b64) return;
     const blob = await (await fetch('data:image/png;base64,' + b64)).blob();
     const dt = new DataTransfer();
@@ -72,7 +76,7 @@ def add_image_paste(manager):
     manager.add_script(WebKit2.UserScript.new_for_world(
         PASTE_SCRIPT, WebKit2.UserContentInjectedFrames.TOP_FRAME,
         WebKit2.UserScriptInjectionTime.START, PASTE_WORLD, None, None))
-    manager.register_script_message_handler_with_reply("haiPaste", PASTE_WORLD)
+    manager.register_script_message_handler_with_reply("pronisPaste", PASTE_WORLD)
 
     def asked(_manager, value, reply):
         # JSC's class off the value: importing JavaScriptCore here loads 6.0 unless pinned first.
@@ -88,7 +92,7 @@ def add_image_paste(manager):
         Gtk.Clipboard.get(Gdk.SELECTION_CLIPBOARD).request_contents(Gdk.Atom.intern("image/png", False), got)
         return True
 
-    manager.connect("script-message-with-reply-received::haiPaste", asked)
+    manager.connect("script-message-with-reply-received::pronisPaste", asked)
 
 
 def watch_download(download, open_folder, bus=None):
@@ -165,15 +169,15 @@ class Messages:
 
     def cinny_answer(self, token=None, off=None):
         """Hand the sign-in answer to the start page, and only while it is the page."""
-        if self.cinny["view"] is None or self.cinny_path() != "/hai-start.html":
+        if self.cinny["view"] is None or self.cinny_path() not in START_PATHS:
             return
         if isinstance(token, str):
-            self.cinny_js(f"window.haiCinnyToken && window.haiCinnyToken({json.dumps(token)})")
+            self.cinny_js(f"const f = window.pronisCinnyToken || window.haiCinnyToken; f && f({json.dumps(token)})")
         else:
             # Asked before the cockpit could sign it in (it loads at window start): the
             # start page asks again when Messages is next shown.
             self.cinny["stale"] = True
-            self.cinny_js(f"window.haiCinnyOff && window.haiCinnyOff({json.dumps(str(off))})")
+            self.cinny_js(f"const f = window.pronisCinnyOff || window.haiCinnyOff; f && f({json.dumps(str(off))})")
 
     def on_cinny_message(self, _manager, message):
         """The start page asks to be signed in; the cockpit page holds the means to."""
@@ -182,12 +186,12 @@ class Messages:
         except (ValueError, AttributeError):
             return
         if not (isinstance(asked, dict) and asked.get("login") is True
-                and self.cinny["view"] is not None and self.cinny_path() == "/hai-start.html"):
+                and self.cinny["view"] is not None and self.cinny_path() in START_PATHS):
             return
         if self.ui["level"] != 1:
             return self.cinny_answer(off="Open the cockpit to sign Messages in.")
         self.cockpit_view.run_javascript(
-            "window.haiChat ? window.haiChat.signIn() : window.webkit.messageHandlers.hai"
+            "window.pronisChat ? window.pronisChat.signIn() : window.webkit.messageHandlers.pronis"
             ".postMessage({cinny: {off: 'The cockpit has not loaded yet; reopen Messages.'}})",
             None, None, None)
 
@@ -195,6 +199,11 @@ class Messages:
         if event == WebKit2.LoadEvent.FINISHED and self.pages.served(v):
             if self.cinny["retry"].pop(v, None) is not None:
                 print(f"window: the Messages view loaded {v.get_uri()}", flush=True)
+        if event == WebKit2.LoadEvent.COMMITTED and self.cinny_path() == f"/{START}":
+            resource = v.get_main_resource()
+            response = resource.get_response() if resource else None
+            if response is not None and response.get_status_code() == 404:
+                v.load_uri(f"{self.cinny['base']}/{OLD_START}")
         if event == WebKit2.LoadEvent.STARTED:
             self.cinny["ready"] = False
         elif event == WebKit2.LoadEvent.FINISHED:
@@ -229,13 +238,15 @@ class Messages:
         print(f"window: the Messages view's web process ended ({reason.value_nick}); "
               "reloading it", flush=True)
         self.cinny["ready"] = False
-        v.load_uri(f"{self.cinny['base']}/hai-start.html")
+        v.load_uri(f"{self.cinny['base']}/{START}")
 
     def make_cinny(self, base):
         manager = WebKit2.UserContentManager()
         add_image_paste(manager)
-        manager.register_script_message_handler("haiCinny")
-        manager.connect("script-message-received::haiCinny", self.on_cinny_message)
+        # Both names: a start page built before the rename posts to `haiCinny`.
+        for handler in ("pronisCinny", "haiCinny"):
+            manager.register_script_message_handler(handler)
+            manager.connect(f"script-message-received::{handler}", self.on_cinny_message)
         # The same web context as the cockpit's: one persistent store on disk.
         v = WebKit2.WebView(web_context=self.context, user_content_manager=manager)
         v.set_is_muted(self.args.mute or self.cinny.get("quiet", False))
@@ -252,7 +263,7 @@ class Messages:
         v.set_no_show_all(True)
         self.overlay.add_overlay(v)
         self.cinny.update(view=v, base=base)
-        v.load_uri(f"{base}/hai-start.html")
+        v.load_uri(f"{base}/{START}")
 
     def watch_dnd(self):
         """Do not disturb mutes Cinny. Cinny's new-message sound is an <audio>
@@ -341,8 +352,8 @@ class Messages:
                 self.cinny_place()
                 if not v.get_visible():
                     if v in self.cinny["retry"] and not v.is_loading():
-                        v.load_uri(f"{self.cinny['base']}/hai-start.html")
-                    if self.cinny["stale"] and self.cinny_path() == "/hai-start.html":
+                        v.load_uri(f"{self.cinny['base']}/{START}")
+                    if self.cinny["stale"] and self.cinny_path() in START_PATHS:
                         self.cinny["stale"] = False
                         v.reload()
                     v.show()

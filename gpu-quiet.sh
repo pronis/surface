@@ -8,4 +8,4 @@ mesa_egl=/usr/share/glvnd/egl_vendor.d/50_mesa.json
 [ ! -f "$mesa_egl" ] || export __EGL_VENDOR_LIBRARY_FILENAMES="$mesa_egl"
 # Each window check gets a fresh XDG_CACHE_HOME, so GStreamer would rescan every plugin per
 # window; one registry for the checks scans once.
-export GST_REGISTRY="${XDG_CACHE_HOME:-$HOME/.cache}/hai-gate/gst-registry.bin"
+export GST_REGISTRY="${XDG_CACHE_HOME:-$HOME/.cache}/pronis/gate/gst-registry.bin"

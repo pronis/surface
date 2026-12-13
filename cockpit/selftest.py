@@ -42,7 +42,7 @@ from surface.pronis_env import env as read_env  # noqa: E402
 #: server serves /addons/*). Without it the page has no Prospects panel, Events/News tabs or
 #: Sources link, and every assertion about them is skipped, never weakened.
 PROSPECTS = Path(read_env("PRONIS_PROSPECTS_DIR") or HERE.parents[1] / "prospects")
-HAVE_PROSPECTS = any((PROSPECTS / n).is_file() for n in ("addon.toml", "hai-addon.toml"))
+HAVE_PROSPECTS = any((PROSPECTS / n).is_file() for n in ("addon.toml",))
 # Every theme the window menu offers (model.js THEMES), the default (the first) last, and every
 # look, each theme in each mode, the default dark last, so the shots after a loop are of the
 # page as it boots.
@@ -79,7 +79,7 @@ PROSPECTS_PANEL = {"addon": "prospects", "id": "prospects", "category": "Backgro
 #: assertion about them is skipped, never weakened; `MESSAGES_SERVED` is the switch the last
 #: leg flips to see the page with the addon off and on.
 MESSAGES = Path(read_env("PRONIS_MESSAGES_DIR") or HERE.parents[1] / "texting")
-HAVE_MESSAGES = any((MESSAGES / n).is_file() for n in ("addon.toml", "hai-addon.toml"))
+HAVE_MESSAGES = any((MESSAGES / n).is_file() for n in ("addon.toml",))
 MESSAGES_FILES = ("messages.html", "messages.js", "messages.css")
 MESSAGES_PANEL = {"addon": "messages", "id": "messages", "category": "Messages", "place": "page",
                   "html": "/addons/messages/messages.html",
@@ -386,7 +386,7 @@ ADDON_ROWS = [
      "about": {"size": 437724135, "created": "2026-08-31", "updated": "2026-11-29", "version": "46bfebd"},
      "includes": ["A feed server", "A bridge per feed"], "uses": ["Docker"],
      "adds": {"panels": [{"id": "radar", "category": "monitor"}], "jobs": [{"id": "radar-scan", "description": "Scans a feed"}],
-              "units": ["hai-radar.service"], "tools": ["radar_search"]},
+              "units": ["radar.service"], "tools": ["radar_search"]},
      "requires": {"addons": ["alpha"], "apps": ["tailscale"]},
      # addons.py rows(): present before a clone; alpha above has neither (an older root sends none).
      "brings": [{"id": "actual", "label": "Actual Budget", "installed": False, "image": None}],
@@ -409,7 +409,7 @@ BETA = {"on": True, "polls": 0}
 RUN_ASKS: list[dict] = []
 DOC_ASKS: list[dict] = []
 #: What `stack.check` says restarts: the Marketplace shows its restart control when it names pronis-gateway.
-STACK_RESTARTING = ["hai-surface"]
+STACK_RESTARTING = ["pronis-surface"]
 
 
 def current_rows() -> list[dict]:
@@ -652,7 +652,7 @@ dnd_frames: list[dict] = []
 stack_frames: list[dict] = []
 # What the fake gateway answers `stack.check` with: the work a forced restart would cut.
 STACK_CUTS: list[str] = []
-SHUTDOWN_BUSY = "hai-claude-1"
+SHUTDOWN_BUSY = "claude-1"
 #: The cockpit's own gateway socket while it is connected, so a request handled
 #: on another thread can push an event at it — which is what a global hotkey is,
 #: seen from the page. One page per run, hence one slot.
@@ -733,7 +733,7 @@ LIBRARY_INDEX = {"tabs": [
 ]}
 # The blueprint as the gateway sends it: kind "blueprint", its JSON as the text. The real data, so the
 # drawing, the inspector's library links and Ask an AI's Markdown are the ones the owner gets.
-BLUEPRINT_JSON = HERE.parents[1] / "docs" / "hai-os-blueprint.json"
+BLUEPRINT_JSON = HERE.parents[1] / "docs" / "blueprint.json"
 #: The addons' catalogue (the root's), whose names the Marketplace cards must each fit on one line.
 CATALOGUE_TOML = HERE.parents[1] / "machine" / "addons" / "catalogue.toml"
 PAGE_VIEW = {
@@ -1516,6 +1516,7 @@ class Handler(BaseHTTPRequestHandler):
         "/style.css": "style.css", "/modes.js": "modes.js",
         "/layout.js": "layout.js", "/layout-default.json": "layout-default.json",
         "/edit.js": "edit.js", "/keyboard.js": "keyboard.js",
+        "/legacy-names.js": "legacy-names.js",
         "/snapshot.js": "snapshot.js", "/terminal.js": "terminal.js", "/tip.js": "tip.js",
         "/bench.png": "bench.png",
         # xterm is vendored rather than fetched: the page has no build step and
@@ -2569,7 +2570,7 @@ class Handler(BaseHTTPRequestHandler):
         send_frame(self.connection, json.dumps(
             {"launchers": [{"key": "omp", "title": "omp"}, {"key": "cat", "title": "cat"},
                            {"key": "omp-cloud", "title": "omp-cloud", "prefill": True},
-                           {"key": "omp-hai", "title": "omp-hai", "prefill": True},
+                           {"key": "omp-door", "title": "omp-door", "prefill": True},
                            {"key": "claude", "title": "claude", "prefill": True,
                             "installed": False, "install": "claude"}]}
         ).encode(), mask=False)
@@ -2629,9 +2630,9 @@ class Handler(BaseHTTPRequestHandler):
                 with TERMINAL_LOCK:
                     taken = {s["name"] for s in TERMINAL_STATE}
                     n = 1
-                    while f"hai-{key}-{n}" in taken:
+                    while f"{key}-{n}" in taken:
                         n += 1
-                    name = f"hai-{key}-{n}"
+                    name = f"{key}-{n}"
                     # Every fake session waits on the owner, so the row has a
                     # dot to draw (terminal.py's `state`).
                     TERMINAL_STATE.append({"name": name, "key": key, "title": key,
@@ -3126,7 +3127,7 @@ SUMMARY = """(() => {
 PREVIEW_STATE = """(() => {
   const el = document.querySelector('[data-surface="history"]');
   const node = el && el.gridstackNode;
-  const page = window.HaiLayout.pages.find(p => p.id === document.body.dataset.mode);
+  const page = window.PronisLayout.pages.find(p => p.id === document.body.dataset.mode);
   return {
     on: !!node && !el.hidden && el.classList.contains('edit-preview'),
     cell: node ? {x: String(node.x), y: String(node.y)} : null,
@@ -3287,14 +3288,14 @@ LAYOUT_RECTS = """(() => {
 #: on the grid, `rects` every panel's painted rectangle from the grid's corner,
 #: for comparing two moments. Null before a page has rendered at all.
 PLACEMENT = """(() => {
-  const page = window.HaiLayout.pages.find((p) => p.id === document.body.dataset.mode);
+  const page = window.PronisLayout.pages.find((p) => p.id === document.body.dataset.mode);
   if (!page) return null;
   const g = document.getElementById('grid'), box = g.getBoundingClientRect();
   const gap = parseFloat(getComputedStyle(g).marginTop);
   const col = box.width / 12;
   const cell = page.rows
     ? (document.querySelector('main').clientHeight - 2 * gap) / page.rows
-    : page.cellHeight || window.HaiLayout.doc.cellHeight || 38;
+    : page.cellHeight || window.PronisLayout.doc.cellHeight || 38;
   const off = [], rects = {};
   for (const it of page.items) {
     const el = document.querySelector(`[data-surface="${it.surface}"]`);
@@ -3440,7 +3441,7 @@ def soul_edit_expr(text: str) -> str:
 
 
 def save_expr(doc: dict) -> str:
-    return f"(() => window.HaiLayout.save({json.dumps(doc)}))()"
+    return f"(() => window.PronisLayout.save({json.dumps(doc)}))()"
 
 
 #: What is actually on top at a point — `getBoundingClientRect` answers where a
@@ -3802,7 +3803,7 @@ DAWN_FIT = """(() => { const st = document.querySelector('.dawn-stage'),
 
 MODE_TABLE = """(() => {
   const ids = """ + json.dumps(MODE_IDS) + """;
-  const pages = window.HaiLayout.pages;
+  const pages = window.PronisLayout.pages;
   const allPageIds = pages.map(p => p.id);
   const table = {};
   for (const id of ids) {
@@ -4005,7 +4006,7 @@ def main() -> int:
             try { localStorage.removeItem("pronis.layout"); } catch {}
           } else {
             window.__posted = [];
-            window.webkit = {messageHandlers: {hai: {postMessage: (m) => window.__posted.push(
+            window.webkit = {messageHandlers: {pronis: {postMessage: (m) => window.__posted.push(
               {...m, grid: !!document.querySelector("#grid.grid-stack [data-surface][gs-x]")})}}};
           }
           document.addEventListener("DOMContentLoaded", () => {
@@ -4108,7 +4109,7 @@ def main() -> int:
         # height alone: growing rows to cover it squeezed every panel on the
         # page into the window instead (the Coding page, rows 12 to 17).
         excursion = cdp.evaluate("""(() => {
-          const page = window.HaiLayout.pages.find((p) => p.id === "research");
+          const page = window.PronisLayout.pages.find((p) => p.id === "research");
           const it = page.items.find((i) => i.y + i.h === page.rows);
           const el = document.querySelector(`[data-surface="${it.surface}"]`);
           const g = document.getElementById("grid").gridstack, before = page.rows;
@@ -4618,12 +4619,12 @@ def main() -> int:
         (Path(tempfile.gettempdir()) / "cockpit-activity.png").write_bytes(base64.b64decode(
             cdp.call("Page.captureScreenshot", format="png", clip=box)["data"]))
 
-        # window.HaiLayout.save() sends {type:"layout.save"} and the document
+        # window.PronisLayout.save() sends {type:"layout.save"} and the document
         # must arrive at the gateway intact — nothing here calls save() yet
         # except this leg, standing in for Phase 4's editor.
         saved_ok = cdp.evaluate(save_expr(SAVE_TEST_DOC))
         if not saved_ok:
-            return fail(f"window.HaiLayout.save() reported failure: {saved_ok}")
+            return fail(f"window.PronisLayout.save() reported failure: {saved_ok}")
         # The send is synchronous on the page's side, the arrival is not: this
         # waits for the frame the way every other wire assertion here does.
         until(lambda: layout_frames, lambda f: bool(f), 5)
@@ -4641,7 +4642,7 @@ def main() -> int:
         # instead of collapsing the whole cockpit behind it. There is no
         # WebKitGTK here; the handler it would post to is what gets recorded.
         cdp.evaluate(
-            "window.__kb = []; window.webkit = {messageHandlers: {hai: {postMessage:"
+            "window.__kb = []; window.webkit = {messageHandlers: {pronis: {postMessage:"
             " (m) => window.__kb.push(m)}}}; null")
         # Under XWayland KWin cannot see a focused field, so the page asks the
         # window for the on-screen keyboard on a tap into one (`kde.show_keyboard`),
@@ -5336,7 +5337,7 @@ def main() -> int:
         # (2026-12-09).
         drags = cdp.evaluate(
             "(() => { const was = window.webkit, sent = [];"
-            " window.webkit = {messageHandlers: {hai: {postMessage: (m) => sent.push(m)}}};"
+            " window.webkit = {messageHandlers: {pronis: {postMessage: (m) => sent.push(m)}}};"
             " const press = (el) => el.dispatchEvent(new MouseEvent('mousedown', {bubbles: true, button: 0}));"
             " press(document.getElementById('head-faces')); press(document.getElementById('head-win-menu')); press(document.getElementById('setup'));"
             " const menu = sent.length; press(document.querySelector('header'));"
@@ -5397,7 +5398,7 @@ def main() -> int:
                 " r.right <= document.getElementById('head-win-menu').getBoundingClientRect().right]; }),"
                 " theme: document.documentElement.dataset.theme || '',"
                 " mode: document.documentElement.dataset.mode || 'dark',"
-                " stored: window.haiStore.get('hai-mode'),"
+                " stored: window.pronisStore.get('hai-mode'),"
                 " slack: (() => { const w = document.getElementById('head-win-menu'), shown = (n) => n.getBoundingClientRect().width > 0,"
                 " lines = [...w.children].filter((c) => !c.classList.contains('menu-break') && shown(c)),"
                 " widest = Math.max(...lines.map((l) => Math.max(...[...l.children].filter(shown)"
@@ -5549,7 +5550,7 @@ def main() -> int:
                 return f"{key} left the rename field open"
             return None
 
-        page_title = ("(() => ({title: window.HaiLayout.pages.find(p => p.id === 'setup').title,"
+        page_title = ("(() => ({title: window.PronisLayout.pages.find(p => p.id === 'setup').title,"
                       " button: document.querySelector('#modes button[data-mode=\"setup\"]')"
                       ".textContent}))()")
         missed = rename_setup("Setups", "Escape")
@@ -5579,13 +5580,13 @@ def main() -> int:
         # GridStack's "change"; edit.js once synced that into the page being
         # LEFT, replacing its items with the new page's and saving them.
         page_items = ("JSON.stringify(Object.fromEntries(['setup', 'cockpit'].map(id => "
-                      "[id, window.HaiLayout.pages.find(p => p.id === id).items])))")
+                      "[id, window.PronisLayout.pages.find(p => p.id === id).items])))")
 
         def go_page(mode: str) -> str | None:
             cdp.evaluate(f"document.querySelector('#modes button[data-mode=\"{mode}\"]')"
                          ".click(); null")
             landed = until(lambda: cdp.evaluate(
-                "document.body.dataset.mode + ':' + !!window.HaiLayout.placing"),
+                "document.body.dataset.mode + ':' + !!window.PronisLayout.placing"),
                 lambda v: v == f"{mode}:false", 5)
             until(lambda: cdp.evaluate(GRID_SETTLED), lambda v: v, 5)
             return None if landed == f"{mode}:false" else f"never settled on {mode}: {landed}"
@@ -5599,7 +5600,7 @@ def main() -> int:
         # pile-up pushes one of them, which is what a real page does with a
         # stale or crowded layout. The snapshot is taken after that.
         cdp.evaluate("(() => { for (const id of ['setup', 'cockpit']) {"
-                     " const it = window.HaiLayout.pages.find(p => p.id === id).items;"
+                     " const it = window.PronisLayout.pages.find(p => p.id === id).items;"
                      " it[1].x = it[0].x; it[1].y = it[0].y; } })()")
         flipped = cdp.evaluate(page_items)
         for there, back in (("setup", "cockpit"), ("cockpit", "setup")):
@@ -5613,7 +5614,7 @@ def main() -> int:
         # Put the two pages back as the fixture had them for the legs below.
         cdp.evaluate(f"(() => {{ const s = {json.dumps(snap)};"
                      " for (const id of ['setup', 'cockpit'])"
-                     " window.HaiLayout.pages.find(p => p.id === id).items = s[id]; })()")
+                     " window.PronisLayout.pages.find(p => p.id === id).items = s[id]; })()")
         missed = go_page("setup") or go_page("cockpit")
         if missed:
             return fail(missed)
@@ -5836,7 +5837,7 @@ def main() -> int:
                 ".getBoundingClientRect();"
                 " return {x: r.x + r.width / 2, y: r.y + r.height / 2}; })()")
 
-        page_ids = "window.HaiLayout.pages.map(p => p.id)"
+        page_ids = "window.PronisLayout.pages.map(p => p.id)"
         pages_before = cdp.evaluate(page_ids)
         plus = center_of("#modes .edit-page-add")
         cdp.click(plus["x"], plus["y"])
@@ -7679,12 +7680,12 @@ def main() -> int:
         waiting_js = ("[document.getElementById('mail-tabs').hidden,"
                       " document.getElementById('waiting-list').childElementCount]")
         relayout_js = ("document.dispatchEvent(new CustomEvent('pronis:layout',"
-                       " {detail: {pages: window.HaiLayout.pages}}))")
-        cdp.evaluate("window._keptPages = window.HaiLayout.pages;"
-                     " window.HaiLayout.pages = window._keptPages.map((p) =>"
+                       " {detail: {pages: window.PronisLayout.pages}}))")
+        cdp.evaluate("window._keptPages = window.PronisLayout.pages;"
+                     " window.PronisLayout.pages = window._keptPages.map((p) =>"
                      " ({...p, items: p.items.filter((i) => i.surface !== 'inbox')}));" + relayout_js)
         dropped = until(lambda: cdp.evaluate(waiting_js), lambda v: v[0], 5)
-        cdp.evaluate("window.HaiLayout.pages = window._keptPages;" + relayout_js)
+        cdp.evaluate("window.PronisLayout.pages = window._keptPages;" + relayout_js)
         back = until(lambda: cdp.evaluate(waiting_js), lambda v: not v[0] and v[1] > 0, 5)
         if dropped != [True, 0] or back[0] or back[1] < 1:
             return fail(f"Waiting on you did not follow the Inbox panel in and out of the layout "
@@ -7754,22 +7755,22 @@ def main() -> int:
         # Activity notice's or the palette's, lifts it instead of doing nothing.
         cdp.evaluate("(() => { const s = document.createElement('section'); s.className = 'panel';"
                      " s.dataset.surface = 'lift-orphan'; s.innerHTML = '<h2>orphan</h2>';"
-                     " document.body.append(s); window.haiPanels.register(s);"
+                     " document.body.append(s); window.pronisPanels.register(s);"
                      " document.dispatchEvent(new CustomEvent('pronis:jump',"
                      " {detail: {surface: 'lift-orphan'}})); })()")
         orphan = until(lambda: cdp.evaluate(
             "document.querySelector('dialog.lift[open]')?.dataset.panel ?? null"),
             lambda v: v == "lift-orphan", 5)
-        cdp.evaluate("window.haiPanels.close('lift-orphan');"
+        cdp.evaluate("window.pronisPanels.close('lift-orphan');"
                      " document.querySelector('[data-surface=\"lift-orphan\"]')?.remove()")
         if orphan != "lift-orphan":
             return fail(f"a jump to a surface on no page did not lift it: {orphan}")
         # Closed and opened again in one go (a row clicked right after Close): it stays open.
-        again = cdp.evaluate("new Promise((r) => { const p = window.haiPanels; p.open('research');"
+        again = cdp.evaluate("new Promise((r) => { const p = window.pronisPanels; p.open('research');"
                              " p.close('research'); p.open('research');"
                              " setTimeout(() => r(document.querySelector('dialog.lift[open]')"
                              "?.dataset.panel ?? null), 200); })")
-        cdp.evaluate("window.haiPanels.close('research')")
+        cdp.evaluate("window.pronisPanels.close('research')")
         if again != "research":
             return fail(f"a panel closed then opened at once did not stay open: {again}")
         print("ok lift      data-open-panel lifts a panel on top, Close puts it back, "
@@ -7779,7 +7780,7 @@ def main() -> int:
         runs = until(lambda: cdp.evaluate(
             "document.querySelector('dialog.lift[open]')?.dataset.panel ?? null"),
             lambda v: v == "ledger", 5)
-        cdp.evaluate("window.haiPanels.close('ledger')")
+        cdp.evaluate("window.pronisPanels.close('ledger')")
         if runs != "ledger":
             return fail(f"the Background heading's runs did not open the run ledger on top: {runs}")
         print("ok runs      the Background heading's runs opens the run ledger on top", flush=True)
@@ -7975,11 +7976,11 @@ def main() -> int:
                 sent = len(dnd_frames)
                 press = {"x": spot["x"], "y": spot["y"], "button": "left", "clickCount": 1}
                 cdp.call("Input.dispatchMouseEvent", type="mousePressed", **press)
-                cdp.evaluate("window.haiMoved = 0; new MutationObserver(() => window.haiMoved++)"
+                cdp.evaluate("window.pronisMoved = 0; new MutationObserver(() => window.pronisMoved++)"
                              ".observe(document.getElementById('head-more-menu'), {childList: true});"
                              " document.querySelector('#modes button').classList.add('refit-probe')")
                 time.sleep(0.4)
-                moved = cdp.evaluate("window.haiMoved")
+                moved = cdp.evaluate("window.pronisMoved")
                 cdp.call("Input.dispatchMouseEvent", type="mouseReleased", **press)
                 cdp.evaluate("document.querySelector('#modes button').classList.remove('refit-probe')")
                 clicked = until(lambda: len(dnd_frames), lambda n: n == sent + 1, 3)
@@ -8253,7 +8254,7 @@ def main() -> int:
             chat_src = until(
                 lambda: cdp.evaluate("document.getElementById('chat-frame').getAttribute('src')"),
                 lambda v: bool(v), 5)
-            if chat_src != "http://127.0.0.1:18708/hai-start.html":
+            if chat_src != "http://127.0.0.1:18708/start.html":
                 return fail(f"the chat dialog did not point its frame at Cinny: {chat_src!r}")
             if cdp.errors:
                 return fail(f"opening the messages panel logged a console error: {cdp.errors}")
@@ -8300,7 +8301,7 @@ def main() -> int:
         # arranged before text boxes existed — from the shipped document.
         band = cdp.evaluate(
             "(() => { const el = document.querySelector('[data-surface=\"" + BAND + "\"]');"
-            " const item = window.HaiLayout.pages.find(p => p.id === 'board')"
+            " const item = window.PronisLayout.pages.find(p => p.id === 'board')"
             "   .items.find(i => i.surface === '" + BAND + "');"
             " return {text: el.firstChild.textContent.trim(),"
             "  sentence: el.querySelector('span') && el.querySelector('span').textContent.trim(),"
@@ -8444,7 +8445,7 @@ def main() -> int:
         cdp.key("Enter", "Enter")
         written = until(
             lambda: cdp.evaluate(
-                "(() => { const it = window.HaiLayout.pages.find(p => p.id === 'board')"
+                "(() => { const it = window.PronisLayout.pages.find(p => p.id === 'board')"
                 f".items.find(i => i.surface === '{new_text}');"
                 f" const el = document.querySelector('[data-surface=\"{new_text}\"]');"
                 " return {title: it.title, subtitle: it.subtitle, text: el.textContent,"
@@ -8471,7 +8472,7 @@ def main() -> int:
         cdp.evaluate("(() => { document.querySelector('main').scrollTop = 0; })()")
 
         board_deep = cdp.evaluate(
-            "(() => { const p = window.HaiLayout.pages.find(p => p.id === 'board');"
+            "(() => { const p = window.PronisLayout.pages.find(p => p.id === 'board');"
             " return Math.max(...p.items.map(i => i.y + i.h)); })()")
         def head_btn(btn_id):
             return cdp.evaluate(
@@ -8483,7 +8484,7 @@ def main() -> int:
         fit_btn = head_btn("edit-fit")
         cdp.click(fit_btn["x"], fit_btn["y"])
         fitted = until(
-            lambda: cdp.evaluate("window.HaiLayout.pages.find(p => p.id === 'board').rows"),
+            lambda: cdp.evaluate("window.PronisLayout.pages.find(p => p.id === 'board').rows"),
             lambda v: bool(v), 5)
         if fitted != board_deep:
             return fail(f"the Board fitted to {fitted} rows, not the {board_deep} its "
@@ -8491,7 +8492,7 @@ def main() -> int:
         # Every column lands on the floor, not just the deepest one: a panel
         # with nothing beneath it in its own columns grows down to the last row.
         short = cdp.evaluate(
-            "(() => { const its = window.HaiLayout.pages.find(p => p.id === 'board').items;"
+            "(() => { const its = window.PronisLayout.pages.find(p => p.id === 'board').items;"
             " return its.filter(a => !its.some(o => o !== a && o.y >= a.y + a.h"
             " && o.x < a.x + a.w && a.x < o.x + o.w)).map(a => [a.surface, a.y + a.h]); })()")
         if not short or any(bottom != fitted for _, bottom in short):
@@ -8742,7 +8743,7 @@ def main() -> int:
         # The Marketplace: three tabs, cards with a picture or the initial letter, a new mark on the
         # unaddressed addons only.
         home_page = cdp.evaluate("document.querySelector('#modes button.active')?.dataset.mode")
-        cdp.evaluate("window.haiPanels.open('marketplace')")
+        cdp.evaluate("window.pronisPanels.open('marketplace')")
         marks = until(lambda: cdp.evaluate(
             "[...document.querySelectorAll('#market-addons .market-card')].map(r => "
             "[r.dataset.card, !!r.querySelector('.market-new')])"),
@@ -9001,7 +9002,7 @@ def main() -> int:
             " page: d.querySelector('.market-page')?.textContent || '', reader: document.getElementById('reader').open, grid: !!document.querySelector('#market-addons .market-grid'),"
             " focus: document.activeElement?.className, picture: d.querySelector('.market-shot img')?.naturalWidth} : null; })()"),
             lambda v: bool(v) and "Beta radar page says" in v["page"] and v["picture"], 5)
-        wanted = ("Watches a feed for you.", "panels: radar", "jobs: radar-scan", "services: hai-radar.service",
+        wanted = ("Watches a feed for you.", "panels: radar", "jobs: radar-scan", "services: radar.service",
                   "engine tools: radar_search", "addons: alpha", "In a fresh installOn", "Community")
         # The details show the screenshot (64 wide), not the card's illustration, and the opened addon's own page.
         if not details or not all(w in details["text"] for w in wanted) or not details["back"] or details["picture"] != 64 \
@@ -9080,7 +9081,7 @@ def main() -> int:
             " on: d && d.querySelector('.market-switch').getAttribute('aria-checked'),"
             " restart: document.querySelector('#market-restart:not([hidden])')?.textContent || ''}; })()"),
             lambda v: "done" in v["run"] and "Beta radar needs an engine restart" in v["restart"], 8)
-        still_open = cdp.evaluate("window.haiPanels.isOpen('marketplace')")
+        still_open = cdp.evaluate("window.pronisPanels.isOpen('marketplace')")
         terminals = cdp.evaluate("window.__terminals")
         if not done or "done" not in done["run"] or "Beta radar needs" not in done["restart"] or done["on"] != "false" or not still_open or terminals != [] \
                 or addons_change_frames != [{"type": "addons.change", "action": "disable", "ids": ["beta"]}]:
@@ -9104,7 +9105,7 @@ def main() -> int:
         if until(lambda: stack_frames, bool, 5) != [{"type": "stack.refresh"}]:
             return fail(f"the Marketplace restart button did not send stack.refresh: {stack_frames}")
         del stack_frames[:]
-        STACK_RESTARTING[:] = ["hai-surface"]
+        STACK_RESTARTING[:] = ["pronis-surface"]
         # Back returns to the grid and the focus to the card it came from.
         cdp.evaluate("document.querySelector('#market-addons .market-back').click()")
         back = cdp.evaluate("({grid: !!document.querySelector('#market-addons .market-grid'),"
@@ -9350,7 +9351,7 @@ def main() -> int:
                         base64.b64decode(cdp.call("Page.captureScreenshot", format="png")["data"]))
                     cdp.call("Emulation.clearDeviceMetricsOverride")
         cdp.evaluate("document.querySelector('#market-tabs [data-tab=blueprint]').click()")
-        cdp.evaluate("window.haiPanels.close('marketplace')")
+        cdp.evaluate("window.pronisPanels.close('marketplace')")
         time.sleep(0.3)
         shot.with_name("cockpit-market-header.png").write_bytes(base64.b64decode(cdp.call(
             "Page.captureScreenshot", format="png",
@@ -9371,7 +9372,7 @@ def main() -> int:
                          lambda v: len(v) == 1, 5)
         if not launched or launched[0].get("prefill") != ASK_PROMPT:
             return fail(f"the Blueprint ask did not open the ask agent: {TERMINAL_LAUNCH_MSGS}")
-        if until(lambda: cdp.evaluate("window.haiPanels.isOpen('marketplace')"), lambda v: v is False, 5):
+        if until(lambda: cdp.evaluate("window.pronisPanels.isOpen('marketplace')"), lambda v: v is False, 5):
             return fail("the Marketplace stayed over the terminal the ask opened")
         del ASK_FRAMES[:], TERMINAL_LAUNCH_MSGS[:]
         # The ask started a terminal tab on the Terminal page: the checks after this one expect the page they left.
@@ -9401,11 +9402,11 @@ def main() -> int:
             if problem:
                 return fail(problem)
             on = until(lambda: cdp.evaluate(
-                "window.haiPanels.isOpen('marketplace') && document.querySelector('#market-tabs .reader-tab.on').dataset.tab"),
+                "window.pronisPanels.isOpen('marketplace') && document.querySelector('#market-tabs .reader-tab.on').dataset.tab"),
                 lambda v, tab=tab: v == tab, 5)
             if on != tab:
                 return fail(f"{selector} did not open the Marketplace on {tab}: {on!r}")
-            cdp.evaluate("window.haiPanels.close('marketplace')")
+            cdp.evaluate("window.pronisPanels.close('marketplace')")
             cdp.evaluate(HEAD_MENU_CLOSE)
         # The cue (tour.js): every page asks tour.state on connect, and while the box has not had its
         # welcome tour the face rings in gold with a chip under it; nothing starts until it is clicked.
@@ -9422,7 +9423,7 @@ def main() -> int:
             return fail("a box without its tour did not light the cue")
         # The chip arrives after a beat (tour.css), and nothing opens on its own meanwhile.
         time.sleep(1.8)
-        if cdp.evaluate("window.haiPanels.isOpen('marketplace') || Boolean(window.haiTours.active())"):
+        if cdp.evaluate("window.pronisPanels.isOpen('marketplace') || Boolean(window.pronisTours.active())"):
             return fail("the cue opened something by itself: it waits for a click")
         width = cdp.evaluate("innerWidth")
         shot.with_name("cockpit-tour-cue.png").write_bytes(base64.b64decode(cdp.call(
@@ -9432,11 +9433,11 @@ def main() -> int:
         # and tells the gateway, so no other cockpit on the box lights the cue again. Played as in
         # the desktop window (its message handler stubbed), so the window-only step is in the walk.
         cdp.evaluate("window.__webkitWas = window.webkit;"
-                     " window.webkit = {messageHandlers: {hai: {postMessage() {}}}}; null")
+                     " window.webkit = {messageHandlers: {pronis: {postMessage() {}}}}; null")
         problem = press("#avatar-canvas")
         if problem:
             return fail(problem)
-        on = until(lambda: cdp.evaluate("window.haiTours.active()"),
+        on = until(lambda: cdp.evaluate("window.pronisTours.active()"),
                    lambda v: bool(v) and v.get("name") == "welcome" and v.get("index") == 0, 5)
         if not on:
             return fail(f"the lit face did not start the tour: {on!r}")
@@ -9449,7 +9450,7 @@ def main() -> int:
         # (above any dialog the step opened). A step that rings a control says to click it, and is
         # moved on by a real click on that control; every other one by a real click on Next.
         tour_state = """(() => {
-          const a = window.haiTours.active(); if (!a) return null;
+          const a = window.pronisTours.active(); if (!a) return null;
           const card = document.getElementById('tour-card'), r = card.getBoundingClientRect();
           const n = card.querySelector('.tour-next').getBoundingClientRect();
           const hit = document.elementFromPoint(n.left + n.width / 2, n.top + n.height / 2);
@@ -9466,7 +9467,7 @@ def main() -> int:
                   reader: document.getElementById('reader').open ? document.getElementById('reader-title').textContent : null,
                   tab: document.querySelector('#reader .reader-tab.on')?.textContent || null,
                   where: [document.querySelector('#modes button.active')?.dataset.mode || null,
-                          document.getElementById('reader').open, window.haiPanels.isOpen('marketplace'),
+                          document.getElementById('reader').open, window.pronisPanels.isOpen('marketplace'),
                           !document.getElementById('head-win-menu').hidden, Boolean(document.body.dataset.edit)],
                   end: [...card.querySelectorAll('.tour-foot > button')].filter((b) => !b.hidden).map((b) => b.textContent)};
         })()"""
@@ -9540,12 +9541,12 @@ def main() -> int:
         problem = press("#tour-card .tour-ask")
         if problem:
             return fail(problem)
-        if until_none(lambda: cdp.evaluate("window.haiTours.active()"), 5) is not None:
+        if until_none(lambda: cdp.evaluate("window.pronisTours.active()"), 5) is not None:
             return fail("Ask here did not end the tour")
         if cdp.evaluate("document.activeElement?.id") != "compose-input":
             return fail(f"Ask here did not leave the cursor in Talk's box: {cdp.evaluate('document.activeElement?.id')}")
         left = cdp.evaluate("[document.getElementById('tour-card').matches(':popover-open'),"
-                            " document.getElementById('reader').open, window.haiPanels.isOpen('marketplace'),"
+                            " document.getElementById('reader').open, window.pronisPanels.isOpen('marketplace'),"
                             " !document.getElementById('head-win-menu').hidden, Boolean(document.body.dataset.edit)]")
         if any(left):
             return fail(f"the ended tour left something open (card, reader, Marketplace, menu, edit mode): {left}")
@@ -9565,7 +9566,7 @@ def main() -> int:
         problem = press("#tour-main")
         if problem:
             return fail(problem)
-        again = until(lambda: cdp.evaluate("window.haiTours.active()"),
+        again = until(lambda: cdp.evaluate("window.pronisTours.active()"),
                       lambda v: bool(v) and v.get("name") == "welcome" and v.get("index") == 0, 5)
         if not again or again["steps"] != on["steps"] - 1:
             return fail(f"the play button under the face did not replay the tour without the window's step: {again!r}")
@@ -9583,7 +9584,7 @@ def main() -> int:
         problem = press("#tour-card .tour-keep")
         if problem:
             return fail(problem)
-        if until_none(lambda: cdp.evaluate("window.haiTours.active()"), 5) is not None:
+        if until_none(lambda: cdp.evaluate("window.pronisTours.active()"), 5) is not None:
             return fail("Keep discovering did not end the tour")
         if until(lambda: cdp.evaluate("window.__hinted"), lambda v: v is True, 5) is not True:
             return fail("Keep discovering did not point at the play button under the face")
@@ -9600,7 +9601,7 @@ def main() -> int:
         if problem:
             return fail(problem)
         on = until(lambda: cdp.evaluate(tour_state), lambda v: bool(v) and v["index"] == 0 and v["lit"], 5)
-        if not on or cdp.evaluate("window.haiTours.active().name") != "terminal":
+        if not on or cdp.evaluate("window.pronisTours.active().name") != "terminal":
             return fail(f"the terminal's tour button did not start its tour: {on!r}")
         cdp.click(on["x"], on["y"])
         time.sleep(0.8)
@@ -9610,13 +9611,13 @@ def main() -> int:
                  windowsVirtualKeyCode=27, nativeVirtualKeyCode=27)
         cdp.call("Input.dispatchKeyEvent", type="keyUp", key="Escape", code="Escape",
                  windowsVirtualKeyCode=27, nativeVirtualKeyCode=27)
-        if until_none(lambda: cdp.evaluate("window.haiTours.active()"), 5) is not None:
+        if until_none(lambda: cdp.evaluate("window.pronisTours.active()"), 5) is not None:
             return fail("Escape did not end the terminal's tour")
         # The palette lists every tour; the face, its cue gone, opens the library again.
         rows = cdp.evaluate("""(() => { document.getElementById('palette-open').click();
           const i = document.getElementById('palette-input'); i.value = 'tour'; i.dispatchEvent(new Event('input'));
           const n = document.querySelectorAll('#palette-list li[data-kind=tour]').length;
-          document.getElementById('palette').close(); return [n, window.haiTours.list().length]; })()""")
+          document.getElementById('palette').close(); return [n, window.pronisTours.list().length]; })()""")
         if rows[0] != rows[1] or rows[0] < 2:
             return fail(f"the palette does not list every tour: {rows}")
         problem = press("#avatar-canvas")
@@ -9793,7 +9794,7 @@ def main() -> int:
         # The mode shell: a real click on each mode button, the visible ids
         # checked against the layout document's own table, one painted shot
         # per mode.
-        layout_doc = cdp.evaluate("window.HaiLayout.doc")
+        layout_doc = cdp.evaluate("window.PronisLayout.doc")
         if HAVE_PROSPECTS:
             # The addon's panel is mounted after an async fetch of /addons/panels.json.
             until(lambda: cdp.evaluate(
@@ -10110,9 +10111,9 @@ def main() -> int:
         if draws > 1:
             return fail(f"an idle day line drew {draws} times in 2s, wanted at most 1")
         # Music draws every frame, the spectrum rising from the line. The window reports
-        # it (haiMusic); the legs below run with it on, so their zero counts mean frozen.
+        # it (pronisMusic); the legs below run with it on, so their zero counts mean frozen.
         draws = cdp.evaluate("""new Promise((done) => {
-          window.haiMusic({playing: true, src: 'none'}); window.__lineDraws = 0;
+          window.pronisMusic({playing: true, src: 'none'}); window.__lineDraws = 0;
           setTimeout(() => done(window.__lineDraws), 1000); })""")
         if draws < 20:
             return fail(f"with music playing the day line drew {draws} times in 1s, wanted 20 or more")
@@ -10161,7 +10162,7 @@ def main() -> int:
             if (++n === 20) { clearInterval(t); done(window.__lineDraws); }
           }, 50);
         })""")
-        cdp.evaluate("window.haiMusic({playing: false, src: 'none'})")
+        cdp.evaluate("window.pronisMusic({playing: false, src: 'none'})")
         if draws:
             return fail(f"the day line drew {draws} times in 1s of scrolling, wanted 0")
         if not dawn["head_wired"] or dawn["track"] not in dawn["head_music"]:
@@ -10538,7 +10539,7 @@ def main() -> int:
                 " document.querySelector('[data-surface=\"prospects\"]').checkVisibility(),"
                 " document.querySelector('dialog.lift[open]')?.dataset.panel ?? null]"),
                 lambda v: v[1] and v[2] and v[3] == "prospects", 5)
-            cdp.evaluate("window.haiPanels.close('prospects')")
+            cdp.evaluate("window.pronisPanels.close('prospects')")
             if sites != ["morning", True, True, "prospects"]:
                 return fail(f"Sources did not open the Prospects panel on top on Sources: {sites}")
         if dawn["weather"] != "18° drizzle, 15–23°, rain 100%":
@@ -11484,7 +11485,7 @@ def main() -> int:
                 # No GridStack outside edit mode: the cell is the height
                 # layout.js wrote, the rows the page's deepest panel.
                 " const cell = parseFloat(g.style.getPropertyValue('--gs-cell-height'));"
-                " const rows = Math.max(...window.HaiLayout.pages"
+                " const rows = Math.max(...window.PronisLayout.pages"
                 "  .find((p) => p.id === document.body.dataset.mode).items.map((i) => i.y + i.h));"
                 " return {sh: m.scrollHeight, ch: m.clientHeight,"
                 " gh: g.getBoundingClientRect().height,"
@@ -12259,8 +12260,8 @@ def main() -> int:
                     return fail("the surviving tab never showed its launch output")
                 _terminal_drop_all()
                 reattached = until(lambda js=rows_js: cdp.evaluate(js),
-                                   lambda v: "replayed hai-" in v and "line 200" not in v, 10)
-                if "replayed hai-" not in reattached or "line 200" in reattached:
+                                   lambda v: "replayed " in v and "line 200" not in v, 10)
+                if "replayed " not in reattached or "line 200" in reattached:
                     return fail("a dropped terminal socket left the tab frozen instead of "
                                 f"re-attaching: {reattached[:200]!r}")
 
@@ -12281,8 +12282,8 @@ def main() -> int:
                             " .term-tab:not([hidden]):not([data-frozen])"
                             " .xterm-rows')?.textContent ?? ''")
                 rebuilt = until(lambda js=fresh_js: cdp.evaluate(js),
-                                lambda v: "replayed hai-" in v, 15)
-                if "replayed hai-" not in rebuilt:
+                                lambda v: "replayed " in v, 15)
+                if "replayed " not in rebuilt:
                     return fail("a terminal whose xterm stopped parsing stayed frozen "
                                 f"instead of rebuilding: {rebuilt[:200]!r}")
                 _terminal_output("live after the rebuild\r\n")
@@ -12336,11 +12337,11 @@ def main() -> int:
                 seen_key = TERMINAL_STATE[0]["key"]
                 with TERMINAL_LOCK:
                     for n, since in ((91, "s1"), (92, "s2")):
-                        TERMINAL_STATE.append({"name": f"hai-{seen_key}-{n}", "key": seen_key,
+                        TERMINAL_STATE.append({"name": f"{seen_key}-{n}", "key": seen_key,
                                                "title": seen_key, "state": "done",
                                                "since": since, "cwd": TERMINAL_DIRS["cwd"]})
                 cdp.evaluate("localStorage.setItem('pronis.terminal.seen', JSON.stringify("
-                             f"{{'hai-{seen_key}-91': 's1', 'hai-{seen_key}-92': 's1'}}))")
+                             f"{{'{seen_key}-91': 's1', '{seen_key}-92': 's1'}}))")
                 # The header's pick on the owner's own box, through the same reload: the box's
                 # models were fetched only as the menu opened, which rebuilt the open menu
                 # under the pointer and slid the pick to another row (2026-11-08).
@@ -12412,8 +12413,8 @@ def main() -> int:
                                 f"asked {sharing_frames} before the menu opened")
                 print("ok reload    a pick on the owner's box is listed before the menu "
                       "opens, asked again after a failed answer", flush=True)
-                marks = {f"hai-{seen_key}-91": "rgba(74, 222, 128, 0.35)",
-                        f"hai-{seen_key}-92": "rgb(74, 222, 128)"}
+                marks = {f"{seen_key}-91": "rgba(74, 222, 128, 0.35)",
+                        f"{seen_key}-92": "rgb(74, 222, 128)"}
                 dots = until(
                     lambda: cdp.evaluate(
                         "Object.fromEntries([...document.querySelectorAll('#terminal-tabs button')]"
@@ -12562,8 +12563,8 @@ def main() -> int:
                 # Only a service still on the old code: the run is over, the sync restarts it by
                 # itself, so the card reads finished and says so, with Restart now and Later.
                 settle_view = {**SETUP_VIEW, "steps": [SETUP_VIEW["steps"][0], {
-                    "id": "restarts", "label": "restarts", "ok": False, "missing": ["hai-surface"],
-                    "detail": "hai-surface restarts on the next sync; the restart button restarts them now",
+                    "id": "restarts", "label": "restarts", "ok": False, "missing": ["pronis-surface"],
+                    "detail": "pronis-surface restarts on the next sync; the restart button restarts them now",
                     "blocking": False, "fix": None}]}
                 send_frame(PAGE_SOCKET[0], json.dumps({"type": "CUSTOM", "name": "setup.read",
                            "value": settle_view}).encode(), mask=False)
@@ -12576,7 +12577,7 @@ def main() -> int:
                     base64.b64decode(cdp.call("Page.captureScreenshot", format="png")["data"]))
                 if not settle or settle["hidden"] or settle["cls"] != "setup ok" \
                         or settle["buttons"] != ["Restart now", "Later"] \
-                        or "hai-surface switches to the new code by itself" not in settle["text"]:
+                        or "pronis-surface switches to the new code by itself" not in settle["text"]:
                     return fail(f"a box with only restarts left does not read finished: {settle}")
                 cdp.evaluate("[...document.querySelectorAll('#setup .setup-buttons button')]"
                              ".find(b => b.textContent === 'Later').click()")
@@ -12820,10 +12821,10 @@ def main() -> int:
                 read = until(lambda: [r.get("slug") for r in research_reads], lambda v: v == ["mine"], 5)
                 if opened != "research" or read != ["mine"]:
                     return fail(f"a research row did not open its page on top: {opened}, read {read}")
-                cdp.evaluate("window.haiPanels.close('research')")
+                cdp.evaluate("window.pronisPanels.close('research')")
                 cdp.evaluate("document.getElementById('talk-research').click()")
                 opened = until(lambda j=lifted_js: cdp.evaluate(j), lambda v: v == "research", 5)
-                cdp.evaluate("window.haiPanels.close('research')")
+                cdp.evaluate("window.pronisPanels.close('research')")
                 if opened != "research" or cdp.evaluate(lifted_js):
                     return fail(f"All research did not open the Research panel on top: {opened}")
                 send_frame(PAGE_SOCKET[0], json.dumps({"type": "CUSTOM", "name": "research.list",
@@ -13065,7 +13066,7 @@ def main() -> int:
                            " plusHidden: document.getElementById('terminal-add-custom').hidden}; })()")
                 cdp.evaluate("document.getElementById('terminal-add-custom').click()")
                 form = until(lambda js=form_js: cdp.evaluate(js), bool, 5)
-                if form != {"buttons": ["hide omp-cloud", "show omp-hai", "add", "cancel"], "plusHidden": True}:
+                if form != {"buttons": ["hide omp-cloud", "show omp-door", "add", "cancel"], "plusHidden": True}:
                     return fail(f"the + form does not list the variants after its fields: {form}")
                 # The open form takes a second line of the row, flush left under the launchers.
                 lines = cdp.evaluate(
@@ -13083,17 +13084,17 @@ def main() -> int:
                 (Path(tempfile.gettempdir()) / "cockpit-plus-form.png").write_bytes(base64.b64decode(
                     cdp.call("Page.captureScreenshot", format="png", clip=box)["data"]))
                 cdp.evaluate("[...document.querySelectorAll('#terminal-launchers .term-add button')]"
-                             ".find(b => b.textContent === 'show omp-hai').click()")
-                row = until(lambda js=row_js: cdp.evaluate(js), lambda v: ["omp-hai", False] in v, 5)
+                             ".find(b => b.textContent === 'show omp-door').click()")
+                row = until(lambda js=row_js: cdp.evaluate(js), lambda v: ["omp-door", False] in v, 5)
                 form = cdp.evaluate(form_js)
-                if not row or ["omp-hai", False] not in row or not form \
-                        or "hide omp-hai" not in form["buttons"] or not form["plusHidden"]:
-                    return fail(f"the + form's show gave omp-hai no button or closed the form: {row} {form}")
+                if not row or ["omp-door", False] not in row or not form \
+                        or "hide omp-door" not in form["buttons"] or not form["plusHidden"]:
+                    return fail(f"the + form's show gave omp-door no button or closed the form: {row} {form}")
                 cdp.evaluate("[...document.querySelectorAll('#terminal-launchers .term-add button')]"
-                             ".find(b => b.textContent === 'hide omp-hai').click()")
-                row = until(lambda js=row_js: cdp.evaluate(js), lambda v: ["omp-hai", False] not in v, 5)
-                if ["omp-hai", False] in row:
-                    return fail(f"the + form's hide left omp-hai's button: {row}")
+                             ".find(b => b.textContent === 'hide omp-door').click()")
+                row = until(lambda js=row_js: cdp.evaluate(js), lambda v: ["omp-door", False] not in v, 5)
+                if ["omp-door", False] in row:
+                    return fail(f"the + form's hide left omp-door's button: {row}")
                 cdp.evaluate("[...document.querySelectorAll('#terminal-launchers .term-add button')]"
                              ".find(b => b.textContent === 'cancel').click()")
                 # Back to the resumed tab: the refused omp tab has no session to save.
@@ -13175,7 +13176,7 @@ def main() -> int:
                 # A new session's log may appear only with its first turn: while an open session
                 # is missing from the list, each turn a tab begins or ends asks for it again.
                 with TERMINAL_LOCK:
-                    TERMINAL_STATE.append({"name": "hai-claude-9", "key": "claude", "title": "claude",
+                    TERMINAL_STATE.append({"name": "claude-9", "key": "claude", "title": "claude",
                                            "state": "waiting", "cwd": TERMINAL_DIRS["cwd"],
                                            "session_id": "fresh-1"})
                 _terminal_broadcast()
@@ -13183,11 +13184,11 @@ def main() -> int:
                 until(lambda: len(TRANSCRIPT_LIST_ASKS), lambda n: n >= 2, 5)
                 del TRANSCRIPT_LIST_ASKS[:]
                 with TERMINAL_LOCK:
-                    next(s for s in TERMINAL_STATE if s["name"] == "hai-claude-9")["state"] = "working"
+                    next(s for s in TERMINAL_STATE if s["name"] == "claude-9")["state"] = "working"
                 _terminal_broadcast()
                 turned = until(lambda: len(TRANSCRIPT_LIST_ASKS), bool, 5)
                 with TERMINAL_LOCK:
-                    TERMINAL_STATE[:] = [s for s in TERMINAL_STATE if s["name"] != "hai-claude-9"]
+                    TERMINAL_STATE[:] = [s for s in TERMINAL_STATE if s["name"] != "claude-9"]
                 _terminal_broadcast()
                 until(lambda: cdp.evaluate("window.terminalSessions?.().includes('fresh-1')"), lambda v: v is False, 5)
                 if not turned:
@@ -13846,10 +13847,10 @@ def main() -> int:
                   body: document.getElementById('confirm-body').textContent}; })()"""
         # Fullscreen posts the option F11 sets, and lights once the window says it is on.
         cdp.evaluate("""(() => { window.__posted.length = 0;
-          window.haiWindowOptions({full: false, mini: false});
+          window.pronisWindowOptions({full: false, mini: false});
           document.getElementById('head-full').click(); })()""")
         sent = cdp.evaluate("window.__posted.filter((m) => m.window).map((m) => m.window)")
-        cdp.evaluate("window.haiWindowOptions({full: true, mini: false})")
+        cdp.evaluate("window.pronisWindowOptions({full: true, mini: false})")
         lit = cdp.evaluate("document.getElementById('head-full').getAttribute('aria-pressed')")
         if sent != [{"options": {"full": True}}] or lit != "true":
             return fail(f"the fullscreen button sent {sent} and shows {lit!r}")
@@ -13858,20 +13859,20 @@ def main() -> int:
         FACES_ON = ("[...document.querySelectorAll('#head-faces button[aria-pressed=\"true\"]')]"
                     ".map((b) => b.dataset.face)")
         cdp.evaluate("""(() => { window.__posted.length = 0;
-          window.haiWindowOptions({face: 'classic'});
+          window.pronisWindowOptions({face: 'classic'});
           document.querySelector('#head-faces [data-face="lantern"]').click(); })()""")
         sent, face_was = cdp.evaluate("window.__posted.filter((m) => m.window).map((m) => m.window)"), cdp.evaluate(FACES_ON)
-        cdp.evaluate("window.haiWindowOptions({face: 'lantern'})")
+        cdp.evaluate("window.pronisWindowOptions({face: 'lantern'})")
         face_now = cdp.evaluate(FACES_ON)
         if sent != [{"face": "lantern"}] or face_was != ["classic"] or face_now != ["lantern"]:
             return fail(f"the lantern face sent {sent} and showed {face_was} then {face_now}")
         cdp.evaluate("""(() => { window.__posted.length = 0;
-          window.haiWindowOptions({mini: false, summon: 'SUPER + F10', minutes: 30});
+          window.pronisWindowOptions({mini: false, summon: 'SUPER + F10', minutes: 30});
           document.getElementById('head-mini').click(); })()""")
         pressed = cdp.evaluate("document.getElementById('head-mini').getAttribute('aria-pressed')")
         RING = "getComputedStyle(document.querySelector('#head-mini .orb-ring')).display"
         ringed = cdp.evaluate(RING)
-        cdp.evaluate("window.haiWindowOptions({mini: true, summon: 'SUPER + F10', minutes: 30})")
+        cdp.evaluate("window.pronisWindowOptions({mini: true, summon: 'SUPER + F10', minutes: 30})")
         lit = cdp.evaluate(
             "document.getElementById('head-mini').getAttribute('aria-pressed')")
         if pressed != "false" or lit != "true":
@@ -13929,10 +13930,10 @@ def main() -> int:
         refresh_look = ("(() => { const b = document.getElementById('head-refresh');"
                         " return {cuts: b.classList.contains('cuts'),"
                         " title: b.title || b.dataset.tip || ''}; })()")
-        STACK_CUTS[:] = ["hai-surface: a research run is live"]
+        STACK_CUTS[:] = ["pronis-surface: a research run is live"]
         cdp.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
         look = until(lambda: cdp.evaluate(refresh_look), lambda v: v["cuts"], 5)
-        if not look["cuts"] or "cuts off: hai-surface: a research run is live" not in look["title"]:
+        if not look["cuts"] or "cuts off: pronis-surface: a research run is live" not in look["title"]:
             return fail(f"restart button did not warn what it would cut: {look}")
         STACK_CUTS.clear()
         cdp.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
@@ -13943,7 +13944,7 @@ def main() -> int:
         # wears the stale look even where no window says the checkout moved, and drops it once nothing would.
         stale_look = ("(() => { const b = document.getElementById('head-refresh');"
                       " return {stale: b.classList.contains('stale'), title: b.title}; })()")
-        STACK_RESTARTING[:] = ["hai-surface"]
+        STACK_RESTARTING[:] = ["pronis-surface"]
         cdp.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
         look = until(lambda: cdp.evaluate(stale_look), lambda v: v["stale"], 5)
         if not look["stale"] or "settings not loaded yet" not in look["title"]:
@@ -13951,7 +13952,7 @@ def main() -> int:
         STACK_RESTARTING.clear()
         cdp.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
         look = until(lambda: cdp.evaluate(stale_look), lambda v: not v["stale"], 5)
-        STACK_RESTARTING[:] = ["hai-surface"]
+        STACK_RESTARTING[:] = ["pronis-surface"]
         if look["stale"]:
             return fail(f"restart button stayed lit with nothing to restart: {look}")
         # Restart what changed sends at once, with no dialog: nothing is lost by it.
@@ -13979,7 +13980,7 @@ def main() -> int:
         booted = until(
             lambda: cdp.evaluate(
                 f"(() => ({{dead: location.search.includes('{DEAD_PORT}'),"
-                " up: typeof window.HaiLayout !== 'undefined'}))()"),
+                " up: typeof window.PronisLayout !== 'undefined'}))()"),
             lambda r: r and r["dead"] and r["up"], 20)
         if not booted or not booted.get("up"):
             return fail(f"the offline page never ran its scripts: {booted}")
@@ -14000,7 +14001,7 @@ def main() -> int:
             live = [s["name"] for s in TERMINAL_STATE]
         if not live:
             return fail("the coding leg left no fake terminal to open")
-        cdp.evaluate("localStorage.setItem('pronis.terminal.tab', 'hai-gone-1')")
+        cdp.evaluate("localStorage.setItem('pronis.terminal.tab', 'gone-1')")
         tab_state = (
             "(() => { const on = document.querySelector('#terminal-tabs button.active');"
             " return {url: location.search, mode: document.body.dataset.mode,"
@@ -14096,7 +14097,7 @@ def main() -> int:
                                  "importance": 1, "open": {"surface": "talk", "talk": "t-dbl"}}}]),
         ):
             away = cdp.evaluate(f"""(() => {{
-              const p = window.HaiLayout.pages.find(
+              const p = window.PronisLayout.pages.find(
                 p => !p.items.some(it => it.surface === {json.dumps(surface)}));
               document.querySelector(`#modes button[data-mode="${{p.id}}"]`).click();
               return p.id; }})()""")
@@ -14115,7 +14116,7 @@ def main() -> int:
                 if drawn["turn"] or "any mail? — hello" not in drawn["said"] or drawn["mark"] != "\u275d":
                     return fail(f"a chat turn's rows were not its answer's notice alone: {drawn}")
             landed = cdp.evaluate(dblclick_row(row))
-            holds = cdp.evaluate(f"""window.HaiLayout.pages.filter(p => p.items.some(
+            holds = cdp.evaluate(f"""window.PronisLayout.pages.filter(p => p.items.some(
               it => it.surface === {json.dumps(surface)})).map(p => p.id)""")
             if not landed or landed["mode"] == away or landed["mode"] not in holds \
                     or landed["jumped"] != surface:
@@ -14125,7 +14126,7 @@ def main() -> int:
         # An @jarvis answer's notice leads to the talk it was written into, not only to Talk.
         del TALK_ASKS[:]
         away = cdp.evaluate("""(() => {
-          const p = window.HaiLayout.pages.find(p => !p.items.some(it => it.surface === 'talk'));
+          const p = window.PronisLayout.pages.find(p => !p.items.some(it => it.surface === 'talk'));
           document.querySelector(`#modes button[data-mode="${p.id}"]`).click();
           return p.id; })()""")
         send_frame(PAGE_SOCKET[0], json.dumps(
@@ -14149,7 +14150,7 @@ def main() -> int:
         # Its card beside the orb, clicked: the window calls this (window.open_talk).
         del TALK_ASKS[:]
         cdp.evaluate("""(() => {
-          const p = window.HaiLayout.pages.find(p => !p.items.some(it => it.surface === 'talk'));
+          const p = window.PronisLayout.pages.find(p => !p.items.some(it => it.surface === 'talk'));
           document.querySelector(`#modes button[data-mode="${p.id}"]`).click();
           for (const j of document.querySelectorAll('.jump')) j.classList.remove('jump');
           window.openTalk('kkkkkkkkkkkk'); })()""")
@@ -14159,7 +14160,7 @@ def main() -> int:
             return fail(f"window.openTalk did not open its talk: {asked} {jumped}")
         # An app that takes the click (Thunderbird, 2026-10-28) cannot raise its own
         # window without an activation token: the window is asked to (kwin.py).
-        cdp.evaluate("window.__focus = []; window.webkit = {messageHandlers: {hai: {"
+        cdp.evaluate("window.__focus = []; window.webkit = {messageHandlers: {pronis: {"
                      "postMessage: (m) => window.__focus.push(m)}}}")
         # Stands in for the terminal panel's launcher: a row with a target must not
         # start a Claude, and only a notice of the system with none may.
@@ -14232,22 +14233,22 @@ def main() -> int:
 
         # The agent an ask opens is a setting in the Terminal panel's heading, Claude Code
         # to begin with, or the first installed one when claude is missing (as in this fake):
-        # pick omp-hai, double-click another ask row, and the launch the page sends names
-        # omp-hai and carries the text; pick omp-cloud and it names omp-cloud.
+        # pick omp-door, double-click another ask row, and the launch the page sends names
+        # omp-door and carries the text; pick omp-cloud and it names omp-cloud.
         cdp.evaluate("window.startTerminal = window.__realStart")
         ask_sel = until(lambda: cdp.evaluate(
             "(() => { const s = document.getElementById('terminal-ask-agent');"
             " return {hidden: s.parentElement.hidden, label: s.parentElement.firstChild.textContent,"
             " options: [...s.options].map(o => o.value),"
-            " value: s.value, stored: window.haiStore.get('pronis.askAgent')}; })()"),
+            " value: s.value, stored: window.pronisStore.get('pronis.askAgent')}; })()"),
             lambda v: v["options"], 5)
-        if ask_sel["options"] != ["omp-cloud", "omp-hai"] or ask_sel["hidden"] \
+        if ask_sel["options"] != ["omp-cloud", "omp-door"] or ask_sel["hidden"] \
                 or ask_sel["label"] != "debug tool" \
                 or ask_sel["value"] != "omp-cloud" or ask_sel["stored"] is not None:
             return fail(f"the ask-agent menu is not the installed launchers that take an ask, "
                         f"on the first with claude missing: "
                         f"{ask_sel}")
-        for n, (agent, want) in enumerate([("omp-hai", "omp-hai"), ("omp-cloud", "omp-cloud")]):
+        for n, (agent, want) in enumerate([("omp-door", "omp-door"), ("omp-cloud", "omp-cloud")]):
             cdp.evaluate(f"(() => {{ const s = document.getElementById('terminal-ask-agent');"
                          f" s.value = {json.dumps(agent)}; s.dispatchEvent(new Event('change')); }})()")
             mark = f"agent switch {n}"
@@ -14267,8 +14268,8 @@ def main() -> int:
             if not launch or launch["launch"] != want or mark not in launch.get("prefill", ""):
                 return fail(f"with the ask agent on {agent} the double-click launched "
                             f"{launch} ({TERMINAL_LAUNCH_MSGS})")
-        if cdp.evaluate("window.haiStore.get('pronis.askAgent')") != "omp-cloud":
-            return fail("the ask-agent menu did not keep its pick in haiStore")
+        if cdp.evaluate("window.pronisStore.get('pronis.askAgent')") != "omp-cloud":
+            return fail("the ask-agent menu did not keep its pick in pronisStore")
         # A page's Ask an AI opens the same ask agent: the gateway saves the
         # page's Markdown under the page's own id, the agent opens on the prefill
         # naming the file, and the reader steps aside.
@@ -14299,7 +14300,7 @@ def main() -> int:
         if until(lambda: cdp.evaluate("document.body.dataset.mode"), lambda v: v == mode_before, 5) \
                 != mode_before:
             return fail(f"the page did not return to {mode_before} after the ask")
-        cdp.evaluate("window.haiStore.remove('pronis.askAgent')")
+        cdp.evaluate("window.pronisStore.remove('pronis.askAgent')")
 
         # Planted above, gone before the next leg: a remembered tab that does
         # not exist is this leg's own fixture, not the page's normal state.
@@ -14370,7 +14371,7 @@ def main() -> int:
             " document.querySelectorAll('dialog.lift [data-surface=\"approvals\"] .approval').length,"
             " document.querySelectorAll('#approval-notices .approval').length]"),
             lambda v: v == ["approvals", 4, 0], 5)
-        cdp.evaluate("window.haiPanels.close('approvals')")
+        cdp.evaluate("window.pronisPanels.close('approvals')")
         back = until(lambda: cdp.evaluate(NOTICES), lambda n: len(n.get("ids", [])) == 3, 5)
         approval_frames("approval.resolved", extra_ids, decision="denied")
         settled = until(lambda: cdp.evaluate(NOTICES), lambda n: n.get("ids") == ["a-1"], 5)

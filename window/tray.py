@@ -18,6 +18,8 @@ import math
 import os
 import sys
 
+from pick_path import program_name
+
 BUS_NAME = "org.kde.StatusNotifierItem-{pid}-1"
 ITEM_PATH = "/StatusNotifierItem"
 WATCHER = ("org.kde.StatusNotifierWatcher", "/StatusNotifierWatcher",
@@ -69,8 +71,8 @@ def item_properties():
     """Every property of the item as `{name: (signature, python value)}`."""
     return {
         "Category": ("s", "ApplicationStatus"),
-        "Id": ("s", "hai-window"),
-        "Title": ("s", "HAI OS"),
+        "Id": ("s", program_name()),
+        "Title": ("s", "Pronis"),
         "Status": ("s", "Active"),
         "WindowId": ("u", 0),
         "IconName": ("s", ""),  # empty: the bar falls back to the pixmap

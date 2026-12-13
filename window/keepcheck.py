@@ -130,7 +130,7 @@ def main():
     gateway = st.StubGateway()
     url = (f"http://127.0.0.1:{httpd.server_address[1]}/avatar/index.html"
            f"?gw=ws://127.0.0.1:{gateway.port}&token=keepcheck")
-    state_dir = pathlib.Path(tempfile.mkdtemp(prefix="hai-window-state-"))
+    state_dir = pathlib.Path(tempfile.mkdtemp(prefix="window-state-"))
     state_file = state_dir / "window.json"
     # Never the owner's token or WebKit store: the window reads a token file and
     # keeps page storage under XDG_DATA_HOME, so both point into this run.

@@ -156,9 +156,8 @@ def test_every_panel_with_a_heading_has_a_page_behind_its_question_mark():
 
 
 def _manifest(addon_dir: Path) -> Path:
-    """A real checkout's manifest: checkouts rename `hai-addon.toml` to `addon.toml` at different times."""
-    return next((f for n in ("addon.toml", "hai-addon.toml") if (f := addon_dir / n).is_file()),
-                addon_dir / "addon.toml")
+    """A real checkout's manifest."""
+    return addon_dir / "addon.toml"
 
 
 def _addon_page_panels() -> set[str]:
@@ -458,12 +457,12 @@ def test_a_facts_save_without_the_text_it_was_edited_from_is_refused(box):
 
 def _blueprint():
     import json
-    return json.loads((Path(__file__).parents[2] / "docs" / "hai-os-blueprint.json").read_text())
+    return json.loads((Path(__file__).parents[2] / "docs" / "blueprint.json").read_text())
 
 
 def test_the_blueprint_points_only_at_pages_the_library_has():
     """The blueprint's "Open the details" links name library ids (`docs`/`doc` in
-    docs/hai-os-blueprint.json) and relative paths. Each id is a manifest entry
+    docs/blueprint.json) and relative paths. Each id is a manifest entry
     and each path is a file, so a renamed page fails here, not under a click."""
     data = _blueprint()
     used = {i for ids in data["docs"].values() for i in ids}

@@ -24,14 +24,14 @@
   document.addEventListener("pronis:layout", boot, { once: true });
 
   function boot() {
-    const pages = window.HaiLayout.pages;
+    const pages = window.PronisLayout.pages;
     // The strip's buttons, in the layout document's own order — this file
     // carries no list of mode names any more, only how to turn one into UI.
     const buttons = pages.map((p, i) => {
       const b = mkEl("button");
       b.dataset.mode = p.id;
       b.append(mkEl("kbd", { text: String(i + 1) }), p.title);
-      b.title = window.HaiLayout.pageDescription(p);
+      b.title = window.PronisLayout.pageDescription(p);
       nav.insertBefore(b, paletteOpenBtn);
       return b;
     });
@@ -39,9 +39,9 @@
     function apply(mode) {
       if (!pages.some((p) => p.id === mode)) mode = pages[0].id;
       document.body.dataset.mode = mode;
-      window.HaiLayout.showPage(mode);
+      window.PronisLayout.showPage(mode);
       for (const b of buttons) b.classList.toggle("active", b.dataset.mode === mode);
-      window.haiStore.set(KEY, mode); // blocked storage: a session-only choice
+      window.pronisStore.set(KEY, mode); // blocked storage: a session-only choice
     }
 
     // Jump to a surface: stay if the current page carries it, else the first
@@ -51,7 +51,7 @@
       if (!el) return;
       const shownIn = pages.filter((p) => p.items.some((it) => it.surface === surface)).map((p) => p.id);
       // On no page at all it comes up on top of this one (overlay.js): Research, Prospects.
-      if (!shownIn.length) { window.haiPanels?.open(surface); return; }
+      if (!shownIn.length) { window.pronisPanels?.open(surface); return; }
       if (!shownIn.includes(document.body.dataset.mode)) apply(shownIn[0]);
       el.scrollIntoView({ block: "nearest" });
       el.classList.remove("jump");
@@ -92,7 +92,7 @@
     }
 
     // The tours (tour.js), read when the list is drawn: that module may load after this boot.
-    const all = () => [...items, ...(window.haiTours?.list() || []).map((t) => ({
+    const all = () => [...items, ...(window.pronisTours?.list() || []).map((t) => ({
       kind: "tour", key: t.key, label: t.key === "welcome" ? "Take the tour" : `Tour: ${t.title}`,
     }))];
 
@@ -117,7 +117,7 @@
       input.blur();
       palette.close();
       if (it.kind === "mode") apply(it.key);
-      else if (it.kind === "tour") window.haiTours?.start(it.key);
+      else if (it.kind === "tour") window.pronisTours?.start(it.key);
       else jump(it.key);
     }
 
@@ -158,14 +158,14 @@
       if (i >= 0 && pages[i]) { apply(pages[i].id); e.preventDefault(); }
     });
 
-    const stored = window.haiStore.get(KEY);
+    const stored = window.pronisStore.get(KEY);
     // A launcher outside the page (avatar window, a morning shortcut) opens a
     // mode via the URL; it wins over the stored choice for this one load, then
     // is remembered like a click. An unknown name falls to the stored/default path.
     const wanted = new URLSearchParams(location.search).get("mode");
     // The first open of the day, before noon, lands on Morning; morning.js
     // stamps `pronis.dawn` when its wake sequence runs, so this happens once.
-    const dawned = window.haiStore.get("pronis.dawn") === new Date().toDateString();
+    const dawned = window.pronisStore.get("pronis.dawn") === new Date().toDateString();
     const hour = new Date().getHours();
     const dawn = !dawned && hour >= 4 && hour < 12 && pages.some((p) => p.id === "morning");
     apply(pages.some((p) => p.id === wanted) ? wanted : dawn ? "morning" : (stored || pages[0].id));

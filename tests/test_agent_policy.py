@@ -1,4 +1,4 @@
-"""The cockpit's gate panel: what omp-hai is judged against, and who may change it."""
+"""The cockpit's gate panel: what omp-door is judged against, and who may change it."""
 
 from __future__ import annotations
 
@@ -123,7 +123,7 @@ async def test_the_cockpit_changes_a_rule_and_the_bar_and_gets_the_new_policy(ga
 
 
 async def test_the_agents_own_token_cannot_borrow_the_cockpits_write(gate):
-    """omp-hai's child holds the omp token and can open this socket too."""
+    """omp-door's child holds the omp token and can open this socket too."""
     url, writes = gate
 
     for token in (OMP_TOKEN, SURFACE_TOKEN):

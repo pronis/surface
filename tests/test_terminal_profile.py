@@ -1,4 +1,4 @@
-"""claude-hai's shared setup: the real profile and the real overlay, merged as a spawn merges them."""
+"""claude-shared's shared setup: the real profile and the real overlay, merged as a spawn merges them."""
 
 from __future__ import annotations
 
@@ -13,7 +13,7 @@ from surface.terminals.table import TerminalError, load_table
 
 ROOT = Path(__file__).resolve().parents[2]
 PROFILE = ROOT / "memoryfield" / "claude"
-OVERLAY = ROOT / "machine" / "policy" / "claude_hai_settings.json"
+OVERLAY = ROOT / "machine" / "policy" / "claude_shared_settings.json"
 PATH_IN_COMMAND = re.compile(r'"((?:\$HOME)?[^"$]+\.(?:sh|py))"')
 
 pytestmark = pytest.mark.skipif(not (PROFILE / "settings.json").is_file(), reason="no memoryfield checkout")
@@ -66,13 +66,13 @@ def test_the_prompt_carries_the_profile_instructions_and_the_every_session_rule(
 
 def test_a_spawn_swaps_the_settings_and_adds_the_prompt(tmp_path, monkeypatch):
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
-    spec = load_table()["claude-hai"]
-    assert spec["claude_profile"], "claude-hai no longer names the shared setup"
+    spec = load_table()["claude-shared"]
+    assert spec["claude_profile"], "claude-shared no longer names the shared setup"
     spec = {**spec, "claude_profile": str(PROFILE)}
-    argv = tmux._argv_for("claude-hai", spec, None)
+    argv = tmux._argv_for("claude-shared", spec, None)
     settings = Path(argv[argv.index("--settings") + 1])
     prompt = Path(argv[argv.index("--append-system-prompt-file") + 1])
-    assert settings.parent == prompt.parent == tmp_path / "pronis" / "claude-hai"
+    assert settings.parent == prompt.parent == tmp_path / "pronis" / "claude-shared"
     assert "pane_state.sh" in settings.read_text() and "## How you work" in prompt.read_text()
     assert json.loads(settings.read_text())["hooks"]
     assert argv[argv.index("--setting-sources") + 1] == "project"
@@ -80,6 +80,6 @@ def test_a_spawn_swaps_the_settings_and_adds_the_prompt(tmp_path, monkeypatch):
 
 def test_a_missing_profile_refuses_the_tab_with_the_reason(tmp_path, monkeypatch):
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
-    spec = {**load_table()["claude-hai"], "claude_profile": str(tmp_path / "nowhere")}
+    spec = {**load_table()["claude-shared"], "claude_profile": str(tmp_path / "nowhere")}
     with pytest.raises(TerminalError, match="shared Claude Code setup"):
-        tmux._argv_for("claude-hai", spec, None)
+        tmux._argv_for("claude-shared", spec, None)

@@ -203,7 +203,7 @@ async def test_a_paste_with_no_terminal_attached_is_refused_and_writes_nothing(t
     conn.hang_up()
     await terminal_serve.serve(conn, "token", table)
     assert conn.of_type("error"), "an unattached paste must be refused, not silently dropped"
-    assert not (terminal_records.STATE_DIR / terminal_records.PASTE_DIR).exists()
+    assert not (terminal_records.state_dir() / terminal_records.PASTE_DIR).exists()
 
 
 async def test_an_oversized_paste_is_refused_and_writes_nothing(table):

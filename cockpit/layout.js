@@ -1,13 +1,13 @@
 // Phase 2: a panel's rectangle is data now, not a grid-template-areas rule.
 // This file owns every placement decision; style.css keeps
 // only what makes a panel look like a panel (LAYOUT.md's split). modes.js
-// reads the page list off window.HaiLayout rather than carrying its own copy.
+// reads the page list off window.PronisLayout rather than carrying its own copy.
 //
 // Phase 3: the document itself is no longer only the shipped default — on
 // load the page asks the gateway for the owner's own rearrangement
 // (src/surface/layout.py) and renders that instead when there is one;
 // save() is the write side, for Phase 4's editor to call.
-window.HaiLayout = { doc: null, pages: [], showPage: () => {}, save: () => {} };
+window.PronisLayout = { doc: null, pages: [], showPage: () => {}, save: () => {} };
 
 (() => {
   const main = document.querySelector("main");
@@ -143,7 +143,7 @@ window.HaiLayout = { doc: null, pages: [], showPage: () => {}, save: () => {} };
     return el;
   }
 
-  window.HaiLayout.textBox = textBox;
+  window.PronisLayout.textBox = textBox;
 
   // A text box carries no words of its own: `h2.band` is empty in the markup
   // and its title and sentence come from the layout item, so the same element
@@ -186,7 +186,7 @@ window.HaiLayout = { doc: null, pages: [], showPage: () => {}, save: () => {} };
     el.prepend(...nodes);
   }
 
-  window.HaiLayout.bandText = bandText;
+  window.PronisLayout.bandText = bandText;
 
   // What each panel is for, one sentence per surface (the document's
   // `descriptions`, LAYOUT.md). Per panel, not per placement: the same panel
@@ -225,14 +225,14 @@ window.HaiLayout = { doc: null, pages: [], showPage: () => {}, save: () => {} };
     if (el) describe(el);
   }
 
-  Object.assign(window.HaiLayout, { description, setDescription, pageDescription });
+  Object.assign(window.PronisLayout, { description, setDescription, pageDescription });
 
   function showPage(id) {
     const page = doc.pages.find((p) => p.id === id) || doc.pages[0];
     // In edit mode every removeWidget/makeWidget below fires GridStack's
     // "change" while edit.js still holds the page being left: syncing then
     // wrote the new page's first panels over the old page's items.
-    window.HaiLayout.placing = true;
+    window.PronisLayout.placing = true;
     // Drop every placed item before laying out the new page: removeWidget's
     // second argument keeps the element (app.js/snapshot.js/terminal.js hold
     // it by id), and float:true means the drop leaves no compaction behind
@@ -260,7 +260,7 @@ window.HaiLayout = { doc: null, pages: [], showPage: () => {}, save: () => {} };
       if (el.classList.contains("band")) bandText(el, item);
       put(el, item);
     }
-    window.HaiLayout.placing = false;
+    window.PronisLayout.placing = false;
     // GridStack's own class, kept as the mark that a page is placed: it is
     // what gridstack.min.css positions items under, and style.css keeps every
     // panel invisible until it is there.
@@ -268,23 +268,23 @@ window.HaiLayout = { doc: null, pages: [], showPage: () => {}, save: () => {} };
     // The window keeps its view hidden across the swap to this page until now
     // (window.py's `on_page_message`): a finished load is still an empty
     // grid, and this is the first moment there is something worth showing.
-    if (!current) window.webkit?.messageHandlers?.hai?.postMessage({ placed: true });
+    if (!current) window.webkit?.messageHandlers?.pronis?.postMessage({ placed: true });
     current = page;
     document.dispatchEvent(new CustomEvent("pronis:layout", {
       detail: { doc, pages: doc.pages, current: page },
     }));
   }
 
-  window.HaiLayout.showPage = showPage;
+  window.PronisLayout.showPage = showPage;
   // overlay.js gives a panel it lifts on top of the screen the same heading-stays body.
-  window.HaiLayout.bodied = bodied;
+  window.PronisLayout.bodied = bodied;
 
   // GridStack runs only while the layout is being edited: placing a page's
   // panels through makeWidget cost 100-160ms in WebKitGTK (loadtime.py) on every
   // open, for drag and resize nobody can use outside edit mode. edit.js calls
   // this on entering and leaving; the page is placed again either way, so
   // leaving is the same CSS placement every page switch gets. Returns the grid.
-  window.HaiLayout.setEditing = (on) => {
+  window.PronisLayout.setEditing = (on) => {
     if (!current || !!grid === on) return grid;
     if (on) {
       grid = GridStack.init({
@@ -364,8 +364,8 @@ window.HaiLayout = { doc: null, pages: [], showPage: () => {}, save: () => {} };
 
   function renderDoc(document_) {
     doc = document_;
-    window.HaiLayout.doc = doc;
-    window.HaiLayout.pages = doc.pages;
+    window.PronisLayout.doc = doc;
+    window.PronisLayout.pages = doc.pages;
     for (const el of document.querySelectorAll("section[data-surface]")) describe(el);
     // Built here for every page, not only in showPage(): modes.js lists its
     // jump targets off the DOM once, on the event below.
@@ -376,7 +376,7 @@ window.HaiLayout = { doc: null, pages: [], showPage: () => {}, save: () => {} };
     }
     // modes.js (and any later listener) waits on this rather than assuming
     // script order guarantees a document has resolved by the time it runs —
-    // it never does, so a synchronous read of window.HaiLayout.pages right
+    // it never does, so a synchronous read of window.PronisLayout.pages right
     // after this script tag would still see the empty array.
     document.dispatchEvent(new CustomEvent("pronis:layout", {
       detail: { doc, pages: doc.pages, current: null },
@@ -392,13 +392,13 @@ window.HaiLayout = { doc: null, pages: [], showPage: () => {}, save: () => {} };
 
   function cachedDoc() {
     try {
-      const v = JSON.parse(window.haiStore.get(CACHE_KEY));
+      const v = JSON.parse(window.pronisStore.get(CACHE_KEY));
       return isDoc(v) ? v : null;
     } catch { return null; }
   }
 
   function remember(d) {
-    return window.haiStore.set(CACHE_KEY, JSON.stringify(d));
+    return window.pronisStore.set(CACHE_KEY, JSON.stringify(d));
   }
 
   // The owner's own rearrangement wins over the shipped default when there is
@@ -456,7 +456,7 @@ window.HaiLayout = { doc: null, pages: [], showPage: () => {}, save: () => {} };
   // never blank a page the owner is looking at. A refusal is worth a line in
   // the console, since it means the file on disk no longer matches the
   // screen.
-  window.HaiLayout.save = function save(newDoc = doc) {
+  window.PronisLayout.save = function save(newDoc = doc) {
     const detail = { layout: newDoc, sent: false };
     document.dispatchEvent(new CustomEvent("pronis:layout-save", { detail }));
     return detail.sent;

@@ -162,7 +162,7 @@ def parse_args(argv=None):
     p.add_argument(
         "--token-file",
         default=env("PRONIS_TOKEN_FILE") or default_token_file(),
-        help="the cockpit's own token, handed to its pages as window.haiToken",
+        help="the cockpit's own token, handed to its pages as window.pronisToken",
     )
     p.add_argument(
         "--dashboard-size",
@@ -299,10 +299,11 @@ def main(argv=None):
 
     import gi
     from gi.repository import GLib
+    from pick_path import program_name, window_dirs
 
     # Before Gtk is imported: its init freezes the X11 res_class from the
     # prgname, and the class is what a KDE window rule matches.
-    GLib.set_prgname("hai-window")
+    GLib.set_prgname(program_name())
 
     gi.require_version("Gdk", "3.0")
     gi.require_version("GdkPixbuf", "2.0")
@@ -406,7 +407,8 @@ def main(argv=None):
     # One context for both views, so storage, cookies and the cockpit token in
     # localStorage are shared exactly as they were when one view held both pages.
     # A new context, not the default, because memory pressure is set only at construction;
-    # it keeps the default's storage folders (~/.local/share/hai-window), so logins stay.
+    # it keeps the storage folders the window always had (`window_dirs`: ~/.local/share/hai-window
+    # until setup moves it), so the token and the logins stay whatever the class is called.
     # glibc raises its mmap threshold each time a big block is freed, so the orb's per-frame
     # canvas buffers end up carved from the brk heap, which never shrinks: its web process held
     # 7.2 GB of heap, 6.6 GB of it in swap, after 9 hours (2026-11-29). A fixed threshold keeps
@@ -415,7 +417,10 @@ def main(argv=None):
     os.environ.setdefault("MALLOC_MMAP_THRESHOLD_", "131072")
     pressure = WebKit2.MemoryPressureSettings.new()
     pressure.set_memory_limit(WEB_MEMORY_LIMIT_MB)
-    context = WebKit2.WebContext(memory_pressure_settings=pressure)
+    data_dir, cache_dir = window_dirs()
+    manager = WebKit2.WebsiteDataManager(
+        base_data_directory=str(data_dir), base_cache_directory=str(cache_dir))
+    context = WebKit2.WebContext(memory_pressure_settings=pressure, website_data_manager=manager)
     # No HTTP cache. `python3 -m http.server` (what pronis-cockpit.service runs)
     # sends Last-Modified and no Cache-Control, so WebKit caches heuristically
     # and keeps serving the avatar page it read the first time — an edit to
@@ -598,7 +603,7 @@ def main(argv=None):
             else:
                 # The page may still hold a dialog or a focused terminal.
                 cockpit_view.run_javascript(
-                    "window.haiKeyboard && window.haiKeyboard.refresh()", None, None, None)
+                    "window.pronisKeyboard && window.pronisKeyboard.refresh()", None, None, None)
                 if args.screenshot:
                     GLib.timeout_add(SCREENSHOT_SETTLE_MS, grab)
         else:
@@ -622,7 +627,7 @@ def main(argv=None):
                 orb_view.load_uri(args.url)
             else:
                 orb_view.run_javascript(
-                    "window.haiShown && window.haiShown()", None, None, None)
+                    "window.pronisShown && window.pronisShown()", None, None, None)
             if args.screenshot and not stale:
                 GLib.timeout_add(SCREENSHOT_SETTLE_MS, grab)
 
@@ -1016,7 +1021,7 @@ def main(argv=None):
         now = checkout_head()
         for view, name in ((orb_view, "orb"), (cockpit_view, "cockpit")):
             stale = "true" if head_moved(now, loaded_at[name]) else "false"
-            view.run_javascript(f"window.haiStale && window.haiStale({stale})", None, None, None)
+            view.run_javascript(f"window.pronisStale && window.pronisStale({stale})", None, None, None)
     GLib.timeout_add_seconds(STALE_CHECK_S, guarded(tell_stale, True))
 
     if args.exit_after > 0:

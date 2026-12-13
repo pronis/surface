@@ -16,7 +16,7 @@ The gate (`.conductor-check`) took about 12.5 minutes on GitHub (main, run 47890
 
 ## Done (skipping legs that already passed)
 
-- A browser leg's pass is recorded per input key in the clone's shared git directory (`.git/hai-gate/passed/<leg>/<key>`), not one key per worktree, so a branch worktree's first gate skips every leg whose files main already passed. Before, each new worktree ran every leg once.
+- A browser leg's pass is recorded per input key in the clone's shared git directory (`.git/pronis-gate/passed/<leg>/<key>`), not one key per worktree, so a branch worktree's first gate skips every leg whose files main already passed. Before, each new worktree ran every leg once.
 - CI keeps the same record in the Actions cache and runs its named legs with `GATE_SKIP_PASSED=1`. Over the 80 commits before this change, the cockpit leg's inputs changed in 44, the window's in 45, the avatar's in 6 and avatar/rive's in 3, so about half of pull requests skip the cockpit job's 4-minute leg.
 - What the keys leave out (the pronis checkout, the engine venv, the runner image, apt packages) is caught by a nightly run of every leg (`GATE_ALL=1`, 03:23 UTC), also runnable by hand from the Actions tab.
 - A leg is keyed on the files it reads in the pronis checkout around this repo too (`../path` rows in `gate-inputs`), and its trace fails on any read there the rows miss. Before, the cockpit leg's reads of the root's `NAME`, blueprint and addon catalogue, and of the texting and prospects addons' pages, were in no key, so a change there left it skipped and green. Found by tracing the cockpit and window legs with the filter widened to the whole checkout.

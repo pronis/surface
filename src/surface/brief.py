@@ -68,6 +68,7 @@ from surface import (
     prospects,
     stages,
 )
+from surface.pick_path import shared_dir
 from surface.pronis_env import env as read_env
 
 logger = logging.getLogger(__name__)
@@ -130,7 +131,7 @@ MAIL_SYSTEM = (
 TIME_SYSTEM = (
     "From the computer's record of the owner's day, say in 2 short sentences where the "
     "time went. A window title is only what was on screen: read no meaning into it. The "
-    "window 'HAI OS avatar' is the owner's cockpit, where his terminals and coding agents "
+    "window 'Pronis avatar' (named 'HAI OS avatar' before the rename) is the owner's cockpit, where his terminals and coding agents "
     "run: time in it is that work, never time spent on an interface."
 )
 DAWN_SYSTEM = (
@@ -974,10 +975,10 @@ def _signature(subjects: list[str]) -> str:
 
 
 def work_dir() -> Path:
-    """`PRONIS_WORK_DIR`, else `.hai-shared/work` in the composition root: a Syncthing
+    """`PRONIS_WORK_DIR`, else `work` in the composition's shared folder: a Syncthing
     folder, so each box's summaries reach the other."""
     return Path(read_env("PRONIS_WORK_DIR")
-                or Path(__file__).resolve().parents[3] / ".hai-shared" / "work")
+                or shared_dir(Path(__file__).resolve().parents[3]) / "work")
 
 
 def _host() -> str:

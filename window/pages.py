@@ -18,6 +18,7 @@ import urllib.parse
 
 import hypr
 import kde
+from pick_path import program_name
 from gi.repository import Gdk, GLib, WebKit2
 from shared import (
     ASK_TITLE,
@@ -156,11 +157,11 @@ class Pages:
         the compositor first composites it, or the avatar flashes as a grey
         slab. `set_prgname` above is what makes the class match."""
         try:
-            hypr.no_blur("hai-window")
+            hypr.no_blur(program_name())
         except hypr.HyprError as exc:
             print(f"window: could not turn off the backdrop blur: {exc}", file=sys.stderr)
         try:
-            hypr.no_initial_focus("hai-window")
+            hypr.no_initial_focus(program_name())
         except hypr.HyprError as exc:
             print(f"window: could not map without focus: {exc}", file=sys.stderr)
         # The avatar too: mapped tiled, WebKit paints a tile-sized frame, and
@@ -174,14 +175,16 @@ class Pages:
 
     def wire(self, view):
         content = view.get_user_content_manager()
-        content.register_script_message_handler("hai")
-        # Only the page on screen speaks for the window: the hidden one is still
-        # running (its sockets, its timers) and must not move the window.
-        content.connect(
-            "script-message-received::hai",
-            lambda manager, message: (
-                view is self.shown() and self.on_own_page(view)
-                and self.on_page_message(manager, message)))
+        # `hai` too: a page loaded before the rename posts to it.
+        for handler in ("pronis", "hai"):
+            content.register_script_message_handler(handler)
+            # Only the page on screen speaks for the window: the hidden one is still
+            # running (its sockets, its timers) and must not move the window.
+            content.connect(
+                f"script-message-received::{handler}",
+                lambda manager, message: (
+                    view is self.shown() and self.on_own_page(view)
+                    and self.on_page_message(manager, message)))
 
         view.add_events(
             Gdk.EventMask.BUTTON_PRESS_MASK
@@ -266,7 +269,7 @@ class Pages:
         # The ring's spectrum is drawn only by the cockpit; the orb has no use for it.
         if "bands" in state and self.ui["level"] == 0:
             return
-        js = f"window.haiMusic && window.haiMusic({json.dumps(state)})"
+        js = f"window.pronisMusic && window.pronisMusic({json.dumps(state)})"
         # Both pages stay loaded, so both hear it; the spectrum is the cockpit's alone.
         for page in ((self.cockpit_view,) if "bands" in state
                      else (self.orb_view, self.cockpit_view)):
@@ -295,7 +298,7 @@ class Pages:
             self.script_face(manager)
         for page in (self.orb_view, self.cockpit_view):
             page.run_javascript(
-                f"window.haiSetFace && window.haiSetFace({json.dumps(face)})", None, None, None)
+                f"window.pronisSetFace && window.pronisSetFace({json.dumps(face)})", None, None, None)
         self.tell_pages()
 
     def tell_pages(self):
@@ -305,9 +308,9 @@ class Pages:
             **self.options, "summon": self.summon,
             "minutes": self.args.minimise_minutes, "face": read_face()})
         self.orb_view.run_javascript(
-            f"window.haiMini && window.haiMini({json.dumps(self.state.small())})", None, None, None)
+            f"window.pronisMini && window.pronisMini({json.dumps(self.state.small())})", None, None, None)
         self.cockpit_view.run_javascript(
-            f"window.haiWindowOptions && window.haiWindowOptions({state})", None, None, None)
+            f"window.pronisWindowOptions && window.pronisWindowOptions({state})", None, None, None)
 
     def on_load(self, view, event):
         # A new cockpit document has no Messages dialog open: the view over it goes.

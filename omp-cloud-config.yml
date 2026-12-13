@@ -15,6 +15,6 @@
 # agents, MCP servers) and ~/.codex (AGENTS.md, MCP servers, skills, prompts).
 enabledProviders: [claude, codex]
 
-# The same theme as omp-hai (omp-hai-config.yml says why).
+# The same theme as omp-door (omp-door-config.yml says why).
 theme:
-  dark: hai-titanium
+  dark: titanium

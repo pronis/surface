@@ -16,7 +16,7 @@ Share button sits (never pressing it) and saves a screenshot of the reader;
     python3 cockpit/loadtime.py [--runs 3] [--url http://127.0.0.1:18704/index.html]
 
 Reads the cockpit's token file itself (window/window.py's default) and
-hands it to the page as `window.haiToken` over devtools, the way the window's
+hands it to the page as `window.pronisToken` over devtools, the way the window's
 user script does (window/shared.py `token_script`), so the token never reaches
 a command line or a URL.
 """
@@ -74,7 +74,7 @@ RECORDER = """
       spent(window.GridStack.prototype, "makeWidget", "gs-makeWidget");
       spent(window.GridStack.prototype, "removeWidget", "gs-removeWidget");
     }
-    if (window.HaiLayout) spent(window.HaiLayout, "showPage", "showPage");
+    if (window.PronisLayout) spent(window.PronisLayout, "showPage", "showPage");
     // Registered after every script's own listener, so it runs last.
     document.addEventListener("pronis:layout", () => at("layout-listeners-done"), { once: true });
     const grid = document.getElementById("grid");
@@ -85,7 +85,7 @@ RECORDER = """
   window.addEventListener("load", () => at("load"));
   // Chrome has no window to post to; stand one in so layout.js's {placed}
   // (what the window now un-hides on) is timed too. WebKit's is timed in Python.
-  if (!window.webkit) window.webkit = { messageHandlers: { hai: { postMessage: (m) => {
+  if (!window.webkit) window.webkit = { messageHandlers: { pronis: { postMessage: (m) => {
     if (m && m.placed) at("placed");
   } } } };
   // Every ask the page sends and the first answer of each name, so a panel's
@@ -118,7 +118,7 @@ RECORDER = """
 EDIT_TIMING = """
 (() => {
   const t = window.__lt, body = document.body;
-  window.HaiLayout.save = () => false;
+  window.PronisLayout.save = () => false;
   let s = performance.now();
   body.dataset.edit = "on";
   // Queued after the attribute write, so after every MutationObserver on it.
@@ -281,8 +281,8 @@ def webkit(url, runs, hand_token):
         if '"placed"' in message.get_js_value().to_json(0) and state["placed"] is None:
             state["placed"] = round((time.monotonic() - state["t0"]) * 1000)
 
-    content.register_script_message_handler("hai")
-    content.connect("script-message-received::hai", on_message)
+    content.register_script_message_handler("pronis")
+    content.connect("script-message-received::pronis", on_message)
 
     def start():
         state["t0"] = time.monotonic()

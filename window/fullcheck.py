@@ -39,7 +39,7 @@ st = oc.st
 TAKEOVER = """import gi
 gi.require_version("Gtk", "3.0")
 from gi.repository import Gtk
-w = Gtk.Window(title="hai fullcheck takeover")
+w = Gtk.Window(title="pronis fullcheck takeover")
 w.set_default_size(400, 300)
 w.connect("destroy", Gtk.main_quit)
 w.show_all()
@@ -104,12 +104,12 @@ def main():
     running, logs = [], []
     lua("hl.dispatch(hl.dsp.focus({workspace = 'empty'}))")
     try:
-        state = pathlib.Path(tempfile.mkdtemp(prefix="hai-full-")) / "window.json"
+        state = pathlib.Path(tempfile.mkdtemp(prefix="pronis-full-")) / "window.json"
         state.write_text(json.dumps({"options": {"full": True}}))
         proc, log = launch(state, httpd.server_address[1], gateway.port)
         running.append(proc)
         logs.append(log)
-        mine = functools.partial(client, proc.pid, "HAI OS avatar")
+        mine = functools.partial(client, proc.pid, "Pronis avatar")
         st.check(oc.until(mine, 60), "the window mapped")
         oc.COMMANDS.append({"open": "cockpit"})
 

@@ -99,7 +99,7 @@ def _png_b64(size: int = 32) -> str:
 
 
 def _paste_dir(name: str) -> Path:
-    return terminal_records.STATE_DIR / terminal_records.PASTE_DIR / name
+    return terminal_records.state_dir() / terminal_records.PASTE_DIR / name
 
 
 def _assert_nothing_written(name: str) -> None:

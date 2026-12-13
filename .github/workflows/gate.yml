@@ -97,7 +97,7 @@ jobs:
       - name: Restore the legs' earlier passes
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: surface/.git/hai-gate
+          path: surface/.git/pronis-gate
           key: gate-passed-${{ matrix.name }}-${{ github.run_id }}
           restore-keys: gate-passed-${{ matrix.name }}-
       - name: Run the gate's ${{ matrix.name }} legs
@@ -118,5 +118,5 @@ jobs:
         if: ${{ !cancelled() }}
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: surface/.git/hai-gate
+          path: surface/.git/pronis-gate
           key: gate-passed-${{ matrix.name }}-${{ github.run_id }}-${{ github.run_attempt }}

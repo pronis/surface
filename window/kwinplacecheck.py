@@ -27,6 +27,7 @@ gi.require_version("Gtk", "3.0")
 gi.require_version("Gdk", "3.0")
 import kwin  # noqa: E402
 from gi.repository import GLib, Gtk  # noqa: E402
+from pick_path import program_name  # noqa: E402
 from placement import Placement  # noqa: E402
 from shared import MIN_DASHBOARD, TITLE, TOAST_TITLE, anchored  # noqa: E402
 
@@ -219,5 +220,5 @@ def main():
 
 
 if __name__ == "__main__":
-    GLib.set_prgname("hai-window")
+    GLib.set_prgname(program_name())
     main()

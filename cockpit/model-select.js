@@ -285,7 +285,7 @@ function open(m) {
     }
   }, 1000);
   input.focus();
-  if (window.haiKeyboard) window.haiKeyboard.refresh();
+  if (window.pronisKeyboard) window.pronisKeyboard.refresh();
 }
 
 function close(m, back) {
@@ -301,7 +301,7 @@ function close(m, back) {
   ui.menu = null;
   ui.btn.setAttribute("aria-expanded", "false");
   if (back) ui.btn.focus();
-  if (window.haiKeyboard) window.haiKeyboard.refresh();
+  if (window.pronisKeyboard) window.pronisKeyboard.refresh();
 }
 
 function pick(m, id) {

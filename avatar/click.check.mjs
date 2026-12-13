@@ -52,7 +52,7 @@ try {
   await call("Page.enable");
   // The window's side, as the page sees it: what it posts is kept for reading.
   await call("Page.addScriptToEvaluateOnNewDocument", { source:
-    "window.__posts = []; window.webkit = { messageHandlers: { hai: { postMessage: (m) => __posts.push(m) } } };" });
+    "window.__posts = []; window.webkit = { messageHandlers: { pronis: { postMessage: (m) => __posts.push(m) } } };" });
   const now = Math.floor(Date.now() / 1000);
   const events = [
     { type: "CUSTOM", name: "notification", timestamp: now - 20,
@@ -107,9 +107,9 @@ try {
   // The dot's order: down and unfinished outrank stale, stale outranks live.
   const dot = (expr) => value(`${expr}; document.getElementById('link').className`);
   assert.equal(await dot("__link.setLink('live')"), "live");
-  assert.equal(await dot("haiStale(true)"), "stale", "a page older than HEAD shows dark green");
-  assert.equal(await dot("haiStale(false)"), "live");
-  assert.equal(await dot(`haiStale(true); __link.feed({ type: "CUSTOM", name: "setup.read",
+  assert.equal(await dot("pronisStale(true)"), "stale", "a page older than HEAD shows dark green");
+  assert.equal(await dot("pronisStale(false)"), "live");
+  assert.equal(await dot(`pronisStale(true); __link.feed({ type: "CUSTOM", name: "setup.read",
     value: { steps: [{ ok: false, label: "tokens" }] } })`), "unfinished", "unfinished outranks stale");
   assert.equal(await dot("__link.setLink('offline')"), "offline", "down outranks stale");
   console.log("ok dot       stale is dark green under offline and unfinished");
@@ -150,7 +150,7 @@ try {
   };
   const type = (text) => `(() => { const i = document.getElementById('compose-input');
     i.value = ${JSON.stringify(text)}; i.dispatchEvent(new Event('input')); })()`;
-  const empty = await lastDock("haiShown()");
+  const empty = await lastDock("pronisShown()");
   const draft = await lastDock(type("a long sentence that wraps ".repeat(12)));
   assert.ok(draft > empty + 40, `a long draft asks for more window: ${empty} -> ${draft}`);
   assert.ok(await lastDock(type("")) < draft, "a sent draft gives the height back");
@@ -158,17 +158,17 @@ try {
   // The window menu's face picker redraws a loaded page (window/pages.py set_face): the
   // face takes at once and frames keep coming; an unknown name is the classic face.
   const before = await value("__avatar.frames");
-  await value("haiSetFace('lantern')");
+  await value("pronisSetFace('lantern')");
   let drawn = [];
   for (let i = 0; i < 40 && !(drawn[1] > before); i++) {
     await until(50);
     drawn = await value("[__avatar.face, __avatar.frames, __avatar.error]");
   }
   assert.ok(drawn[0] === "lantern" && drawn[1] > before && drawn[2] === null,
-    `haiSetFace('lantern') did not redraw the loaded orb: ${drawn}`);
-  await value("haiSetFace('nonsense')");
+    `pronisSetFace('lantern') did not redraw the loaded orb: ${drawn}`);
+  await value("pronisSetFace('nonsense')");
   assert.equal(await value("__avatar.face"), "classic", "an unknown face did not fall back to the classic one");
-  console.log("ok face      the picker's haiSetFace redraws the loaded orb");
+  console.log("ok face      the picker's pronisSetFace redraws the loaded orb");
   // A screen switched off shows no frame but leaves the page visible: frames are held
   // as WebKit holds them, and the orb must stop drawing (each draw was kept until a
   // frame was shown: 6 MB a minute, 2026-11-30), then draw again once one is.

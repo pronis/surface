@@ -216,7 +216,7 @@ let inboxLive = false;
 let lastInbox = null;
 // Whether a page holds the Inbox panel, as last drawn: a layout change that places or drops it redraws.
 let inboxPlaced = false;
-const holdsInbox = () => (window.HaiLayout?.pages || []).some((p) => p.items.some((it) => it.surface === "inbox"));
+const holdsInbox = () => (window.PronisLayout?.pages || []).some((p) => p.items.some((it) => it.surface === "inbox"));
 // The Mail panel's lists switched on: each a toggle, at least one on. Stacked
 // unconditionally, a long waiting list squeezed the mail to nothing; both on,
 // they share the height and each scrolls.
@@ -254,13 +254,13 @@ const onScreen = (value) => !value.date || (viewDate ? value.date === viewDate :
 const ask = (type, extra = {}) => send({ type, ...(viewDate ? { date: viewDate } : {}), ...extra });
 
 function stored(key) {
-  return window.haiStore.get(key);
+  return window.pronisStore.get(key);
 }
 function store(key, value) {
-  window.haiStore.set(key, value);
+  window.pronisStore.set(key, value);
 }
 function unstore(key) {
-  window.haiStore.remove(key);
+  window.pronisStore.remove(key);
 }
 const today = () => new Date().toDateString();
 
@@ -329,11 +329,11 @@ let audio = newAudio();
 // <audio> it owns. The page only asks, and draws what the window reports:
 // {playing, src, volume} on each change and {bands} twenty times a second.
 // In a plain browser (the checks) the page plays it itself, as below.
-const host = window.webkit?.messageHandlers?.hai;
+const host = window.webkit?.messageHandlers?.pronis;
 let hostBands = null;
 const tell = (music) => host.postMessage({ music });
 
-window.haiMusic = (state) => {
+window.pronisMusic = (state) => {
   if (state.bands) { hostBands = state.bands; return; }
   playing = !!state.playing;
   if (!playing) hostBands = null;
@@ -1638,7 +1638,7 @@ function editBrief(label) {
       briefs[part] = { ...value, text };
     }
     renderGenerated();
-    window.haiKeyboard?.refresh();
+    window.pronisKeyboard?.refresh();
   };
   box.addEventListener("keydown", (e) => {
     // The page's own keys (digits pick a page) must not fire while typing.
@@ -1648,7 +1648,7 @@ function editBrief(label) {
   });
   box.addEventListener("blur", () => finish(true));
   box.focus();
-  window.haiKeyboard?.refresh();
+  window.pronisKeyboard?.refresh();
 }
 
 function hours(seconds) {

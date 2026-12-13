@@ -1,7 +1,7 @@
 """Does the running cockpit's library list the hubs, and does a sub page still open from its panel's `?`?
 
 Opens the live cockpit (http://127.0.0.1:18704/) in headless Chrome with a throwaway profile,
-hands the page the cockpit token the way the window does (`window.haiToken`, read here
+hands the page the cockpit token the way the window does (`window.pronisToken`, read here
 in-process, never printed), and lets only read frames leave the page: the socket's auth, a
 `resync`, and the library's `library`/`library.read`. Nothing is saved, asked or sent.
 
@@ -46,7 +46,7 @@ HUBS = ["The box", "Messaging and mail", "Talk and models", "Memory and learning
 SUB_PAGES = ["Messages", "Mail", "Talk", "Research", "Memory", "The terminal", "The Morning page"]
 
 PRELUDE = """
-window.haiToken = %s;
+window.pronisToken = %s;
 const realSend = WebSocket.prototype.send;
 const READS = new Set(["resync", "library", "library.read"]);
 WebSocket.prototype.send = function (data) {

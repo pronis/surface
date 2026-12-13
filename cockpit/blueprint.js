@@ -3,7 +3,7 @@
 
    No imports and no reach outside `host`: the source is inlined into a shared standalone file
    (share.js), several mounts may live at once, and a mount never touches `document.body`,
-   `location` or a global id. Its data is docs/hai-os-blueprint.json (the tables the old page held
+   `location` or a global id. Its data is docs/blueprint.json (the tables the old page held
    in its script); its styles are blueprint.css, under `.blueprint`.
 
    mountBlueprint(host, { data, state, enabled, name, onDoc, onAsk, standalone, tools }) -> { state() }
@@ -361,9 +361,9 @@ export function mountBlueprint(host, { data, state = "", enabled = null, name = 
   const ptr = (w) => (/^D\.\d+$/.test(w) ? `DECISIONS.md ${w}` : DOC[w] ? repoPath(DOC[w][1]) : w);
   function buildMarkdown() {
     const L = ["# How much would it take to build this system?", "",
-      "Below is a build picked on the " + name + " blueprint (the Blueprint tab of the Marketplace; its data is `docs/hai-os-blueprint.json` in the hai-os repository): one or more choices for each of the sixteen parts of a personal AI system. Estimate how much effort it would take to build a system made this way, starting from what a fresh " + name + " install runs today (marked \"" + name + " default\" per part). For each part, say what already exists, what would have to be built or changed, and a rough size; then give a total and the riskiest parts. Read the pointers (`DECISIONS.md` entries and the pages named) before estimating rather than guessing what they say; where a part is unclear, say what you would need to know.", "",
+      "Below is a build picked on the " + name + " blueprint (the Blueprint tab of the Marketplace; its data is `docs/blueprint.json` in the Pronis repository): one or more choices for each of the sixteen parts of a personal AI system. Estimate how much effort it would take to build a system made this way, starting from what a fresh " + name + " install runs today (marked \"" + name + " default\" per part). For each part, say what already exists, what would have to be built or changed, and a rough size; then give a total and the riskiest parts. Read the pointers (`DECISIONS.md` entries and the pages named) before estimating rather than guessing what they say; where a part is unclear, say what you would need to know.", "",
       "## Keeping the blueprint true", "",
-      "The blueprint is data kept by hand in `docs/hai-os-blueprint.json`; the cockpit draws whatever it says. Each part (`slots`) lists its options, one line each: `tag` says whether a fresh install runs it (`default`), `why` points at the decision behind a default, and `addon` names the Marketplace addon that carries an option (\"This box\" shows it only while that addon is switched on). `here` lists what this composition runs beyond the defaults. If you go on to build any of this, or find that the system already runs something the blueprint lacks or describes wrongly, update the JSON in the same change: add or correct the option, put its id in `here` when this box runs it, give it `addon` when an addon installs it, and give a new default a `why`. Then run `surface/tests/test_library.py`, which checks that every pointer in the file resolves.", "",
+      "The blueprint is data kept by hand in `docs/blueprint.json`; the cockpit draws whatever it says. Each part (`slots`) lists its options, one line each: `tag` says whether a fresh install runs it (`default`), `why` points at the decision behind a default, and `addon` names the Marketplace addon that carries an option (\"This box\" shows it only while that addon is switched on). `here` lists what this composition runs beyond the defaults. If you go on to build any of this, or find that the system already runs something the blueprint lacks or describes wrongly, update the JSON in the same change: add or correct the option, put its id in `here` when this box runs it, give it `addon` when an addon installs it, and give a new default a `why`. Then run `surface/tests/test_library.py`, which checks that every pointer in the file resolves.", "",
       `Build: ${presetName} · ${new Date().toISOString().slice(0, 10)} · selection: \`${buildHash()}\``, ""];
     SLOTS.forEach((s) => {
       const ch = chosen(s), def = s.options.filter((o) => o.tag === "default");
@@ -391,10 +391,10 @@ export function mountBlueprint(host, { data, state = "", enabled = null, name = 
     // on its own: download the file
     const a = document.createElement("a");
     a.href = URL.createObjectURL(new Blob([md], { type: "text/markdown" }));
-    a.download = "hai-os-build.md";
+    a.download = "build.md";
     host.appendChild(a); a.click(); a.remove();
     setTimeout(() => URL.revokeObjectURL(a.href), 1000);
-    askSaid("Saved hai-os-build.md");
+    askSaid("Saved build.md");
   });
 
   // ── full screen: the whole blueprint fills the screen; where the browser refuses, a `max` class fills the window ──

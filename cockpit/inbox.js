@@ -366,16 +366,16 @@ function tellMorning(view) {
 
 // The waiting count on the page tab that holds the panel (modes.js builds the strip).
 function badge(count) {
-  const pages = window.HaiLayout?.pages || [];
+  const pages = window.PronisLayout?.pages || [];
   for (const b of document.querySelectorAll("#modes button[data-mode]")) {
     const page = pages.find((p) => p.id === b.dataset.mode);
     const holds = page?.items.some((it) => it.surface === "inbox");
     if (holds && count > 0 && tabCount) {
       b.dataset.waiting = String(count);
-      b.title = `${window.HaiLayout.pageDescription?.(page) || ""} ${count} waiting in the Inbox.`.trim();
+      b.title = `${window.PronisLayout.pageDescription?.(page) || ""} ${count} waiting in the Inbox.`.trim();
     } else if (b.dataset.waiting) {
       delete b.dataset.waiting;
-      if (page) b.title = window.HaiLayout.pageDescription?.(page) || "";
+      if (page) b.title = window.PronisLayout.pageDescription?.(page) || "";
     }
   }
   const count0 = $("inbox-count");

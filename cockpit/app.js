@@ -5,7 +5,7 @@
 
    Query parameters, all optional:
      gw=ws://host:port   the surface gateway            (default ws://127.0.0.1:18700)
-     doctor=<url>        hai-doctor's last report       (default data/doctor.json)
+     doctor=<url>        doctor's last report       (default data/doctor.json)
      catalog=<url>       the a2ui component catalog     (default a2ui-catalog.json)
      token=<secret>      the shared local token; kept in localStorage, then
                          dropped from the URL so a reload does not carry it.
@@ -75,13 +75,13 @@ const avatar = createAvatarBridge();
 function readToken() {
   const given = qs.get("token");
   if (given) {
-    window.haiStore.set("pronis.token", given);
+    window.pronisStore.set("pronis.token", given);
     qs.delete("token");
     const rest = qs.toString();
     history.replaceState(null, "", location.pathname + (rest ? "?" + rest : ""));
   }
-  // The window hands its token as `window.haiToken`, never in the URL (window.token_script).
-  return window.haiToken || window.haiStore.get("pronis.token") || "";
+  // The window hands its token as `window.pronisToken`, never in the URL (window.token_script).
+  return window.pronisToken || window.pronisStore.get("pronis.token") || "";
 }
 
 // -- the socket -------------------------------------------------------------

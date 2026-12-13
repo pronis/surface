@@ -50,11 +50,21 @@ OLD_SOCKETS = {"cockpit": "hai"}
 TMUX_CONF = Path(__file__).resolve().parent.parent.parent.parent / "terminal.tmux.conf"
 
 # `<key>` is whatever terminals.toml allows, which may itself contain hyphens
-# (`omp-hai`); the trailing `-<n>` is what a launch or attach is checked
+# (`omp-door`); the trailing `-<n>` is what a launch or attach is checked
 # against, so the group is greedy and lets the final `-\d+` claim the digits.
 # A name an older surface minted carries a `hai-` prefix (`hai-claude-1`); both
 # spellings are ours until R7 (plan F5), and `plain_name` drops it.
 SESSION_RE = re.compile(r"^(?:hai-)?(?P<key>[a-z0-9_-]+)-(?P<n>\d+)\Z")
+
+#: Launcher ids renamed in plan F9 (old -> new). A tab, a record or an omp session folder
+#: made under an old id keeps its name until it is restored; every reader of a key reads
+#: it through `canonical_key`, so the old tab opens under the new launcher. Read until R7.
+OLD_KEYS = {"omp-hai": "omp-door", "claude-hai": "claude-shared"}
+
+
+def canonical_key(key: str) -> str:
+    """`key` as terminals.toml names it today: `omp-door` is `omp-door`."""
+    return OLD_KEYS.get(key, key)
 
 #: What every terminal this module opens calls itself. Never inherited: a
 #: systemd user service has no TERM at all, and `tmux attach` under one fails
@@ -89,15 +99,15 @@ STATE_AT_OPTION = "@hai_state_at"
 STATES = frozenset({"working", "waiting", "done"})
 
 #: The Claude Code launchers: `[terminals.claude]`, the owner's own as he runs it
-#: everywhere else, and `[terminals.claude-hai]`, the same binary with this
+#: everywhere else, and `[terminals.claude-shared]`, the same binary with this
 #: composition's configuration and none of his. Both mint and resume a session id
 #: and both follow the dial — the difference between them is which settings,
 #: setting sources and MCP servers load, which argv already carries.
-CLAUDE_KEYS = frozenset({"claude", "claude-hai"})
+CLAUDE_KEYS = frozenset({"claude", "claude-shared"})
 
 #: What Experimental buys that no other dial position does (`trust.py`'s
 #: `skip_local_permissions`) — dropped into this launcher's argv, never into
-#: `omp`/`omp-hai`'s, which keep their own gate (`--hook`) regardless of dial.
+#: `omp`/`omp-door`'s, which keep their own gate (`--hook`) regardless of dial.
 SKIP_PERMISSIONS_FLAG = "--dangerously-skip-permissions"
 
 #: What a program in a pane needs to reach the owner's desktop: Claude Code
@@ -288,9 +298,10 @@ def socket_name() -> str:
 
 
 def plain_name(name: str) -> str:
-    """A session name without the `hai-` an older surface gave it: `hai-claude-1` is `claude-1`."""
+    """A session name without the `hai-` an older surface gave it, under today's launcher id:
+    `hai-claude-1` is `claude-1`, `claude-shared-4` is `claude-shared-4`."""
     m = SESSION_RE.match(name)
-    return f"{m['key']}-{m['n']}" if m else name
+    return f"{canonical_key(m['key'])}-{m['n']}" if m else name
 
 
 def _socket_path() -> Path:
@@ -744,7 +755,7 @@ def _next_name(key: str, live: dict[str, str]) -> str:
     used = {
         int(m.group("n"))
         for name in live
-        if (m := SESSION_RE.match(name)) and m.group("key") == key
+        if (m := SESSION_RE.match(name)) and canonical_key(m.group("key")) == key
     }
     n = 1
     while n in used:
@@ -843,7 +854,7 @@ def _create_session(
         own["PRONIS_PREFILL"] = clean_prefill(prefill)
     # tmux exec's a multi-word argv itself and keeps the dead pane blank
     # (remain-on-exit-format ""), so a program missing on this box opened as an
-    # empty window with no message (omp-hai on a second box, 2026-11-11).
+    # empty window with no message (omp-door on a second box, 2026-11-11).
     program = spec["argv"][0]
     if shutil.which(program, path=own["PATH"]) is None:
         raise TerminalError(

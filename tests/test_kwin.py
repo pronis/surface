@@ -44,9 +44,9 @@ def test_the_script_activates_the_nearest_normal_window(tmp_path):
     run = FakeRun()
     kwin.focus_nearest([900, 800], run=run, script_dir=str(tmp_path))
     assert [method(c) for c in run.calls] == [
-        "org.kde.kwin.Scripting.unloadScript", "org.kde.kwin.Scripting.loadScript",
-        "org.kde.kwin.Scripting.start"]
-    script = pathlib.Path(run.calls[1][-2]).read_text()
+        "org.kde.kwin.Scripting.unloadScript", "org.kde.kwin.Scripting.unloadScript",
+        "org.kde.kwin.Scripting.loadScript", "org.kde.kwin.Scripting.start"]
+    script = pathlib.Path(run.calls[2][-2]).read_text()
     assert "const rank = {900: 0, 800: 1};" in script
     assert "w.normalWindow && r !== undefined && r < at" in script
     assert "workspace.activeWindow = best;" in script
@@ -107,13 +107,13 @@ def test_kde_focuses_only_an_app_that_took_the_click(cards, monkeypatch):
 # The window's own placement on KDE (`kwin.Session`); `window/kwinplacecheck.sh`
 # runs the same scripts in a private KWin with the real window.
 
-TITLES = ["HAI OS avatar", "HAI OS toast"]
+TITLES = ["Pronis avatar", "Pronis toast"]
 
 
 def test_the_watcher_reports_to_the_window_alone():
     script = kwin.watch_js(4242, ":1.57", TITLES)
-    assert script.startswith('const pid = 4242, me = ":1.57", titles = ["HAI OS avatar", "HAI OS toast"];')
-    assert '"/hai/window/Frames", "hai.window.Frames", "Report"' in script
+    assert script.startswith('const pid = 4242, me = ":1.57", titles = ["Pronis avatar", "Pronis toast"];')
+    assert '"/pronis/window/Frames", "pronis.window.Frames", "Report"' in script
     assert "w.noBorder = true; w.keepAbove = true; w.skipTaskbar = true; w.skipPager = true;" in script
     assert "workspace.activeWindow = before;" in script
     # Born on another KDE activity, the orb stayed there, out of sight (2026-12-11).
@@ -129,12 +129,12 @@ def test_no_value_escapes_into_the_scripts():
             kwin.watch_js(bad, ":1.5", TITLES)
     for bad in ("0", True, 7.0, None):
         with pytest.raises(kwin.KWinError):
-            kwin.place_js(4242, bad, 0, (10, 10), "HAI OS avatar")
+            kwin.place_js(4242, bad, 0, (10, 10), "Pronis avatar")
     for bad in ([], [""], [None], ""):
         with pytest.raises(kwin.KWinError):
             kwin.watch_js(4242, ":1.5", bad)
     with pytest.raises(kwin.KWinError):
-        kwin.place_js(4242, 0, 0, (10,), "HAI OS avatar")
+        kwin.place_js(4242, 0, 0, (10,), "Pronis avatar")
     # A quote in a title stays inside its JSON string.
     assert 'titles = ["a\\"); evil(); (\\""]' in kwin.place_js(4242, 0, 0, (1, 1), 'a"); evil(); ("')
 
@@ -142,23 +142,24 @@ def test_no_value_escapes_into_the_scripts():
 def test_a_placement_moves_the_window_now_and_whenever_it_maps(tmp_path):
     run = FakeRun()
     session = kwin.Session(TITLES, run=run, script_dir=str(tmp_path))
-    assert session.place(4242, 1500, 40, (320, 400), "HAI OS toast") is True
+    assert session.place(4242, 1500, 40, (320, 400), "Pronis toast") is True
     assert [method(c) for c in run.calls] == [
-        "org.kde.kwin.Scripting.unloadScript", "org.kde.kwin.Scripting.loadScript",
-        "org.kde.kwin.Scripting.start"]
-    assert run.calls[0][-1] == "hai-window-place-1"  # one name per title: the stack's never drops the avatar's
-    script = pathlib.Path(run.calls[1][-2]).read_text()
+        "org.kde.kwin.Scripting.unloadScript", "org.kde.kwin.Scripting.unloadScript",
+        "org.kde.kwin.Scripting.loadScript", "org.kde.kwin.Scripting.start"]
+    assert run.calls[0][-1] == "pronis-window-place-1"  # one name per title: the stack's never drops the avatar's
+    assert run.calls[1][-1] == "hai-window-place-1"  # the id an older window loaded it under, once unloaded
+    script = pathlib.Path(run.calls[2][-2]).read_text()
     assert "w.frameGeometry = {x: 1500, y: 40, width: 320, height: 400};" in script
     assert "workspace.windowAdded.connect(put);" in script
 
 
 def test_reports_fill_the_cache_the_placement_reads():
     session = kwin.Session(TITLES)
-    assert session.geometry(4242, "HAI OS avatar") is None
-    assert session.take('{"kind": "frame", "title": "HAI OS avatar", "frame": [1400, 40, 200, 300]}')[0] == "frame"
-    assert session.geometry(4242, "HAI OS avatar") == (1400, 40, 200, 300)
-    session.take('{"kind": "frame", "title": "HAI OS avatar", "frame": null}')
-    assert session.geometry(4242, "HAI OS avatar") is None
+    assert session.geometry(4242, "Pronis avatar") is None
+    assert session.take('{"kind": "frame", "title": "Pronis avatar", "frame": [1400, 40, 200, 300]}')[0] == "frame"
+    assert session.geometry(4242, "Pronis avatar") == (1400, 40, 200, 300)
+    session.take('{"kind": "frame", "title": "Pronis avatar", "frame": null}')
+    assert session.geometry(4242, "Pronis avatar") is None
     assert session.workarea((0, 0, 1536, 960)) is None
     assert session.take('{"kind": "areas", "screens": [{"geometry": [0, 0, 1536, 960],'
                         ' "area": [0, 0, 1536, 916]}]}')[0] == "areas"
@@ -177,7 +178,7 @@ def test_a_report_from_anyone_but_kwin_is_ignored():
 
     class Params:
         def unpack(self):
-            return ('{"kind": "frame", "title": "HAI OS avatar", "frame": [0, 0, 9, 9]}',)
+            return ('{"kind": "frame", "title": "Pronis avatar", "frame": [0, 0, 9, 9]}',)
 
     class Invocation:
         def return_value(self, _value):
@@ -186,4 +187,4 @@ def test_a_report_from_anyone_but_kwin_is_ignored():
     session._on_call(None, ":1.99", "", "", "Report", Params(), Invocation())
     assert changes == [] and session.frames == {}
     session._on_call(None, ":1.3", "", "", "Report", Params(), Invocation())
-    assert changes == [("frame", "HAI OS avatar", (0, 0, 9, 9))] and session.frames == {"HAI OS avatar": (0, 0, 9, 9)}
+    assert changes == [("frame", "Pronis avatar", (0, 0, 9, 9))] and session.frames == {"Pronis avatar": (0, 0, 9, 9)}

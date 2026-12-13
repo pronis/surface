@@ -138,7 +138,7 @@ async def run(
     `token` is the agents' own credential (principal `omp`), handed over as `PRONIS_TOKEN`: the omp
     executor reaches its model through context and asks the engine's gate
     before each tool call, and both authenticate it by that variable, exactly as
-    the `omp-hai` terminal does. `planner` and `coder` are tier names the owner picked;
+    the `omp-door` terminal does. `planner` and `coder` are tier names the owner picked;
     empty leaves the catalogue's planner and lets the plan pick each task's tier.
     `web` passes `--web`, opening the internet to the editing agents; off, they have no network."""
     tail = [

@@ -42,12 +42,12 @@ def test_the_default_socket_is_cockpit_and_the_old_one_is_the_older_name():
 
 def test_both_spellings_are_ours_and_the_plain_one_is_minted():
     for name, key, n in [("claude-1", "claude", "1"), ("hai-claude-1", "claude", "1"),
-                         ("omp-hai-12", "omp-hai", "12"), ("hai-omp-hai-12", "omp-hai", "12"), ("install-3", "install", "3")]:
+                         ("omp-door-12", "omp-door", "12"), ("hai-omp-door-12", "omp-door", "12"), ("install-3", "install", "3")]:
         m = terminal_tmux.SESSION_RE.match(name)
         assert m and (m["key"], m["n"]) == (key, n), name
     for name in ["claude", "hai-claude", "Claude-1", "claude-1\n", "claude-x"]:
         assert not terminal_tmux.SESSION_RE.match(name), name
-    assert terminal_tmux.plain_name("hai-claude-hai-4") == "claude-hai-4"
+    assert terminal_tmux.plain_name("hai-claude-shared-4") == "claude-shared-4"
     assert terminal_tmux.plain_name("claude-4") == "claude-4"
     # A number taken under either spelling is skipped, so restoring `hai-claude-1` as `claude-1` never collides.
     assert terminal_tmux._next_name("claude", {"hai-claude-1": "/", "claude-2": "/", "hai-omp-3": "/"}) == "claude-3"
@@ -83,7 +83,7 @@ def test_the_switch_keeps_the_old_tabs_then_restores_them_under_plain_names(old_
     _old_server(old_socket, "hai-cat-1", "hai-cat-2")
     terminal_records._remember("hai-cat-1", {"key": "cat", "cwd": "/tmp"})
     terminal_records._remember("hai-cat-2", {"key": "cat", "cwd": "/tmp"})
-    omp = terminal_records.STATE_DIR / "omp" / "hai-cat-2"
+    omp = terminal_records.state_dir() / "omp" / "hai-cat-2"
     omp.mkdir(parents=True)
     (omp / "kept.jsonl").write_text("{}\n")
 
@@ -102,7 +102,7 @@ def test_the_switch_keeps_the_old_tabs_then_restores_them_under_plain_names(old_
     assert sorted(terminal_records.restore_sessions(table, "token")) == ["cat-1", "cat-2"]
     assert sorted(terminal_tmux._list_sessions()) == ["cat-1", "cat-2"]
     assert sorted(terminal_records._records()) == ["cat-1", "cat-2"]
-    assert (terminal_records.STATE_DIR / "omp" / "cat-2" / "kept.jsonl").exists() and not omp.exists()
+    assert (terminal_records.state_dir() / "omp" / "cat-2" / "kept.jsonl").exists() and not omp.exists()
     # A second connect finds a live server and does nothing.
     assert terminal_records.restore_sessions(table, "token") == []
 
@@ -115,3 +115,22 @@ def test_an_old_record_whose_plain_name_is_taken_keeps_its_name(table, monkeypat
     terminal_records.restore_sessions(table, "token")
     assert sorted(started) == ["cat-1", "hai-cat-1"]
     assert sorted(terminal_records._records()) == ["cat-1", "hai-cat-1"]
+
+
+def test_a_tab_saved_under_an_old_launcher_id_restores_under_the_new_one(table, monkeypatch):
+    table["claude-shared"] = table["cat"]
+    terminal_records._remember("claude-hai-1", {"key": "claude-hai", "cwd": "/tmp"})
+    started: list[tuple[str, str]] = []
+    monkeypatch.setattr(terminal_tmux, "_create_session", lambda name, spec, *a, key=None, **kw: started.append((name, key)))
+    assert terminal_records.restore_sessions(table, "token") == ["claude-shared-1"]
+    assert started == [("claude-shared-1", "claude-shared")]
+    assert {n: r["key"] for n, r in terminal_records._records().items()} == {"claude-shared-1": "claude-shared"}
+
+
+def test_an_old_launcher_id_reads_as_the_new_one_under_every_spelling():
+    for old, new in (("omp-hai", "omp-door"), ("claude-hai", "claude-shared")):
+        assert terminal_tmux.canonical_key(old) == new
+        assert terminal_tmux.plain_name(f"{old}-4") == f"{new}-4"
+        assert terminal_tmux.plain_name(f"hai-{old}-4") == f"{new}-4"
+        assert terminal_tmux.canonical_key(new) == new
+    assert terminal_tmux._next_name("claude-shared", {"claude-hai-1": "", "claude-shared-2": ""}) == "claude-shared-3"

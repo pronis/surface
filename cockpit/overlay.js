@@ -11,7 +11,7 @@
 
    Opening:
      - markup: any element carrying `data-open-panel="<surface>"`, clicked;
-     - code:   `openPanel(surface)` here, or `window.haiPanels.open(surface)` from
+     - code:   `openPanel(surface)` here, or `window.pronisPanels.open(surface)` from
                a classic script or an addon.
    A panel built after load (an addon under /addons/<id>/) is handed to
    `registerPanel(section)` first, which parks it out of sight until opened.
@@ -82,7 +82,7 @@ export function openPanel(surface) {
   section.removeAttribute("style");
   section.hidden = false;
   // A panel never scrolls whole (its heading stays): the same .panel-body layout.js gives a placed one.
-  window.HaiLayout?.bodied?.(section);
+  window.PronisLayout?.bodied?.(section);
   const dialog = document.createElement("dialog");
   dialog.className = "reader lift";
   dialog.dataset.panel = surface;
@@ -123,4 +123,4 @@ document.addEventListener("click", (e) => {
   openPanel(opener.dataset.openPanel);
 });
 
-window.haiPanels = { open: openPanel, close: closePanel, isOpen: panelOpen, register: registerPanel };
+window.pronisPanels = { open: openPanel, close: closePanel, isOpen: panelOpen, register: registerPanel };

@@ -158,9 +158,9 @@ def test_the_shipped_table_starts_nothing_that_takes_a_command(monkeypatch):
     monkeypatch.delenv("PRONIS_TERMINAL_SHELL", raising=False)
     table = terminal_table.load_table()
     # In the order of the launcher buttons, which follow the table's: the owner
-    # asked for omp-cloud's right after omp-hai's.
+    # asked for omp-cloud's right after omp-door's.
     assert list(table) == [
-        "claude", "claude-hai", "omp", "omp-hai", "omp-cloud", "doctor",
+        "claude", "claude-shared", "omp", "omp-door", "omp-cloud", "doctor",
         "install", "openjarvis",
     ]
     for key, spec in table.items():
@@ -171,8 +171,8 @@ def test_the_shipped_table_starts_nothing_that_takes_a_command(monkeypatch):
     # Only the gated launchers are handed the token, which their gate hook
     # authenticates with, and it is handed a variable name — the table never
     # holds a secret.
-    assert [k for k, s in table.items() if s["token_env"]] == ["omp-hai", "omp-cloud"]
-    for key in ("omp-cloud", "omp-hai"):
+    assert [k for k, s in table.items() if s["token_env"]] == ["omp-door", "omp-cloud"]
+    for key in ("omp-cloud", "omp-door"):
         assert table[key]["token_env"] == "PRONIS_TOKEN"
         assert "--profile" in table[key]["argv"], (
             f"{key} must run in its own profile, or it uses the owner's own providers"
@@ -183,36 +183,36 @@ def test_the_shipped_table_starts_nothing_that_takes_a_command(monkeypatch):
             f"{key} must carry the policy hook, or its tool calls are ungoverned"
         )
     cloud = table["omp-cloud"]
-    assert cloud["env"]["PRONIS_POLICY_AGENT"] == "omp-cloud", "its approvals would read as omp-hai's"
+    assert cloud["env"]["PRONIS_POLICY_AGENT"] == "omp-cloud", "its approvals would read as omp-door's"
     # It runs on the owner's subscriptions, direct to each vendor: no context model.
     assert "--model" not in cloud["argv"]
     # The owner's Claude Code hooks run inside it, from his settings file alone.
     assert any(a.endswith("/machine/policy/omp-hooks/src/omp-hooks.ts") for a in cloud["argv"])
     assert cloud["env"]["OMP_HOOKS_SETTINGS"] == "~/.claude/settings.json"
-    # omp-hai's small model reads the memoryfield but may not write it until the
+    # omp-door's small model reads the memoryfield but may not write it until the
     # owner says so: the project's pronis-memory server inherits this list.
-    assert table["omp-hai"]["env"]["PRONIS_MEMORY_TOOLS"] == "memory_search,memory_read"
+    assert table["omp-door"]["env"]["PRONIS_MEMORY_TOOLS"] == "memory_search,memory_read"
     # omp starts a session at `high`, which any-local's catalogue entry now sends to the box;
     # the tab starts with thinking off and the owner's selector turns it on (2026-11-17).
-    assert "--thinking=off" in table["omp-hai"]["argv"]
-    # omp-hai is the tab a person opens for the local model: it runs sandboxed by default.
-    assert table["omp-hai"]["sandbox"].endswith("/machine/policy/tab_sandbox.py")
-    assert not table["omp-hai"]["sandbox"].startswith("~")
-    assert [k for k, s in table.items() if s["sandbox"]] == ["omp-hai"]
-    # claude-hai is the person's own binary under the shared setup (D.168): its own
+    assert "--thinking=off" in table["omp-door"]["argv"]
+    # omp-door is the tab a person opens for the local model: it runs sandboxed by default.
+    assert table["omp-door"]["sandbox"].endswith("/machine/policy/tab_sandbox.py")
+    assert not table["omp-door"]["sandbox"].startswith("~")
+    assert [k for k, s in table.items() if s["sandbox"]] == ["omp-door"]
+    # claude-shared is the person's own binary under the shared setup (D.168): its own
     # settings file laid over the profile, project setting sources only, and no MCP
     # server but the one this repo declares. Losing any of these silently loads the
     # person's own settings beside the shared ones.
-    assert table["claude-hai"]["claude_profile"].endswith("memoryfield/claude")
-    hai_argv = table["claude-hai"]["argv"]
-    assert "claude_hai_settings.json" in " ".join(hai_argv), (
-        "claude-hai must carry its own settings file, or an edit there reaches the owner"
+    assert table["claude-shared"]["claude_profile"].endswith("memoryfield/claude")
+    hai_argv = table["claude-shared"]["argv"]
+    assert "claude_shared_settings.json" in " ".join(hai_argv), (
+        "claude-shared must carry its own settings file, or an edit there reaches the owner"
     )
     assert hai_argv[hai_argv.index("--setting-sources") + 1] == "project", (
-        "claude-hai must load project settings only, or the owner's user settings load"
+        "claude-shared must load project settings only, or the owner's user settings load"
     )
     assert "--strict-mcp-config" in hai_argv and "--mcp-config" in hai_argv, (
-        "claude-hai must name its MCP config, or the owner's user-scope servers load"
+        "claude-shared must name its MCP config, or the owner's user-scope servers load"
     )
     assert table["claude"]["argv"] != hai_argv, "the two Claude launchers start the same way"
 
@@ -232,7 +232,7 @@ def test_the_shipped_table_starts_nothing_that_takes_a_command(monkeypatch):
 def test_the_shipped_table_names_no_home_but_this_ones():
     """No launcher hands a child a path under somebody else's home — wherever in
     the argument it appears. Three were `--hook=<abs>`, one was `--settings
-    <abs>`, and `omp-hai`'s `--model` carried one inside a routing name, which
+    <abs>`, and `omp-door`'s `--model` carried one inside a routing name, which
     nothing expands at all. On any checkout but the authoring box that is a tab
     that opens and vanishes: `claude --settings <missing>` exits before tmux
     draws it."""
@@ -297,7 +297,7 @@ def test_the_shipped_table_names_the_launcher_of_each_omp_profile():
     """Past sessions resume under the launcher that passes the session's profile."""
     found = terminal_table.profile_launchers(terminal_table.load_table(
         Path(terminal_table.DEFAULT_TABLE)))
-    assert found["door"] == "omp-hai"
+    assert found["door"] == "omp-door"
     assert found["cloud"] == "omp-cloud"
     spaced = {"a": {"argv": ["omp", "--profile", "p1"]}, "b": {"argv": ["omp", "--profile=p2"]},
               "c": {"argv": ["omp", "--profile", "p1"]}, "d": {"argv": ["omp", "--profile"]}}

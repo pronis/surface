@@ -258,9 +258,9 @@ def test_the_shipped_listing_is_the_cockpits_ask_setting(monkeypatch):
 
 
 def launcher_table(tmp_path, programs: dict[str, str | None]) -> dict:
-    """claude/omp/omp-hai on stand-in programs: a script body, or None for one not installed."""
+    """claude/omp/omp-door on stand-in programs: a script body, or None for one not installed."""
     rows = []
-    for key, name in (("claude", "fake-claude"), ("omp", "fake-omp"), ("omp-hai", "fake-omp")):
+    for key, name in (("claude", "fake-claude"), ("omp", "fake-omp"), ("omp-door", "fake-omp")):
         body = programs[name]
         path = tmp_path / name
         if body is not None:
@@ -278,7 +278,7 @@ def test_every_launcher_program_answering_is_one_ok_line(tmp_path):
     state, line = terminal_records.check_launchers(table)
     assert state == "up", line
     assert line == (f"{tmp_path}/fake-claude claude 2.1 (claude); "
-                    f"{tmp_path}/fake-omp omp/18 (omp, omp-hai)")
+                    f"{tmp_path}/fake-omp omp/18 (omp, omp-door)")
 
 
 def test_a_missing_program_names_every_tab_it_breaks_first(tmp_path):
@@ -286,7 +286,7 @@ def test_a_missing_program_names_every_tab_it_breaks_first(tmp_path):
     state, line = terminal_records.check_launchers(table)
     assert state == "missing"
     assert line.startswith(f"{tmp_path}/fake-omp: not installed where the cockpit looks, "
-                           "so the omp, omp-hai tabs cannot open; "), line
+                           "so the omp, omp-door tabs cannot open; "), line
     assert line.endswith("claude 2.1 (claude)")
 
 

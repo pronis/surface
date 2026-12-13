@@ -1040,12 +1040,14 @@ try {
     <div id="direction" class="brief" data-label="Morning" aria-live="polite">
       <p class="brief-text"><span id="direction-text" tabindex="0"></span>
         <button id="direction-edit" type="button" class="brief-again" title="Edit it" aria-label="Edit it" hidden>✎</button>
-        <button id="direction-again" type="button" class="brief-again" title="Write it again" aria-label="Write it again" hidden>↻</button>
+        <button id="direction-ok" type="button" class="brief-again brief-ok" title="Keep what you wrote" aria-label="Keep what you wrote" hidden>✓</button>
+        <button id="direction-cancel" type="button" class="brief-again brief-cancel" title="Put the old text back" aria-label="Put the old text back" hidden>✗</button>
         <button id="direction-week" type="button" class="brief-week brief-swap" data-swap="week" aria-pressed="false" hidden>Week</button>
         <button id="direction-chats" type="button" class="brief-week brief-swap" data-swap="chats" aria-pressed="false" hidden>Needs you</button>
         <button id="direction-conduct" type="button" class="brief-week brief-swap" data-swap="conduct" aria-pressed="false" hidden>How you chatted</button>
         <span id="direction-switch" class="brief-switch" hidden><label title="Unticked, no chat is read for this"><input type="checkbox"> Read my chats for this</label>, the newest <input type="number" min="1" max="50" step="1" aria-label="How many chats to read" title="How many chats, the most recent first; each takes the local model a couple of minutes"> chats</span>
-        <select id="direction-model" class="brief-model" title="Which model writes this; takes effect on the next write" aria-label="Model that writes this" hidden></select></p>
+        <select id="direction-model" class="brief-model" title="Which model writes this; takes effect on the next write" aria-label="Model that writes this" hidden></select>
+        <button id="direction-again" type="button" class="brief-again" title="Write it again" aria-label="Write it again" hidden>↻</button></p>
     </div>
     <!-- A past day: its direction (left) and reflection (right) are moved in here (morning.js placeBriefs). -->
     <div id="brief-pair" class="brief-pair" hidden></div>
@@ -1066,12 +1068,14 @@ try {
     <div id="reflection" class="brief" data-label="Evening" aria-live="polite" hidden>
       <p class="brief-text"><span id="reflection-text" tabindex="0"></span>
         <button id="reflection-edit" type="button" class="brief-again" title="Edit it" aria-label="Edit it" hidden>✎</button>
-        <button id="reflection-again" type="button" class="brief-again" title="Write it again" aria-label="Write it again" hidden>↻</button>
+        <button id="reflection-ok" type="button" class="brief-again brief-ok" title="Keep what you wrote" aria-label="Keep what you wrote" hidden>✓</button>
+        <button id="reflection-cancel" type="button" class="brief-again brief-cancel" title="Put the old text back" aria-label="Put the old text back" hidden>✗</button>
         <button id="reflection-week" type="button" class="brief-week brief-swap" data-swap="week" aria-pressed="false" hidden>Week</button>
         <button id="reflection-chats" type="button" class="brief-week brief-swap" data-swap="chats" aria-pressed="false" hidden>Needs you</button>
         <button id="reflection-conduct" type="button" class="brief-week brief-swap" data-swap="conduct" aria-pressed="false" hidden>How you chatted</button>
         <span id="reflection-switch" class="brief-switch" hidden><label title="Unticked, no chat is read for this"><input type="checkbox"> Read my chats for this</label>, the newest <input type="number" min="1" max="50" step="1" aria-label="How many chats to read" title="How many chats, the most recent first; each takes the local model a couple of minutes"> chats</span>
-        <select id="reflection-model" class="brief-model" title="Which model writes this; takes effect on the next write" aria-label="Model that writes this" hidden></select></p>
+        <select id="reflection-model" class="brief-model" title="Which model writes this; takes effect on the next write" aria-label="Model that writes this" hidden></select>
+        <button id="reflection-again" type="button" class="brief-again" title="Write it again" aria-label="Write it again" hidden>↻</button></p>
     </div>
     <!-- The day's note (morning.js, day.py): the objective until 17:00, the journal after. -->
     <form id="journal" class="journal">

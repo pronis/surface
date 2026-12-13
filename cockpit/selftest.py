@@ -13298,14 +13298,17 @@ def main() -> int:
                     "  tab: t.querySelector('button').getBoundingClientRect().height,"
                     "  clear: t.getBoundingClientRect().bottom"
                     "   - t.querySelector('button').getBoundingClientRect().bottom,"
+                    "  clearRight: (t.scrollLeft = t.scrollWidth, t.getBoundingClientRect().right"
+                    "   - t.lastElementChild.getBoundingClientRect().right),"
                     "  save: h('terminal-save'), stop: h('terminal-stop')};"
-                    " t.style.maxWidth = ''; return out; })()")
-                # clear: the row clips sideways-scrolled tabs (overflow-y: hidden); at a
-                # fractional zoom a tab ending on the clip edge lost its bottom border.
+                    " t.style.maxWidth = ''; t.scrollLeft = 0; return out; })()")
+                # clear, clearRight (scrolled to the end): the row clips its tabs; at a
+                # fractional zoom a tab ending on the clip edge lost that border.
                 if not (abs(wrapped["row"] - wrapped["tab"]) < 1 and wrapped["clear"] >= 1
+                        and wrapped["clearRight"] >= 1
                         and abs(wrapped["save"] - wrapped["tab"]) < 1
                         and abs(wrapped["stop"] - wrapped["tab"]) < 1):
-                    return fail(f"squeezed tabs wrapped or stretched save or stop: {wrapped}")
+                    return fail(f"squeezed tabs wrapped, stretched save or stop, or end on the clip edge: {wrapped}")
                 # One click saves and leaves the tab running; a second unsaves.
                 saving_tabs = cdp.evaluate(
                     "[...document.querySelectorAll('#terminal-tabs button')].length")

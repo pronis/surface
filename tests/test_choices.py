@@ -261,6 +261,7 @@ class Posted:
     def __init__(self, monkeypatch):
         self.bodies: list[dict] = []
         self.headers: list[dict] = []
+        self.timeouts: list[float] = []
         # What `/v1/models?shared=boxes` lists: the models installed on the owner's boxes.
         self.boxes = ["box/tiiny/Qwen/Qwen3.6-35B-A3B", "box/tiiny/orcarouter/Qwen4-35B-A3B"]
         monkeypatch.setattr(llm.httpx, "post", self.post)
@@ -274,6 +275,7 @@ class Posted:
     def post(self, url, *, headers, json, timeout):  # noqa: A002 - httpx's own name
         self.bodies.append(json)
         self.headers.append(headers)
+        self.timeouts.append(timeout)
         return httpx.Response(200, json={"choices": [{"message": {"content": "local answer"}}]},
                               request=httpx.Request("POST", url))
 
@@ -309,6 +311,24 @@ def test_a_call_inside_a_scheduled_job_is_marked_background(monkeypatch):
     monkeypatch.delenv(llm.RUNNER_JOB_ENV)
     complete(parent="inbox")
     assert llm.PRIORITY_HEADER not in posted.headers[1]
+
+
+def test_a_background_call_waits_out_a_box_turn_before_its_own_timeout(monkeypatch):
+    # 2026-12-13: work-summary's one call waited in context's gate behind a coding lane's
+    # 5 to 7 minute calls and the box's equal rest; its 300 s ran out in the queue three times,
+    # each retry rejoining the back, and the model never saw it.
+    monkeypatch.delenv(llm.JOB_ENV, raising=False)
+    monkeypatch.setenv(llm.RUNNER_JOB_ENV, "work-summary")
+    posted = Posted(monkeypatch)
+    complete()
+    # Two turns ahead at most: the call running (a box cuts a reply at 600 s) and its rest
+    # (context's `REST_MAX_S`, 300 s), then the lane's next request queued before this one.
+    assert llm.BOX_TURN_S >= 2 * (600 + 300)
+    assert posted.timeouts[0] == 1.0 + llm.BOX_TURN_S
+    monkeypatch.delenv(llm.RUNNER_JOB_ENV)
+    monkeypatch.setattr(desk_idle, "unattended", lambda: False)
+    complete()
+    assert posted.timeouts[1] == 1.0
 
 
 @pytest.mark.parametrize("idle, marked", [(True, True), (False, False), (None, False)])

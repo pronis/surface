@@ -54,6 +54,11 @@ CUT_WAIT_DEFAULT_S = 60.0
 # call failed a whole morning brief that the next call would have served (2026-12-12).
 TRANSIENT_WAITS_S = (30.0, 90.0)
 TRANSIENT_STATUSES = (500, 502, 504)
+# How long a background call may wait in the model box's gate before its own `timeout` starts to
+# count: the call ahead (a Tiiny cuts a reply at 600 s) and the box's rest after it (context's
+# `REST_MAX_S`, 300 s), twice, since a coding lane's next request can be queued ahead of it. A
+# shorter wait ran out in the queue and the retry rejoined its back (work-summary, 2026-12-13).
+BOX_TURN_S = 1800.0
 
 
 class AskError(RuntimeError):
@@ -162,14 +167,13 @@ def complete(token: str, system: str, user: str, *, max_tokens: int, local_extra
         return str(answer["text"])
     cuts = failures = 0
     while True:
+        background = bool(read_env(RUNNER_JOB_ENV, "").strip()) or (
+            not waited_on and desk_idle.unattended())
         try:
             response = httpx.post(
                 f"{CONTEXT_URL}/v1/chat/completions",
                 headers={"Authorization": f"Bearer {token}", TASK_HEADER: parent,
-                         **({PRIORITY_HEADER: "background"}
-                            if read_env(RUNNER_JOB_ENV, "").strip()
-                            or (not waited_on and desk_idle.unattended())
-                            else {})},
+                         **({PRIORITY_HEADER: "background"} if background else {})},
                 json={
                     "model": local or DEFAULT_MODEL,
                     "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
@@ -177,7 +181,7 @@ def complete(token: str, system: str, user: str, *, max_tokens: int, local_extra
                     "max_tokens": max_tokens,
                     **local_extra,
                 },
-                timeout=timeout,
+                timeout=timeout + (BOX_TURN_S if background else 0.0),
             )
         except httpx.TransportError:
             if failures == len(TRANSIENT_WAITS_S):

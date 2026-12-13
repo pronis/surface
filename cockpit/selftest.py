@@ -3604,7 +3604,7 @@ DND_STATE = """(() => {
     return r.left < o.right && o.left < r.right && r.top < o.bottom && o.top < r.bottom; };
   return {cx: r.x + r.width / 2, cy: r.y + r.height / 2, w: r.width,
           on: b.classList.contains('on'), pressed: b.getAttribute('aria-pressed'),
-          color: getComputedStyle(b).color, amber: (p => { p.style.color = 'rgb(var(--amber))';
+          color: getComputedStyle(b).color, slate: (p => { p.style.color = 'rgb(var(--slate))';
             document.body.append(p); const c = getComputedStyle(p).color; p.remove(); return c; })(document.createElement('i')),
           touches: {music: hit('head-music'), power: hit('head-power')}};
 })()"""
@@ -5381,12 +5381,13 @@ def main() -> int:
             return fail(f"the do-not-disturb button overlaps {crowded} or has no size: {dnd}")
         cdp.click(dnd["cx"], dnd["cy"])
         # Waits for the colour too: buttons fade theirs over --t, so the first lit frame is still grey.
-        lit = until(dnd_state, lambda d: d["on"] and d["color"] == d["amber"], 5)
+        lit = until(dnd_state, lambda d: d["on"] and d["color"] == d["slate"], 5)
         if [f.get("on") for f in dnd_frames] != [True] or not lit["on"] or lit["pressed"] != "true":
             return fail(f"pressing do-not-disturb did not turn it on: {dnd_frames} {lit}")
-        # Lit amber, not the teal of the other pressed buttons, whose rule outranked it once.
-        if lit["color"] != lit["amber"]:
-            return fail(f"do-not-disturb on is not amber: {lit}")
+        # Lit slate, not the teal of the other pressed buttons, whose rule outranked it once, and
+        # never amber: that colour is for what needs the owner.
+        if lit["color"] != lit["slate"]:
+            return fail(f"do-not-disturb on is not slate: {lit}")
         # The header with the button lit, graded by eye: overlap is not text.
         head = cdp.evaluate("(() => { const r = document.querySelector('header')"
                             ".getBoundingClientRect(); return {x: r.x, y: r.y, width: r.width,"
@@ -5528,6 +5529,20 @@ def main() -> int:
             rings[state] = dot["ring"]
             if frame.get("asked") and "asked by morning, context" not in dot["label"]:
                 return fail(f"the GPU dot does not name who asked the model: {dot!r}")
+            # Amber says "another program" and nothing more: the words beside it name which, and
+            # only then; the label never covers or overlaps a neighbour.
+            tag = cdp.evaluate(
+                "(() => { const l = document.getElementById('gpu-label'), r = l.getBoundingClientRect();"
+                " return {text: l.textContent, shown: !!(r.width && r.height), title: l.title,"
+                " over: l.scrollWidth > l.clientWidth,"
+                " hit: r.width ? document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2) === l : null,"
+                " right: r.right, left: document.querySelector('.model-pick').getBoundingClientRect().left}; })()")
+            if state == "other":
+                if not tag["shown"] or tag["text"] != "chrome-headless-shell holds the GPU" \
+                        or tag["title"] != dot["title"] or not tag["hit"] or tag["right"] > tag["left"]:
+                    return fail(f"the GPU dot's reason is not in words beside it: {tag!r}")
+            elif tag["shown"] or tag["text"]:
+                return fail(f"the GPU label shows for {state}: {tag!r}")
             if state in ("off", "idle", "busy", "other"):
                 head = cdp.evaluate("(() => { const r = document.querySelector('header')"
                                     ".getBoundingClientRect(); return {x: r.x, y: r.y,"
@@ -5538,6 +5553,24 @@ def main() -> int:
         if rings["idle"] == rings["busy"]:
             return fail(f"a loaded box and a working box draw the same ring: {rings!r}")
         cdp.evaluate("window.__renderGpu({type: 'gpu.state', card: 'suspended', holders: []})")
+
+        # The title's dot is the interface's health only: an unfinished install and a program never
+        # installed (both need the owner) leave it green; a down link or an impaired part turn it red.
+        health = cdp.evaluate("""(async () => {
+          const { model } = await import('./model.js'), { renderLight } = await import('./health.js');
+          const was = { link: model.link, impaired: model.impaired, missing: model.missing, short: model.setupShort };
+          const read = (link, impaired, missing, short) => {
+            Object.assign(model, { link, impaired, missing, setupShort: short });
+            renderLight(); return document.getElementById('link').dataset.health; };
+          const out = { clean: read('live', [], [], []),
+            short: read('live', [], [], [{ label: 'engine config' }]),
+            missing: read('live', [], [{ part: 'agent launchers' }], []),
+            impaired: read('live', [{ part: 'tools' }], [], []),
+            down: read('offline', [], [], []) };
+          Object.assign(model, { link: was.link, impaired: was.impaired, missing: was.missing, setupShort: was.short });
+          renderLight(); return out; })()""")
+        if health != {"clean": "ok", "short": "ok", "missing": "ok", "impaired": "bad", "down": "bad"}:
+            return fail(f"the title dot is not the interface's health alone: {health!r}")
 
         edit_pos = press_pencil(cdp)
         edit_on = cdp.evaluate(EDIT_STATE)
@@ -7823,11 +7856,11 @@ def main() -> int:
         else:
             skip_messages("the dock button")
         covered = cdp.evaluate(COVERED % json.dumps(
-            "header button, header input, header select:not([data-drawn]), header .gpu-dot"))
+            "header button, header input, header select:not([data-drawn]), header .gpu-dot, header .gpu-label"))
         if not covered or covered["seen"] < 5 or covered["out"]:
             return fail(f"a header control is covered by another one: {covered!r}")
         overlapping = cdp.evaluate(OVERLAPPING % json.dumps(
-            "header button, header input, header select:not([data-drawn]), header .deck-track, header .gpu-dot,"
+            "header button, header input, header select:not([data-drawn]), header .deck-track, header .gpu-dot, header .gpu-label,"
             " header .strip"))
         if not overlapping or overlapping["seen"] < 5 or overlapping["out"]:
             return fail(f"two header controls are drawn over each other: {overlapping!r}")
@@ -8024,7 +8057,7 @@ def main() -> int:
                                 " || document.getElementById('gpu-dot').dataset.tip || '') !== ''"):
                 return "the GPU dot lost its tooltip when it moved into the menu"
             covered_menu = cdp.evaluate(COVERED % json.dumps(
-                "#head-more-menu button, #head-more-menu .gpu-dot"))
+                "#head-more-menu button, #head-more-menu .gpu-dot, #head-more-menu .gpu-label"))
             if not covered_menu or covered_menu["seen"] < 3 or covered_menu["out"]:
                 return f"a control in the open menu is covered: {covered_menu!r}"
             if not clicks:
@@ -8090,7 +8123,7 @@ def main() -> int:
             cdp.call("Emulation.setDeviceMetricsOverride", width=narrow, height=700,
                      deviceScaleFactor=1, mobile=False)
             squeezed = until(lambda: cdp.evaluate(OVERLAPPING % json.dumps(
-                "header h1, header button, header select:not([data-drawn]), header .gpu-dot")),
+                "header h1, header button, header select:not([data-drawn]), header .gpu-dot, header .gpu-label")),
                 lambda v: v and v["seen"] >= 5 and not v["out"], 3)
             # A refit after a width or edit change lands a frame later: wait for the step the
             # table wants, then the check below re-asserts it on what comes back.

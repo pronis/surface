@@ -152,11 +152,15 @@ def test_a_malformed_table_is_refused_whole(tmp_path):
         terminal_table.load_table(tmp_path / "absent.toml")
 
 
-def test_the_shipped_table_starts_nothing_that_takes_a_command(monkeypatch):
+def test_the_shipped_table_starts_nothing_that_takes_a_command(monkeypatch, tmp_path):
     """The repo's own table, read as the gateway reads it — with `shell`
-    itself dropped, since this run does not opt in to it."""
+    itself dropped, since this run does not opt in to it. Read from a copy: the
+    checkout's own `user_terminals.toml` holds this box's custom launchers (an
+    addon's added one there and failed the gate, 2026-12-13)."""
     monkeypatch.delenv("PRONIS_TERMINAL_SHELL", raising=False)
-    table = terminal_table.load_table()
+    shipped = tmp_path / "terminals.toml"
+    shipped.write_text(terminal_table.DEFAULT_TABLE.read_text())
+    table = terminal_table.load_table(shipped)
     # In the order of the launcher buttons, which follow the table's: the owner
     # asked for omp-cloud's right after omp-hai's.
     assert list(table) == [

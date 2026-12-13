@@ -142,6 +142,8 @@ export function libraryIndexRead(value) {
   if (!value.error) docButtons(value);
   if (libraryWanted) {
     libraryWanted = false;
+    // Closed before the index landed: the person left, so it must not pop back open.
+    if (!$("reader").open) return;
     if (value.error) readerMessage(value.error);
     else renderLibrary(openReader(LIBRARY_TITLE, LIBRARY_SUB), value, openGoverning, libraryTab);
   }

@@ -309,6 +309,7 @@ PACKUP: dict = {"at": "19:00", "hour": "19:00", "hooked": True}
 TERMINAL_LAUNCH_MSGS: list[dict] = []
 #: Every `library.ask` the fake gateway received, and the prefill its answer names (library.ask's shape).
 ASK_FRAMES: list[dict] = []
+LIBRARY_ASKS: list[dict] = []
 #: Every `tour.state` the page sent, and whether the fake gateway's box has had its welcome tour
 #: (handlers/speech.py keeps one file per box; done until a leg says otherwise, so the cue
 #: lights in no other leg).
@@ -2451,6 +2452,7 @@ class Handler(BaseHTTPRequestHandler):
                 send_frame(self.connection, json.dumps(reply).encode(), mask=False)
                 continue
             if message.get("type") == "library":
+                LIBRARY_ASKS.append(message)
                 reply = {"type": "CUSTOM", "name": "library.index", "value": LIBRARY_INDEX}
                 send_frame(self.connection, json.dumps(reply).encode(), mask=False)
                 continue
@@ -9621,6 +9623,14 @@ def main() -> int:
         if problem or until(lambda: cdp.evaluate("document.getElementById('reader').open"), lambda v: v is True, 5) is not True:
             return fail(f"the face no longer opens the library once the tour was taken {problem}")
         cdp.evaluate("document.getElementById('reader').close()")
+        # Closed before the gateway's index lands, the library stays closed: the late answer
+        # reopened it over the setup card's × (2026-12-11 and 2026-12-13 gates).
+        asked = len(LIBRARY_ASKS)
+        cdp.evaluate("document.getElementById('avatar-canvas').click(); document.getElementById('reader').close(); null")
+        if until(lambda: len(LIBRARY_ASKS), lambda n: n > asked, 5) <= asked:
+            return fail("the face did not ask the gateway for the library")
+        if until(lambda: cdp.evaluate("document.getElementById('reader').open"), lambda v: v is True, 1) is True:
+            return fail("the library reopened when its index arrived after the reader was closed")
         cdp.evaluate(f"document.querySelector('#modes button[data-mode={json.dumps(home_page)}]').click()")
         send_frame(PAGE_SOCKET[0], json.dumps({"type": "CUSTOM", "name": "setup.read",
                    "value": SETUP_VIEW}).encode(), mask=False)

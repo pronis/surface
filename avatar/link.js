@@ -72,7 +72,7 @@ function showLink() {
   ].filter(Boolean).join(" · ");
 }
 // Called by the window each minute (window.py tell_stale).
-window.haiStale = (on) => { stale = !!on; showLink(); };
+window.pronisStale = (on) => { stale = !!on; showLink(); };
 
 /* How tall the dock's own content is, told to the window so the closed window
    can grow for a card that is taller than the strip it was sized for. The page
@@ -93,7 +93,7 @@ function reportDock() {
   // In device pixels, as every number sent to the window is: see `reportOrb`.
   // Rounded down: offsets are whole CSS pixels, and rounding a half up again
   // asks a dock that fits for one more pixel of window.
-  window.webkit?.messageHandlers?.hai?.postMessage(
+  window.webkit?.messageHandlers?.pronis?.postMessage(
     { dock: Math.floor(need * devicePixelRatio) });
 }
 
@@ -130,7 +130,7 @@ function showAsk() {
   // working in another window entirely, with nothing to open first. Nothing
   // is drawn in the dock: a second copy of the question under the orb is the
   // same question twice, in the half of the screen he is not looking at.
-  window.webkit?.messageHandlers?.hai?.postMessage(
+  window.webkit?.messageHandlers?.pronis?.postMessage(
     { ask: id ? { id, ...askLines(value), more: asks.size - 1 } : null });
   // For the checks: what the dock believes it is asking, without scraping
   // pixels — the same shape `#out` and `#toast-out` carry for the body.
@@ -146,16 +146,16 @@ function showAsk() {
 /* The window's "mini orb" option: the dock is hidden, so the window sizes itself to the
    face and stops listening for the dock's height and the orb's edge. Switching it off
    says them again, which is what the resize event is for (reportOrb, reportHole). */
-window.haiMini = (on) => {
+window.pronisMini = (on) => {
   const was = document.documentElement.classList.contains("mini");
   document.documentElement.classList.toggle("mini", !!on);
   if (was && !on) { window.dispatchEvent(new Event("resize")); reportDock(); }
 };
-// This module can run after the load's FINISHED, whose haiMini call then found no
+// This module can run after the load's FINISHED, whose pronisMini call then found no
 // handler: the window started small drew the dock and the corner buttons in it.
-window.webkit?.messageHandlers?.hai?.postMessage({ window: { state: true } });
+window.webkit?.messageHandlers?.pronis?.postMessage({ window: { state: true } });
 
-window.haiShown = () => {
+window.pronisShown = () => {
   // The cockpit's theme may have been changed while this page was hidden,
   // and index.html reads it only at load: the orb kept the old theme until a restart.
   try {
@@ -166,7 +166,7 @@ window.haiShown = () => {
     else delete document.documentElement.dataset.mode;
   } catch (_) { /* blocked storage: keep what load chose */ }
   reportDock(); reportHole(); showAsk();
-  window.webkit?.messageHandlers?.hai?.postMessage({ music: { state: true } });
+  window.webkit?.messageHandlers?.pronis?.postMessage({ music: { state: true } });
 };
 
 /* The answer leaves the way the cockpit's does — `{type: "approval"}` on the
@@ -187,11 +187,11 @@ function answerAsk(decision, message = "") {
    reminder) opens it in the browser. Only the window can grow into the
    cockpit, so the opening is handed to it; a plain browser has none to hand to. */
 function clickNotice(open, terminal) {
-  const hai = window.webkit?.messageHandlers?.hai;
-  if (terminal && hai) return hai.postMessage({ terminal });
+  const bridge = window.webkit?.messageHandlers?.pronis;
+  if (terminal && bridge) return bridge.postMessage({ terminal });
   openNotice(open);
-  if (open?.cinny && hai) hai.postMessage({ messages: open.cinny });
-  if (open?.talk && hai) hai.postMessage({ talk: open.talk });
+  if (open?.cinny && bridge) bridge.postMessage({ messages: open.cinny });
+  if (open?.talk && bridge) bridge.postMessage({ talk: open.talk });
   if (open?.url) window.open(open.url, "_blank", "noopener");
 }
 
@@ -319,7 +319,7 @@ function dragRegion(region) {
   if (!region) return;
   region.addEventListener("mousedown", (e) => {
     if (e.button === 0 && !e.target.closest("input, textarea, button, a, select")) {
-      window.webkit?.messageHandlers?.hai?.postMessage({ drag: true });
+      window.webkit?.messageHandlers?.pronis?.postMessage({ drag: true });
     }
   });
 }
@@ -390,7 +390,7 @@ function heard(value) {
 function spoke(value) {
   speaking = !!value.on;
   // The music never plays under the box's voice (window/music.py's `hold`).
-  window.webkit?.messageHandlers?.hai?.postMessage({ music: { hold: speaking } });
+  window.webkit?.messageHandlers?.pronis?.postMessage({ music: { hold: speaking } });
   showHush();
   if (!value.on || !value.listen || !toggleMicrophone) return;
   if (recording && recording()) return;
@@ -400,7 +400,7 @@ function spoke(value) {
 
 /* The button above the microphone: a stop square while the box is talking,
    otherwise play/pause for the window's music. It shows as soon as the
-   window reports a player (`haiMusic`), even one that has played nothing
+   window reports a player (`pronisMusic`), even one that has played nothing
    since it started: play then starts the hour's track (`firstTrack`). */
 let speaking = false;
 let music = null;
@@ -425,7 +425,7 @@ function reportHole() {
   const rects = ["hush", "dnd"].map($).filter((b) => b && !b.hidden)
     .map((b) => b.getBoundingClientRect())
     .map((r) => [r.left, r.top, r.width, r.height].map((v) => Math.round(v * devicePixelRatio)));
-  window.webkit?.messageHandlers?.hai?.postMessage({ hole: rects });
+  window.webkit?.messageHandlers?.pronis?.postMessage({ hole: rects });
 }
 
 /* Do not disturb, as the cockpit's #head-dnd: the gateway keeps the switch
@@ -445,7 +445,7 @@ function hush() {
       link.send({ type: "voice.hush" });
     }
   } else if (music) {
-    window.webkit?.messageHandlers?.hai?.postMessage(
+    window.webkit?.messageHandlers?.pronis?.postMessage(
       { music: music.playing ? { pause: true } : { play: music.src || firstTrack() } });
   }
 }
@@ -459,8 +459,8 @@ function firstTrack() {
 
 const link = createLink({
   url: GATEWAY,
-  // In the window the token is `window.haiToken`, kept out of the URL (window.token_script).
-  token: () => window.haiToken || qs.get("token") || "",
+  // In the window the token is `window.pronisToken`, kept out of the URL (window.token_script).
+  token: () => window.pronisToken || qs.get("token") || "",
   onStatus: setLink,
   // One entry point: `attachLink` chains this file's own handler onto the
   // body's, so a scripted check feeding `feedAvatarEvent` drives the dock too.
@@ -567,9 +567,9 @@ export function attachLink() {
      over the ring's glow, so the canvas ends below it, and reporting that would
      hand the window every click on the microphone sitting there. */
   const orb = document.getElementById("status");
-  const reportOrb = () => window.webkit?.messageHandlers?.hai?.postMessage(
+  const reportOrb = () => window.webkit?.messageHandlers?.pronis?.postMessage(
     { orb: Math.round(orb.getBoundingClientRect().top * devicePixelRatio) });
-  if (orb && window.webkit?.messageHandlers?.hai) {
+  if (orb && window.webkit?.messageHandlers?.pronis) {
     reportOrb();
     window.addEventListener("resize", reportOrb);
   }
@@ -589,8 +589,8 @@ export function attachLink() {
     hushButton.onclick = hush;
     window.addEventListener("resize", reportHole);
     reportHole();
-    window.haiMusic = (state) => { music = state; showHush(); };
-    window.webkit?.messageHandlers?.hai?.postMessage({ music: { state: true } });
+    window.pronisMusic = (state) => { music = state; showHush(); };
+    window.webkit?.messageHandlers?.pronis?.postMessage({ music: { state: true } });
   }
   const dndButton = $("dnd");
   if (dndButton) {
@@ -604,7 +604,7 @@ export function attachLink() {
   // Only with something to connect *with*: the checks drive this page from
   // `?events=` and there is no gateway behind them, so a page opened without
   // credentials must not sit retrying a socket that will never answer.
-  if (window.haiToken || qs.has("token") || qs.has("gw")) link.connect();
+  if (window.pronisToken || qs.has("token") || qs.has("gw")) link.connect();
   else setLink("offline");
   // Everything the body is fed reaches the dock too, in one place: the socket
   // above, and a scripted `?events=` check, both go through this one function.

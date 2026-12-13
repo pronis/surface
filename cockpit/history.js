@@ -167,11 +167,11 @@ const showDetails = (open) => {
   el.historyDetails.setAttribute("aria-expanded", String(open));
   el.historyDetails.closest(".panel").classList.toggle("details-open", open);
 };
-showDetails(window.haiStore.get(DETAILS) === "1");
+showDetails(window.pronisStore.get(DETAILS) === "1");
 el.historyDetails.onclick = () => {
   const open = el.historyDetails.getAttribute("aria-expanded") !== "true";
   showDetails(open);
-  window.haiStore.set(DETAILS, open ? "1" : "0");
+  window.pronisStore.set(DETAILS, open ? "1" : "0");
 };
 
 export const sinceEpoch = (seconds) => {

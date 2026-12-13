@@ -250,7 +250,7 @@ export function libraryAsked(value) {
   // A refusal goes in the reader's subtitle: the page stays as the owner left it.
   if (value.error) { $("reader-sub").textContent = `Not asked: ${value.error}`; return; }
   $("reader")?.close();
-  window.haiPanels?.close("marketplace");
+  window.pronisPanels?.close("marketplace");
   window.startTerminal?.(window.askAgent?.() ?? "claude", { cd: "@composition", prefill: value.prompt });
 }
 

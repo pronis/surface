@@ -256,12 +256,14 @@ def _spawn(kind: str) -> None:
 
 def _reason(app: str) -> str | None:
     """companions.sh's own words for why `app` failed (its last `FAIL — <id>: ...` line in the log), or None."""
-    prefix = f"hai-companions: FAIL — {app}: "
+    # `hai-companions:` is what a companions.sh from before the rename wrote (plan F9); read until R7.
+    prefixes = tuple(f"{name}: FAIL — {app}: " for name in ("companions", "hai-companions"))
     try:
         lines = log_path("companions").read_text(encoding="utf-8", errors="replace").splitlines()
     except OSError:
         return None
-    return next((line[len(prefix):].strip() for line in reversed(lines) if line.startswith(prefix)), None)
+    return next((line[len(p):].strip() for line in reversed(lines)
+                 for p in prefixes if line.startswith(p)), None)
 
 
 def queue_install(app: str, update: bool) -> None:

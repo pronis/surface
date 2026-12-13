@@ -24,7 +24,7 @@ if Path("/usr/share/glvnd/egl_vendor.d/50_mesa.json").is_file():
     os.environ.setdefault("__EGL_VENDOR_LIBRARY_FILENAMES",
                           "/usr/share/glvnd/egl_vendor.d/50_mesa.json")
 os.environ.setdefault("GST_REGISTRY", str(Path(os.environ.get(
-    "XDG_CACHE_HOME", Path.home() / ".cache")) / "hai-gate/gst-registry.bin"))
+    "XDG_CACHE_HOME", Path.home() / ".cache")) / "pronis/gate/gst-registry.bin"))
 
 
 LIVE_PORTS = {18700, 18701, 18703}  # the box's own gateway, context and llama-server

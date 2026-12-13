@@ -14,7 +14,7 @@ import sys
 import tempfile
 
 # GLib reads the downloads folder once per process, so HOME is set before gi loads.
-ROOT = pathlib.Path(tempfile.mkdtemp(prefix="hai-download-"))
+ROOT = pathlib.Path(tempfile.mkdtemp(prefix="pronis-download-"))
 os.environ["HOME"] = str(ROOT)
 os.environ["XDG_CONFIG_HOME"] = str(ROOT / ".config")
 (ROOT / ".config").mkdir()

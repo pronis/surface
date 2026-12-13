@@ -102,12 +102,12 @@
     foldBtn.title = `${on ? "Show" : "Hide"} the launchers and folders above the terminal`;
   };
   if (foldBtn && panel) {
-    fold(window.haiStore.get(FOLD) === "1");
+    fold(window.pronisStore.get(FOLD) === "1");
     foldBtn.onclick = () => {
       const on = !panel.classList.contains("folded");
       fold(on);
-      if (on) window.haiStore.set(FOLD, "1");
-      else window.haiStore.remove(FOLD);
+      if (on) window.pronisStore.set(FOLD, "1");
+      else window.pronisStore.remove(FOLD);
       activeTab?.term?.focus();
     };
   }
@@ -140,10 +140,10 @@
   const ASK_AGENT = "pronis.askAgent";
   let askKeys = [];
   window.askAgent = () => {
-    const key = window.haiStore.get(ASK_AGENT);
+    const key = window.pronisStore.get(ASK_AGENT);
     return askKeys.includes(key) ? key : askKeys.includes("claude") ? "claude" : askKeys[0] || "claude";
   };
-  const seenMap = () => { try { return JSON.parse(window.haiStore.get(SEEN)) || {}; } catch { return {}; } };
+  const seenMap = () => { try { return JSON.parse(window.pronisStore.get(SEEN)) || {}; } catch { return {}; } };
   // Once per load: a restore must never pull a tab out from under someone who
   // has already picked one, and `reconcileTabs` runs on every broadcast.
   let restored = false;
@@ -158,7 +158,7 @@
   // Same source app.js reads, and in the same order: this script runs first, so
   // on a `?token=` load localStorage has not been written yet and the query
   // parameter is the only copy — app.js strips it from the URL a moment later.
-  const token = () => window.haiToken || qs.get("token") || window.haiStore.get("pronis.token") || "";
+  const token = () => window.pronisToken || qs.get("token") || window.pronisStore.get("pronis.token") || "";
 
   // The chip stays short; `tip`, when given, is the longer hover help.
   const say = (msg, bad, tip) => {
@@ -203,7 +203,7 @@
   // per-keystroke would race the key it is about. Who ends up holding Escape is
   // keyboard.js's to decide — an open overlay wants it too, and the two must
   // not answer the window separately (see the comment there).
-  const claimed = () => window.haiKeyboard?.refresh();
+  const claimed = () => window.pronisKeyboard?.refresh();
   screenHost.addEventListener("focusin", claimed);
   screenHost.addEventListener("focusout", claimed);
 
@@ -514,7 +514,7 @@
   // shown, and writing only in `activate` recorded nothing at all for the tab
   // most likely to be the one being watched.
   function remember(tab) {
-    if (tab === activeTab && tab.name) window.haiStore.set(LAST_TAB, tab.name);
+    if (tab === activeTab && tab.name) window.pronisStore.set(LAST_TAB, tab.name);
   }
 
   // Shows one tab and hides whatever was showing. The newly-shown tab is
@@ -570,7 +570,7 @@
     const onScreen = tab?.host?.clientHeight && !document.hidden;
     const dir = onScreen && tab.cwd ? (tab.cwd.replace(/\/+$/, "").split("/").pop() || "/") : "";
     const home = onScreen && tab.cwd && /^\/home\/[^/]+\/?$/.test(tab.cwd);
-    window.webkit?.messageHandlers?.hai?.postMessage({
+    window.webkit?.messageHandlers?.pronis?.postMessage({
       project: dir ? `${home ? "~" : dir} : ${tab.key}` : "" });
   }
   setInterval(announce, 5000);
@@ -609,7 +609,7 @@
       const map = seenMap();
       if (tab === activeTab && tab.host?.clientHeight && !document.hidden && map[tab.name] !== tab.since) {
         map[tab.name] = tab.since;
-        window.haiStore.set(SEEN, JSON.stringify(map));
+        window.pronisStore.set(SEEN, JSON.stringify(map));
       }
       seen = map[tab.name] === tab.since;
     }
@@ -667,8 +667,8 @@
       activeTab = null;
       // The session just named there is gone: leaving it recorded would spend
       // the next load looking for a tab that cannot come back.
-      if (tab.name && window.haiStore.get(LAST_TAB) === tab.name) {
-        window.haiStore.remove(LAST_TAB);
+      if (tab.name && window.pronisStore.get(LAST_TAB) === tab.name) {
+        window.pronisStore.remove(LAST_TAB);
       }
       // Closing the tab on screen shows its neighbour, as a browser's tab row
       // does: the one that slid into its place, else the one before it.
@@ -696,7 +696,7 @@
     const map = seenMap();
     if (Object.keys(map).some((n) => !names.has(n))) {
       for (const n of Object.keys(map)) if (!names.has(n)) delete map[n];
-      window.haiStore.set(SEEN, JSON.stringify(map));
+      window.pronisStore.set(SEEN, JSON.stringify(map));
     }
     for (const tab of [...openTabs]) {
       if (!tab.name || names.has(tab.name)) continue;
@@ -750,7 +750,7 @@
     if (!restored && !activeTab) {
       restored = true;
       if (wantedTab && window.openTerminal(wantedTab)) return;
-      const want = window.haiStore.get(LAST_TAB);
+      const want = window.pronisStore.get(LAST_TAB);
       const tab = want && openTabs.find((t) => t.name === want);
       // `select` is the same path a click takes, so the screen comes back the
       // way any other attach does: history replayed, then the live stream —
@@ -780,16 +780,16 @@
   const claudeHaiNote = (name) => `Claude Code with the shared ${name} setup (instructions, rules, hooks and plugins) ` +
     "in place of your own settings, MCP servers and CLAUDE.md. Same login, same cost.";
   const VARIANTS = {
-    "claude-hai": ["claude", claudeHaiNote("this system")],
-    "omp-hai": ["omp", "omp through context, on your own local model (the Tiiny, or this computer's): " +
+    "claude-shared": ["claude", claudeHaiNote("this system")],
+    "omp-door": ["omp", "omp through context, on your own local model (the Tiiny, or this computer's): " +
       "every turn counted, redacted and logged, every tool call checked by the permission gate first."],
     "omp-cloud": ["omp", "omp on your ChatGPT plan, straight to OpenAI, its tool calls still checked by the gate. " +
       "Sign in once per computer: omp --profile cloud login openai-codex."],
   };
-  import("./name.js").then(({ NAME }) => { VARIANTS["claude-hai"][1] = claudeHaiNote(NAME); });
+  import("./name.js").then(({ NAME }) => { VARIANTS["claude-shared"][1] = claudeHaiNote(NAME); });
   const SHOWN_VARIANTS = "pronis.terminal.variants";
   const CARD_SEEN = "pronis.terminal.runnerCardSeen";
-  const storedList = (k) => { try { return JSON.parse(window.haiStore.get(k)) || []; } catch { return []; } };
+  const storedList = (k) => { try { return JSON.parse(window.pronisStore.get(k)) || []; } catch { return []; } };
   const card = document.getElementById("terminal-runner-card");
   let lastLaunchers = [];
 
@@ -804,7 +804,7 @@
     };
     t.onclick = () => {
       const now = storedList(SHOWN_VARIANTS);
-      window.haiStore.set(SHOWN_VARIANTS, JSON.stringify(
+      window.pronisStore.set(SHOWN_VARIANTS, JSON.stringify(
         now.includes(key) ? now.filter((k) => k !== key) : [...now, key]));
       paint();
       buttons(lastLaunchers);
@@ -872,7 +872,7 @@
     card.replaceChildren(close, head, ...rows);
     card.hidden = false;
     const seen = storedList(CARD_SEEN);
-    if (!seen.includes(base)) window.haiStore.set(CARD_SEEN, JSON.stringify([...seen, base]));
+    if (!seen.includes(base)) window.pronisStore.set(CARD_SEEN, JSON.stringify([...seen, base]));
   }
 
   function buttons(launchers) {
@@ -925,7 +925,7 @@
       bar.append(b);
     }
     // The coding lane's launcher (coder.js): opens a goal form, never a tab. Absent until that module ran.
-    if (window.haiCoderButton) bar.append(window.haiCoderButton);
+    if (window.pronisCoderButton) bar.append(window.pronisCoderButton);
     const add = mkEl("button", "+", "Add a custom terminal — a fixed command, frozen once");
     add.id = "terminal-add-custom";
     add.onclick = () => addCustom(add);
@@ -1059,7 +1059,7 @@
     dirbar.replaceChildren();
     here.firstElementChild.textContent = listing.cwd.replace(/^\/home\/[^/]+/, "~");
     here.title = listing.cwd;
-    window.haiCoderFollow?.(listing.cwd);
+    window.pronisCoderFollow?.(listing.cwd);
     const hop = (label, path, title, className) =>
       dirbar.append(mkEl("button", label, title || path, () => sendCtl({ cd: path }), className));
     if (listing.up) hop("..", listing.cwd.replace(/\/[^/]*$/, "") || "/", "up one");
@@ -1322,7 +1322,7 @@
     askSelect.value = window.askAgent();
     askSelect.parentElement.hidden = askKeys.length < 2;
   }
-  askSelect.onchange = () => window.haiStore.set(ASK_AGENT, askSelect.value);
+  askSelect.onchange = () => window.pronisStore.set(ASK_AGENT, askSelect.value);
 
   // The self-compact threshold, left of ⛶: one setting the gateway keeps for the
   // owner's Claude Code Stop hook (self_compact.py), mirrored here like the saved set.
@@ -1359,7 +1359,7 @@
   // followed a notification here is about to answer it. False when no such
   // session is open, so a caller can fall back.
   function showPanel() {
-    const pages = window.HaiLayout?.pages || [];
+    const pages = window.CockpitLayout?.pages || [];
     if (!pages.length) {
       // Layout not fetched yet; modes.js builds its buttons on this same event
       // and registered first, so they exist by the time this one runs.

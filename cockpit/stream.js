@@ -20,7 +20,7 @@ const STREAM_SORT = "pronis.activity-sort";
 const ACT_ON = new Set(["approval", "error", "security"]);
 let streamSort = "time";
 const SORTS = ["time", "priority", "unread"];
-{ const kept = window.haiStore.get(STREAM_SORT); if (SORTS.includes(kept)) streamSort = kept; }
+{ const kept = window.pronisStore.get(STREAM_SORT); if (SORTS.includes(kept)) streamSort = kept; }
 let rowSeq = 0;
 const unread = (r) => (r.classList.contains("kind-notice") || r._terminal) && !r.classList.contains("seen");
 function ahead(a, b) {
@@ -78,10 +78,10 @@ let hidden = new Set();
 let streamPage = "";
 function keptFilter() {
   let old = false;
-  let kept = window.haiStore.get(`${STREAM_HIDDEN}.${streamPage}`);
+  let kept = window.pronisStore.get(`${STREAM_HIDDEN}.${streamPage}`);
   if (kept === null) {
     old = true;
-    kept = window.haiStore.get(`${STREAM_FILTER}.${streamPage}`) ?? window.haiStore.get(STREAM_FILTER);
+    kept = window.pronisStore.get(`${STREAM_FILTER}.${streamPage}`) ?? window.pronisStore.get(STREAM_FILTER);
   }
   const names = old && kept in OLD_FILTER ? OLD_FILTER[kept] : (kept || "").split(" ");
   hidden = new Set(names.filter((n) => n in FILTERS));
@@ -98,7 +98,7 @@ for (const name of Object.keys(FILTERS)) {
   btn.innerHTML = FILTER_ICON[name];
   btn.addEventListener("click", () => {
     if (!hidden.delete(name)) hidden.add(name);
-    window.haiStore.set(`${STREAM_HIDDEN}.${streamPage}`, [...hidden].join(" "));
+    window.pronisStore.set(`${STREAM_HIDDEN}.${streamPage}`, [...hidden].join(" "));
     filterStream();
   });
   $("stream-filter").append(btn);
@@ -197,7 +197,7 @@ export function pushRow(kind, label, preview, ts, key, rank) {
    until each tab was shown again. A closed window hides the page, which
    `visibilityState` reports, so nothing is seen while it is closed. */
 const TERMINAL_SEEN = "pronis.activity.terminal-seen";
-const terminalSeenAt = () => { try { return JSON.parse(window.haiStore.get(TERMINAL_SEEN)) || {}; } catch { return {}; } };
+const terminalSeenAt = () => { try { return JSON.parse(window.pronisStore.get(TERMINAL_SEEN)) || {}; } catch { return {}; } };
 function terminalSeen() {
   const screen = document.getElementById("terminal-screen");
   const name = screen?.dataset.tab;
@@ -213,7 +213,7 @@ function terminalSeen() {
   const map = terminalSeenAt();
   if (newest > (map[name] || 0)) {
     map[name] = newest;
-    window.haiStore.set(TERMINAL_SEEN, JSON.stringify(map));
+    window.pronisStore.set(TERMINAL_SEEN, JSON.stringify(map));
   }
 }
 for (const type of ["pronis:terminal-shown", "pronis:layout", "visibilitychange"]) {
@@ -295,7 +295,7 @@ function openRow(li) {
     link.send({ type: "notification.open", key: li._key, id: li._nid });
     // Its app cannot raise itself without an activation token we cannot mint:
     // the window asks the compositor to (cards.focus_source).
-    if (li._pids) window.webkit?.messageHandlers?.hai?.postMessage({ focus: li._pids });
+    if (li._pids) window.webkit?.messageHandlers?.pronis?.postMessage({ focus: li._pids });
   } else if (li._url) {
     window.open(li._url, "_blank", "noopener");
   } else if (li._ask) {
@@ -375,7 +375,7 @@ new MutationObserver(() => { if (streamSort === "unread") sortStream(); })
   .observe(el.stream, { subtree: true, attributeFilter: ["class"] });
 $("stream-sort").addEventListener("click", () => {
   streamSort = SORTS[(SORTS.indexOf(streamSort) + 1) % SORTS.length];
-  window.haiStore.set(STREAM_SORT, streamSort);
+  window.pronisStore.set(STREAM_SORT, streamSort);
   sortStream();
 });
 sortStream();

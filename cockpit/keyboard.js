@@ -42,7 +42,7 @@
         // A tour running (tour.js): Escape ends it. Its card is a popover, not a dialog, and an
         // engine without popovers would throw on the selector, so it is asked only where they exist.
         || touring();
-      window.webkit?.messageHandlers?.hai?.postMessage({ keyboard: held ? "claim" : "free" });
+      window.webkit?.messageHandlers?.pronis?.postMessage({ keyboard: held ? "claim" : "free" });
     }, 0);
   };
 
@@ -54,7 +54,7 @@
     subtree: true, attributes: true, attributeFilter: ["open"],
   });
 
-  window.haiKeyboard = { refresh };
+  window.pronisKeyboard = { refresh };
 
   // Under XWayland (Plasma) the compositor cannot see a focused field, so it never
   // opens its on-screen keyboard here; the window asks KWin for it instead
@@ -65,7 +65,7 @@
     el.closest(".xterm") || el.isContentEditable || el.matches("textarea")
     || (el.matches("input") && !/^(button|checkbox|radio|range|submit|reset|color|file|image|hidden)$/.test(el.type)));
   const askKeyboard = (e) => {
-    if (typed(e.target)) window.webkit?.messageHandlers?.hai?.postMessage({ osk: true });
+    if (typed(e.target)) window.webkit?.messageHandlers?.pronis?.postMessage({ osk: true });
   };
   document.addEventListener("pointerup", askKeyboard, true);
   document.addEventListener("focusin", askKeyboard, true);
@@ -90,7 +90,7 @@
     }
     return v;
   };
-  window.haiStore = {
+  window.pronisStore = {
     get: guard(read, null),
     set: guard((k, v) => { localStorage.setItem(k, v); return true; }, false),
     remove: guard((k) => { localStorage.removeItem(k); const old = legacy(k); if (old !== null) localStorage.removeItem(old); }),

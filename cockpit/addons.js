@@ -5,7 +5,7 @@
    layout and overlay.js see it exactly like a core panel. A box with no addon, or a
    server that does not answer, mounts nothing and the page is unchanged. */
 
-const token = () => window.haiToken || new URLSearchParams(location.search).get("token") || window.haiStore?.get("pronis.token") || "";
+const token = () => window.pronisToken || new URLSearchParams(location.search).get("token") || window.pronisStore?.get("pronis.token") || "";
 const grid = () => document.getElementById("grid");
 
 // Tracked here because layout.js has no getter; a panel that arrives after the page
@@ -64,7 +64,7 @@ async function mount(panel) {
     section.prepend(h2);
   }
   // layout.js's renderDoc already ran for the core panels; the sentence is the same lookup.
-  const sentence = window.HaiLayout.description?.(surface);
+  const sentence = window.CockpitLayout.description?.(surface);
   if (sentence) section.querySelector(":scope > h2").title = sentence;
   grid().append(section);
   if (panel.css) {
@@ -101,7 +101,7 @@ async function load() {
       console.warn(`addon ${panel.addon}: panel "${panel.id}" not mounted (${err.message})`);
     }
   }
-  if (current && current.items.some((item) => mounted.has(item.surface))) window.HaiLayout.showPage(current.id);
+  if (current && current.items.some((item) => mounted.has(item.surface))) window.CockpitLayout.showPage(current.id);
 }
 
 load();

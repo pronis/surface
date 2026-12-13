@@ -272,7 +272,7 @@ header[data-tight="7"] .modes .palette-open { margin-left: 0; border-left: 0; bo
 /* Groups, left to right from this page to the whole box (index.html #head-controls):
    view, system, notices, voice, then the window's menu beside the face. */
 .head-controls > :is(.power-wrap, #head-mic, #head-dnd, #head-win-wrap) { margin-left: 5px; }
-/* The refresh button while this page is older than the checkout (header.js haiStale). */
+/* The refresh button while this page is older than the checkout (header.js pronisStale). */
 /* The menu button carries both looks too: the refresh button is out of sight in its menu. */
 :is(#head-refresh, #head-win).stale { color: #15803d; border-color: rgba(21,128,61,.6); }
 /* Pressing it now would cut off work in flight (header.js stackChecked): amber wins over stale. */

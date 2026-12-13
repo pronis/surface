@@ -1,7 +1,7 @@
 """Does the running cockpit light Talk on "hey jarvis" and put it out after the quiet?
 
 Opens the live cockpit (http://127.0.0.1:18704/) in headless Chrome whose microphone is a
-WAV, hands the page the cockpit token the way the window does (`window.haiToken`, read
+WAV, hands the page the cockpit token the way the window does (`window.pronisToken`, read
 here in-process, never printed), switches the compose box's "hey jarvis" control to
 `--quiet` seconds, and watches the Talk button. The page drops its own outbound `voice`
 and `chat` frames, so nothing is transcribed and no turn reaches the owner's Talk; the
@@ -40,7 +40,7 @@ COCKPIT = "http://127.0.0.1:18704/"
 # Runs before the page's own scripts: the token, a clock started when the wake word opens
 # the microphone, and a filter so the recording and the turn never leave the page.
 PRELUDE = """
-window.haiToken = %s;
+window.pronisToken = %s;
 window.__wakeT0 = null;
 const realGum = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
 navigator.mediaDevices.getUserMedia = async (c) => {

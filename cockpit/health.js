@@ -6,7 +6,7 @@ import { NAME } from "./name.js";
 
 // -- the impaired strip (R12) -----------------------------------------------
 
-/** hai-doctor's parts ({name, status, wired, checked_at}), each one not up named with how long ago it was
+/** doctor's parts ({name, status, wired, checked_at}), each one not up named with how long ago it was
     asked: the server asks a red part again on every read (`checked_at`), and a doctor that fails leaves the
     report's own, older time. */
 function doctorChips(report) {
@@ -95,10 +95,10 @@ export function renderLight() {
 el.health.addEventListener("click", () => window.startTerminal?.("doctor"));
 
 export async function loadDoctor() {
-  // "When present": hai-doctor writes machine/doctor/last.json, and nothing breaks without it.
+  // "When present": doctor writes machine/doctor/last.json, and nothing breaks without it.
   // pronis-cockpit.service links it under data/, which cockpit_server.py serves only with the token;
   // on a first ?token= load the token is still in the URL, stored only once the socket connects.
-  const token = window.haiToken || qs.get("token") || window.haiStore.get("pronis.token") || "";
+  const token = window.pronisToken || qs.get("token") || window.pronisStore.get("pronis.token") || "";
   try {
     const res = await fetch(DOCTOR, { cache: "no-store", headers: { "x-pronis-token": token } });
     if (!res.ok) return;

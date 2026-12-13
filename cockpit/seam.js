@@ -52,4 +52,4 @@ export function seamOpened() {
   for (const fn of openers) fn();
 }
 
-window.haiSeam = seam;
+window.pronisSeam = seam;

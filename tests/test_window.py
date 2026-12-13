@@ -161,7 +161,7 @@ def test_the_token_reaches_the_page_as_a_script_not_in_the_url():
     # line the window writes to the journal, so `?token=` put the token there.
     script = window_mod.token_script('ab"c', ["http://127.0.0.1:18704"])
     assert script == ('if (["http://127.0.0.1:18704"].includes(location.origin)) '
-                      'window.haiToken = "ab\\"c";')
+                      'window.pronisToken = window.haiToken = "ab\\"c";')
 
 
 def test_no_token_hands_the_page_nothing():
@@ -175,15 +175,15 @@ def test_the_token_script_assigns_only_on_an_exact_origin():
     # port (a page the cockpit navigated to, a dev server) from reading the token.
     script = window_mod.token_script("t0k", ["http://127.0.0.1:18704"])
 
-    def haiToken(origin):
+    def pronisToken(origin):
         js = (f"var location = {{origin: {origin!r}}}, window = {{}}; {script}; "
-              "console.log(window.haiToken)")
+              "console.log(window.pronisToken)")
         return subprocess.run(["node", "-e", js], capture_output=True, text=True).stdout.strip()
 
-    assert haiToken("http://127.0.0.1:18704") == "t0k"
-    assert haiToken("http://127.0.0.1:9999") == "undefined"
-    assert haiToken("http://127.0.0.1") == "undefined"
-    assert haiToken("https://127.0.0.1:18704") == "undefined"
+    assert pronisToken("http://127.0.0.1:18704") == "t0k"
+    assert pronisToken("http://127.0.0.1:9999") == "undefined"
+    assert pronisToken("http://127.0.0.1") == "undefined"
+    assert pronisToken("https://127.0.0.1:18704") == "undefined"
 
 
 def test_a_raising_main_loop_callback_is_logged_and_its_source_kept(capsys):
@@ -655,7 +655,7 @@ from gi.repository import Gtk
 spec = importlib.util.spec_from_file_location("hw", sys.argv[1])
 hw = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(hw)
-for card in (["hai-toast"], ["hai-toast", "light"]):
+for card in (["toast"], ["toast", "light"]):
     for line in ("app", "summary", "body"):
         path = Gtk.WidgetPath()
         path.append_type(Gtk.Box)
@@ -702,12 +702,12 @@ def test_toast_text_keeps_its_own_colour_when_the_popup_is_unfocused():
     seen = dict(line.rsplit(" ", 1) for line in run.stdout.splitlines())
     assert len(seen) == 6, seen
     assert seen == {
-        "hai-toast app": "rgb(143,216,204)",
-        "hai-toast summary": "rgb(232,235,238)",
-        "hai-toast body": "rgb(232,235,238)",
-        "hai-toast light app": "rgb(15,118,110)",
-        "hai-toast light summary": "rgb(22,50,74)",
-        "hai-toast light body": "rgb(22,50,74)",
+        "toast app": "rgb(143,216,204)",
+        "toast summary": "rgb(232,235,238)",
+        "toast body": "rgb(232,235,238)",
+        "toast light app": "rgb(15,118,110)",
+        "toast light summary": "rgb(22,50,74)",
+        "toast light body": "rgb(22,50,74)",
     }
 
 
@@ -744,10 +744,10 @@ def test_the_saved_face_reaches_the_page_and_survives_an_options_write(tmp_path)
     path = str(tmp_path / "window.json")
     assert window_mod.face_script(path) is None  # never chosen: the classic face
     (tmp_path / "window.json").write_text('{"face": "axela"}', encoding="utf-8")
-    assert window_mod.face_script(path) == 'window.haiFace = "axela";'
+    assert window_mod.face_script(path) == 'window.pronisFace = "axela";'
     window_mod.write_window_options({"mini": True}, path)
     window_mod.write_window_size((1400, 900), path=path)
-    assert window_mod.face_script(path) == 'window.haiFace = "axela";'
+    assert window_mod.face_script(path) == 'window.pronisFace = "axela";'
 
 
 def test_an_unknown_face_hands_the_page_nothing(tmp_path):
@@ -820,11 +820,11 @@ def test_picking_a_face_redraws_both_pages_and_their_next_load(tmp_path, monkeyp
 
     page.set_face("lantern")
     assert shared.read_face(path) == "lantern"
-    assert [m.scripts for m in managers] == [[("script", 'window.haiFace = "lantern";')]] * 2
+    assert [m.scripts for m in managers] == [[("script", 'window.pronisFace = "lantern";')]] * 2
     assert page.orb_view.ran == page.cockpit_view.ran == [
-        'window.haiSetFace && window.haiSetFace("lantern")']
+        'window.pronisSetFace && window.pronisSetFace("lantern")']
     page.set_face("axela")
-    assert [m.scripts for m in managers] == [[("script", 'window.haiFace = "axela";')]] * 2
+    assert [m.scripts for m in managers] == [[("script", 'window.pronisFace = "axela";')]] * 2
     assert told == [True, True]
 
 
@@ -836,7 +836,7 @@ def test_the_mini_orb_is_the_headers_face_at_the_screens_scale():
 def test_the_tray_item_names_every_property_it_exports():
     tray = _load_tray()
     props = tray.item_properties()
-    assert props["Title"] == ("s", "HAI OS") and props["Status"] == ("s", "Active")
+    assert props["Title"] == ("s", shared.NAME) and props["Status"] == ("s", "Active")
     assert props["ItemIsMenu"] == ("b", False)
     declared = set(re.findall(r'<property name="(\w+)"', tray.NODE_XML))
     assert declared and declared == set(props)
@@ -963,11 +963,11 @@ def test_main_moves_the_gc_signal_before_webkit_loads():
 
 
 def test_the_title_names_the_focused_terminal_for_activitywatch():
-    assert window_mod.window_title("pronis : claude") == "pronis : claude — HAI OS avatar"
-    assert window_mod.window_title("") == "HAI OS avatar"
+    assert window_mod.window_title("pronis : claude") == f"pronis : claude — {shared.TITLE}"
+    assert window_mod.window_title("") == shared.TITLE
     # The page's words reach the compositor: no control characters, capped length.
-    assert window_mod.window_title("a\x1b]0;x\x07 : b\n") == "a]0;x : b — HAI OS avatar"
-    assert window_mod.window_title("x" * 500) == "x" * window_mod.PROJECT_MAX + " — HAI OS avatar"
+    assert window_mod.window_title("a\x1b]0;x\x07 : b\n") == f"a]0;x : b — {shared.TITLE}"
+    assert window_mod.window_title("x" * 500) == "x" * window_mod.PROJECT_MAX + f" — {shared.TITLE}"
 
 
 def test_a_missing_gstreamer_element_is_a_value_error_the_window_survives():
@@ -990,7 +990,7 @@ except ValueError as exc:
     # starts CUDA on a suspended NVIDIA card.
     registry = pathlib.Path(os.environ.get("XDG_CACHE_HOME", "~/.cache")).expanduser()
     env = {**os.environ, "VK_LOADER_DRIVERS_DISABLE": "*nvidia*",
-           "GST_REGISTRY": str(registry / "hai-gate" / "gst-registry.bin")}
+           "GST_REGISTRY": str(registry / "pronis" / "gate" / "gst-registry.bin")}
     run = subprocess.run(["python3", "-c", code, window_dir], capture_output=True, text=True,
                          env=env)
     if "No module named 'gi'" in run.stderr or "Namespace Gst" in run.stderr:

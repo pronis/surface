@@ -1,4 +1,4 @@
-/* The coding agent's gate: what the metered terminal (omp-hai) is judged
+/* The coding agent's gate: what the metered terminal (omp-door) is judged
    against before any tool call runs, and the two things that change it. This
    module owns the DOM inside `[data-surface="gate"]` only; app.js holds the
    socket and hands in `send`.
@@ -63,7 +63,7 @@ function renderBar(policy) {
     span.dataset.bar = choice;
     if (choice !== current) {
       span.onclick = () => twice(`bar:${choice}`, span,
-        `click ${choice} again to set the ${context} bar (every autonomous lane, not only omp-hai)`,
+        `click ${choice} again to set the ${context} bar (every autonomous lane, not only omp-door)`,
         () => send({ type: "policy.bar", context, bar: choice }));
     }
     bar.append(span);

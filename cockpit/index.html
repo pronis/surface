@@ -830,13 +830,13 @@ try {
       <div id="sharing-note" class="trust-line"></div>
     </div>
   </section>
-  <!-- The metered coding agent's gate (gate.js): the bar omp-hai's tool calls
+  <!-- The metered coding agent's gate (gate.js): the bar omp-door's tool calls
        are judged against and the rules remembered for it, both held by the
        engine. Only the cockpit's own token may change them. -->
   <section class="panel" data-surface="gate" data-category="Trust and spend">
     <h2>Agent gate <span id="gate-count" class="count">0</span></h2>
     <div class="gate">
-      <div class="trust-line">omp-hai runs unasked up to the <em id="gate-context">autonomous</em> bar</div>
+      <div class="trust-line">omp-door runs unasked up to the <em id="gate-context">autonomous</em> bar</div>
       <div id="gate-bar" class="dial"></div>
       <div id="gate-classes" class="trust-line"></div>
       <div id="gate-rules" class="gate-rules"><p class="empty">Asking the engine for the gate…</p></div>
@@ -904,7 +904,7 @@ try {
        builds one for each `text-…` surface a page places. -->
   <h2 class="band" data-surface="band-running"></h2>
   <!-- The Marketplace: a menu on top of the page with three tabs. Addons and Companions are card grids
-       (marketplace.js draws them); Blueprint draws docs/hai-os-blueprint.json (blueprint.js). Opened by the header's
+       (marketplace.js draws them); Blueprint draws docs/blueprint.json (blueprint.js). Opened by the header's
        "+" (Addons), the setup card, the add picker, ⌘K, and once by itself when the box is installed. -->
   <section class="panel" data-surface="marketplace" data-category="System">
     <h2>Marketplace</h2>
@@ -1198,6 +1198,7 @@ try {
 <script src="vendor/gridstack-all.js"></script>
 <script src="vendor/xterm.js"></script>
 <script src="vendor/xterm-addon-fit.js"></script>
+<script src="legacy-names.js"></script>
 <script src="keyboard.js"></script>
 <script src="tip.js"></script>
 <script src="layout.js"></script>

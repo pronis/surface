@@ -19,7 +19,7 @@ cannot be typed at is not a coding agent; the boundary is *which program
 starts*, not what it may then do.
 
 Two omp entries, because the choice is real and the owner should see it: `omp`
-runs the agent as he already has it configured, and `omp-hai` runs it through an
+runs the agent as he already has it configured, and `omp-door` runs it through an
 isolated profile whose only provider is context, so the turn is metered,
 redacted and logged like every other model call. The agents' own token
 (principal `omp`, never the sidecar's `surface`) is handed to that child's

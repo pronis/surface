@@ -17,7 +17,7 @@
 # There is deliberately no metered variant of this one. context speaks the
 # OpenAI shape on /v1, and Claude Code speaks the Anthropic Messages API, so
 # pointing it at the proxy would not route, it would fail — omp is the launcher
-# that carries the metered path (`omp-hai` below).
+# that carries the metered path (`omp-door` below).
 #
 # `--settings` adds one `PermissionRequest` hook (machine/policy/claude_hooks.json)
 # plus the tab row's state hooks (working, waiting, done — pane_state.sh),
@@ -63,12 +63,12 @@ cwd = "~/.local/share/pronis/root"
 # hooks, status line) and appends its `CLAUDE.md` with
 # `--append-system-prompt-file`. Same login and sessions as `claude`; no
 # `CLAUDE_CONFIG_DIR`, which would mean a second login.
-[terminals.claude-hai]
+[terminals.claude-shared]
 title = "Claude Code — the shared Pronis setup, none of your own settings"
 claude_profile = "~/.local/share/pronis/root/memoryfield/claude"
 argv = [
   "~/.local/bin/claude",
-  "--settings", "~/.local/share/pronis/root/machine/policy/claude_hai_settings.json",
+  "--settings", "~/.local/share/pronis/root/machine/policy/claude_shared_settings.json",
   "--setting-sources", "project",
   "--strict-mcp-config",
   "--mcp-config", "~/.local/share/pronis/root/.mcp.json",
@@ -113,7 +113,7 @@ cwd = "~/.local/share/pronis/root"
 # launcher needs the engine up and PRONIS_POLICY_URL naming it. Only this entry
 # is gated: `omp` above is deliberately the agent as the owner already runs it.
 # The second `--hook` is the same tab-row state hook `omp` carries.
-[terminals.omp-hai]
+[terminals.omp-door]
 title = "omp — through context, metered and gated"
 argv = [
   "omp",
@@ -124,7 +124,7 @@ argv = [
   "--hook=~/.local/share/pronis/root/machine/policy/omp_window_hook.js",
   "--profile", "door",
   # Laid over the profile's own config.yml: the theme that sets the owner's messages apart.
-  "--config=~/.local/share/pronis/root/surface/omp-hai-config.yml",
+  "--config=~/.local/share/pronis/root/surface/omp-door-config.yml",
   # `any-local`: a model a model box (the Tiiny) runs, on this box or another of the
   # owner's, before this box's own llama-server (context, D.120).
   "--model", "hai/any-local",
@@ -154,7 +154,7 @@ token_env = "PRONIS_TOKEN"
 # omp on the owner's own ChatGPT subscription, through omp's ChatGPT (Codex)
 # login, direct to OpenAI: never through context, since a subscription is
 # the owner's own plan and not the composition's to route. It sits right
-# after omp-hai, where the owner asked for its button.
+# after omp-door, where the owner asked for its button.
 #
 # No Claude models: omp's own Anthropic login impersonates Claude Code, and the
 # one bridge that drives the unmodified `claude` binary (pi-claude-code) proxies
@@ -164,7 +164,7 @@ token_env = "PRONIS_TOKEN"
 # Profile `cloud` keeps its login, sessions and model pick apart from his own
 # omp; `--config=` lays `omp-cloud-config.yml` over that profile's config.yml
 # (it loads after it and wins) to read his ~/.claude and ~/.codex setup. It
-# carries the same fail-closed gate as omp-hai, named `omp-cloud` on the
+# carries the same fail-closed gate as omp-door, named `omp-cloud` on the
 # approval card, and the same token, which authenticates only the gate's call.
 #
 # `-e` loads machine/policy/omp-hooks, which runs the Claude Code command hooks
@@ -186,8 +186,8 @@ env = { OMP_SKIP_SETUP = "1", PRONIS_POLICY_URL = "http://127.0.0.1:8000", PRONI
 token_env = "PRONIS_TOKEN"
 
 [terminals.doctor]
-title = "hai-doctor — what every part says about itself"
-argv = ["~/.local/share/pronis/root/machine/doctor/hai-doctor"]
+title = "doctor — what every part says about itself"
+argv = ["~/.local/share/pronis/root/machine/doctor/doctor"]
 cwd = "~/.local/share/pronis/root"
 
 # A login shell — inert unless PRONIS_TERMINAL_SHELL=1 is set in the gateway's own

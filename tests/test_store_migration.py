@@ -1,4 +1,4 @@
-"""window.haiStore moves a saved `hai.<x>` key to `pronis.<x>` on first read."""
+"""window.pronisStore moves a saved `hai.<x>` key to `pronis.<x>` on first read."""
 
 import json
 import shutil

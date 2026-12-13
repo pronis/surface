@@ -14,8 +14,8 @@
 (() => {
   const SRC = new URLSearchParams(location.search).get("snapshot") || "data/snapshot.json";
   const EVERY_MS = 60_000;
-  // cockpit_server.py wants the token for data/; the window hands it as window.haiToken (app.js).
-  const token = () => window.haiToken || window.haiStore.get("pronis.token") || "";
+  // cockpit_server.py wants the token for data/; the window hands it as window.pronisToken (app.js).
+  const token = () => window.pronisToken || window.pronisStore.get("pronis.token") || "";
   const $ = (id) => document.getElementById(id);
   // Snapshot text is data: a link it names is drawn only for a scheme the page would let leave
   // (the siblings' guard, prospects.js and morning.js).
@@ -287,7 +287,7 @@
     fill("board-traces", snap.traces, (host, t) => {
       if (t.traces === 0) {
         hint(host, "Nothing has asked the model anything yet. The smoke test runs one call end to end, through the proxy, and shows up here.",
-             "machine/doctor/hai-smoke");
+             "machine/doctor/smoke");
         return;
       }
       host.append(node("p", "lede",

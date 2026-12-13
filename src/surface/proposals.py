@@ -26,6 +26,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 from surface import stages, statefile
+from surface.pick_path import shared_dir
 from surface.pronis_env import env as read_env
 
 #: Resolved against the composition root (the directory above `surface/`);
@@ -83,7 +84,7 @@ def nearest(p: dict) -> list[dict]:
     why = "" if p.get("why") == NO_REASON else str(p.get("why") or "")
     query = f"{p.get('title')}\n{why}\n{str(p.get('diff') or '')[:500]}"
     # pronis-memory opens only the field it is named; the default is the one every unit names.
-    env = {"PRONIS_MEMORYFIELD_ROOT": str(_root() / ".hai-shared" / "memoryfield"), **os.environ}
+    env = {"PRONIS_MEMORYFIELD_ROOT": str(shared_dir(_root()) / "memoryfield"), **os.environ}
     try:
         proc = subprocess.run(
             [*memory_cli(), "search", query, "--top-k", str(NEIGHBOURS + 1)],

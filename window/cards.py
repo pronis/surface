@@ -121,7 +121,7 @@ class Cards:
     def new_card(self, *classes):
         self.rescale()
         card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
-        for name in ("hai-toast", *classes):
+        for name in ("toast", *classes):
             card.get_style_context().add_class(name)
         card.set_size_request(self.card_metrics["width"], -1)
         return card
@@ -312,7 +312,7 @@ class Cards:
             self.restack()  # a line may have appeared or gone
             return
         self.hide_ask()  # the previous question, answered or superseded
-        card = self.new_card("hai-ask")
+        card = self.new_card("ask")
         what = self.add_line(card, "what", 1)
         what.set_text(str(asked.get("what") or "a tool call"))
         # A chat send: who gets what, which its arguments (a text file's path) never say.

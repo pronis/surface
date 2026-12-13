@@ -19,9 +19,9 @@
   let W = 320, H = 320, CX = W / 2, CY = H / 2;
   const ORB_R = 86, RING_R = ORB_R + 16;
   // Which face this box draws (`face` in the window's window.json, handed to the page
-  // as `window.haiFace`; `?face=` for a check). Unknown or unset is the classic one,
+  // as `window.pronisFace`; `?face=` for a check). Unknown or unset is the classic one,
   // so a box that never chose keeps the look it had. The window menu's picker changes
-  // it live through `window.haiSetFace`; every frame reads these three afresh.
+  // it live through `window.pronisSetFace`; every frame reads these three afresh.
   const FACES = ["classic", "axela", "lantern", "owl"];
   const QUERY_FACE = new URLSearchParams(location.search).get("face");
   let FACE, RING_W, GLOW;
@@ -81,8 +81,8 @@
   const diag = (window.__avatar = {
     ready: false, error: null, frames: 0, state: "idle", viseme: 0, cue: null, fallback: true, face: null,
   });
-  setFace([window.haiFace, QUERY_FACE].find((f) => FACES.indexOf(f) !== -1));
-  window.haiSetFace = setFace;
+  setFace([window.pronisFace, QUERY_FACE].find((f) => FACES.indexOf(f) !== -1));
+  window.pronisSetFace = setFace;
 
   const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 

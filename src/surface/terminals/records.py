@@ -17,6 +17,7 @@ from pathlib import Path
 from typing import Any
 
 from surface import transcripts
+from surface.pick_path import shared_dir
 from surface.pronis_env import env as read_env
 from surface.terminals import tmux
 from surface.terminals.table import (
@@ -38,10 +39,14 @@ logger = logging.getLogger(__name__)
 #: transcripts have to reach the other box for `--resume` to have anything to
 #: read there. Claude Code needs
 #: nothing here: `~/.claude/projects` already syncs.
-STATE_DIR = Path(
-    read_env("PRONIS_TERMINAL_STATE")
-    or Path(__file__).resolve().parents[4] / ".hai-shared" / "terminals"
-)
+#: `STATE_DIR` is only an override (a check or a test sets it); `state_dir()` is what every reader
+#: calls, so the shared folder is picked at each use (`.pronis-shared`, else `.hai-shared`).
+STATE_DIR: Path | None = None
+
+
+def state_dir() -> Path:
+    return (STATE_DIR or (Path(read_env("PRONIS_TERMINAL_STATE")) if read_env("PRONIS_TERMINAL_STATE") else None)
+            or shared_dir(Path(__file__).resolve().parents[4]) / "terminals")
 
 #: Name to `{key, cwd, session_id}` for every session meant to survive the
 #: tmux server dying. tmux itself is still the truth about what is *live*
@@ -55,7 +60,7 @@ PASTE_DIR = "pastes"
 
 #: The launchers that carry a conversation worth resuming. Everything else in
 #: the table is a command that is cheap to simply run again.
-OMP_KEYS = frozenset({"omp", "omp-hai", "omp-cloud"})
+OMP_KEYS = frozenset({"omp", "omp-door", "omp-cloud"})
 
 #: The hook that places an ask's text (`PRONIS_PREFILL`) in an omp tab's input box.
 PREFILL_HOOK = "omp_state_hook.js"
@@ -102,7 +107,7 @@ def _host_records_file() -> Path:
     file both boxes write is a race and a restore of the other box's live tabs;
     one file per hostname has exactly one writer."""
     host = re.sub(r"[^A-Za-z0-9._-]", "_", socket.gethostname()) or "host"
-    return STATE_DIR / f"sessions-{host}.json"
+    return state_dir() / f"sessions-{host}.json"
 
 
 class _Unreadable(dict):
@@ -156,7 +161,7 @@ def _records() -> dict[str, dict[str, Any]]:
             logger.warning("terminal: tmux unreachable, old records not migrated yet: %s", exc)
             return {}
         found = {name: record
-                 for name, record in (_read_record_file(STATE_DIR / SESSIONS_FILE) or {}).items()
+                 for name, record in (_read_record_file(state_dir() / SESSIONS_FILE) or {}).items()
                  if name in live}
         _write_records(found)
     return found
@@ -168,7 +173,7 @@ def _write_records(records: dict[str, dict[str, Any]]) -> None:
     path = _host_records_file()
     tmp = path.with_name(path.name + ".tmp")
     try:
-        STATE_DIR.mkdir(parents=True, exist_ok=True)
+        state_dir().mkdir(parents=True, exist_ok=True)
         tmp.write_text(json.dumps(records, indent=2, sort_keys=True))
         os.replace(tmp, path)
     except OSError as exc:
@@ -190,7 +195,7 @@ def _forget(name: str) -> None:
     if records.pop(name, None) is not None:
         _write_records(records)
     with contextlib.suppress(OSError):
-        shutil.rmtree(STATE_DIR / PASTE_DIR / name)
+        shutil.rmtree(state_dir() / PASTE_DIR / name)
 
 
 def _newest_session(directory: Path) -> Path | None:
@@ -221,7 +226,7 @@ def _resume_args(key: str, name: str, record: dict[str, Any], *, resuming: bool)
         record["session_id"] = record.get("session_id") or str(uuid.uuid4())
         return ["--resume" if resuming else "--session-id", record["session_id"]]
     if key in OMP_KEYS:
-        directory = STATE_DIR / "omp" / name
+        directory = state_dir() / "omp" / name
         with contextlib.suppress(OSError):
             directory.mkdir(parents=True, exist_ok=True)
         args = ["--session-dir", str(directory)]
@@ -343,7 +348,8 @@ def restore_sessions(
         return []
     restored: list[str] = []
     for name, record in sorted(records.items()):
-        key = str(record.get("key", ""))
+        key = tmux.canonical_key(str(record.get("key", "")))
+        record["key"] = key
         if not tmux.SESSION_RE.match(name) or key not in table:
             _forget(name)
             continue
@@ -373,12 +379,12 @@ def _rename(old: str, new: str, record: dict[str, Any]) -> str:
     records.pop(old, None)
     records[new] = record
     _write_records(records)
-    folder = STATE_DIR / "omp"
+    folder = state_dir() / "omp"
     if (folder / old).is_dir() and not (folder / new).exists():
         with contextlib.suppress(OSError):
             os.rename(folder / old, folder / new)
     with contextlib.suppress(OSError):
-        shutil.rmtree(STATE_DIR / PASTE_DIR / old)
+        shutil.rmtree(state_dir() / PASTE_DIR / old)
     return new
 
 

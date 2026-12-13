@@ -109,7 +109,7 @@ python_leg() {
 # edit is not what HEAD names); the python leg, GATE_ALL=1 and named legs always run
 # (named ones skip too under GATE_SKIP_PASSED=1, as CI runs them), a forced run
 # still stamps its pass, and a failed leg loses its pass.
-stamps="$(git rev-parse --git-common-dir)/hai-gate/passed"
+stamps="$(git rev-parse --git-common-dir)/pronis-gate/passed"
 mkdir -p "$stamps"
 keyed=""
 [ -n "$(git status --porcelain)" ] || keyed=1

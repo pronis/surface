@@ -86,7 +86,7 @@ function dragRegion(region) {
     // on a slider's track or a gap there moved the whole window (2026-12-09).
     if (e.button === 0
         && !e.target.closest("input, textarea, button, a, select, #head-win-menu, #head-faces, #setup")) {
-      window.webkit?.messageHandlers?.hai?.postMessage({ drag: true });
+      window.webkit?.messageHandlers?.pronis?.postMessage({ drag: true });
     }
   });
 }

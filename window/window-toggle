@@ -10,7 +10,7 @@
 # On Hyprland the window binds `--summon-key` (SUPER + F10) to this file itself.
 # On KDE a global shortcut is a khotkeys entry the owner installs once; without
 # one a minimised window still comes back by itself (`--minimise-minutes`), when
-# an agent waits on an answer, or on `systemctl --user restart hai-window`.
+# an agent waits on an answer, or on `systemctl --user restart pronis-window`.
 #
 # Not running at all: start the unit, which is the honest answer to a window
 # that is not there.

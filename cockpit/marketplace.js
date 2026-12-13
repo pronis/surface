@@ -18,7 +18,7 @@
    while it is in the `queue`, and, from the run's `failed` record, the reason in plain words with a
    Log link. A companion card has no details view: its Docs link opens the project's own documentation
    in a browser tab. The setup card keeps its own ticks and "Save and install" (companions.js).
-   Blueprint: docs/hai-os-blueprint.json drawn by blueprint.js in its own pane, the way the
+   Blueprint: docs/blueprint.json drawn by blueprint.js in its own pane, the way the
    reader draws it (library.js mountBlueprintPage): library links, Ask an AI and Share.
    Ways in: openMarketplace(tab) (the window menu's "+"), any `data-open-panel`, and the
    welcome tour's Marketplace steps (tour.js); it never opens by itself. */
@@ -924,9 +924,9 @@ function showTab(name) {
 
 /** Open the Marketplace on `name` (Addons by default); a panel already open just changes tab. */
 export function openMarketplace(name = "addons") {
-  if (window.haiPanels?.isOpen(SURFACE)) { showTab(name); return; }
+  if (window.pronisPanels?.isOpen(SURFACE)) { showTab(name); return; }
   pending = name;
-  window.haiPanels?.open(SURFACE);
+  window.pronisPanels?.open(SURFACE);
 }
 
 // A button asking for a tab names it (`data-market-tab`); any other opener lands on Addons, never on a stale tab.

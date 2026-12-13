@@ -3,13 +3,13 @@
 The page is torn down whenever the window shrinks back to the orb (a right
 click, Escape): `show_avatar` loads another document, and an <audio> element
 dies with the document that owns it. This process outlives both pages, so the
-music lives here and either page drives it over the `hai` message handler:
+music lives here and either page drives it over the `pronis` message handler:
 
     page -> {"music": {"play": "music/morning.mp3", "volume": 0.8,
                        "list": ["music/morning.mp3", "music/late-night-radio.mp3"]}}
             {"music": {"pause": true}} | {"music": {"volume": 0.5}} | {"music": {"state": true}}
             {"music": {"hold": true|false}}  (the box's own voice starts / ends)
-    page <- window.haiMusic({playing, src, volume, bands?: [0..1 x BANDS]})
+    page <- window.pronisMusic({playing, src, volume, bands?: [0..1 x BANDS]})
 
 It is a GStreamer playbin: PipeWire moves its stream to whatever output is
 current, so a headset that leaves for another device takes the sound to the
@@ -63,7 +63,7 @@ class Music:
         self.failures = 0
         self.position = 0
         self._fade = None
-        self.bin = Gst.ElementFactory.make("playbin", "hai-music")
+        self.bin = Gst.ElementFactory.make("playbin", "pronis-music")
         spectrum = Gst.ElementFactory.make("spectrum", None)
         # None without gst-plugins-base/-good: the caller falls back to the page's own
         # player on ValueError, where an AttributeError below restart-looped the window.
@@ -76,7 +76,7 @@ class Music:
         # One output format for every track: a rate change at a track boundary (48 kHz
         # to 44.1 kHz) made pulsesink reconnect, and PipeWire pinned the new stream to
         # the output current then, so it never followed a speaker connected later.
-        chain = Gst.Bin.new("hai-music-filter")
+        chain = Gst.Bin.new("pronis-music-filter")
         steps = [spectrum] + [Gst.ElementFactory.make(n, None)
                               for n in ("audioconvert", "audioresample", "capsfilter")]
         if None in steps:

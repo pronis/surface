@@ -40,6 +40,7 @@ from typing import NamedTuple
 from urllib.parse import quote
 
 from surface import statefile
+from surface.pick_path import shared_dir
 from surface.pronis_env import env as read_env
 
 HOME = Path.home()
@@ -124,7 +125,7 @@ def roots(profile_launchers: dict[str, str] | None = None) -> dict[str, list[Roo
         names = [d.name, *(link.name for link in folders if link.is_symlink() and link.resolve() == d.resolve()),
                  *(new for new, old in tmux.RENAMED_PROFILES.items() if old == d.name)]
         omp.append(Root(d / "agent/sessions", next((launchers[n] for n in names if n in launchers), None)))
-    omp += [Root(d, m["key"]) for d in sorted((records.STATE_DIR / "omp").glob("*"))
+    omp += [Root(d, tmux.canonical_key(m["key"])) for d in sorted((records.state_dir() / "omp").glob("*"))
             if (m := tmux.SESSION_RE.match(d.name))]
     return {
         "claude-code": [Root(Path(read_env("PRONIS_CLAUDE_PROJECTS")
@@ -324,7 +325,7 @@ def recent_cwds(limit: int = 200) -> list[str]:
     """
     from surface.terminals import records  # lazy, as in roots()
 
-    tabs = records.STATE_DIR / "omp"
+    tabs = records.state_dir() / "omp"
     found: list[tuple[float, Path]] = []
     for agent, rs in roots().items():
         for root in rs:
@@ -388,11 +389,11 @@ def _stamps(path: Path) -> tuple[float, float]:
 
 
 def saved_path() -> Path:
-    """`PRONIS_SAVED_SESSIONS_FILE`, else `.hai-shared/saved-sessions.json` in the
-    composition root: a Syncthing folder, so both boxes keep one list, as they
+    """`PRONIS_SAVED_SESSIONS_FILE`, else `saved-sessions.json` in the composition's
+    shared folder: a Syncthing folder, so both boxes keep one list, as they
     already share the sessions it names. Read at call time."""
     return Path(read_env("PRONIS_SAVED_SESSIONS_FILE")
-                or Path(__file__).resolve().parents[3] / ".hai-shared" / "saved-sessions.json")
+                or shared_dir(Path(__file__).resolve().parents[3]) / "saved-sessions.json")
 
 
 def legacy_saved_path() -> Path:

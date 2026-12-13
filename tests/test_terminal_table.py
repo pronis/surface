@@ -160,8 +160,8 @@ def test_the_shipped_table_starts_nothing_that_takes_a_command(monkeypatch):
     # In the order of the launcher buttons, which follow the table's: the owner
     # asked for omp-cloud's right after omp-hai's.
     assert list(table) == [
-        "claude", "claude-hai", "omp", "omp-hai", "omp-cloud", "doctor", "status", "smoke",
-        "install", "update", "openjarvis",
+        "claude", "claude-hai", "omp", "omp-hai", "omp-cloud", "doctor",
+        "install", "openjarvis",
     ]
     for key, spec in table.items():
         assert not spec["argv"][0].startswith("~"), f"{key} kept an unexpanded path"
@@ -226,11 +226,6 @@ def test_the_shipped_table_starts_nothing_that_takes_a_command(monkeypatch):
     # would set the autonomy preset from a click.
     assert table["install"]["argv"] == [
         os.path.expanduser("~/.local/share/pronis/root/machine/install/install.sh")
-    ]
-    # The card's Update button starts this one: the pull and restarts alone, never the installer.
-    assert table["update"]["argv"] == [
-        os.path.expanduser("~/.local/share/pronis/root/engine/.venv/bin/python"),
-        os.path.expanduser("~/.local/share/pronis/root/machine/sync/git_sync.py"), "--update",
     ]
 
 

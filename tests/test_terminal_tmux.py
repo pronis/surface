@@ -193,7 +193,7 @@ async def test_the_tmux_config_leaves_no_key_that_could_start_a_second_thing(tab
     # answer and not a config that failed to load and took the keys with it.
     assert name in terminal_tmux._list_sessions()
 
-    # A one-shot launcher (status, doctor, smoke) is only readable because the
+    # A one-shot launcher (doctor) is only readable because the
     # pane outlives it: without remain-on-exit the session dies with the
     # program and the tab closes on the last line it printed.
     assert terminal_tmux._tmux(

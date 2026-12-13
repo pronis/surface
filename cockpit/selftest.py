@@ -5529,17 +5529,19 @@ def main() -> int:
             rings[state] = dot["ring"]
             if frame.get("asked") and "asked by morning, context" not in dot["label"]:
                 return fail(f"the GPU dot does not name who asked the model: {dot!r}")
-            # Amber says "another program" and nothing more: the words beside it name which, and
+            # Amber says "another program" and nothing more: the words left of it name which, and
             # only then; the label never covers or overlaps a neighbour.
             tag = cdp.evaluate(
                 "(() => { const l = document.getElementById('gpu-label'), r = l.getBoundingClientRect();"
                 " return {text: l.textContent, shown: !!(r.width && r.height), title: l.title,"
                 " over: l.scrollWidth > l.clientWidth,"
                 " hit: r.width ? document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2) === l : null,"
-                " right: r.right, left: document.querySelector('.model-pick').getBoundingClientRect().left}; })()")
+                " right: r.right, left: document.querySelector('.model-pick').getBoundingClientRect().left,"
+                " dot: document.getElementById('gpu-dot').getBoundingClientRect().left}; })()")
             if state == "other":
                 if not tag["shown"] or tag["text"] != "chrome-headless-shell holds the GPU" \
-                        or tag["title"] != dot["title"] or not tag["hit"] or tag["right"] > tag["left"]:
+                        or tag["title"] != dot["title"] or not tag["hit"] or tag["right"] > tag["left"] \
+                        or tag["right"] > tag["dot"]:
                     return fail(f"the GPU dot's reason is not in words beside it: {tag!r}")
             elif tag["shown"] or tag["text"]:
                 return fail(f"the GPU label shows for {state}: {tag!r}")

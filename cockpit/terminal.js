@@ -1359,7 +1359,7 @@
   // followed a notification here is about to answer it. False when no such
   // session is open, so a caller can fall back.
   function showPanel() {
-    const pages = window.PronisLayout?.pages || [];
+    const pages = window.CockpitLayout?.pages || [];
     if (!pages.length) {
       // Layout not fetched yet; modes.js builds its buttons on this same event
       // and registered first, so they exist by the time this one runs.

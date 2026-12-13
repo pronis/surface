@@ -123,7 +123,7 @@ def test_activity_leaves_out_windows_nobody_was_at_and_the_desktop(monkeypatch):
     afk = [{"timestamp": _at(0), "duration": 600, "data": {"status": "not-afk"}, "_host": "here"},
            {"timestamp": _at(10), "duration": 8 * 3600, "data": {"status": "afk"}, "_host": "here"},
            {"timestamp": _at(60), "duration": 600, "data": {"status": "not-afk"}, "_host": "there"}]
-    windows = [{"timestamp": _at(0), "duration": 8 * 3600, "data": {"app": "Hai-window", "title": "Pronis"},
+    windows = [{"timestamp": _at(0), "duration": 8 * 3600, "data": {"app": "Hai-window", "title": "Window"},
                 "_host": "here"},
                {"timestamp": _at(0), "duration": 600, "data": {"app": "plasmashell", "title": "Desktop"},
                 "_host": "here"}]
@@ -131,7 +131,7 @@ def test_activity_leaves_out_windows_nobody_was_at_and_the_desktop(monkeypatch):
     found = day.activity(NOW)
     assert found["active_s"] == 1200
     assert found["apps"] == [["Hai-window", 600]]
-    assert found["titles"] == [["Hai-window: Pronis", 600]]
+    assert found["titles"] == [["Hai-window: Window", 600]]
 
 
 def test_activity_names_the_windows_the_time_went_to(monkeypatch):

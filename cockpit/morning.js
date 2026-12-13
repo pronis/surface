@@ -216,7 +216,7 @@ let inboxLive = false;
 let lastInbox = null;
 // Whether a page holds the Inbox panel, as last drawn: a layout change that places or drops it redraws.
 let inboxPlaced = false;
-const holdsInbox = () => (window.PronisLayout?.pages || []).some((p) => p.items.some((it) => it.surface === "inbox"));
+const holdsInbox = () => (window.CockpitLayout?.pages || []).some((p) => p.items.some((it) => it.surface === "inbox"));
 // The Mail panel's lists switched on: each a toggle, at least one on. Stacked
 // unconditionally, a long waiting list squeezed the mail to nothing; both on,
 // they share the height and each scrolls.

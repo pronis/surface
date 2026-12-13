@@ -10,7 +10,7 @@
     "Shown", "SetFace", "WindowOptions", "CoderButton", "CoderFollow", "Chat",
     "CinnyToken", "CinnyOff",
   ];
-  const pairs = [["HaiLayout", "PronisLayout"], ...names.map((n) => [`hai${n}`, `pronis${n}`])];
+  const pairs = [["HaiLayout", "CockpitLayout"], ...names.map((n) => [`hai${n}`, `pronis${n}`])];
   for (const [oldName, newName] of pairs) {
     const had = Object.getOwnPropertyDescriptor(window, oldName);
     // Set by something older than this page (a window not yet restarted): carry it over.

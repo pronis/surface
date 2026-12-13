@@ -109,7 +109,7 @@ def main():
         proc, log = launch(state, httpd.server_address[1], gateway.port)
         running.append(proc)
         logs.append(log)
-        mine = functools.partial(client, proc.pid, "Pronis avatar")
+        mine = functools.partial(client, proc.pid, st.TITLE)
         st.check(oc.until(mine, 60), "the window mapped")
         oc.COMMANDS.append({"open": "cockpit"})
 

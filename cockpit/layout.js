@@ -1,13 +1,13 @@
 // Phase 2: a panel's rectangle is data now, not a grid-template-areas rule.
 // This file owns every placement decision; style.css keeps
 // only what makes a panel look like a panel (LAYOUT.md's split). modes.js
-// reads the page list off window.PronisLayout rather than carrying its own copy.
+// reads the page list off window.CockpitLayout rather than carrying its own copy.
 //
 // Phase 3: the document itself is no longer only the shipped default — on
 // load the page asks the gateway for the owner's own rearrangement
 // (src/surface/layout.py) and renders that instead when there is one;
 // save() is the write side, for Phase 4's editor to call.
-window.PronisLayout = { doc: null, pages: [], showPage: () => {}, save: () => {} };
+window.CockpitLayout = { doc: null, pages: [], showPage: () => {}, save: () => {} };
 
 (() => {
   const main = document.querySelector("main");
@@ -143,7 +143,7 @@ window.PronisLayout = { doc: null, pages: [], showPage: () => {}, save: () => {}
     return el;
   }
 
-  window.PronisLayout.textBox = textBox;
+  window.CockpitLayout.textBox = textBox;
 
   // A text box carries no words of its own: `h2.band` is empty in the markup
   // and its title and sentence come from the layout item, so the same element
@@ -186,7 +186,7 @@ window.PronisLayout = { doc: null, pages: [], showPage: () => {}, save: () => {}
     el.prepend(...nodes);
   }
 
-  window.PronisLayout.bandText = bandText;
+  window.CockpitLayout.bandText = bandText;
 
   // What each panel is for, one sentence per surface (the document's
   // `descriptions`, LAYOUT.md). Per panel, not per placement: the same panel
@@ -225,14 +225,14 @@ window.PronisLayout = { doc: null, pages: [], showPage: () => {}, save: () => {}
     if (el) describe(el);
   }
 
-  Object.assign(window.PronisLayout, { description, setDescription, pageDescription });
+  Object.assign(window.CockpitLayout, { description, setDescription, pageDescription });
 
   function showPage(id) {
     const page = doc.pages.find((p) => p.id === id) || doc.pages[0];
     // In edit mode every removeWidget/makeWidget below fires GridStack's
     // "change" while edit.js still holds the page being left: syncing then
     // wrote the new page's first panels over the old page's items.
-    window.PronisLayout.placing = true;
+    window.CockpitLayout.placing = true;
     // Drop every placed item before laying out the new page: removeWidget's
     // second argument keeps the element (app.js/snapshot.js/terminal.js hold
     // it by id), and float:true means the drop leaves no compaction behind
@@ -260,7 +260,7 @@ window.PronisLayout = { doc: null, pages: [], showPage: () => {}, save: () => {}
       if (el.classList.contains("band")) bandText(el, item);
       put(el, item);
     }
-    window.PronisLayout.placing = false;
+    window.CockpitLayout.placing = false;
     // GridStack's own class, kept as the mark that a page is placed: it is
     // what gridstack.min.css positions items under, and style.css keeps every
     // panel invisible until it is there.
@@ -275,16 +275,16 @@ window.PronisLayout = { doc: null, pages: [], showPage: () => {}, save: () => {}
     }));
   }
 
-  window.PronisLayout.showPage = showPage;
+  window.CockpitLayout.showPage = showPage;
   // overlay.js gives a panel it lifts on top of the screen the same heading-stays body.
-  window.PronisLayout.bodied = bodied;
+  window.CockpitLayout.bodied = bodied;
 
   // GridStack runs only while the layout is being edited: placing a page's
   // panels through makeWidget cost 100-160ms in WebKitGTK (loadtime.py) on every
   // open, for drag and resize nobody can use outside edit mode. edit.js calls
   // this on entering and leaving; the page is placed again either way, so
   // leaving is the same CSS placement every page switch gets. Returns the grid.
-  window.PronisLayout.setEditing = (on) => {
+  window.CockpitLayout.setEditing = (on) => {
     if (!current || !!grid === on) return grid;
     if (on) {
       grid = GridStack.init({
@@ -364,8 +364,8 @@ window.PronisLayout = { doc: null, pages: [], showPage: () => {}, save: () => {}
 
   function renderDoc(document_) {
     doc = document_;
-    window.PronisLayout.doc = doc;
-    window.PronisLayout.pages = doc.pages;
+    window.CockpitLayout.doc = doc;
+    window.CockpitLayout.pages = doc.pages;
     for (const el of document.querySelectorAll("section[data-surface]")) describe(el);
     // Built here for every page, not only in showPage(): modes.js lists its
     // jump targets off the DOM once, on the event below.
@@ -376,7 +376,7 @@ window.PronisLayout = { doc: null, pages: [], showPage: () => {}, save: () => {}
     }
     // modes.js (and any later listener) waits on this rather than assuming
     // script order guarantees a document has resolved by the time it runs —
-    // it never does, so a synchronous read of window.PronisLayout.pages right
+    // it never does, so a synchronous read of window.CockpitLayout.pages right
     // after this script tag would still see the empty array.
     document.dispatchEvent(new CustomEvent("pronis:layout", {
       detail: { doc, pages: doc.pages, current: null },
@@ -456,7 +456,7 @@ window.PronisLayout = { doc: null, pages: [], showPage: () => {}, save: () => {}
   // never blank a page the owner is looking at. A refusal is worth a line in
   // the console, since it means the file on disk no longer matches the
   // screen.
-  window.PronisLayout.save = function save(newDoc = doc) {
+  window.CockpitLayout.save = function save(newDoc = doc) {
     const detail = { layout: newDoc, sent: false };
     document.dispatchEvent(new CustomEvent("pronis:layout-save", { detail }));
     return detail.sent;

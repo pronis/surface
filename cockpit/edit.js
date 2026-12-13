@@ -39,12 +39,12 @@
 
   function persistNow() {
     if (saveTimer) { clearTimeout(saveTimer); saveTimer = null; }
-    window.PronisLayout.save();
+    window.CockpitLayout.save();
   }
 
   function persistSoon() {
     clearTimeout(saveTimer);
-    saveTimer = setTimeout(() => { saveTimer = null; window.PronisLayout.save(); }, 400);
+    saveTimer = setTimeout(() => { saveTimer = null; window.CockpitLayout.save(); }, 400);
   }
 
   // The document's own items list is rebuilt from whatever GridStack is
@@ -78,7 +78,7 @@
   // -- enter / leave --------------------------------------------------------
 
   function enterEdit() {
-    const g = window.PronisLayout.setEditing(true);
+    const g = window.CockpitLayout.setEditing(true);
     if (!g) return; // no page placed yet, so nothing to edit
     // A new grid every time, so its listeners are wired every time. Persisting
     // here, not just on exit, is what makes a crash or a closed tab mid-drag
@@ -86,7 +86,7 @@
     // guard is needed since showPage() calls removeWidget/makeWidget on every
     // page switch made in edit mode.
     g.on("change", () => {
-      if (!body.dataset.edit || !currentPage || preview || window.PronisLayout.placing) return;
+      if (!body.dataset.edit || !currentPage || preview || window.CockpitLayout.placing) return;
       syncItems(currentPage);
       persistSoon();
     });
@@ -102,7 +102,7 @@
     hideAdd();
     closePicker();
     persistNow();
-    window.PronisLayout.setEditing(false);
+    window.CockpitLayout.setEditing(false);
   }
 
   new MutationObserver(() => {
@@ -190,7 +190,7 @@
       }
     }
     for (const desc of document.querySelectorAll("[data-surface] > .edit-desc")) {
-      descText(desc, window.PronisLayout.description(desc.parentElement.dataset.surface));
+      descText(desc, window.CockpitLayout.description(desc.parentElement.dataset.surface));
     }
   }
 
@@ -205,11 +205,11 @@
     if (el.querySelector(":scope > .edit-inline")) return;
     const surface = el.dataset.surface;
     desc.hidden = true;
-    inlineEdit([{ label: "What this panel is for", value: window.PronisLayout.description(surface), max: DESCRIPTION }],
+    inlineEdit([{ label: "What this panel is for", value: window.CockpitLayout.description(surface), max: DESCRIPTION }],
       (box) => { box.classList.add("edit-desc-field"); el.appendChild(box); }, (words) => {
         desc.hidden = false;
         if (!words) return;
-        window.PronisLayout.setDescription(surface, words[0]);
+        window.CockpitLayout.setDescription(surface, words[0]);
         descText(desc, words[0]);
         persistNow();
       });
@@ -263,7 +263,7 @@
     ], (box) => el.appendChild(box), (words) => {
       if (!words) return;
       [item.title, item.subtitle] = words;
-      window.PronisLayout.bandText(el, item);
+      window.CockpitLayout.bandText(el, item);
       persistNow();
     });
   }
@@ -382,8 +382,8 @@
     if (!pendingText) {
       // Same construction as addPage()'s id, so it already satisfies layout.py's ID pattern.
       const id = `text-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
-      pendingText = window.PronisLayout.textBox(id);
-      window.PronisLayout.bandText(pendingText, { surface: id });
+      pendingText = window.CockpitLayout.textBox(id);
+      window.CockpitLayout.bandText(pendingText, { surface: id });
       decorateItems();
     }
     return pendingText.dataset.surface;
@@ -457,7 +457,7 @@
   // he reaches for least — then the Text box. A heading is an <li> too, so
   // the list stays one scroller; it carries no handlers and is not an option.
   function pickerRows() {
-    const onAPage = new Set(window.PronisLayout.pages.flatMap((p) => p.items.map((it) => it.surface)));
+    const onAPage = new Set(window.CockpitLayout.pages.flatMap((p) => p.items.map((it) => it.surface)));
     const all = availableSurfaces();
     const text = all.filter((s) => !s.surface);
     const panels = all.filter((s) => s.surface);
@@ -482,7 +482,7 @@
         head.setAttribute("role", "presentation");
         return head;
       }
-      const li = mkEl("li", { text: s.label, title: s.surface ? window.PronisLayout.description(s.surface) : "" });
+      const li = mkEl("li", { text: s.label, title: s.surface ? window.CockpitLayout.description(s.surface) : "" });
       // Out of its own group, an unused panel still says what kind it is; the
       // suffix is CSS (::after), so the entry's text stays the panel's name.
       if (s.tagged && s.category) li.dataset.category = s.category;
@@ -550,7 +550,7 @@
   // run once and stopped listening for a reason to rebuild its own list.
   function switchTo(id) {
     body.dataset.mode = id;
-    window.PronisLayout.showPage(id);
+    window.CockpitLayout.showPage(id);
     for (const b of nav.querySelectorAll("button[data-mode]")) {
       b.classList.toggle("active", b.dataset.mode === id);
     }
@@ -608,13 +608,13 @@
       onclick: (e) => { e.stopPropagation(); armed(x, () => deletePage(b.dataset.mode)); },
     });
     b.appendChild(x);
-    const page = window.PronisLayout.pages.find((p) => p.id === b.dataset.mode);
+    const page = window.CockpitLayout.pages.find((p) => p.id === b.dataset.mode);
     nameDelete(x, page ? page.title : "");
     const desc = mkEl("span", {
       className: "edit-desc-page", title: "Describe this page", stopMousedown: true,
       onclick: (e) => { e.stopPropagation(); redescribePage(b.dataset.mode); },
     });
-    descText(desc, page ? window.PronisLayout.pageDescription(page) : "");
+    descText(desc, page ? window.CockpitLayout.pageDescription(page) : "");
     b.appendChild(desc);
     b.addEventListener("dblclick", (e) => { e.stopPropagation(); renamePage(b.dataset.mode); });
   }
@@ -627,7 +627,7 @@
   }
 
   function deletePage(id) {
-    const pages = window.PronisLayout.pages;
+    const pages = window.CockpitLayout.pages;
     if (pages.length <= 1) return; // the owner's hard floor: never zero pages.
     const i = pages.findIndex((p) => p.id === id);
     if (i < 0) return;
@@ -641,7 +641,7 @@
   }
 
   function addPage() {
-    const pages = window.PronisLayout.pages;
+    const pages = window.CockpitLayout.pages;
     // Lowercase-alphanumeric by construction (Date.now/Math.random in base
     // 36), so it already satisfies layout.py's ID pattern with no escaping.
     const id = `page-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
@@ -658,7 +658,7 @@
   }
 
   function renamePage(id) {
-    const page = window.PronisLayout.pages.find((p) => p.id === id);
+    const page = window.CockpitLayout.pages.find((p) => p.id === id);
     const btn = nav.querySelector(`button[data-mode="${id}"]`);
     if (!page || !btn || btn.hidden) return;
     // The field stands in the button's place rather than inside it: a field
@@ -683,12 +683,12 @@
   // that takes that line's place. The field goes in the strip, not the
   // button: a field inside a <button> hands its clicks to the button.
   function redescribePage(id) {
-    const page = window.PronisLayout.pages.find((p) => p.id === id);
+    const page = window.CockpitLayout.pages.find((p) => p.id === id);
     const btn = nav.querySelector(`button[data-mode="${id}"]`);
     const desc = btn && btn.querySelector(":scope > .edit-desc-page");
     if (!page || !desc || desc.hidden) return;
     desc.hidden = true;
-    inlineEdit([{ label: "What this page is for", value: window.PronisLayout.pageDescription(page), max: DESCRIPTION }],
+    inlineEdit([{ label: "What this page is for", value: window.CockpitLayout.pageDescription(page), max: DESCRIPTION }],
       (box) => {
         box.classList.add("edit-page-desc-field");
         box.style.left = `${btn.offsetLeft}px`;
@@ -721,7 +721,7 @@
       const below = items.some((o) => o !== it && o.y >= it.y + it.h && o.x < it.x + it.w && it.x < o.x + o.w);
       if (!below) it.h = currentPage.rows - it.y;
     }
-    window.PronisLayout.showPage(currentPage.id);
+    window.CockpitLayout.showPage(currentPage.id);
     persistNow();
   }
 
@@ -741,7 +741,7 @@
       const timer = setTimeout(done, 2000);
       function onSaved(e) { if (e.detail.name === "layout.saved") done(); }
       document.addEventListener("pronis:layout-answer", onSaved);
-      if (!window.PronisLayout.save(def)) done();
+      if (!window.CockpitLayout.save(def)) done();
     });
     location.reload();
   }

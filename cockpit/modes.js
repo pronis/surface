@@ -24,14 +24,14 @@
   document.addEventListener("pronis:layout", boot, { once: true });
 
   function boot() {
-    const pages = window.PronisLayout.pages;
+    const pages = window.CockpitLayout.pages;
     // The strip's buttons, in the layout document's own order — this file
     // carries no list of mode names any more, only how to turn one into UI.
     const buttons = pages.map((p, i) => {
       const b = mkEl("button");
       b.dataset.mode = p.id;
       b.append(mkEl("kbd", { text: String(i + 1) }), p.title);
-      b.title = window.PronisLayout.pageDescription(p);
+      b.title = window.CockpitLayout.pageDescription(p);
       nav.insertBefore(b, paletteOpenBtn);
       return b;
     });
@@ -39,7 +39,7 @@
     function apply(mode) {
       if (!pages.some((p) => p.id === mode)) mode = pages[0].id;
       document.body.dataset.mode = mode;
-      window.PronisLayout.showPage(mode);
+      window.CockpitLayout.showPage(mode);
       for (const b of buttons) b.classList.toggle("active", b.dataset.mode === mode);
       window.pronisStore.set(KEY, mode); // blocked storage: a session-only choice
     }

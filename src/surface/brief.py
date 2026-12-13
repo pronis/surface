@@ -68,6 +68,7 @@ from surface import (
     prospects,
     stages,
 )
+from surface.name import NAME
 from surface.pick_path import shared_dir
 from surface.pronis_env import env as read_env
 
@@ -131,7 +132,7 @@ MAIL_SYSTEM = (
 TIME_SYSTEM = (
     "From the computer's record of the owner's day, say in 2 short sentences where the "
     "time went. A window title is only what was on screen: read no meaning into it. The "
-    "window 'Pronis avatar' (named 'HAI OS avatar' before the rename) is the owner's cockpit, where his terminals and coding agents "
+    f"window '{NAME} avatar' (named 'HAI OS avatar' before the rename) is the owner's cockpit, where his terminals and coding agents "
     "run: time in it is that work, never time spent on an interface."
 )
 DAWN_SYSTEM = (

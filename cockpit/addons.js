@@ -64,7 +64,7 @@ async function mount(panel) {
     section.prepend(h2);
   }
   // layout.js's renderDoc already ran for the core panels; the sentence is the same lookup.
-  const sentence = window.PronisLayout.description?.(surface);
+  const sentence = window.CockpitLayout.description?.(surface);
   if (sentence) section.querySelector(":scope > h2").title = sentence;
   grid().append(section);
   if (panel.css) {
@@ -101,7 +101,7 @@ async function load() {
       console.warn(`addon ${panel.addon}: panel "${panel.id}" not mounted (${err.message})`);
     }
   }
-  if (current && current.items.some((item) => mounted.has(item.surface))) window.PronisLayout.showPage(current.id);
+  if (current && current.items.some((item) => mounted.has(item.surface))) window.CockpitLayout.showPage(current.id);
 }
 
 load();

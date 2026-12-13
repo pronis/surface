@@ -3127,7 +3127,7 @@ SUMMARY = """(() => {
 PREVIEW_STATE = """(() => {
   const el = document.querySelector('[data-surface="history"]');
   const node = el && el.gridstackNode;
-  const page = window.PronisLayout.pages.find(p => p.id === document.body.dataset.mode);
+  const page = window.CockpitLayout.pages.find(p => p.id === document.body.dataset.mode);
   return {
     on: !!node && !el.hidden && el.classList.contains('edit-preview'),
     cell: node ? {x: String(node.x), y: String(node.y)} : null,
@@ -3288,14 +3288,14 @@ LAYOUT_RECTS = """(() => {
 #: on the grid, `rects` every panel's painted rectangle from the grid's corner,
 #: for comparing two moments. Null before a page has rendered at all.
 PLACEMENT = """(() => {
-  const page = window.PronisLayout.pages.find((p) => p.id === document.body.dataset.mode);
+  const page = window.CockpitLayout.pages.find((p) => p.id === document.body.dataset.mode);
   if (!page) return null;
   const g = document.getElementById('grid'), box = g.getBoundingClientRect();
   const gap = parseFloat(getComputedStyle(g).marginTop);
   const col = box.width / 12;
   const cell = page.rows
     ? (document.querySelector('main').clientHeight - 2 * gap) / page.rows
-    : page.cellHeight || window.PronisLayout.doc.cellHeight || 38;
+    : page.cellHeight || window.CockpitLayout.doc.cellHeight || 38;
   const off = [], rects = {};
   for (const it of page.items) {
     const el = document.querySelector(`[data-surface="${it.surface}"]`);
@@ -3441,7 +3441,7 @@ def soul_edit_expr(text: str) -> str:
 
 
 def save_expr(doc: dict) -> str:
-    return f"(() => window.PronisLayout.save({json.dumps(doc)}))()"
+    return f"(() => window.CockpitLayout.save({json.dumps(doc)}))()"
 
 
 #: What is actually on top at a point — `getBoundingClientRect` answers where a
@@ -3803,7 +3803,7 @@ DAWN_FIT = """(() => { const st = document.querySelector('.dawn-stage'),
 
 MODE_TABLE = """(() => {
   const ids = """ + json.dumps(MODE_IDS) + """;
-  const pages = window.PronisLayout.pages;
+  const pages = window.CockpitLayout.pages;
   const allPageIds = pages.map(p => p.id);
   const table = {};
   for (const id of ids) {
@@ -4109,7 +4109,7 @@ def main() -> int:
         # height alone: growing rows to cover it squeezed every panel on the
         # page into the window instead (the Coding page, rows 12 to 17).
         excursion = cdp.evaluate("""(() => {
-          const page = window.PronisLayout.pages.find((p) => p.id === "research");
+          const page = window.CockpitLayout.pages.find((p) => p.id === "research");
           const it = page.items.find((i) => i.y + i.h === page.rows);
           const el = document.querySelector(`[data-surface="${it.surface}"]`);
           const g = document.getElementById("grid").gridstack, before = page.rows;
@@ -4619,12 +4619,12 @@ def main() -> int:
         (Path(tempfile.gettempdir()) / "cockpit-activity.png").write_bytes(base64.b64decode(
             cdp.call("Page.captureScreenshot", format="png", clip=box)["data"]))
 
-        # window.PronisLayout.save() sends {type:"layout.save"} and the document
+        # window.CockpitLayout.save() sends {type:"layout.save"} and the document
         # must arrive at the gateway intact — nothing here calls save() yet
         # except this leg, standing in for Phase 4's editor.
         saved_ok = cdp.evaluate(save_expr(SAVE_TEST_DOC))
         if not saved_ok:
-            return fail(f"window.PronisLayout.save() reported failure: {saved_ok}")
+            return fail(f"window.CockpitLayout.save() reported failure: {saved_ok}")
         # The send is synchronous on the page's side, the arrival is not: this
         # waits for the frame the way every other wire assertion here does.
         until(lambda: layout_frames, lambda f: bool(f), 5)
@@ -5595,7 +5595,7 @@ def main() -> int:
                 return f"{key} left the rename field open"
             return None
 
-        page_title = ("(() => ({title: window.PronisLayout.pages.find(p => p.id === 'setup').title,"
+        page_title = ("(() => ({title: window.CockpitLayout.pages.find(p => p.id === 'setup').title,"
                       " button: document.querySelector('#modes button[data-mode=\"setup\"]')"
                       ".textContent}))()")
         missed = rename_setup("Setups", "Escape")
@@ -5625,13 +5625,13 @@ def main() -> int:
         # GridStack's "change"; edit.js once synced that into the page being
         # LEFT, replacing its items with the new page's and saving them.
         page_items = ("JSON.stringify(Object.fromEntries(['setup', 'cockpit'].map(id => "
-                      "[id, window.PronisLayout.pages.find(p => p.id === id).items])))")
+                      "[id, window.CockpitLayout.pages.find(p => p.id === id).items])))")
 
         def go_page(mode: str) -> str | None:
             cdp.evaluate(f"document.querySelector('#modes button[data-mode=\"{mode}\"]')"
                          ".click(); null")
             landed = until(lambda: cdp.evaluate(
-                "document.body.dataset.mode + ':' + !!window.PronisLayout.placing"),
+                "document.body.dataset.mode + ':' + !!window.CockpitLayout.placing"),
                 lambda v: v == f"{mode}:false", 5)
             until(lambda: cdp.evaluate(GRID_SETTLED), lambda v: v, 5)
             return None if landed == f"{mode}:false" else f"never settled on {mode}: {landed}"
@@ -5645,7 +5645,7 @@ def main() -> int:
         # pile-up pushes one of them, which is what a real page does with a
         # stale or crowded layout. The snapshot is taken after that.
         cdp.evaluate("(() => { for (const id of ['setup', 'cockpit']) {"
-                     " const it = window.PronisLayout.pages.find(p => p.id === id).items;"
+                     " const it = window.CockpitLayout.pages.find(p => p.id === id).items;"
                      " it[1].x = it[0].x; it[1].y = it[0].y; } })()")
         flipped = cdp.evaluate(page_items)
         for there, back in (("setup", "cockpit"), ("cockpit", "setup")):
@@ -5659,7 +5659,7 @@ def main() -> int:
         # Put the two pages back as the fixture had them for the legs below.
         cdp.evaluate(f"(() => {{ const s = {json.dumps(snap)};"
                      " for (const id of ['setup', 'cockpit'])"
-                     " window.PronisLayout.pages.find(p => p.id === id).items = s[id]; })()")
+                     " window.CockpitLayout.pages.find(p => p.id === id).items = s[id]; })()")
         missed = go_page("setup") or go_page("cockpit")
         if missed:
             return fail(missed)
@@ -5882,7 +5882,7 @@ def main() -> int:
                 ".getBoundingClientRect();"
                 " return {x: r.x + r.width / 2, y: r.y + r.height / 2}; })()")
 
-        page_ids = "window.PronisLayout.pages.map(p => p.id)"
+        page_ids = "window.CockpitLayout.pages.map(p => p.id)"
         pages_before = cdp.evaluate(page_ids)
         plus = center_of("#modes .edit-page-add")
         cdp.click(plus["x"], plus["y"])
@@ -7725,12 +7725,12 @@ def main() -> int:
         waiting_js = ("[document.getElementById('mail-tabs').hidden,"
                       " document.getElementById('waiting-list').childElementCount]")
         relayout_js = ("document.dispatchEvent(new CustomEvent('pronis:layout',"
-                       " {detail: {pages: window.PronisLayout.pages}}))")
-        cdp.evaluate("window._keptPages = window.PronisLayout.pages;"
-                     " window.PronisLayout.pages = window._keptPages.map((p) =>"
+                       " {detail: {pages: window.CockpitLayout.pages}}))")
+        cdp.evaluate("window._keptPages = window.CockpitLayout.pages;"
+                     " window.CockpitLayout.pages = window._keptPages.map((p) =>"
                      " ({...p, items: p.items.filter((i) => i.surface !== 'inbox')}));" + relayout_js)
         dropped = until(lambda: cdp.evaluate(waiting_js), lambda v: v[0], 5)
-        cdp.evaluate("window.PronisLayout.pages = window._keptPages;" + relayout_js)
+        cdp.evaluate("window.CockpitLayout.pages = window._keptPages;" + relayout_js)
         back = until(lambda: cdp.evaluate(waiting_js), lambda v: not v[0] and v[1] > 0, 5)
         if dropped != [True, 0] or back[0] or back[1] < 1:
             return fail(f"Waiting on you did not follow the Inbox panel in and out of the layout "
@@ -8346,7 +8346,7 @@ def main() -> int:
         # arranged before text boxes existed — from the shipped document.
         band = cdp.evaluate(
             "(() => { const el = document.querySelector('[data-surface=\"" + BAND + "\"]');"
-            " const item = window.PronisLayout.pages.find(p => p.id === 'board')"
+            " const item = window.CockpitLayout.pages.find(p => p.id === 'board')"
             "   .items.find(i => i.surface === '" + BAND + "');"
             " return {text: el.firstChild.textContent.trim(),"
             "  sentence: el.querySelector('span') && el.querySelector('span').textContent.trim(),"
@@ -8490,7 +8490,7 @@ def main() -> int:
         cdp.key("Enter", "Enter")
         written = until(
             lambda: cdp.evaluate(
-                "(() => { const it = window.PronisLayout.pages.find(p => p.id === 'board')"
+                "(() => { const it = window.CockpitLayout.pages.find(p => p.id === 'board')"
                 f".items.find(i => i.surface === '{new_text}');"
                 f" const el = document.querySelector('[data-surface=\"{new_text}\"]');"
                 " return {title: it.title, subtitle: it.subtitle, text: el.textContent,"
@@ -8517,7 +8517,7 @@ def main() -> int:
         cdp.evaluate("(() => { document.querySelector('main').scrollTop = 0; })()")
 
         board_deep = cdp.evaluate(
-            "(() => { const p = window.PronisLayout.pages.find(p => p.id === 'board');"
+            "(() => { const p = window.CockpitLayout.pages.find(p => p.id === 'board');"
             " return Math.max(...p.items.map(i => i.y + i.h)); })()")
         def head_btn(btn_id):
             return cdp.evaluate(
@@ -8529,7 +8529,7 @@ def main() -> int:
         fit_btn = head_btn("edit-fit")
         cdp.click(fit_btn["x"], fit_btn["y"])
         fitted = until(
-            lambda: cdp.evaluate("window.PronisLayout.pages.find(p => p.id === 'board').rows"),
+            lambda: cdp.evaluate("window.CockpitLayout.pages.find(p => p.id === 'board').rows"),
             lambda v: bool(v), 5)
         if fitted != board_deep:
             return fail(f"the Board fitted to {fitted} rows, not the {board_deep} its "
@@ -8537,7 +8537,7 @@ def main() -> int:
         # Every column lands on the floor, not just the deepest one: a panel
         # with nothing beneath it in its own columns grows down to the last row.
         short = cdp.evaluate(
-            "(() => { const its = window.PronisLayout.pages.find(p => p.id === 'board').items;"
+            "(() => { const its = window.CockpitLayout.pages.find(p => p.id === 'board').items;"
             " return its.filter(a => !its.some(o => o !== a && o.y >= a.y + a.h"
             " && o.x < a.x + a.w && a.x < o.x + o.w)).map(a => [a.surface, a.y + a.h]); })()")
         if not short or any(bottom != fitted for _, bottom in short):
@@ -9839,7 +9839,7 @@ def main() -> int:
         # The mode shell: a real click on each mode button, the visible ids
         # checked against the layout document's own table, one painted shot
         # per mode.
-        layout_doc = cdp.evaluate("window.PronisLayout.doc")
+        layout_doc = cdp.evaluate("window.CockpitLayout.doc")
         if HAVE_PROSPECTS:
             # The addon's panel is mounted after an async fetch of /addons/panels.json.
             until(lambda: cdp.evaluate(
@@ -11530,7 +11530,7 @@ def main() -> int:
                 # No GridStack outside edit mode: the cell is the height
                 # layout.js wrote, the rows the page's deepest panel.
                 " const cell = parseFloat(g.style.getPropertyValue('--gs-cell-height'));"
-                " const rows = Math.max(...window.PronisLayout.pages"
+                " const rows = Math.max(...window.CockpitLayout.pages"
                 "  .find((p) => p.id === document.body.dataset.mode).items.map((i) => i.y + i.h));"
                 " return {sh: m.scrollHeight, ch: m.clientHeight,"
                 " gh: g.getBoundingClientRect().height,"
@@ -14025,7 +14025,7 @@ def main() -> int:
         booted = until(
             lambda: cdp.evaluate(
                 f"(() => ({{dead: location.search.includes('{DEAD_PORT}'),"
-                " up: typeof window.PronisLayout !== 'undefined'}))()"),
+                " up: typeof window.CockpitLayout !== 'undefined'}))()"),
             lambda r: r and r["dead"] and r["up"], 20)
         if not booted or not booted.get("up"):
             return fail(f"the offline page never ran its scripts: {booted}")
@@ -14142,7 +14142,7 @@ def main() -> int:
                                  "importance": 1, "open": {"surface": "talk", "talk": "t-dbl"}}}]),
         ):
             away = cdp.evaluate(f"""(() => {{
-              const p = window.PronisLayout.pages.find(
+              const p = window.CockpitLayout.pages.find(
                 p => !p.items.some(it => it.surface === {json.dumps(surface)}));
               document.querySelector(`#modes button[data-mode="${{p.id}}"]`).click();
               return p.id; }})()""")
@@ -14161,7 +14161,7 @@ def main() -> int:
                 if drawn["turn"] or "any mail? — hello" not in drawn["said"] or drawn["mark"] != "\u275d":
                     return fail(f"a chat turn's rows were not its answer's notice alone: {drawn}")
             landed = cdp.evaluate(dblclick_row(row))
-            holds = cdp.evaluate(f"""window.PronisLayout.pages.filter(p => p.items.some(
+            holds = cdp.evaluate(f"""window.CockpitLayout.pages.filter(p => p.items.some(
               it => it.surface === {json.dumps(surface)})).map(p => p.id)""")
             if not landed or landed["mode"] == away or landed["mode"] not in holds \
                     or landed["jumped"] != surface:
@@ -14171,7 +14171,7 @@ def main() -> int:
         # An @jarvis answer's notice leads to the talk it was written into, not only to Talk.
         del TALK_ASKS[:]
         away = cdp.evaluate("""(() => {
-          const p = window.PronisLayout.pages.find(p => !p.items.some(it => it.surface === 'talk'));
+          const p = window.CockpitLayout.pages.find(p => !p.items.some(it => it.surface === 'talk'));
           document.querySelector(`#modes button[data-mode="${p.id}"]`).click();
           return p.id; })()""")
         send_frame(PAGE_SOCKET[0], json.dumps(
@@ -14195,7 +14195,7 @@ def main() -> int:
         # Its card beside the orb, clicked: the window calls this (window.open_talk).
         del TALK_ASKS[:]
         cdp.evaluate("""(() => {
-          const p = window.PronisLayout.pages.find(p => !p.items.some(it => it.surface === 'talk'));
+          const p = window.CockpitLayout.pages.find(p => !p.items.some(it => it.surface === 'talk'));
           document.querySelector(`#modes button[data-mode="${p.id}"]`).click();
           for (const j of document.querySelectorAll('.jump')) j.classList.remove('jump');
           window.openTalk('kkkkkkkkkkkk'); })()""")

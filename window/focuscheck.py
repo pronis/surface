@@ -221,7 +221,7 @@ def main():
         ),
     )
     try:
-        wid = until(lambda: run("xdotool", "search", "--name", "Pronis avatar").split(), 60)[0]
+        wid = until(lambda: run("xdotool", "search", "--name", st.TITLE).split(), 60)[0]
 
         def geo():
             out = run("xdotool", "getwindowgeometry", "--shell", wid)

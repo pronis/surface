@@ -836,7 +836,7 @@ def test_the_mini_orb_is_the_headers_face_at_the_screens_scale():
 def test_the_tray_item_names_every_property_it_exports():
     tray = _load_tray()
     props = tray.item_properties()
-    assert props["Title"] == ("s", "Pronis") and props["Status"] == ("s", "Active")
+    assert props["Title"] == ("s", shared.NAME) and props["Status"] == ("s", "Active")
     assert props["ItemIsMenu"] == ("b", False)
     declared = set(re.findall(r'<property name="(\w+)"', tray.NODE_XML))
     assert declared and declared == set(props)
@@ -963,11 +963,11 @@ def test_main_moves_the_gc_signal_before_webkit_loads():
 
 
 def test_the_title_names_the_focused_terminal_for_activitywatch():
-    assert window_mod.window_title("pronis : claude") == "pronis : claude — Pronis avatar"
-    assert window_mod.window_title("") == "Pronis avatar"
+    assert window_mod.window_title("pronis : claude") == f"pronis : claude — {shared.TITLE}"
+    assert window_mod.window_title("") == shared.TITLE
     # The page's words reach the compositor: no control characters, capped length.
-    assert window_mod.window_title("a\x1b]0;x\x07 : b\n") == "a]0;x : b — Pronis avatar"
-    assert window_mod.window_title("x" * 500) == "x" * window_mod.PROJECT_MAX + " — Pronis avatar"
+    assert window_mod.window_title("a\x1b]0;x\x07 : b\n") == f"a]0;x : b — {shared.TITLE}"
+    assert window_mod.window_title("x" * 500) == "x" * window_mod.PROJECT_MAX + f" — {shared.TITLE}"
 
 
 def test_a_missing_gstreamer_element_is_a_value_error_the_window_survives():

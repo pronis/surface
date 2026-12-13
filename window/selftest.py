@@ -40,9 +40,11 @@ window_mod = importlib.util.module_from_spec(_SPEC)
 _SPEC.loader.exec_module(window_mod)  # imports gi lazily, so this needs no display
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "src"))
+from pick_path import CLASSES  # noqa: E402  (the script's own directory)
+
 from surface.name import module_source as name_module  # noqa: E402
 
-TITLE = "Pronis avatar"
+TITLE = window_mod.TITLE
 #: The closed window: an orb over its dock, which is the only size it has when
 #: it is not the cockpit. `ORB_BOTTOM` is where the canvas ends inside it — the
 #: line clicks above and below have to land on opposite sides of.
@@ -417,7 +419,7 @@ def main():
               f"maps without taking focus: {user_time or 'no user time'}")
         # KWin window rules match the class, which Gtk freezes at import.
         wm_class = prop(wid, "WM_CLASS") or ""
-        check(wm_class.endswith(('"hai-window", "Hai-window"', '"pronis", "Pronis"')),
+        check(wm_class.endswith(tuple(f'"{c}", "{c.capitalize()}"' for c in CLASSES)),
               f"class matches a rule: {wm_class}")
 
         motif = prop(wid, "_MOTIF_WM_HINTS")

@@ -18,6 +18,7 @@ import math
 import os
 import sys
 
+from name import NAME
 from pick_path import program_name
 
 BUS_NAME = "org.kde.StatusNotifierItem-{pid}-1"
@@ -72,7 +73,7 @@ def item_properties():
     return {
         "Category": ("s", "ApplicationStatus"),
         "Id": ("s", program_name()),
-        "Title": ("s", "Pronis"),
+        "Title": ("s", NAME),
         "Status": ("s", "Active"),
         "WindowId": ("u", 0),
         "IconName": ("s", ""),  # empty: the bar falls back to the pixmap

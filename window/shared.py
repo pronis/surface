@@ -19,9 +19,10 @@ import urllib.parse
 from dataclasses import dataclass, field
 from typing import Any, NamedTuple
 
+from name import NAME
 from pronis_env import env as read_env
 
-TITLE = "Pronis avatar"
+TITLE = f"{NAME} avatar"
 
 
 class Toggle(NamedTuple):
@@ -113,7 +114,7 @@ MIN_DASHBOARD = (480, 320)
 # Notifications, and any question waiting on the owner, are drawn beside the
 # orb in one window holding a stack of cards — see `show_toast` and `show_ask`.
 # Width, gap from the window, and the title the checks find it by.
-TOAST_TITLE = "Pronis toast"
+TOAST_TITLE = f"{NAME} toast"
 TOAST_WIDTH = 340
 TOAST_GAP = 12
 TOAST_MS = 12000  # avatar/index.html's own TOAST_MS
@@ -123,7 +124,7 @@ TOAST_STACK_MAX = 5
 # The stack's title while a question is waiting in it. Nothing reads a title on
 # an undecorated window but the checks, which have no other way to tell a pile
 # of notifications from one that is waiting on an answer.
-ASK_TITLE = "Pronis asks"
+ASK_TITLE = f"{NAME} asks"
 # The cards mirror `#toast` in avatar/index.html, which a page outside this
 # window still draws over itself.
 TOAST_CSS = b"""

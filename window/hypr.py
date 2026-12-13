@@ -471,8 +471,8 @@ def _self_check() -> None:
     # The generated Lua must name the window by pid, never by title: two
     # avatar windows would otherwise fight over one placement.
     assert "c.pid == 4242 then" in _place_lua(4242, 10, 20, None)
-    toast = _place_lua(4242, 10, 20, None, "Pronis toast")
-    assert "c.pid == 4242 and string.sub(c.title or '', -12) == 'Pronis toast'" in toast
+    toast = _place_lua(4242, 10, 20, None, "Window toast")
+    assert "c.pid == 4242 and string.sub(c.title or '', -12) == 'Window toast'" in toast
     assert "resize" not in _place_lua(4242, 10, 20, None)
     # Both layout dispatches are guarded on the state they mean to reach —
     # unguarded, each one toggles, and the second placement undoes the first.

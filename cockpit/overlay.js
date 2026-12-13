@@ -82,7 +82,7 @@ export function openPanel(surface) {
   section.removeAttribute("style");
   section.hidden = false;
   // A panel never scrolls whole (its heading stays): the same .panel-body layout.js gives a placed one.
-  window.PronisLayout?.bodied?.(section);
+  window.CockpitLayout?.bodied?.(section);
   const dialog = document.createElement("dialog");
   dialog.className = "reader lift";
   dialog.dataset.panel = surface;

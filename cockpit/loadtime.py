@@ -74,7 +74,7 @@ RECORDER = """
       spent(window.GridStack.prototype, "makeWidget", "gs-makeWidget");
       spent(window.GridStack.prototype, "removeWidget", "gs-removeWidget");
     }
-    if (window.PronisLayout) spent(window.PronisLayout, "showPage", "showPage");
+    if (window.CockpitLayout) spent(window.CockpitLayout, "showPage", "showPage");
     // Registered after every script's own listener, so it runs last.
     document.addEventListener("pronis:layout", () => at("layout-listeners-done"), { once: true });
     const grid = document.getElementById("grid");
@@ -118,7 +118,7 @@ RECORDER = """
 EDIT_TIMING = """
 (() => {
   const t = window.__lt, body = document.body;
-  window.PronisLayout.save = () => false;
+  window.CockpitLayout.save = () => false;
   let s = performance.now();
   body.dataset.edit = "on";
   // Queued after the attribute write, so after every MutationObserver on it.

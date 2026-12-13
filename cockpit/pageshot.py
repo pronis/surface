@@ -65,7 +65,7 @@ def main() -> int:
         st.until(lambda: cdp.evaluate("!!document.querySelector('#grid.grid-stack [gs-x]')"), bool, 15)
         time.sleep(2)
         for page in pages:
-            cdp.evaluate(f"window.PronisLayout.showPage({json.dumps(page)})")
+            cdp.evaluate(f"window.CockpitLayout.showPage({json.dumps(page)})")
             time.sleep(1.5)
             data = cdp.call("Page.captureScreenshot", format="png")["data"]
             Path(f"{out}-{page}.png").write_bytes(base64.b64decode(data))

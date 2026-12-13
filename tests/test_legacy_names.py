@@ -33,7 +33,7 @@ def test_an_old_assignment_lands_on_the_new_name():
 
 
 def test_the_layout_global_is_aliased_with_its_capital():
-    assert run('window.PronisLayout = {doc: 1}; console.log(window.HaiLayout.doc)') == "1"
+    assert run('window.CockpitLayout = {doc: 1}; console.log(window.HaiLayout.doc)') == "1"
 
 
 def test_a_value_set_by_an_older_window_before_the_page_is_carried_over():

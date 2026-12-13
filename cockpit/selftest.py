@@ -13293,11 +13293,16 @@ def main() -> int:
                     "(() => { const t = document.getElementById('terminal-tabs');"
                     " t.style.maxWidth = '40px';"
                     " const h = (id) => document.getElementById(id).getBoundingClientRect().height;"
-                    " const out = {row: t.getBoundingClientRect().height,"
+                    " const pad = parseFloat(getComputedStyle(t).paddingBottom);"
+                    " const out = {row: t.getBoundingClientRect().height - pad,"
                     "  tab: t.querySelector('button').getBoundingClientRect().height,"
+                    "  clear: t.getBoundingClientRect().bottom"
+                    "   - t.querySelector('button').getBoundingClientRect().bottom,"
                     "  save: h('terminal-save'), stop: h('terminal-stop')};"
                     " t.style.maxWidth = ''; return out; })()")
-                if not (abs(wrapped["row"] - wrapped["tab"]) < 1
+                # clear: the row clips sideways-scrolled tabs (overflow-y: hidden); at a
+                # fractional zoom a tab ending on the clip edge lost its bottom border.
+                if not (abs(wrapped["row"] - wrapped["tab"]) < 1 and wrapped["clear"] >= 1
                         and abs(wrapped["save"] - wrapped["tab"]) < 1
                         and abs(wrapped["stop"] - wrapped["tab"]) < 1):
                     return fail(f"squeezed tabs wrapped or stretched save or stop: {wrapped}")

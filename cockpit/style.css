@@ -2206,6 +2206,9 @@ body[data-mode="board"] .hero { box-shadow: inset 1px 0 0 var(--accent), inset 0
   flex-wrap: nowrap; overflow-x: auto; overflow-y: hidden; scrollbar-width: none;
 }
 .terminal-panel .launchers::-webkit-scrollbar { display: none; }
+/* The ✳ in a tab's title made its row a fractional height (23.9px); at the window's
+   zoom the clip rounded down and cut every tab's bottom border. 1px keeps it inside. */
+.terminal-panel .launchers { padding-bottom: 1px; }
 .terminal-panel .launchers > *, .terminal-panel .launchers.dirs .here { flex-shrink: 0; white-space: nowrap; }
 .terminal-panel .term-add { flex-wrap: nowrap; }
 /* While "+" is open the row takes two lines: the launchers, then the form on its own,

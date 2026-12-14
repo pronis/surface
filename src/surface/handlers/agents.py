@@ -12,12 +12,13 @@ from typing import TYPE_CHECKING
 from websockets.asyncio.server import ServerConnection
 from websockets.exceptions import ConnectionClosed
 
-from surface import choices, coding, research
+from surface import choices, coding, coding_availability, research
 from surface.agui import EventType as AG
 from surface.agui import event
 from surface.config import COCKPIT, GATEWAY, OMP
-from surface.handlers import ANY, handles
+from surface.handlers import ANY, COCKPIT_ONLY, handles
 from surface.handlers import chat as chat_area
+from surface.terminals.table import TerminalError, load_table
 
 if TYPE_CHECKING:
     from surface.gateway import _Client
@@ -40,6 +41,20 @@ async def on_coding_list(
     await gw.private(
         connection, "coding.list", lambda: {**coding.listing(), "tiers": coding.tiers()}
     )
+
+
+@handles("coding.availability", principal=COCKPIT_ONLY)
+async def on_coding_availability(
+    gw, connection: ServerConnection, client: _Client, message: dict
+) -> None:
+    """Return static availability only to the cockpit that renders it."""
+    def report() -> dict:
+        try:
+            return coding_availability.from_terminal_table(load_table())
+        except (OSError, TerminalError):
+            return coding_availability.not_checked()
+
+    await gw.private(connection, "coding.availability", report)
 
 
 @handles("coding.run")

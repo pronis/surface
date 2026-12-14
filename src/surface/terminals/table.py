@@ -85,18 +85,28 @@ def _expand_home(arg: str) -> str:
     return arg
 
 
-def _parse_terms(raw_terms: dict[str, Any]) -> dict[str, dict[str, Any]]:
+def _parse_terms(raw_terms: Any) -> dict[str, dict[str, Any]]:
     """One file's `[terminals.*]` tables, expanded and checked.
 
     Shared by `terminals.toml` and the custom table so both are held to the
     one rule that makes either trustworthy: an entry that cannot be parsed
     raises rather than being dropped.
     """
+    if not isinstance(raw_terms, dict):
+        raise TerminalError("terminals must be a table")
     table: dict[str, dict[str, Any]] = {}
     for key, spec in raw_terms.items():
+        if not isinstance(spec, dict):
+            raise TerminalError(f"terminals.{key} must be a table")
         argv = spec.get("argv")
         if not isinstance(argv, list) or not argv or not all(isinstance(a, str) for a in argv):
             raise TerminalError(f"terminals.{key}.argv must be a non-empty list of strings")
+        env = spec.get("env")
+        if env is not None and not isinstance(env, dict):
+            raise TerminalError(f"terminals.{key}.env must be a table")
+        token_env = spec.get("token_env")
+        if token_env is not None and not isinstance(token_env, str):
+            raise TerminalError(f"terminals.{key}.token_env must be a string")
         table[key] = {
             # `~` expanded here rather than written out, so the table is the
             # same file on every box, not only the one it was written on.
@@ -104,11 +114,14 @@ def _parse_terms(raw_terms: dict[str, Any]) -> dict[str, dict[str, Any]]:
             # Resolved: the table names the root link, and a tab started in the
             # link would key its Claude and omp sessions by a second path.
             "cwd": str(Path(spec.get("cwd", "~")).expanduser().resolve()),
-            "env": {str(k): str(v) for k, v in (spec.get("env") or {}).items()},
+            # TOML values were deliberately coerced to strings before this
+            # validation existed; keep that table contract while requiring env
+            # itself to be a table before calling `.items()` on it.
+            "env": {str(k): str(v) for k, v in (env or {}).items()},
             "title": spec.get("title") or key,
             # Named rather than pasted, so the table never holds the secret and
             # a reader of this file can see exactly which launchers get it.
-            "token_env": spec.get("token_env"),
+            "token_env": token_env,
             # A shared Claude Code setup handed over as flags (`claude_profile.py`).
             "claude_profile": _expand_home(spec["claude_profile"]) if spec.get("claude_profile") else None,
             # The launcher script the agent runs inside (the composition's `machine/policy/tab_sandbox.py`).
@@ -145,7 +158,7 @@ def _load_user_terms(user_path: Path) -> dict[str, Any]:
         raw = tomllib.loads(user_path.read_text())
     except tomllib.TOMLDecodeError as exc:
         raise TerminalError(f"{user_path} is not valid TOML: {exc}") from exc
-    return raw.get("terminals") or {}
+    return raw.get("terminals", {})
 
 
 def load_table(path: Path | None = None) -> dict[str, dict[str, Any]]:
@@ -164,7 +177,7 @@ def load_table(path: Path | None = None) -> dict[str, dict[str, Any]]:
     except tomllib.TOMLDecodeError as exc:
         raise TerminalError(f"{path} is not valid TOML: {exc}") from exc
 
-    table = _parse_terms(raw.get("terminals") or {})
+    table = _parse_terms(raw.get("terminals", {}))
     # A custom key never shadows a shipped one: the shipped table is edited by
     # hand and reviewed like any other file here, the custom one is written by
     # this process on the owner's own say-so, and the two must never resolve

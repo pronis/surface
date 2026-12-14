@@ -152,6 +152,32 @@ def test_a_malformed_table_is_refused_whole(tmp_path):
         terminal_table.load_table(tmp_path / "absent.toml")
 
 
+@pytest.mark.parametrize(("body", "message"), [
+    ('terminals = ["not a table"]\n', "terminals must be a table"),
+    ('[terminals.claude]\nargv = ["claude"]\nenv = "not a table"\n', "env must be a table"),
+    ('[terminals.claude]\nargv = ["claude"]\nenv = []\n', "env must be a table"),
+    ('[terminals.claude]\nargv = ["claude"]\ntoken_env = ["PRONIS_TOKEN"]\n', "token_env must be a string"),
+])
+def test_malformed_toml_field_types_raise_terminal_error(tmp_path, body, message):
+    path = tmp_path / "terminals.toml"
+    path.write_text(body)
+
+    with pytest.raises(terminal_table.TerminalError, match=message):
+        terminal_table.load_table(path)
+
+
+def test_env_values_keep_the_existing_string_conversion_and_unknown_fields_are_ignored(tmp_path):
+    path = tmp_path / "terminals.toml"
+    path.write_text(
+        '[terminals.claude]\nargv = ["claude"]\nenv = { RETRIES = 3, ENABLED = true }\n'
+        'future_option = ["not interpreted by this loader"]\n'
+    )
+
+    table = terminal_table.load_table(path)
+
+    assert table["claude"]["env"] == {"RETRIES": "3", "ENABLED": "True"}
+
+
 def test_the_shipped_table_starts_nothing_that_takes_a_command(monkeypatch, tmp_path):
     """The repo's own table, read as the gateway reads it — with `shell`
     itself dropped, since this run does not opt in to it. Read from a copy: the

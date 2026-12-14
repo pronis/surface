@@ -12,6 +12,7 @@ cap
 chat
 chat.mode
 chat.stop
+coding.availability
 coding.list
 coding.run
 compact

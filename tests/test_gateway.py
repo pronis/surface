@@ -1605,7 +1605,7 @@ async def test_the_soft_shutdown_round_trips_over_the_socket():
 # because a kind demoted to `OWNER` would otherwise just drop out of the enumeration.
 GUARDED = (
     "addons.change", "addons.run", "brief", "brief.edit", "brief.model", "brief.switch", "cap", "chat.mode", "clearance", "clearance.cancel", "clearance.cost",
-    "clearance.queue", "clearance.remove", "clearance.reset", "clearance.set", "clearance.estimate.cost", "clearance.estimate.start", "compact.set", "day", "dial", "fresh.set",
+    "clearance.queue", "clearance.remove", "clearance.reset", "clearance.set", "clearance.estimate.cost", "clearance.estimate.start", "coding.availability", "compact.set", "day", "dial", "fresh.set",
     "dnd.set",
     "companions.install", "held.answer", "inbox", "inbox.about", "inbox.done", "inbox.draft", "inbox.open",
     "inbox.prefs", "inbox.redraft", "inbox.reopen", "jobs.add", "jobs.remove", "jobs.start", "jobs.stop",

@@ -40,6 +40,7 @@ function elements() {
     els = {
       form: $("coder-form"), goal: $("coder-goal"), check: $("coder-check"),
       start: $("coder-start"), cancel: $("coder-cancel"), status: $("coder-status"),
+      availability: $("coder-availability"),
       planner: $("coder-planner"), coder: $("coder-coder"), web: $("coder-web"),
       // One button kept across terminal.js's rebuilds of the row, so its state survives them.
       button: node("button", null, "coder"),
@@ -90,6 +91,22 @@ function line(run) {
   return `${done} ${run.kept}/${run.tasks}${cost}${where}${picks(run)}`;
 }
 
+const terminalState = (agents, agent) => {
+  const row = Array.isArray(agents) && agents.find((item) => item?.agent === agent);
+  return ["available", "unavailable", "not_checked"].includes(row?.availability)
+    ? row.availability : "not_checked";
+};
+
+export function availabilityText(value) {
+  const terminal = value?.terminal?.agents;
+  const label = (agent) => ({
+    available: "on terminal PATH", unavailable: "not on terminal PATH", not_checked: "not checked",
+  })[terminalState(terminal, agent)];
+  return "Availability only: provider setup and a runnable agent are not verified. "
+    + `Terminal — claude: ${label("claude")}; omp: ${label("omp")}. `
+    + "Coding lane: not checked. Live provider test: off.";
+}
+
 export function initCoder(sendMessage) {
   send = sendMessage;
   const e = elements();
@@ -120,7 +137,14 @@ export function initCoder(sendMessage) {
 }
 
 // Past runs are the Run ledger's to list; this only notices a connection that came back mid-run.
+export function codingAvailability(value) {
+  elements().availability.textContent = availabilityText(value);
+}
+
 export function codingList() {
+  // `coding.list` arrives after each socket open, so this lookup is never
+  // attempted before the connection exists and refreshes after a reconnect.
+  send({ type: "coding.availability" });
   if (running) {
     // Asked again on every socket open, so this mid-run means the connection came
     // back; the run goes on in the gateway, and its end arrives as a notification.

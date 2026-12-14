@@ -24,7 +24,7 @@ import { createAvatarBridge } from "./avatar/state.js";
 import { createLink } from "./gateway.js";
 import { initTalk, talkList, talkTurn } from "./talk.js";
 import { initResearch, researchList, researchRead, researchStarted, researchProgress, researchDone, researchError } from "./research.js";
-import { initCoder, codingList, codingStarted, codingDone, codingError } from "./coder.js";
+import { initCoder, codingAvailability, codingList, codingStarted, codingDone, codingError } from "./coder.js";
 import { initJobs, jobsRead, jobsSaved } from "./jobs.js";
 import { initInbox, inboxChanged, inboxOpened, inboxRead } from "./inbox.js";
 import { calendarsListed } from "./calendars.js";
@@ -437,6 +437,8 @@ function custom(ev) {
     researchDone(value);
   } else if (ev.name === "research.error") {
     researchError(value);
+  } else if (ev.name === "coding.availability") {
+    codingAvailability(value);
   } else if (ev.name === "coding.list") {
     codingList(value);
   } else if (ev.name === "coding.started") {

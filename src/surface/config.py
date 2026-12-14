@@ -33,6 +33,9 @@ COCKPIT = "cockpit"
 # The owner's own phone app, reaching the Talk thread through context's door, which holds
 # this token and admits only his Tailscale login (`/talk`). Minted by install.sh.
 PHONE = "phone"
+# The Claude Code hooks (machine/policy/claude_permission_hook.py): the only principal whose
+# `question-` notices ring the phone.
+CLAUDE_CODE = "claude-code"
 DEFAULT_OPENJARVIS = "http://127.0.0.1:8000"
 # ws_bridge forwards only a fixed event-type whitelist over `/v1/agents/events`,
 # and approvals are not in it yet — poll is the only source that works today.

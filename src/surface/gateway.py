@@ -223,6 +223,9 @@ class Gateway:
         # (principal, ref) -> the timestamp of a `notify` that named a `ref`, until its
         # sender says it is done (`notify.done`). In memory: a restart drops the links.
         self._notice_refs: dict[tuple[str, str], float] = {}
+        # Claude Code questions waiting in a terminal: id -> label. The phone rings from these
+        # (`question.open`) and is handed the whole set on every connect (`question.snapshot`).
+        self._questions: dict[str, str] = {}
         self._lock = asyncio.Lock()
         # A streaming process loaded ahead of the press that needs it, when
         # `PRONIS_VOICE_PREWARM` is on. A task rather than the process itself, so a
@@ -369,8 +372,13 @@ class Gateway:
     def _view(ev: dict, principal: str | None) -> dict:
         """What one reader of `ev` may see: a message notice carries its text in `value`
         and a text-free twin in `redacted`; only the cockpit gets the former, the log,
-        the other sockets (agents' `surface` tokens) and the resync the latter."""
+        the other sockets (agents' `surface` tokens) and the resync the latter. The phone gets
+        neither summary nor body of a notice that has no twin."""
         if "redacted" not in ev:
+            if principal == PHONE and ev.get("name") == "notification":
+                # A notice with no twin (`_announce`) is the owner's desktop text: the phone is told
+                # only that one came, never what it said.
+                return {**ev, "value": {**ev["value"], "summary": "", "body": ""}}
             return ev
         rest = {k: v for k, v in ev.items() if k != "redacted"}
         return rest if principal == COCKPIT else {**rest, "value": ev["redacted"]}
@@ -496,9 +504,36 @@ class Gateway:
                 return name
         return None
 
+    def question_open(self, qid: str, label: str) -> None:
+        """A Claude Code question is waiting: the owner's phone is told its label, never its text."""
+        # Always told, even for a qid already open: a session's next question after one left
+        # open (Esc, a killed session) is a new notify and must ring again.
+        self._questions.pop(qid, None)  # re-inserted last: the cap drops the oldest
+        self._questions[qid] = label
+        while len(self._questions) > NOTICE_REFS_MAX:
+            del self._questions[next(iter(self._questions))]  # oldest first
+        self._tell_phones("question.open", {"id": qid, "label": label})
+
+    def question_closed(self, qid: str) -> None:
+        """Its sender says the question is answered. Sent even when this process never saw it
+        open (a restart in between): a phone that still shows it must be told."""
+        self._questions.pop(qid, None)
+        self._tell_phones("question.closed", {"id": qid})
+
+    def _tell_phones(self, name: str, value: dict) -> None:
+        # Not `emit`: no feed, no log and no cockpit, which has the desktop notice already.
+        for client in self._clients:
+            if client.principal == PHONE:
+                client.offer(self.stamp(event(AG.CUSTOM, self.translator.session_id, name=name, value=value)))
+
     async def _push_badges(self, connection: ServerConnection, client: _Client) -> None:
         """The cockpit's dots and counts that are not events: what a connect and a
         resync both owe a page, since the snapshot carries none of them."""
+        if client.principal == PHONE:
+            # The whole set, so a phone back from sleep drops a question answered meanwhile.
+            await connection.send(json.dumps(self.stamp(event(
+                AG.CUSTOM, self.translator.session_id, name="question.snapshot",
+                value={"questions": [{"id": i, "label": t} for i, t in self._questions.items()]}))))
         if client.principal != COCKPIT:
             return
         if self.dnd:  # a page assumes off

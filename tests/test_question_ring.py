@@ -139,3 +139,24 @@ async def test_a_done_the_gateway_never_saw_the_open_of_still_closes_it(box):
     closed = (await frames(phone, "question.closed"))[-1]
     assert closed["value"] == {"id": "question-lost"}
     await phone.close()
+
+
+async def test_the_phone_never_gets_a_notice_text_but_the_cockpit_does(box):
+    # `_announce` emits the notice with its text and no redacted twin: a phone socket got it all.
+    _, url = box
+    cockpit, phone = await join(url, "cockpit"), await join(url, "phone")
+    await send(url, "claude-code", ASK)
+    await send(url, "claude-code", {"type": "notify", "summary": "marker", "body": ""})
+    seen = {}  # only notifications: `frames` returns up to each, and the phone's are blanked
+    for who, ws in (("cockpit", cockpit), ("phone", phone)):
+        seen[who] = []
+        while sum(f.get("name") == "notification" for f in seen[who]) < 2:  # the question's notice, then the marker's
+            seen[who] += await frames(ws, "notification")
+    assert any(SUMMARY in json.dumps(f) for f in seen["cockpit"])
+    assert any(BODY.split("\n")[0] in json.dumps(f) for f in seen["cockpit"])
+    wire = json.dumps(seen["phone"])
+    assert "notification" in wire  # the phone was listening
+    for word in SECRET_WORDS + ("asking you", "claude terminal"):
+        assert word not in wire, word
+    await phone.close()
+    await cockpit.close()

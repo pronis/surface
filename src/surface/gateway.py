@@ -372,8 +372,13 @@ class Gateway:
     def _view(ev: dict, principal: str | None) -> dict:
         """What one reader of `ev` may see: a message notice carries its text in `value`
         and a text-free twin in `redacted`; only the cockpit gets the former, the log,
-        the other sockets (agents' `surface` tokens) and the resync the latter."""
+        the other sockets (agents' `surface` tokens) and the resync the latter. The phone gets
+        neither summary nor body of a notice that has no twin."""
         if "redacted" not in ev:
+            if principal == PHONE and ev.get("name") == "notification":
+                # A notice with no twin (`_announce`) is the owner's desktop text: the phone is told
+                # only that one came, never what it said.
+                return {**ev, "value": {**ev["value"], "summary": "", "body": ""}}
             return ev
         rest = {k: v for k, v in ev.items() if k != "redacted"}
         return rest if principal == COCKPIT else {**rest, "value": ev["redacted"]}

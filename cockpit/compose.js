@@ -136,7 +136,12 @@ export function replyStopped(id) {
 
 /** Read off the state, not off a press, so a reload or a second page keeps the same buttons. */
 export function stopControls() {
-  el.composeSend.textContent = model.state.chat_turn ? "Stop" : "Send";
+  const stopping = model.stopTalk || model.state.chat_turn;
+  el.composeSend.textContent = stopping ? "Stop" : "Send";
+  // The talk on screen wins: Stop there ends the chat's answer, not the cockpit's own turn.
+  el.composeSend.title = model.stopTalk
+    ? "Stop the answer being written in this chat talk. What it wrote so far is kept, marked stopped, and nothing more is sent to the chat."
+    : model.state.chat_turn ? "Stop the answer being written" : "Send your message";
   el.composeStopResearch.hidden = !model.state.researching;
   el.researchStop.hidden = !model.state.researching;
 }
@@ -327,6 +332,10 @@ export function noteAdded(text) {
     would double it up. */
 el.composeForm.onsubmit = (e) => {
   e.preventDefault();
+  if (model.stopTalk) {
+    if (e.submitter === el.composeSend) link.send({ type: "chat.stop", talk: model.stopTalk });
+    return;
+  }
   if (model.state.chat_turn) {
     // Enter is a submit with no button: during a reply it keeps what is typed and stops nothing.
     if (e.submitter === el.composeSend) link.send({ type: "chat.stop" });

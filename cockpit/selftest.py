@@ -1764,6 +1764,9 @@ class Handler(BaseHTTPRequestHandler):
             if message.get("type") in ("chat.regenerate", "voice.say"):
                 regen_frames.append(message)
                 continue
+            if message.get("type") == "chat.stop" and message.get("talk"):
+                TALK_ASKS.append(message)  # an @jarvis talk's stop: nothing closes on the page
+                continue
             if message.get("type") == "chat.stop":
                 # Mirrors Gateway._close_stopped on the reply the reload left open.
                 for ev in [event(AG.CUSTOM, translator.session_id, name="talk.stopped",
@@ -11582,6 +11585,17 @@ def main() -> int:
             if not seen or not cdp.evaluate(waiting) or "Still answering" not in seen["note"] \
                     or asks != [("talk.open", "bbbbbbbbbbbb")]:
                 return fail(f"a talk @jarvis is answering did not show it waits: {asks} {seen}")
+            # Its Stop is the compose button, naming this talk; the cockpit's own turn is not it.
+            button = until(lambda: cdp.evaluate(SEND_LABEL), lambda v: v == "Stop", 5)
+            hint = cdp.evaluate("document.getElementById('compose-send').title")
+            if button != "Stop" or "marked stopped" not in hint:
+                return fail(f"a talk @jarvis is answering has no Stop: {button!r} {hint!r}")
+            del TALK_ASKS[:]
+            cdp.evaluate(PRESS_SEND)
+            sent = until(lambda: [a for a in TALK_ASKS if a["type"] == "chat.stop"], bool, 5)
+            if sent != [{"type": "chat.stop", "talk": "bbbbbbbbbbbb"}]:
+                return fail(f"Stop on an @jarvis talk did not name it: {sent}")
+            del TALK_ASKS[:]
             # The turn makes a tool call: the page reads the talk again, once, so the call shows
             # as it is made; the same list again asks nothing (owner, 2026-12-12).
             TALK_LIST["talks"] = [plain[0], {**plain[1], "answering": True, "steps": 1}]
@@ -11600,6 +11614,8 @@ def main() -> int:
             asks = [(a["type"], a.get("id")) for a in TALK_ASKS]
             if not seen or asks != [("talk.open", "bbbbbbbbbbbb")] or cdp.evaluate(dots):
                 return fail(f"the @jarvis turn's end did not open its talk: {asks} {seen}")
+            if cdp.evaluate(SEND_LABEL) != "Send":
+                return fail("Send did not come back when the @jarvis turn ended")
             live({"type": "CUSTOM", "name": "talk.list", "value": TALK_LIST})
             print("ok talk view a talk @jarvis is answering is marked, shows each tool call and opens when it ends", flush=True)
         failed = talk_view_leg()

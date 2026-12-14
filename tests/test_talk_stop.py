@@ -11,7 +11,7 @@ import httpx
 import pytest
 from websockets.asyncio.client import connect
 
-from surface import research, sources, talks
+from surface import chats, research, sources, talks
 from surface.agui import EventType as AG
 from surface.agui import event
 from surface.config import Config
@@ -292,3 +292,63 @@ async def test_stop_reaches_the_engine_then_context_and_survives_either_down():
     config = Config(tokens={"surface": "s", "cockpit": TOKEN})
     await sources.chat_stop(config, "t1", transport=httpx.MockTransport(answer))
     assert seen == [("/v1/chat/stop", {"turn": "t1"}), ("/v1/chat/stop", {})]
+
+
+class JarvisHooks:
+    """The Messages addon's side of an @jarvis turn: one talk it is writing, and the stop it takes."""
+
+    def __init__(self, monkeypatch, running: str = "jarvis-talk") -> None:
+        self.running, self.stopped = running, []
+        monkeypatch.setattr(chats, "_hooks", {**chats._hooks})
+
+        async def stop(config, talk_id):
+            self.stopped.append(talk_id)
+            return True
+
+        chats.register(jarvis_running=lambda talk_id="": talk_id in (running, "") and bool(running),
+                       jarvis_stop=stop)
+
+
+async def resynced(ws) -> None:
+    await ws.send(json.dumps({"type": "resync"}))
+    await recv_until(ws, lambda ev: ev["type"] == AG.MESSAGES_SNAPSHOT)
+
+
+async def test_stop_with_a_talk_stops_that_jarvis_turn_and_leaves_the_cockpits_own(monkeypatch):
+    hooks = JarvisHooks(monkeypatch)
+    async with Harness([chunk("mine ")]) as h, h.connect() as ws:
+        await started(ws)
+        await ws.send(json.dumps({"type": "chat.stop", "talk": "jarvis-talk"}))
+        await resynced(ws)
+        assert hooks.stopped == ["jarvis-talk"]
+        assert h.stops == [] and h.gateway.state.replying()  # the cockpit's turn runs on
+
+
+async def test_stop_without_a_talk_is_the_cockpits_stop_as_before(monkeypatch):
+    hooks = JarvisHooks(monkeypatch)
+    async with Harness([chunk("half ")]) as h, h.connect() as ws:
+        await started(ws)
+        await ws.send(json.dumps({"type": "chat.stop"}))
+        await recv_until(ws, lambda ev: turn_flag(ev) is False)
+        assert hooks.stopped == [] and h.stops == [h.requests[0]["turn"]]
+
+
+async def test_a_stop_for_a_talk_no_jarvis_turn_writes_is_ignored(monkeypatch):
+    hooks = JarvisHooks(monkeypatch)
+    async with Harness([chunk()]) as h, h.connect() as ws:
+        await started(ws)
+        await ws.send(json.dumps({"type": "chat.stop", "talk": "some-other-talk"}))
+        await resynced(ws)
+        assert hooks.stopped == [] and h.stops == [] and h.gateway.state.replying()
+
+
+async def test_an_agent_token_cannot_stop_a_jarvis_turn(monkeypatch):
+    hooks = JarvisHooks(monkeypatch)
+    gateway = Gateway(Config(tokens={"cockpit": TOKEN, "omp": "omp-secret"}, host="127.0.0.1", port=0))
+    async with gateway.serve() as server:
+        port = next(iter(server.sockets)).getsockname()[1]
+        async with connect(f"ws://127.0.0.1:{port}",
+                           additional_headers={"x-pronis-token": "omp-secret"}) as ws:
+            await ws.send(json.dumps({"type": "chat.stop", "talk": "jarvis-talk"}))
+            refused = await recv_until(ws, lambda ev: ev.get("name") == "refused")
+    assert refused["value"]["type"] == "chat.stop" and hooks.stopped == []

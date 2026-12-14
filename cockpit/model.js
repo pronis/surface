@@ -54,6 +54,7 @@ export const el = { strip: $("strip"), setup: $("setup"), stream: $("stream"), s
 export const model = {
   state: { avatar: { mode: "idle" }, impaired: {}, activity: {} },
   viewing: null,         // the talk on screen when it is not the live one (talk.js)
+  stopTalk: null,        // the @jarvis talk on screen that is still being answered: Stop ends it (talk.js)
   liveTalk: null,        // the live talk's id, from the last talk.list (talk.js)
   addonsOn: null,        // the addon ids switched on, from the last addons.read (marketplace.js); null until read
   runs: new Map(),       // runId -> ledger row

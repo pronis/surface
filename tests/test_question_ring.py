@@ -160,3 +160,17 @@ async def test_the_phone_never_gets_a_notice_text_but_the_cockpit_does(box):
         assert word not in wire, word
     await phone.close()
     await cockpit.close()
+
+
+async def test_a_second_question_in_a_session_left_open_rings_again(box):
+    # Esc'd or killed, the first was never closed; the next must still ring (the phone re-posts on a repeat).
+    _, url = box
+    phone = await join(url, "phone")
+    await send(url, "claude-code", ASK)
+    await send(url, "claude-code", ASK)
+    names = [f.get("name") for f in await frames(phone, "question.open")]
+    names += [f.get("name") for f in await frames(phone, "question.open")]
+    assert names.count("question.open") == 2
+    await phone.close()
+    snapshot = (await frames(await join(url, "phone"), "question.snapshot"))[-1]
+    assert [q["id"] for q in snapshot["value"]["questions"]] == ["question-s1"]  # once, not twice

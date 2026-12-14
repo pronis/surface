@@ -506,8 +506,9 @@ class Gateway:
 
     def question_open(self, qid: str, label: str) -> None:
         """A Claude Code question is waiting: the owner's phone is told its label, never its text."""
-        if self._questions.get(qid) == label:
-            return
+        # Always told, even for a qid already open: a session's next question after one left
+        # open (Esc, a killed session) is a new notify and must ring again.
+        self._questions.pop(qid, None)  # re-inserted last: the cap drops the oldest
         self._questions[qid] = label
         while len(self._questions) > NOTICE_REFS_MAX:
             del self._questions[next(iter(self._questions))]  # oldest first

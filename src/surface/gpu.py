@@ -212,7 +212,7 @@ def callers(proc: str | Path = "/proc", ledger: str | Path | None = None) -> lis
 class Watch:
     """One reading of the card per `read()`, remembering when it turned on and who last asked
     the model: the backend idles out 90 s after its last request, so the last caller seen
-    stays named until the card has no holder."""
+    stays named until the model lets go of the card."""
 
     def __init__(self) -> None:
         self._since: float | None = None
@@ -226,7 +226,10 @@ class Watch:
         elif self._since is None:
             self._since = now
         held = holders(dev, proc, sysfs) if state == "active" else []
-        self._asked = (callers(proc, ledger) or self._asked) if held else []
+        # Only llama-server is up because someone asked it: beside any other holder (a browser) a
+        # caller, such as the embedder's on the integrated GPU, explains nothing.
+        serving = any(h["kind"] == "model" for h in held)
+        self._asked = (callers(proc, ledger) or self._asked) if serving else []
         return {
             "type": "gpu.state",
             "card": state,

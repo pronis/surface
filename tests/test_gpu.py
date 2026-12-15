@@ -218,6 +218,15 @@ def test_watch_keeps_the_last_caller_while_the_card_is_held(tmp_path, monkeypatc
     assert read() == []
 
 
+def test_a_holder_that_is_not_the_model_gets_no_caller(monkeypatch, tmp_path):
+    """A browser on the card while pronis-memory asks the embedder: the two are unrelated."""
+    sysfs = _sys(tmp_path)
+    _proc(tmp_path, 10, "brave", ["brave"], ["/dev/nvidiactl"])
+    monkeypatch.setattr(gpu, "callers", lambda *a: ["pronis-memory"])
+    frame = gpu.Watch().read(1.0, False, sysfs=sysfs, proc=tmp_path / "proc")
+    assert [h["name"] for h in frame["holders"]] == ["brave"] and frame["asked"] == []
+
+
 async def test_the_gpu_frame_carries_the_box_only_when_one_is_configured(monkeypatch, tmp_path):
     import json
 

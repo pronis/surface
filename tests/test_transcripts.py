@@ -377,6 +377,7 @@ def test_what_lands_in_the_middle_of_an_answer_does_not_split_its_count(stores):
         said("user", "<system-reminder>x</system-reminder>", isMeta=True),
         said("assistant", "two", 7),
         said("user", "<local-command-stdout>x</local-command-stdout>"),
+        said("user", "<bash-stdout>x</bash-stdout><bash-stderr></bash-stderr>"),
         said("user", "look there", isSidechain=True),
         said("assistant", "found", 2, isSidechain=True),
         said("assistant", "three", 9),

@@ -627,7 +627,7 @@ def _turns(path: Path) -> tuple[list[dict], int, dict]:
             # the middle of an answer and start none; a prompt the system sent does.
             aside = (record.get("isSidechain")
                      or (record.get("isMeta") and not record.get("promptSource"))
-                     or any(block["text"].startswith("<local-command-") for block in blocks))
+                     or any(block["text"].startswith(("<local-command-", "<bash-")) for block in blocks))
             if role == "user" and not aside and any(block["kind"] == "text" for block in blocks):
                 close()
                 answer, last = {}, None

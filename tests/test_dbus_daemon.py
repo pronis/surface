@@ -10,6 +10,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import json
+import os
 import shutil
 import socket
 import subprocess
@@ -20,7 +21,7 @@ from pathlib import Path
 
 import pytest
 
-from surface.dbus_daemon import own_notifications
+from surface.dbus_daemon import own_notifications, tcp_peer_pid
 
 REPO_SRC = str(Path(__file__).resolve().parents[1] / "src")
 
@@ -235,6 +236,17 @@ def test_a_notification_from_outside_every_terminal_carries_its_process_chain():
     assert traced(900, {800: "hai-claude-1"}, parents.get) == {"terminal": "hai-claude-1"}
     assert traced(900, {}, {900: 800, 800: 900}.get) == {"pids": [900, 800]}
     assert traced(1, {}, parents.get) == {}
+
+
+def test_a_socket_is_traced_though_a_file_of_its_process_closes_during_the_scan():
+    """Listing a process's open files opens one more, closed again before it is read when the
+    process lists itself: it sits before the socket whenever a lower number was free."""
+    lower = os.open(os.devnull, os.O_RDONLY)
+    with socket.create_server(("127.0.0.1", 0)) as server:
+        port = server.getsockname()[1]
+        with socket.create_connection(("127.0.0.1", port)) as client:
+            os.close(lower)
+            assert tcp_peer_pid(client.getsockname()[1], port) == os.getpid()
 
 
 def test_a_parent_loop_ends_the_walk():

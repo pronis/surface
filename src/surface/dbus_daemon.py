@@ -22,6 +22,7 @@ shadow-mode fallback.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import itertools
 import json
 import logging
@@ -198,10 +199,14 @@ def tcp_peer_pid(port: int, server_port: int) -> int | None:
         if not proc.name.isdigit():
             continue
         try:
-            if any(os.readlink(fd) == target for fd in (proc / "fd").iterdir()):
-                return int(proc.name)
+            fds = list((proc / "fd").iterdir())
         except OSError:
             continue  # another user's process, or gone mid-scan
+        for fd in fds:
+            # A file closed since the listing is skipped alone, never its whole process.
+            with contextlib.suppress(OSError):
+                if os.readlink(fd) == target:
+                    return int(proc.name)
     return None
 
 

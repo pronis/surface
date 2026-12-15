@@ -495,12 +495,15 @@ async def _voice_out(gw) -> voice.Speaker | None:
     if gw._speaker_task is None:
         gw._speaker_task = asyncio.create_task(voice.Speaker.start())
     try:
-        gw._speaker = await gw._speaker_task
+        speaker = await gw._speaker_task
     except voice.VoiceError as exc:
         logger.warning("this box cannot speak: %s", exc)
         gw._speaker_task = None
         return None
-    gw._speaker_pump = asyncio.create_task(_pump_speaking(gw))
+    # Several sentences can wait on one start; only the first starts the one reader of its output.
+    if gw._speaker is None:
+        gw._speaker = speaker
+        gw._speaker_pump = asyncio.create_task(_pump_speaking(gw))
     return gw._speaker
 
 

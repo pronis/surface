@@ -36,6 +36,7 @@
 <link rel="modulepreload" href="microphone.js">
 <link rel="modulepreload" href="a2ui.js">
 <link rel="modulepreload" href="senses.js">
+<link rel="modulepreload" href="checks.js">
 <link rel="modulepreload" href="stream.js">
 <link rel="modulepreload" href="approvals.js">
 <link rel="modulepreload" href="tailnet.js">
@@ -567,15 +568,29 @@ try {
     <div id="approvals" class="approvals"><p class="empty">Nothing waiting.</p></div>
   </section>
   <section class="panel" data-surface="senses" data-category="Memory and input">
-    <h2>Senses <span id="senses-count" class="count">0</span>
-      <button type="button" id="senses-drops" class="count stream-sort" aria-pressed="false" hidden
-              title="Show or hide the events the lane dropped"></button></h2>
-    <!-- The whole queue counted, from the snapshot (snapshot.js); the table is each decision. -->
-    <div id="board-senses" class="snap-line" hidden></div>
-    <table class="senses">
-      <thead><tr><th>what</th><th>kind</th><th>score</th><th>decision</th><th>last</th></tr></thead>
-      <tbody id="senses-body"></tbody>
-    </table>
+    <h2>Desktop senses <span id="checks-count" class="count" title="Open alerts about this computer" hidden></span></h2>
+    <!-- This computer's checks and alerts (checks.js) and, under Events, what the senses lane decided (senses.js). -->
+    <div id="checks-tabs" class="reader-tabs" role="tablist" aria-label="Desktop senses">
+      <button type="button" class="reader-tab on" role="tab" aria-selected="true" aria-controls="checks-now" data-tab="now"
+              title="The alerts waiting for you, and how this computer is doing">Now</button>
+      <button type="button" class="reader-tab" role="tab" aria-selected="false" aria-controls="checks-watching" data-tab="watching"
+              title="Switch a check on or off, and move the lines it warns at">Watching</button>
+      <button type="button" class="reader-tab" role="tab" aria-selected="false" aria-controls="checks-events" data-tab="events"
+              title="What was noticed on this desktop, and what was decided about it">Events <span id="senses-count">0</span></button>
+    </div>
+    <p id="checks-note" class="checks-note" role="status" hidden></p>
+    <div id="checks-now" role="tabpanel"><p class="empty">Asking this computer how it is doing…</p></div>
+    <div id="checks-watching" role="tabpanel" hidden></div>
+    <div id="checks-events" role="tabpanel" hidden>
+      <!-- The whole queue counted, from the snapshot (snapshot.js); the table is each decision. -->
+      <div id="board-senses" class="snap-line" hidden></div>
+      <button type="button" id="senses-drops" class="chip" aria-pressed="false" hidden
+              title="Show or hide the events the lane dropped"></button>
+      <table class="senses">
+        <thead><tr><th>what</th><th>kind</th><th>score</th><th>decision</th><th>last</th></tr></thead>
+        <tbody id="senses-body"></tbody>
+      </table>
+    </div>
   </section>
   <section class="panel" data-surface="panels" data-category="Ask the box">
     <h2>Panels <span id="panels-count" class="count">0</span></h2>

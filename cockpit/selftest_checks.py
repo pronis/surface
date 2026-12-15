@@ -1,0 +1,305 @@
+"""The Desktop senses leg of selftest.py: a stand-in for the gateway's five `health.*` answers,
+shaped as senses' door sends them (its src/senses/health.py `view`), and the walk through the
+panel a person would take. Values are copied from a real run on 2026-12-15.
+"""
+
+from __future__ import annotations
+
+import base64
+import json
+import math
+import time
+
+FRAMES: list[dict] = []  # every health.* message the page sent, reads left out
+DOWN = {"error": ""}     # set: each read answers this instead
+
+
+def _line(value: float, swing: float, normal: dict | None, gap: bool = False) -> dict:
+    now = time.time() // 600 * 600
+    day = [[now - 600 * i, round(value + swing * math.sin(i / 9), 2)] for i in range(143, -1, -1)
+           if not (gap and 40 < i < 70)]
+    return {"day": day, "normal": normal or {"learning": True, "days": 3}}
+
+
+def _rule(metric: str, title: str, warn, critical, *, below=False, hold_s=0) -> dict:
+    return {"metric": metric, "title": title, "below": below, "hold_s": hold_s, "warn": warn,
+            "critical": critical, "default": {"warn": warn, "critical": critical}}
+
+
+def _m(label: str, unit: str, keep: bool = True) -> dict:
+    return {"label": label, "unit": unit, "keep": keep}
+
+
+def view() -> dict:
+    now = time.time()
+    usual = {"learning": False, "days": 31, "median": 52.0, "spread": 6.0}
+
+    def check(id_, title, about, state, metrics, readings, rules, error="", on=True):
+        return {"id": id_, "title": title, "about": about, "order": 0, "on": on, "state": state,
+                "error": error, "at": now, "interval_s": 30.0, "metrics": metrics,
+                "readings": readings, "rules": rules}
+
+    def alert(key, level, title, text, hours, **more):
+        name, _, subject = key.partition(":")
+        return {"id": key, "key": key, "check": name.split(".")[0], "subject": subject,
+                "level": level, "title": title, "text": text, "opened_at": now - hours * 3600,
+                "critical_at": None, "resolved_at": None, "notified_at": now, "until": None,
+                "notified_level": level, "remind_s": 21600, "rules": {}, "state": "open", **more}
+
+    return {
+        "running": True, "at": now, "settings_error": "",
+        "checks": [
+            check("disk", "Disk space", "Free space on each disk, how fast it fills, and the drive's temperature.", "warn",
+                  {"free_pct": _m("Free", "%"), "free_gb": _m("Free space", "GB"),
+                   "days_left": _m("Full in", "days", False), "drive_c": _m("Drive temperature", "°C")},
+                  [{"subject": "/", "values": {"free_pct": 7.08, "free_gb": 55.0},
+                    "lines": {"free_pct": _line(8, 1, None), "free_gb": _line(58, 4, None)}},
+                   {"subject": "nvme0", "values": {"drive_c": 48.85}, "lines": {"drive_c": _line(48, 3, usual)}}],
+                  [_rule("free_pct", "Disk nearly full", 10, 5, below=True),
+                   _rule("free_gb", "Disk nearly full", None, 10, below=True),
+                   _rule("days_left", "Disk filling up", None, 3, below=True)]),
+            check("memory", "Memory", "RAM and swap left, and whether programs are waiting for memory.", "ok",
+                  {"free_pct": _m("RAM available", "%"), "swap_free_pct": _m("Swap free", "%"),
+                   "stall_pct": _m("Time stalled", "%"), "kills": _m("Programs closed in 10 min", "")},
+                  [{"subject": "", "values": {"free_pct": 44.1, "swap_free_pct": 22.64, "stall_pct": 0.2, "kills": 0},
+                    "lines": {"free_pct": _line(46, 12, {"learning": False, "days": 31, "median": 48.0, "spread": 9.0}),
+                              "swap_free_pct": _line(25, 5, None), "stall_pct": _line(1, 1, None),
+                              "kills": _line(0, 0, None)}}],
+                  [_rule("free_pct", "Memory nearly full", 15, None, below=True, hold_s=60),
+                   _rule("stall_pct", "Programs are waiting for memory", None, 10),
+                   _rule("kills", "Programs were closed to free memory", None, 1)]),
+            check("heat", "Heat", "The processor's temperature, and how busy it is.", "ok",
+                  {"cpu_c": _m("Processor", "°C"), "cpu_pct": _m("Processor load", "%")},
+                  [{"subject": "", "values": {"cpu_c": 53, "cpu_pct": 12.5},
+                    "lines": {"cpu_c": _line(55, 8, usual, gap=True), "cpu_pct": _line(20, 15, None)}}],
+                  [_rule("cpu_c", "The processor is running hot", 90, 95, hold_s=120)]),
+            check("services", "Pronis services", "Whether the Pronis services run, and the errors they log.", "warn",
+                  {"down_min": _m("Down for", "min", False), "errors_h": _m("Errors in an hour", "", False),
+                   "down": _m("Services down", "")},
+                  [{"subject": "", "values": {"down": 0}, "lines": {"down": _line(0, 0, None)}},
+                   {"subject": "pronis-llama-proxy", "values": {"down_min": 0.0, "errors_h": 182}, "lines": {}},
+                   *({"subject": name, "values": {"down_min": 0.0, "errors_h": 0}, "lines": {}}
+                     for name in ("pronis-senses", "pronis-cockpit", "pronis-bridge@telegram"))],
+                  [_rule("down_min", "A Pronis service is down", 1, 10),
+                   _rule("errors_h", "A Pronis service keeps failing at something", 100, None)]),
+            check("battery", "Battery", "How much its battery has worn.", "unavailable",
+                  {"worn_pct": _m("Worn", "%")}, [], [], error="not available on this computer"),
+        ],
+        "alerts": [
+            alert("services.errors:pronis-llama-proxy", 1, "A Pronis service keeps failing at something",
+                  "<b>pronis-llama-proxy</b> logged 182 errors in an hour", 3),
+            alert("disk:/", 1, "Disk nearly full", "55 GB free on / (7%)", 26),
+            alert("memory", 2, "Programs were closed to free memory", "4 closed in the last 10 minutes", 30,
+                  state="resolved", resolved_at=now - 29 * 3600),
+        ],
+    }
+
+
+SPACE = {
+    "at": time.time(), "free": 55_000_000_000, "total": 777_000_000_000,
+    "folders": [
+        {"id": "~/.cache/pronis-routing", "name": "~/.cache/pronis-routing", "bytes": 36_300_000_000,
+         "what": "AI models kept for comparing which one fits which task", "frees": None, "clean": None},
+        {"id": "docker", "name": "Docker", "bytes": 29_300_000_000, "what": "Docker images", "frees": 15_200_000_000,
+         "clean": {"says": "Removes every image no container uses. One built on this computer has to be built again.",
+                   "command": "docker image prune --all --force"}},
+        {"id": "~/.cache/worktrees", "name": "~/.cache/worktrees", "bytes": 20_000_000_000,
+         "what": "Working copies of code, with work that may not be saved elsewhere", "frees": None, "clean": None},
+        {"id": "uv", "name": "~/.cache/uv", "bytes": 11_500_000_000, "what": "Python packages uv downloaded",
+         "frees": None, "clean": {"says": "Removes the packages no longer in use; uv downloads one again when needed.",
+                                  "command": "uv cache prune"}},
+    ],
+}
+
+_STATE: dict = {}
+
+
+def answer(message: dict) -> tuple[str, dict]:
+    """The gateway's answer to one `health.*` message: its event's name and value."""
+    kind = message["type"]
+    if kind == "health.read" and DOWN["error"]:
+        return "health.state", {"error": DOWN["error"]}
+    shown = _STATE.setdefault("view", view())
+    if kind == "health.read":
+        return "health.state", shown
+    FRAMES.append(message)
+    if kind == "health.space":
+        return "health.space", SPACE
+    if kind == "health.clean":
+        return "health.cleaned", {"cleaned": message["cache"], "freed": 6_200_000_000}
+    if kind == "health.act":
+        alert = next(a for a in shown["alerts"] if a["key"] == message["key"])
+        alert["state"] = {"snooze": "snoozed", "expected": "expected", "undo": "open"}[message["action"]]
+        alert["until"] = time.time() + 86400 if message["action"] == "snooze" else None
+        return "health.saved", shown
+    check = next(c for c in shown["checks"] if c["id"] == message["check"])
+    if "on" in message:
+        check["on"] = message["on"]
+    for metric, lines in (message.get("limits") or {}).items():
+        rule = next(r for r in check["rules"] if r["metric"] == metric)
+        both = {**rule, **(lines or rule["default"])}
+        if both["warn"] is not None and both["critical"] is not None and (
+                both["warn"] < both["critical"] if rule["below"] else both["warn"] > both["critical"]):
+            return "health.saved", {"error": "the warning has to come before the critical line"}
+        rule.update(warn=both["warn"], critical=both["critical"])
+    return "health.saved", shown
+
+
+READ = """(() => {
+  const t = (sel) => document.querySelector(sel)?.textContent.trim() ?? null;
+  return {
+    count: document.getElementById('checks-count').hidden ? null : t('#checks-count'),
+    note: document.getElementById('checks-note').hidden ? null : t('#checks-note'),
+    alerts: [...document.querySelectorAll('#checks-now .check-alert')].map((a) => [a.dataset.alert, a.className.replace('check-alert ', '')]),
+    said: t('#checks-now .check-alert p'),
+    injected: !!document.querySelector('#checks-now .check-alert p b'),
+    rows: [...document.querySelectorAll('#checks-now .check-row')].map((r) => [r.dataset.check,
+      r.querySelector('.check-value').textContent.trim(), r.querySelector('.check-head > .check-word').textContent]),
+    lines: document.querySelectorAll('#checks-now .check-rows path.day').length,
+    usual: document.querySelectorAll('#checks-now .check-rows .usual').length,
+    settled: t('#checks-now .check-settled summary'),
+    folders: [...document.querySelectorAll('#checks-now .check-folders li')].map((l) => [l.children[1]?.textContent, !!l.querySelector('[data-clean]')]),
+  };
+})()"""
+
+PRESS = """((sel, text) => { const b = [...document.querySelectorAll(sel)].find((b) => !text || b.textContent.trim().startsWith(text));
+  if (!b) return false; b.click(); return true; })"""
+
+
+def leg(cdp, until, url: str, shot) -> str | None:
+    """Walks the panel; returns what is wrong, or None. `shot` is where its pictures go."""
+    _STATE.clear()
+    FRAMES.clear()
+    cdp.call("Page.navigate", url=url)
+    seen = until(lambda: cdp.evaluate(READ), lambda v: v and len(v["rows"]) == 5, 10)
+    want = [["disk:/", "7.1% free", "warning"], ["memory:", "44% RAM available", "fine"],
+            ["heat:", "53 °C processor", "fine"], ["services:", "A Pronis service keeps failing at something", "warning"],
+            ["battery:", "not available on this computer", "not available"]]
+    if not seen or seen["rows"] != want:
+        return f"the checks are not drawn a row each: {seen}"
+    if seen["alerts"] != [["services.errors:pronis-llama-proxy", "warn"], ["disk:/", "warn"]] or seen["count"] != "2":
+        return f"the open alerts are not first, newest first, and counted: {seen}"
+    if seen["injected"] or not seen["said"].startswith("<b>pronis-llama-proxy</b>"):
+        return f"a name the computer chose was read as markup: {seen['said']!r}"
+    if (seen["lines"], seen["usual"], seen["settled"]) != (4, 2, "1 settled in the last 7 days"):
+        return f"a day line, a usual band or the settled alerts are missing: {seen}"
+
+    def press(sel: str, text: str = "") -> bool:
+        return cdp.evaluate(f"{PRESS}({json.dumps(sel)}, {json.dumps(text)})")
+
+    def sent(want: dict) -> bool:
+        return until(lambda: want in FRAMES, bool, 5)
+
+    # The alert to a new Claude Code: typed in, and the ask before the alert's own words.
+    cdp.evaluate("window.__asked = []; window.__start = window.startTerminal;"
+                 " window.startTerminal = (key, opts) => window.__asked.push([key, opts]);")
+    press('[data-alert="disk:/"] button', "Ask Claude")
+    asked = cdp.evaluate("window.__asked[0]")
+    if (not asked or asked[1]["cd"] != "@composition" or len(asked[1]["prefill"]) > 700
+            or not asked[1]["prefill"].endswith("Disk nearly full. 55 GB free on / (7%)")
+            or "ask before you stop, delete or change" not in asked[1]["prefill"]):
+        return f"Ask Claude did not open an agent with the alert typed in: {asked}"
+
+    # Snooze, then undo: the alert stays on the page, out of the count.
+    press('[data-alert="disk:/"] button', "Snooze")
+    if not sent({"type": "health.act", "key": "disk:/", "action": "snooze", "hours": 24}):
+        return f"Snooze was not sent: {FRAMES}"
+    quiet = until(lambda: cdp.evaluate(READ), lambda v: v["count"] == "1", 5)
+    if quiet["count"] != "1" or quiet["alerts"][1] != ["disk:/", "warn silent"]:
+        return f"a snoozed alert is still counted, or left the page: {quiet}"
+    press('[data-alert="disk:/"] button', "Undo")
+    until(lambda: cdp.evaluate(READ), lambda v: v["count"] == "2", 5)
+
+    # The space list, and a clean that takes two presses.
+    press('[data-alert="disk:/"] button', "Make space")
+    listed = until(lambda: cdp.evaluate(READ), lambda v: len(v["folders"]) == 4, 5)
+    if [name for name, clean in listed["folders"] if clean] != ["Docker", "~/.cache/uv"]:
+        return f"Clean is offered on the wrong folders: {listed['folders']}"
+    press('[data-clean="uv"]')
+    armed = cdp.evaluate("""document.querySelector('[data-clean="uv"]').textContent""")
+    if not armed.startswith("Press again: Removes") or any(f["type"] == "health.clean" for f in FRAMES):
+        return f"one press cleaned, or the button does not say what the second does: {armed!r} {FRAMES}"
+    _shoot(cdp, shot, "cockpit-desktop-senses.png")
+    press('[data-clean="uv"]')
+    if not sent({"type": "health.clean", "cache": "uv"}):
+        return f"the second press did not clean: {FRAMES}"
+    freed = until(lambda: cdp.evaluate("document.querySelector('.check-space')?.textContent"),
+                  lambda v: v and "6.2 GB freed" in v and "looking" not in v, 5)
+    if "6.2 GB freed" not in (freed or ""):
+        return f"what was freed is not said: {freed!r}"
+
+    # A row opens on every figure, and a reading in between leaves it open and the focus on it.
+    cdp.evaluate("""document.querySelector('[data-check="memory:"] .check-head').focus()""")
+    press('#checks-now [data-check="memory:"] .check-head')
+    cdp.evaluate("document.dispatchEvent(new CustomEvent('pronis:layout', {detail: {}}))")
+    figures = until(lambda: cdp.evaluate("""({n: document.querySelectorAll('[data-check="memory:"] .check-figures > li').length,
+        focus: document.activeElement.closest('[data-check]')?.dataset.check ?? null})"""), lambda v: v["n"] == 4, 5)
+    if figures != {"n": 4, "focus": "memory:"}:
+        return f"a row did not stay open with the focus on it: {figures}"
+
+    # Of a box's many services, only those with something to say are listed.
+    press('#checks-now [data-check="services:"] .check-head')
+    listed = cdp.evaluate("""[...document.querySelectorAll('[data-check="services:"] .check-figures > li')].map((l) => l.textContent)""")
+    if listed != ["Services down0", "Down for pronis-llama-proxy0 min", "Errors in an hour pronis-llama-proxy182", "3 more with nothing to report"]:
+        return f"the services' figures are not cut to what has something to say: {listed}"
+
+    # Watching: a switch, a limit, a refusal drawn on the check it is about, and back.
+    press('#checks-tabs [data-tab="watching"]')
+    limit = """((v) => { const i = document.querySelectorAll('#checks-watching [data-check="disk"] .check-limit input')[0];
+      i.value = v; i.dispatchEvent(new Event('change')); })"""
+    cdp.evaluate(f"{limit}(3)")
+    refusal = until(lambda: cdp.evaluate("""document.querySelector('#checks-watching [data-check="disk"] .check-refused')?.textContent ?? null"""),
+                    bool, 5)
+    back = cdp.evaluate("""document.querySelectorAll('#checks-watching [data-check="disk"] .check-limit input')[0].value""")
+    if refusal != "the warning has to come before the critical line" or back != "10":
+        return f"a refused limit is not said on its check, or stayed in its box: {refusal!r} {back!r}"
+    cdp.evaluate(f"{limit}(8)")
+    if not sent({"type": "health.set", "check": "disk", "limits": {"free_pct": {"warn": 8}}}):
+        return f"the limit was not sent: {FRAMES}"
+    if not until(lambda: press('#checks-watching [data-check="disk"] button', "Reset"), bool, 5):
+        return "a moved limit offers no Reset"
+    if not sent({"type": "health.set", "check": "disk", "limits": {"free_pct": None}}):
+        return f"Reset was not sent: {FRAMES}"
+    press('#checks-watching [data-check="heat"] input[type="checkbox"]')
+    if not sent({"type": "health.set", "check": "heat", "on": False}):
+        return f"the switch was not sent: {FRAMES}"
+    until(lambda: cdp.evaluate("!!document.querySelector('#checks-watching [data-check=\"heat\"].off')"), bool, 5)
+    _shoot(cdp, shot, "cockpit-desktop-senses-watching.png")
+    press('#checks-tabs [data-tab="now"]')
+    if not cdp.evaluate("!document.querySelector('#checks-now [data-check=\"heat:\"]') && document.querySelector('.check-more')?.textContent === '1 check is switched off'"):
+        return "a check switched off is still a row, or nothing says it is off"
+
+    # senses stopped: the last figures stay, and the page says so.
+    DOWN["error"] = "Desktop senses does not answer. Its service is pronis-senses."
+    try:
+        cdp.evaluate("document.dispatchEvent(new CustomEvent('pronis:layout', {detail: {}}))")
+        down = until(lambda: cdp.evaluate(READ), lambda v: v["note"], 5)
+    finally:
+        DOWN["error"] = ""
+    if down["note"] != "Desktop senses does not answer. Its service is pronis-senses." or len(down["rows"]) != 4:
+        return f"a stopped senses is not said, or took the figures away: {down}"
+    cdp.evaluate("window.startTerminal = window.__start")
+    return None
+
+
+def _shoot(cdp, shot, name: str) -> None:
+    """The panel wide and narrow, side by side in two files: it ships at both."""
+    for width, suffix in ((880, ""), (330, "-narrow")):
+        cdp.evaluate("""((w) => { const p = document.querySelector('[data-surface="senses"]');
+          p.dataset.was ??= p.getAttribute('style') ?? '';
+          for (const other of document.querySelectorAll('[data-surface]')) if (other !== p) other.style.visibility = 'hidden';
+          p.style.cssText = ['position:fixed', 'z-index:999', 'left:8px', 'top:8px', `width:${w}px`, 'height:860px',
+            'max-width:none', 'min-width:0', 'transform:none'].map((r) => `${r} !important`).join(';'); })"""
+                     + f"({width})")
+        rect = cdp.evaluate("""(() => { const r = document.querySelector('[data-surface="senses"]').getBoundingClientRect();
+          return {x: r.x, y: r.y, width: r.width, height: Math.min(r.height, innerHeight - r.y)}; })()""")
+        data = cdp.call("Page.captureScreenshot", format="png", clip={**rect, "scale": 1})["data"]
+        shot.with_name(name.replace(".png", f"{suffix}.png")).write_bytes(base64.b64decode(data))
+        wide = cdp.evaluate("""(() => { const out = [];
+          for (const e of document.querySelectorAll('#checks-now, #checks-watching'))
+            if (e.offsetParent && e.scrollWidth > e.clientWidth + 1) out.push([e.id, e.scrollWidth, e.clientWidth]);
+          return out; })()""")
+        assert not wide, f"the panel is wider than its box at {width}px: {wide}"
+    cdp.evaluate("""(() => { const p = document.querySelector('[data-surface="senses"]');
+      for (const other of document.querySelectorAll('[data-surface]')) other.style.visibility = '';
+      p.style.cssText = p.dataset.was; delete p.dataset.was; })()""")

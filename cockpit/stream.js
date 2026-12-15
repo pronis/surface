@@ -1,5 +1,6 @@
 /* The activity stream: rows, sort, filter, the notice runs and the unread count. */
 
+import { alertAsk } from "./checks.js";
 import { $, clip, clock, el, MAX_ROWS, model, node, ROW_CAP, svg, text } from "./model.js";
 import { link, sendQuiet } from "./wire.js";
 import { NAME } from "./name.js";
@@ -273,6 +274,10 @@ el.stream.addEventListener("dblclick", (e) => {
     (tmux.clean_prefill). `value.key` names the background job (its prefix) when
     the sender gave one. */
 function askAbout(value, timestamp) {
+  // An alert about this computer (senses' adapters/machine.py names it so) has a better ask than a job's notice.
+  if (String(value.key).startsWith("health:")) {
+    return alertAsk({ key: value.key.slice("health:".length), title: value.summary, text: value.body });
+  }
   const job = value.key ? String(value.key).split(":")[0] : "";
   return [
     `Look into this ${NAME} notice${job ? ` from the background job \`${job}\`` : ""} (jobs' code is under background/ in the composition).`,

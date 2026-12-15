@@ -436,7 +436,7 @@
     "activity": "Everything the box and its agents just did, newest first.",
     "page": "A whole page the AI writes for you and rewrites as things change.",
     "approvals": "Actions an agent wants to take that wait for your yes or no.",
-    "senses": "What came in from the outside (mail, files, events) and how it was triaged.",
+    "senses": "How this computer is doing: disk, memory, heat and services, the alerts about them, and what was noticed on the desktop.",
     "panels": "Small cards the AI adds to show you something.",
     "research": "Ask a question; a researcher reads the web and leaves a page for you to review.",
     "terminal": "Agent terminals: one tab per running session, started from the allowed launchers.",

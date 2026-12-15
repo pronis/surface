@@ -1330,6 +1330,7 @@ class Gateway:
 # Each area registers its kinds into HANDLERS on import and never imports this module back.
 from surface.handlers import agents as agents_area  # noqa: E402,F401
 from surface.handlers import clearance as clearance_area  # noqa: E402,F401
+from surface.handlers import health as health_area  # noqa: E402,F401
 from surface.handlers import library as library_area  # noqa: E402,F401
 from surface.handlers import marketplace as marketplace_area  # noqa: E402,F401
 from surface.handlers import pages as pages_area  # noqa: E402,F401

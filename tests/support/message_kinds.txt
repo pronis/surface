@@ -19,6 +19,11 @@ compact.set
 companions.install
 dial
 dnd.set
+health.act
+health.clean
+health.read
+health.set
+health.space
 held.answer
 inbox
 inbox.about

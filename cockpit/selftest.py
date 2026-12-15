@@ -3782,7 +3782,7 @@ MODE_IDS = ["strip", "transcript", "stream", "page", "approvals", "senses-body",
 #: its own size (no stretched canvas), `centred` the block under the heading centred to
 #: within 24px (the stage's top gap against the last shown row's bottom gap), `clear`
 #: the time centred in the stage and above the line, the handles right of it and inside
-#: the stage, the day switcher right of the handles in the stage's top-right corner, a shown
+#: the stage, the day switcher over the handles in the stage's top-right corner, a shown
 #: quote left of it.
 DAWN_FIT = """(() => { const st = document.querySelector('.dawn-stage'),
   b = st.getBoundingClientRect(),
@@ -3801,7 +3801,7 @@ DAWN_FIT = """(() => { const st = document.querySelector('.dawn-stage'),
    centred: Math.abs(above - below) <= 24,
    clear: Math.abs((core.left + core.right) / 2 - (b.left + b.right) / 2) <= 2
     && core.bottom <= cb.top && hd.left >= core.right && hd.right <= b.right + 1
-    && dn.left >= hd.right && Math.abs(dn.right - b.right) <= 13 && dn.bottom <= cb.top
+    && dn.bottom <= hd.top && Math.abs(dn.right - b.right) <= 13 && dn.bottom <= cb.top
     && (!q.width || q.right <= core.left)}; })()"""
 
 
@@ -11105,6 +11105,31 @@ def main() -> int:
             " t.textContent = was; d.setAttribute('style', size || ''); return out; })()")
         if long_fit["scroll"] > 0 or long_fit["box"] < 84 or not long_fit["row"]:
             return fail(f"a long evening reflection makes the Today panel scroll, or the day's numbers left the links' row: {long_fit}")
+        # An earlier day's picker (Today shown, a full date) with three handles by it, the
+        # most the prospecting addon makes: at no panel width does one lie over another or the time.
+        corner = cdp.evaluate(
+            "(() => { const d = document.getElementById('dawn'), size = d.getAttribute('style'),"
+            " t = document.getElementById('day-today'), l = document.getElementById('day-label'),"
+            " said = l.textContent, hidden = t.hidden, hs = document.getElementById('drawer-handles'), added = [];"
+            " while (hs.children.length < 3) { const b = hs.lastElementChild.cloneNode(true);"
+            "  b.removeAttribute('id'); hs.prepend(b); added.push(b); }"
+            " t.hidden = false; l.textContent = 'Mon, Dec 14, 2026';"
+            " const out = {seen: 0, over: []};"
+            " for (const w of [420, 520, 600, 660, 735, 800, 850, 900, 1100]) {"
+            "  d.style.setProperty('width', w + 'px', 'important');"
+            "  const st = document.querySelector('.dawn-stage').getBoundingClientRect(),"
+            "   line = document.getElementById('day-line').getBoundingClientRect(),"
+            "   els = [document.querySelector('.day-nav'), document.getElementById('dawn-clock'),"
+            "    document.getElementById('phase-flip'), document.getElementById('dawn-date'), ...hs.children]"
+            "    .map((e) => [e.id || e.className, e.getBoundingClientRect()]);"
+            "  els.forEach(([n, a], i) => { out.seen += a.width > 0;"
+            "   if (a.right > st.right + 1 || a.bottom > line.top + 1) out.over.push([w, n, 'outside']);"
+            "   for (const [m, b] of els.slice(i + 1)) if (Math.min(a.right, b.right) - Math.max(a.left, b.left) > 1"
+            "    && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 1) out.over.push([w, n, m]); }); }"
+            " added.forEach((b) => b.remove()); t.hidden = hidden; l.textContent = said;"
+            " d.setAttribute('style', size || ''); return out; })()")
+        if corner["seen"] != 9 * 7 or corner["over"]:
+            return fail(f"the day picker, the drawer's handles and the time overlap on the Today panel: {corner}")
         time.sleep(0.3)
         (shot.with_name("cockpit-selftest-dusk.png")).write_bytes(
             base64.b64decode(cdp.call("Page.captureScreenshot", format="png")["data"]))

@@ -1088,7 +1088,9 @@ button[disabled] { cursor: default; opacity: .5; }
    and nothing else's; a reading that is fine stays in ink. */
 [data-surface="senses"] .panel-body, #checks-now { container: checks / inline-size; }
 #checks-tabs { flex-wrap: wrap; row-gap: 0; margin-bottom: 8px; }
-#checks-tabs .reader-tab:focus-visible, .check-head:focus-visible, .check-more:focus-visible, .check-settled summary:focus-visible {
+/* Inside its own box: the panel's body clips whatever a first tab draws past its left edge. */
+#checks-tabs .reader-tab:focus-visible { outline: 1px solid var(--accent); outline-offset: -1px; border-radius: var(--r-s); }
+.check-head:focus-visible, .check-more:focus-visible, .check-settled summary:focus-visible {
   outline: 1px solid var(--accent); outline-offset: 2px; border-radius: var(--r-s);
 }
 #checks-now, #checks-watching { font-size: var(--fs-2); }
@@ -1097,9 +1099,9 @@ button[disabled] { cursor: default; opacity: .5; }
 .checks-note { margin-bottom: 8px; color: var(--st-impaired); font-size: var(--fs-2); }
 .check-dim { color: var(--dim); }
 .check-refused { color: var(--st-absent); }
-.check-word.warn, .check-word.unavailable { color: var(--st-impaired); }
+.check-word.warn { color: var(--st-impaired); }
 .check-word.critical { color: var(--st-absent); }
-.check-word.ok, .check-word.waiting { color: var(--dim); }
+.check-word.ok, .check-word.waiting, .check-word.unavailable { color: var(--dim); }
 .check-calm { padding: 2px 0 10px; }
 .check-alerts { display: grid; gap: 8px; margin-bottom: 14px; }
 .check-alert, .check-space {
@@ -1157,11 +1159,16 @@ button[disabled] { cursor: default; opacity: .5; }
 .check-rules .check-name { white-space: normal; }
 .check-limits { display: flex; flex-wrap: wrap; gap: 4px 14px; align-items: center; }
 .check-limit { display: inline-flex; align-items: center; gap: 6px; }
-.check-limit input { width: 5em; }
+.check-limit input {
+  width: 5em; padding: 2px 6px; font: inherit; color: var(--ink);
+  background: var(--layer-2); border: 1px solid var(--line); border-radius: var(--r-s);
+}
+.check-switch input { margin: 0; }
 @container checks (width < 460px) {
-  .check-head { grid-template-columns: minmax(0, 1fr) auto; }
-  .check-head > .check-day { grid-column: 1; }
-  .check-head > .check-value { grid-column: 2; text-align: right; }
+  /* The name keeps its width whatever the value says, and the state's fixed column keeps every day line as long as the next. */
+  .check-head { grid-template-columns: fit-content(60%) minmax(0, 1fr) 8.5em; }
+  .check-head > .check-value { grid-column: 2 / -1; text-align: right; }
+  .check-head > .check-day { grid-column: 1 / 3; }
   .check-figures > li { grid-template-columns: minmax(0, 1fr) auto; }
   .check-figures .check-day { grid-column: 1 / -1; }
   .check-folders li { grid-template-columns: 4.5em minmax(0, 1fr); }

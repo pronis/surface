@@ -300,6 +300,12 @@ def _shoot(cdp, shot, name: str) -> None:
             if (e.offsetParent && e.scrollWidth > e.clientWidth + 1) out.push([e.id, e.scrollWidth, e.clientWidth]);
           return out; })()""")
         assert not wide, f"the panel is wider than its box at {width}px: {wide}"
+        rows = cdp.evaluate("""[...document.querySelectorAll('#checks-now .check-head')].filter((r) => r.offsetParent).map((r) => {
+          const name = r.querySelector('.check-name'), day = r.querySelector('.check-day');
+          return {name: name.textContent, cut: name.scrollWidth > name.clientWidth, day: Math.round(day.getBoundingClientRect().width)}; })""")
+        cut = [r["name"] for r in rows if r["cut"]]
+        assert not cut, f"a check's name is cut at {width}px: {cut}"
+        assert len({r["day"] for r in rows}) <= 1, f"the day lines differ in length at {width}px: {rows}"
     cdp.evaluate("""(() => { const p = document.querySelector('[data-surface="senses"]');
       for (const other of document.querySelectorAll('[data-surface]')) other.style.visibility = '';
       p.style.cssText = p.dataset.was; delete p.dataset.was; })()""")

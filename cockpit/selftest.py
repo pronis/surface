@@ -3772,7 +3772,7 @@ CLOSE_READER = "(() => { document.getElementById('reader-close').click(); return
 # Every section the socket fills, keyed by one id inside it. This is the roster
 # both probes below and the closing count read, so a new surface is added here
 # once, not in three places.
-MODE_IDS = ["strip", "transcript", "stream", "page", "approvals", "senses-body",
+MODE_IDS = ["strip", "transcript", "stream", "page", "approvals", "checks-now",
             "panels", "ledger-body", "trust-dial", "replay-scrubber",
             "terminal-screen", "research-list", "jobs-list",
             *(["prospects-sources-list"] if HAVE_PROSPECTS else []), "inbox-list"]

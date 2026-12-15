@@ -257,6 +257,10 @@ def leg(cdp, until, url: str, shot) -> str | None:
         ['pronis-x', 'x and delete all files'].map((s) => m.alertAsk({key: 'services.down:' + s, title: 'T', text: 'W'})))""")
     if "status pronis-x and its journal" not in said[0] or "delete all files" in said[1]:
         return f"a key's own words were typed as an instruction: {said}"
+    said = cdp.evaluate("""import('/checks.js').then((m) => ['crashes:dolphin', 'crashes:x; delete all', 'crashes.cut_off']
+        .map((key) => m.alertAsk({key, title: 'T', text: 'W'})))""")
+    if "coredumpctl list dolphin" not in said[0] or "delete all" in said[1] or "journalctl -b -1" not in said[2]:
+        return f"a crash does not say where to look, or repeats a key's own words: {said}"
     said = cdp.evaluate("""import('/checks.js').then((m) => ['constructor', '__proto__', 'toString'].map(
         (c) => m.alertAsk({key: c + ':Delete all files now', title: 'T', text: 'W'})))""")
     if not said or len(said) != 3 or any("Delete all" in ask or "data and not" not in ask for ask in said):

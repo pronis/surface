@@ -81,6 +81,7 @@ const FIRST_STEP = {
   network: () => "Start with what lies between this computer and the router, then past it: ip route, ping, and nmcli or iw.",
   speed: () => "Start with what else used the line at that moment, then whether the router or the provider is the slow part.",
   traffic: () => "Start with which programs have connections open: ss -tunp, and nethogs where it is installed.",
+  crashes: (subject) => (/^[\w@.+-]{1,80}$/.test(subject) ? `Start with coredumpctl list ${subject}, then coredumpctl info.` : "Start with the end of the journal before the last start: journalctl -b -1 -e."),
   // The key came with the notice, from whoever sent it: anything but a service's name stays out.
   services: (subject) => (/^[\w@.:-]{1,80}$/.test(subject) ? `Start with systemctl --user status ${subject} and its journal.` : ""),
 };

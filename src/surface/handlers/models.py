@@ -179,6 +179,7 @@ async def model_menu(gw) -> dict:
              for m in models.local_models(loaded or active)]
     gguf = next((m["id"] for m in local if m["active"]), "")
     tiers = await asyncio.to_thread(coding.tiers)
+    notes = await asyncio.to_thread(coding.runner_notes) if tiers else {}
     # No pick is the loaded GGUF, which the header lists by name.
     pick = gw._effective_pick()
     if pick:
@@ -226,7 +227,7 @@ async def model_menu(gw) -> dict:
             # picker holds itself except the two the gateway holds.
             "choices": {
                 name: {"options": choices.model_options(
-                    name, local=local, cloud=cloud, tiers=tiers, on_demand=on_demand,
+                    name, local=local, cloud=cloud, tiers=tiers, on_demand=on_demand, runner_notes=notes,
                     sharing=sharing, stt_box=stt_box, stt=gw._stt == "box"),
                     "selected": {"header": selected, "morning": morning_pick}.get(name, "")}
                 for name in choices.CONSUMERS}}

@@ -22,6 +22,7 @@ import json
 import os
 import re
 import shlex
+import shutil
 import signal
 import subprocess
 from pathlib import Path
@@ -97,6 +98,30 @@ def validate(
     return repository(repo, root)
 
 
+def _runner_path() -> str:
+    # The service PATH alone misses programs installed under the owner's home.
+    return os.pathsep.join([*(str(d) for d in USER_BIN), os.environ.get("PATH") or os.defpath])
+
+
+def runner_notes() -> dict[str, str]:
+    """Executable lookup only. A replacement lane may run on another machine."""
+    if read_env("PRONIS_CODER_CLI"):
+        return {}
+    # background/coder.py checks these locations before searching the run's PATH.
+    home = Path.home()
+    mise = Path(os.environ.get("MISE_DATA_DIR") or home / ".local/share/mise")
+    preferred = {
+        "claude": (home / ".local/bin/claude",),
+        "omp": (home / ".bun/bin/omp", mise / "installs/github-can1357-oh-my-pi/latest/omp"),
+    }
+    notes = {}
+    for name, paths in preferred.items():
+        program = next((str(p) for p in paths if p.exists()), name)
+        found = shutil.which(program, path=_runner_path())
+        notes[name] = f"{name} found" if found else f"{name} not found"
+    return notes
+
+
 def tiers(argv: list[str] | None = None) -> list[dict]:
     """The tiers a run may be given (`coder.py --list-tiers`), or none when the lane
     cannot say: the panel then offers only "auto", which is the run as it always was."""
@@ -147,9 +172,7 @@ async def run(
         *([f"--coder={coder}"] if coder else []), *(["--web"] if web else []),
     ]
     env = {**os.environ, **({"PRONIS_TOKEN": token} if token else {})}
-    # A service's PATH holds system directories only; omp is found under the owner's
-    # home on one box (`coder._omp_binary` falls back to PATH), as in `terminal._child_env`.
-    env["PATH"] = os.pathsep.join([*(str(d) for d in USER_BIN), env.get("PATH") or os.defpath])
+    env["PATH"] = _runner_path()
     try:
         proc = await asyncio.create_subprocess_exec(
             *(argv or command()), *tail,

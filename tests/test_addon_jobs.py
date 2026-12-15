@@ -58,9 +58,8 @@ def test_a_declared_override_replaces_the_core_job(box):
 def test_a_failing_addons_py_shows_the_error_and_never_drops_the_jobs(box):
     tmp, root = box
     add_addon(tmp, "prospects", jobs=JOB)
-    enable(tmp, "prospects")
-    (tmp / "repos/prospects/addon.toml").write_text("id = 'prospects'\ncore_api = 99\n")
-    with pytest.raises(dreamfile.DreamFileError, match="core_api"):
+    enable(tmp, "prospects", "ghost")  # on, but in no catalogue: the one state addons.py still refuses whole
+    with pytest.raises(dreamfile.DreamFileError, match="not in the catalogue"):
         dreamfile.load_jobs_table(root / "background/jobs.toml")
     with pytest.raises(addon_seam.AddonSeamError):
         addon_seam.contributions(root)

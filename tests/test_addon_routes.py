@@ -81,12 +81,10 @@ def test_the_panels_route_needs_the_token_and_follows_disable(box):
 
 def test_a_failing_addons_py_is_a_503_with_the_error_not_a_crash(box):
     tmp, root = box
-    (tmp / "repos/prospects/addon.toml").write_text("id = 'prospects'\ncore_api = 99\n")
-    from surface import addon_seam
-    addon_seam.clear_cache()
+    enable(tmp, "prospects", "ghost")  # on, but in no catalogue: the one state addons.py still refuses whole
     for path in ("/addons/panels.json", "/addons/prospects/prospects.js"):
         status, _, body = get(root, path)
-        assert status == 503 and "core_api" in json.loads(body)["error"]
+        assert status == 503 and "not in the catalogue" in json.loads(body)["error"]
 
 
 def test_other_paths_are_not_ours(box):

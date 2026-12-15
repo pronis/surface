@@ -11275,7 +11275,7 @@ def main() -> int:
             type_into(block, words)
             cdp.evaluate(f"document.getElementById('{block}-ok').click()")
             seen = until(lambda: text_of(block), lambda t: t == words, 5)
-            sent = BRIEF_EDITS[n:]
+            sent = until(lambda: BRIEF_EDITS[n:], bool, 5)  # the page shows it before it is received
             if seen != words or [(e["part"], e["text"], e.get("date")) for e in sent] \
                     != [(part, words, YESTERDAY)]:
                 return f"a past day's {part} edit did not reach the gateway with its day: {sent} {seen!r}"
@@ -14481,8 +14481,8 @@ def main() -> int:
         cdp.evaluate(dblclick_row(row))
         focus = until(lambda: cdp.evaluate("window.__focus.filter(m => 'focus' in m)"), bool, 5)
         cdp.evaluate("delete window.webkit")
-        if focus != [{"focus": [4321, 99]}] or not any(
-                o.get("id") == 4242 for o in notice_opens):
+        if focus != [{"focus": [4321, 99]}] or not until(
+                lambda: any(o.get("id") == 4242 for o in notice_opens), bool, 5):
             return fail(f"an app's double-clicked row did not click it and focus it: "
                         f"{focus} {notice_opens[-3:]}")
 

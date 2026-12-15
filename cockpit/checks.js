@@ -5,6 +5,7 @@
    Wire shapes (senses' src/senses/health.py `view`, relayed by src/surface/health.py):
      -> {"type":"health.read"}                                   <- CUSTOM health.state  {running, at, settings_error, checks, alerts}
      -> {"type":"health.set","check":id,"on"?,"tell"?,"limits"?:{metric:{warn?,critical?}|null}}
+     -> {"type":"health.set","check":id,"subject":name,"on"}         one thing a check with `picks` lists
      -> {"type":"health.act","key":alert,"action":"snooze"|"expected"|"undo","hours"?}
                                                                  <- CUSTOM health.saved  (the same view, or {error})
      -> {"type":"health.tell","key":alert,"tab":name}            <- CUSTOM health.told   {key, tab, error?}
@@ -282,7 +283,8 @@ function details(check, subject) {
   let quiet = 0;
   for (const r of check.readings) {
     if (subject != null && r.subject !== subject && rows.has(r.subject)) continue;
-    const values = Object.entries(r.values);
+    // Whether one thing of a list is on is a switch in Watching, not a figure.
+    const values = Object.entries(r.values).filter(([metric]) => !(check.picks && metric === "on"));
     if (values.length && values.every(([metric, value]) => idle(metric, value))) { quiet++; continue; }
     for (const [metric, value] of values) {
       const m = check.metrics[metric];
@@ -444,8 +446,8 @@ function focusName(b) {
 /** What a state's rule does: there is no line to move, only how long it has to last. */
 function flagRule(check, rule) {
   const row = node("li");
-  row.append(node("span", "check-name", check.metrics[rule.metric].label),
-    node("span", "check-dim", `alerts ${rule.hold_s ? `after ${Math.max(1, Math.round(rule.hold_s / 60))} min` : "at once"}${rule.below ? " without" : ""}`));
+  row.append(node("span", "check-name", rule.title),
+    node("span", "check-dim", `alerts ${rule.hold_s ? `after ${Math.max(1, Math.round(rule.hold_s / 60))} min` : "at once"}`));
   return row;
 }
 
@@ -453,7 +455,7 @@ function limitField(check, rule, level) {
   const m = check.metrics[rule.metric];
   const label = node("label", "check-limit");
   const input = node("input");
-  Object.assign(input, { type: "number", min: 0, step: "any", value: rule[level] });
+  Object.assign(input, { name: `${rule.metric} ${level}`, type: "number", min: 0, step: "any", value: rule[level] });
   input.title = `${m.label}: ${level === "warn" ? "warns" : "critical"} at this or ${rule.below ? "less" : "more"}`
     + (rule.hold_s ? `, once it has lasted ${Math.round(rule.hold_s / 60)} min` : "") + `. It ships as ${rule.default[level]}.`;
   input.onchange = () => {
@@ -473,7 +475,7 @@ function set(check, change) {
 function tellSwitch(check) {
   const label = node("label", "check-switch check-tell");
   const on = node("input");
-  on.type = "checkbox";
+  Object.assign(on, { type: "checkbox", name: "tell" });
   on.checked = check.tell;
   on.onchange = () => set(check, { tell: on.checked });
   label.title = `Off, a message is only typed in when you open the alert, and you send it.\nOn, ${NAME} sends it to the Claude Code tab that uses the most: only while the alert is critical, each tab at most every half hour, never over text of yours, and with a notice each time.`;
@@ -481,17 +483,43 @@ function tellSwitch(check) {
   return label;
 }
 
+/** One switch for each thing a check lists, by name: by count they would move under the pointer. */
+function pickList(check) {
+  const listed = check.readings.filter((r) => "on" in r.values).sort((a, b) => a.subject.localeCompare(b.subject));
+  if (!listed.length) return node("p", "check-dim check-none", "Nothing to choose yet: each one is listed here once it has been seen.");
+  const list = node("ul", "check-picks");
+  for (const { subject, values } of listed) {
+    const { on: told, ...counts } = values;
+    const label = node("label", "check-switch");
+    const on = node("input");
+    Object.assign(on, { type: "checkbox", name: `pick ${subject}`, checked: !!told });
+    on.onchange = () => set(check, { subject, on: on.checked });
+    label.title = `${subject}: ${flag(check.metrics.on, told)}. Click to change it.`;
+    const name = node("span", "check-name", subject);
+    for (const [metric, value] of Object.entries(counts)) {
+      name.append(node("span", "check-dim", ` ${figure(value, check.metrics[metric].unit)} ${inline(check.metrics[metric].label)}`));
+    }
+    label.append(on, name);
+    const item = node("li");
+    item.append(label);
+    list.append(item);
+  }
+  return list;
+}
+
 function renderWatching() {
   if (!last) return;
   const box = $("checks-watching");
   // A limit half typed is not taken away by the next reading.
   if (box.contains(document.activeElement) && document.activeElement.matches('input[type="number"]') && !refused) return;
+  const at = box.contains(document.activeElement) && document.activeElement.name
+    ? [document.activeElement.closest("[data-check]").dataset.check, document.activeElement.name] : null;
   box.replaceChildren(...last.checks.map((check) => {
     const part = node("section", `check-watch${check.on ? "" : " off"}`);
     part.dataset.check = check.id;
     const label = node("label", "check-switch");
     const on = node("input");
-    on.type = "checkbox";
+    Object.assign(on, { type: "checkbox", name: "on" });
     on.checked = check.on;
     on.onchange = () => set(check, { on: on.checked });
     label.title = check.on ? "Click to stop this check. Its open alerts close." : "Click to start this check";
@@ -513,11 +541,14 @@ function renderWatching() {
         rules.append(row);
       }
       part.append(rules);
+      if (check.picks) part.append(pickList(check));
       if (check.blames) part.append(tellSwitch(check));
     }
     if (refused?.check === check.id) part.append(node("p", "check-refused", refused.why));
     return part;
   }));
+  // As in Now: a reading must not take the keyboard's place away.
+  if (at) [...box.querySelectorAll(`[data-check="${CSS.escape(at[0])}"] input`)].find((i) => i.name === at[1])?.focus({ preventScroll: true });
 }
 
 function note(text) {

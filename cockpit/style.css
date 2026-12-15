@@ -1165,7 +1165,10 @@ button[disabled] { cursor: default; opacity: .5; }
   width: 5em; padding: 2px 6px; font: inherit; color: var(--ink);
   background: var(--layer-2); border: 1px solid var(--line); border-radius: var(--r-s);
 }
-.check-switch input { margin: 0; }
+.check-switch input { margin: 0; flex: none; }
+.check-watch .check-picks { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(18em, 100%), 1fr)); gap: 0 14px; padding-left: 21px; }
+.check-picks li { min-width: 0; }
+.check-picks .check-switch { max-width: 100%; }
 @container checks (width < 460px) {
   /* The name keeps its width whatever the value says, and the state's fixed column keeps every day line as long as the next. */
   .check-head { grid-template-columns: fit-content(60%) minmax(0, 1fr) 8.5em; }

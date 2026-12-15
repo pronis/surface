@@ -2491,7 +2491,7 @@ body[data-mode="board"] .hero { box-shadow: inset 1px 0 0 var(--accent), inset 0
    and the ellipsis) plus padding, border and the state dot. */
 .terminal-panel .launchers.tabs > button { flex-shrink: 1; min-width: calc(10ch + 33px); }
 /* What the agent in a tab is doing, from its hooks (the composition
-   machine/policy/pane_state.sh): working sits violet, waiting on the owner
+   machine/policy/pane_state.sh), or a setup run (tmux.py SCRIPT_KEYS): working sits violet, waiting on the owner
    glows amber, done sits green. No state, no dot. Only waiting is lit,
    because it is the only one of the three that wants him.
    Working was the teal accent, which at 7px is the same dot as the green one

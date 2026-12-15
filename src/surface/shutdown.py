@@ -165,7 +165,7 @@ def busy(
     out = list(background)
     seen: dict[str, float] = {}
     for name, state, activity in listed:
-        effective = terminal.effective_state(state, activity, now=now)
+        effective = terminal.effective_state(state, activity, now=now, name=name)
         if effective == "waiting" and waited is not None:
             seen[name] = waited.get(name, now)
             if wait_limit_s is not None and now - seen[name] >= wait_limit_s:

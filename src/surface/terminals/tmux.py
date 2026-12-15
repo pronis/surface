@@ -105,6 +105,10 @@ STATES = frozenset({"working", "waiting", "done"})
 #: setting sources and MCP servers load, which argv already carries.
 CLAUDE_KEYS = frozenset({"claude", "claude-shared"})
 
+#: Launchers that are a script running to its end, with no hook to say so: the
+#: live program is the state, so a tab of one reads working until it exits.
+SCRIPT_KEYS = frozenset({"install"})
+
 #: What Experimental buys that no other dial position does (`trust.py`'s
 #: `skip_local_permissions`) — dropped into this launcher's argv, never into
 #: `omp`/`omp-door`'s, which keep their own gate (`--hook`) regardless of dial.
@@ -513,14 +517,20 @@ def background_sessions(
 
 def effective_state(
     state: str, activity: float | None, *, now: float | None = None,
-    stale_s: float = STALE_WORKING_S,
+    stale_s: float = STALE_WORKING_S, name: str = "",
 ) -> str:
     """What the pane is really doing: the hooks' word, with `working` expiring.
 
     The hooks are edges — one write when a turn starts, one when it ends — so a
     missed end is believed forever. Output is the other half of the reading:
     a working agent redraws, a dead one does not.
+
+    A live `SCRIPT_KEYS` session (`name`) is working however quiet it is (a
+    download prints nothing for minutes), unless it says it waits for an answer.
     """
+    match = SESSION_RE.match(name)
+    if match and canonical_key(match.group("key")) in SCRIPT_KEYS and state not in ("waiting", "done"):
+        return "working"
     if state not in STATES:
         return ""
     if state == "working" and activity is not None:
@@ -541,8 +551,8 @@ def _listed_sessions() -> list[tuple[str, str, float | None]]:
     """
     # A hooked agent reports its session id at start but no state until its
     # first prompt: read as `idle`, or the owner typing into a fresh tab lit
-    # the orb as working.
-    state = f"#{{?{STATE_OPTION},#{{{STATE_OPTION}}},#{{?@hai_session,idle,}}}}"
+    # the orb as working. A program that ended is done, whatever it last said.
+    state = f"#{{?pane_dead,done,#{{?{STATE_OPTION},#{{{STATE_OPTION}}},#{{?@hai_session,idle,}}}}}}"
     result = _tmux(
         "list-windows", "-a", "-F", f"#{{session_name}}\t#{{window_activity}}\t{state}"
     )

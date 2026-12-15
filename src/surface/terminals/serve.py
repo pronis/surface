@@ -288,7 +288,7 @@ def _sessions_frame(table: dict[str, dict[str, Any]]) -> dict[str, Any]:
         # remain-on-exit keeps a finished launcher's output on screen
         # (terminal.tmux.conf), so the pane outlives its program: the tab
         # row would read that stillness as an agent still working.
-        state = "done" if dead == "1" else tmux.effective_state(state, tmux._stamp(stamp))
+        state = "done" if dead == "1" else tmux.effective_state(state, tmux._stamp(stamp), name=name)
         sessions.append({
             "name": name,
             "key": key,

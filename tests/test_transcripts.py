@@ -330,6 +330,56 @@ def test_the_meter_reports_what_each_agent_wrote_down_and_invents_nothing(stores
     assert unpriced["models"] == ["claude-opus-5"]
 
 
+def test_each_answer_carries_what_all_its_model_calls_took(stores):
+    """An answer is every call made for one message: the count sits on its last block."""
+    _, omp = stores
+
+    def said(role, *content, **rest):
+        return {"type": "message", "message": {"role": role, "content": list(content), **rest}}
+
+    def call(read, wrote):
+        return {"model": "box/qwen", "duration": 1500,
+                "usage": {"input": read, "output": wrote, "cacheRead": 100}}
+
+    write_jsonl(omp / "-Documents" / "two.jsonl", [
+        {"type": "session", "id": "two", "cwd": "/home/someone/code"},
+        said("user", {"type": "text", "text": "first"}),
+        said("assistant", {"type": "toolCall", "id": "t", "name": "read", "arguments": {}},
+             **call(10, 1)),
+        said("toolResult", {"type": "text", "text": "x"}, toolName="read"),
+        said("assistant", {"type": "text", "text": "done"}, **call(20, 2)),
+        said("user", {"type": "text", "text": "second"}),
+        said("assistant", {"type": "text", "text": "again"}, **call(40, 4)),
+        said("user", {"type": "text", "text": "third"}),
+        said("assistant", {"type": "text", "text": "uncounted"}),
+    ])
+    out = transcripts.read("oh-my-pi", "two")
+    meters = {t["text"]: t["meter"] for t in out["turns"] if "meter" in t}
+    assert meters == {
+        "done": {"replies": 2, "input": 30, "output": 3, "cached": 200, "cost": None,
+                 "seconds": 3.0, "models": ["qwen"]},
+        "again": {"replies": 1, "input": 40, "output": 4, "cached": 100, "cost": None,
+                  "seconds": 1.5, "models": ["qwen"]},
+    }
+    assert (out["meter"]["replies"], out["meter"]["input"]) == (3, 70)
+
+
+def test_a_reply_claude_code_wrote_as_several_records_is_counted_once(stores):
+    """One record per content block, each repeating the reply's id and usage."""
+    claude, _ = stores
+    usage = {"input_tokens": 4, "output_tokens": 10, "cache_creation_input_tokens": 600,
+             "cache_read_input_tokens": 1000}
+    block = {"role": "assistant", "id": "msg_1", "model": "claude-opus-5", "usage": usage}
+    write_jsonl(claude / "p" / "split.jsonl", [
+        {"type": "assistant", "message": {**block, "content": [{"type": "thinking", "thinking": "hm"}]}},
+        {"type": "assistant", "message": {**block, "content": [{"type": "text", "text": "hi"}]}},
+    ])
+    out = transcripts.read("claude-code", "split")
+    assert "meter" not in out["turns"][0]
+    for meter in (out["turns"][1]["meter"], out["meter"]):
+        assert (meter["replies"], meter["input"], meter["output"], meter["cached"]) == (1, 604, 10, 1000)
+
+
 def test_a_long_session_shows_its_end_and_says_what_it_dropped(stores):
     claude, _ = stores
     write_jsonl(claude / "p" / "long.jsonl", [

@@ -1263,6 +1263,7 @@ class Gateway:
         if kept_home:
             await chat_area.note_talk(self, self._talk_id, KEPT_HOME_NOTE)
         started = False
+        asked_at, finish = time.monotonic(), None
         # Sentences reach the speaker as they complete, not once the whole
         # reply is written — fed to `_speak_turn` as a background task so a
         # slow-to-speak turn never stalls this loop's own text streaming or
@@ -1287,6 +1288,8 @@ class Gateway:
                         self._talk_meta["secret"] = True
                     await self.emit(self.translator.named(chunk["event"], chunk.get("data") or {}))
                 else:
+                    if (chunk.get("choices") or [{}])[0].get("finish_reason"):
+                        finish = (chunk, time.monotonic() - asked_at)
                     await self.ingest_chat_chunk(chunk)
                     for sentence in splitter.feed(reply_text(chunk)):
                         sentences.put_nowait(sentence)
@@ -1321,6 +1324,8 @@ class Gateway:
             # talk's history shows it too.
             await self.emit([event(AG.CUSTOM, self.translator.session_id, name="talk.routed",
                                    value=routed)])
+        if finish:
+            await self.emit(self.translator.meter(*finish))
         chat_area._save_talk(self)
 
     def serve(self):

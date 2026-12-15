@@ -3,7 +3,7 @@
 import { NAME } from "./name.js";
 import { copyText, el, model, node } from "./model.js";
 import { setMusicSpeaking } from "./morning.js";
-import { renderMarkdown } from "./reader.js";
+import { answerMeter, renderMarkdown } from "./reader.js";
 import { link } from "./wire.js";
 
 // -- the compose box and the streamed reply (Spec 1's chat frame) -----------
@@ -44,7 +44,7 @@ export function talkReplyClosed(id) {
 
 /** Under a finished answer: Copy, Speak, and on the live thread's last answer, Regenerate. The row is
     beside the bubble, never in it: the history reads the bubble's text. */
-function answerActions(bubble, text, box, routed) {
+function answerActions(bubble, text, box, { routed, meter } = {}) {
   if (!text) return;
   const row = node("div", "msg-actions");
   const copied = node("button", "msg-action", "Copy");
@@ -76,6 +76,8 @@ function answerActions(bubble, text, box, routed) {
     row.append(again);
   }
   if (routed) row.append(routedNote(routed));
+  const took = meter && answerMeter(meter);
+  if (took) row.append(took);
   bubble.after(row);
   showSpeaking();
 }
@@ -92,6 +94,13 @@ function routedNote(routed) {
 export function answerRouted(routed) {
   const row = [...el.transcript.querySelectorAll(".msg-actions")].at(-1);
   if (row && !row.querySelector(".msg-routed")) row.append(routedNote(routed));
+}
+
+/** `talk.meter`, what the answer took, comes the same way. */
+export function answerMetered(meter) {
+  const row = [...el.transcript.querySelectorAll(".msg-actions")].at(-1);
+  const took = row && !row.querySelector(".answer-meter") && answerMeter(meter);
+  if (took) row.append(took);
 }
 
 /* While the box talks, the Speak of the answer being said reads Stop: the one pressed (kept across
@@ -281,7 +290,7 @@ export function drawThread(box, messages) {
       openId = m.id;
     }
     if (m.stopped) bubble.classList.add("stopped", "ended");
-    if (m.role === "assistant" && !m.open) answerActions(bubble, text, box, m.routed);
+    if (m.role === "assistant" && !m.open) answerActions(bubble, text, box, m);
   }
 }
 

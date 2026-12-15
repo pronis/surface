@@ -8,6 +8,10 @@
 theme:
   dark: titanium
 
+# The tokens each answer took, under it, as Talk shows them (owner, 2026-12-15). omp's default is off.
+display:
+  showTokenUsage: true
+
 # Notes-backed context windows instead of omp's handoff summary: at the threshold the
 # model keeps a notebook (context_notes) and the recent tail, and reads older turns back
 # through history://current/full, so nothing is lost to a small model's summary (owner,

@@ -555,8 +555,8 @@ def _blocks(content, at: str | None, role: str, tool: str | None = None) -> list
     return out
 
 
-def _meter(message: dict, meter: dict) -> None:
-    """Fold one assistant reply's own accounting into the session's total.
+def _meter(replies: Iterable[dict]) -> dict:
+    """Sum the replies' own accounting: a session's, or one answer's.
 
     Both agents already write what a turn cost — this reads it rather than
     estimating it. They disagree only on spelling: Claude Code writes
@@ -564,28 +564,28 @@ def _meter(message: dict, meter: dict) -> None:
     dollars its provider quoted. Where a number is not written it stays absent
     rather than becoming a zero, because a zero here reads as "free".
     """
-    usage = message.get("usage")
-    if not isinstance(usage, dict):
-        return
-    meter["replies"] += 1
-    for key, names in (
-        ("input", ("input", "input_tokens")),
-        ("output", ("output", "output_tokens")),
-        ("cached", ("cacheRead", "cache_read_input_tokens")),
-    ):
-        for name in names:
-            if isinstance(usage.get(name), int):
-                meter[key] += usage[name]
-                break
-    cost = usage.get("cost")
-    if isinstance(cost, dict) and isinstance(cost.get("total"), int | float):
-        meter["cost"] = round((meter["cost"] or 0) + cost["total"], 4)
-    if isinstance(message.get("duration"), int | float):
-        meter["seconds"] = round((meter["seconds"] or 0) + message["duration"] / 1000, 1)
-    model = message.get("model")
-    if isinstance(model, str) and model and model not in meter["models"]:
+    meter = {"replies": 0, "input": 0, "output": 0, "cached": 0,
+             "cost": None, "seconds": None, "models": []}
+    for reply in replies:
+        usage = reply["usage"]
+        meter["replies"] += 1
+        for key, names in (
+            # Text put in the cache was read in full, so it counts as input.
+            ("input", ("input", "input_tokens", "cacheWrite", "cache_creation_input_tokens")),
+            ("output", ("output", "output_tokens")),
+            ("cached", ("cacheRead", "cache_read_input_tokens")),
+        ):
+            meter[key] += sum(usage[n] for n in names if isinstance(usage.get(n), int))
+        cost = usage.get("cost")
+        if isinstance(cost, dict) and isinstance(cost.get("total"), int | float):
+            meter["cost"] = round((meter["cost"] or 0) + cost["total"], 4)
+        if isinstance(reply["duration"], int | float):
+            meter["seconds"] = round((meter["seconds"] or 0) + reply["duration"] / 1000, 1)
         # A basename, because a local model's name is its whole path on disk.
-        meter["models"].append(model.rsplit("/", 1)[-1])
+        model = str(reply["model"] or "").rsplit("/", 1)[-1]
+        if model and model not in meter["models"]:
+            meter["models"].append(model)
+    return meter
 
 
 def _turns(path: Path) -> tuple[list[dict], int, dict]:
@@ -595,9 +595,18 @@ def _turns(path: Path) -> tuple[list[dict], int, dict]:
     whole point of the cap is not to hold one in memory to draw a page.
     """
     turns: list[dict] = []
-    total = 0
-    meter = {"replies": 0, "input": 0, "output": 0, "cached": 0,
-             "cost": None, "seconds": None, "models": [], "tools": 0, "errors": 0}
+    total = tools = errors = 0
+    # Each reply's own accounting by its id: Claude Code writes one reply as several records,
+    # each repeating its usage, and the last one is whole. `answer` holds the ids since the
+    # owner last spoke: an answer is every model call made for one message.
+    replies: dict = {}
+    answer: dict = {}
+    last: dict | None = None  # the answer's last block, which carries what it took
+
+    def close() -> None:
+        if last is not None and answer:
+            last["meter"] = _meter(replies[key] for key in answer)
+
     with path.open(encoding="utf-8", errors="replace") as handle:
         for line in handle:
             try:
@@ -612,19 +621,28 @@ def _turns(path: Path) -> tuple[list[dict], int, dict]:
                 continue
             role = str(message.get("role") or kind)
             total += 1
-            _meter(message, meter)
             blocks = _blocks(message.get("content"), record.get("timestamp"), role,
                              tool=message.get("toolName"))
+            if role == "user" and any(block["kind"] == "text" for block in blocks):
+                close()
+                answer, last = {}, None
+            elif role == "assistant":
+                if isinstance(message.get("usage"), dict):
+                    key = message.get("id") or total
+                    replies[key] = {k: message.get(k) for k in ("usage", "duration", "model")}
+                    answer[key] = True
+                last = blocks[-1] if blocks else last
             if message.get("isError"):
-                meter["errors"] += 1
+                errors += 1
                 for block in blocks:
                     block["error"] = True
             if record.get("isSidechain"):
                 for block in blocks:
                     block["sidechain"] = True
-            meter["tools"] += sum(1 for block in blocks if block["kind"] == "tool")
+            tools += sum(1 for block in blocks if block["kind"] == "tool")
             turns.extend(blocks)
-    return turns, total, meter
+    close()
+    return turns, total, {**_meter(replies.values()), "tools": tools, "errors": errors}
 
 
 def _find(agent: str, session_id: str) -> tuple[Path, Path]:

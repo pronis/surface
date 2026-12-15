@@ -1313,6 +1313,15 @@ button[disabled] { cursor: default; opacity: .5; }
 .msg-routed { align-self: center; max-width: 100%; padding: 1px 8px; font-size: var(--fs-2); color: var(--dim); cursor: help;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .msg-routed:hover, .msg-routed:focus-visible { color: var(--ink); }
+/* What an answer took (reader.js answerMeter), under a Talk answer and a coding session's. Opened, it takes the row's full width. */
+.answer-meter { align-self: center; max-width: 100%; padding: 1px 8px; font-size: var(--fs-2); color: var(--dim); }
+.answer-meter summary { width: fit-content; cursor: pointer; font-variant-numeric: tabular-nums; }
+.answer-meter summary:hover, .answer-meter[open] summary { color: var(--ink); }
+.msg-actions .answer-meter[open] { flex-basis: 100%; }
+.answer-meter dl { display: grid; grid-template-columns: auto 1fr; gap: 2px 12px; margin: 6px 0; font-variant-numeric: tabular-nums; }
+.answer-meter dd { margin: 0; color: var(--ink); overflow-wrap: anywhere; }
+.answer-meter p { margin: 0 0 6px; max-width: 65ch; }
+.reader-body > .answer-meter { margin: -2px 0 14px; padding-left: 0; }
 .compose { display: flex; gap: 8px; padding-top: 8px; border-top: 1px solid var(--hair); }
 /* The research form's single-line input is the same field, just not a
    textarea — one rule for both rather than a second one that would only ever

@@ -43,7 +43,7 @@ import { sendQuiet, link, useLink } from "./wire.js";
 import { doing, startDoing, endDoing, noticesSeen, oneLine, showSaid } from "./dock.js";
 import {
   msgNodes, transcriptReset, addBubble, appendBubble, replyStopped, stopControls,
-  talkReplyOpened, talkReplyClosed, answerRouted, setSpeaking, toolCallStarted, toolCallArgs, toolCallDone, thoughtWritten, modelReading, noteAdded, saidSoFar,
+  talkReplyOpened, talkReplyClosed, answerMetered, answerRouted, setSpeaking, toolCallStarted, toolCallArgs, toolCallDone, thoughtWritten, modelReading, noteAdded, saidSoFar,
 } from "./compose.js";
 import { modelsList, sharedList } from "./answering.js";
 import { ledgerRow, renderLedger, ingestActivity } from "./ledger.js";
@@ -351,6 +351,8 @@ function custom(ev) {
     replyStopped(value.id);
   } else if (ev.name === "talk.routed") {
     answerRouted(value);
+  } else if (ev.name === "talk.meter") {
+    answerMetered(value);
   } else if (ev.name === "security.event") {
     pushRow("security", value.event || "security", value, ev.timestamp);
   } else if (ev.name === "sense.message") {

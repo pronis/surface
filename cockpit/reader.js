@@ -112,6 +112,10 @@ export function renderTurns(host, data) {
       row.append(fold);
     }
     host.append(row);
+    const m = turn.meter;
+    const took = m && answerMeter({ read: m.input + m.cached, wrote: m.output, cached: m.cached,
+      seconds: m.seconds, steps: m.replies, cost: m.cost, model: m.models.join(", ") });
+    if (took) host.append(took);
   }
   if (!turns.length) host.append(node("p", "empty", "This session has no messages in it."));
 }
@@ -134,6 +138,27 @@ function meterLine(meter) {
   if (meter.errors) parts.push(`${meter.errors} failed`);
   if (meter.models?.length) parts.push(meter.models.join(", "));
   return parts.join(" · ");
+}
+
+const short = (n) => n < 1000 ? String(n) : n < 1e6 ? `${(n / 1000).toFixed(1)}k` : `${(n / 1e6).toFixed(1)}M`;
+
+/** What one answer took, closed to its token count; a click opens the rest. Talk and a coding
+    session draw the same one. Null without counts: a zero would read as a free answer. */
+export function answerMeter({ read, wrote, cached, seconds, steps, cost, model }) {
+  if (!read && !wrote) return null;
+  const fold = node("details", "answer-meter");
+  fold.append(node("summary", null, `${short(read + wrote)} tokens`));
+  const rows = node("dl");
+  const add = (name, value) => rows.append(node("dt", null, name), node("dd", null, value));
+  add("Read", `${read.toLocaleString()} tokens${cached ? `, ${cached.toLocaleString()} of them from its cache` : ""}`);
+  add("Wrote", `${wrote.toLocaleString()} tokens`);
+  if (steps > 1) add("Steps", String(steps));
+  if (seconds) add("Time", seconds < 60 ? `${seconds} s` : `${Math.floor(seconds / 60)} min ${Math.round(seconds % 60)} s`);
+  if (cost) add("Price", cost < 0.01 ? "under $0.01" : `$${cost.toFixed(2)}`);
+  if (model) add("Model", model);
+  fold.append(rows, node("p", null,
+    "A token is about three quarters of a word. Read counts everything sent to the model: the conversation, its instructions and what its tools returned, again at each step."));
+  return fold;
 }
 
 const first = (text) => {

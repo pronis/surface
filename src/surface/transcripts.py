@@ -623,7 +623,12 @@ def _turns(path: Path) -> tuple[list[dict], int, dict]:
             total += 1
             blocks = _blocks(message.get("content"), record.get("timestamp"), role,
                              tool=message.get("toolName"))
-            if role == "user" and any(block["kind"] == "text" for block in blocks):
+            # A subagent's own prompt, a reminder a hook adds and a local command's output land in
+            # the middle of an answer and start none; a prompt the system sent does.
+            aside = (record.get("isSidechain")
+                     or (record.get("isMeta") and not record.get("promptSource"))
+                     or any(block["text"].startswith("<local-command-") for block in blocks))
+            if role == "user" and not aside and any(block["kind"] == "text" for block in blocks):
                 close()
                 answer, last = {}, None
             elif role == "assistant":
@@ -631,7 +636,7 @@ def _turns(path: Path) -> tuple[list[dict], int, dict]:
                     key = message.get("id") or total
                     replies[key] = {k: message.get(k) for k in ("usage", "duration", "model")}
                     answer[key] = True
-                last = blocks[-1] if blocks else last
+                last = blocks[-1] if blocks and not aside else last
             if message.get("isError"):
                 errors += 1
                 for block in blocks:

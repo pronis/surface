@@ -364,6 +364,31 @@ def test_each_answer_carries_what_all_its_model_calls_took(stores):
     assert (out["meter"]["replies"], out["meter"]["input"]) == (3, 70)
 
 
+def test_what_lands_in_the_middle_of_an_answer_does_not_split_its_count(stores):
+    claude, _ = stores
+
+    def said(kind, text, n=0, **record):
+        usage = {"usage": {"input_tokens": 1, "output_tokens": n}, "id": f"m{n}"} if n else {}
+        return {"type": kind, "message": {"role": kind, "content": text, **usage}, **record}
+
+    write_jsonl(claude / "p" / "asides.jsonl", [
+        said("user", "do it"),
+        said("assistant", "one", 5),
+        said("user", "<system-reminder>x</system-reminder>", isMeta=True),
+        said("assistant", "two", 7),
+        said("user", "<local-command-stdout>x</local-command-stdout>"),
+        said("user", "look there", isSidechain=True),
+        said("assistant", "found", 2, isSidechain=True),
+        said("assistant", "three", 9),
+        said("assistant", "still looking", 1, isSidechain=True),
+        said("user", "carry on", isMeta=True, promptSource="system"),
+        said("assistant", "four", 11),
+    ])
+    out = transcripts.read("claude-code", "asides")
+    assert {t["text"]: t["meter"]["output"] for t in out["turns"] if "meter" in t} == {
+        "three": 24, "four": 11}
+
+
 def test_a_reply_claude_code_wrote_as_several_records_is_counted_once(stores):
     """One record per content block, each repeating the reply's id and usage."""
     claude, _ = stores

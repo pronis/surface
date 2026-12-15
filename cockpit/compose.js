@@ -90,15 +90,21 @@ function routedNote(routed) {
   return said;
 }
 
+/** The row under the last answer: none when that answer came out empty, never an earlier one's. */
+function lastActions() {
+  const next = [...el.transcript.querySelectorAll(".msg-assistant")].at(-1)?.nextElementSibling;
+  return next?.matches(".msg-actions") ? next : null;
+}
+
 /** `talk.routed` comes once the answer has closed: it belongs to the last answer's row. */
 export function answerRouted(routed) {
-  const row = [...el.transcript.querySelectorAll(".msg-actions")].at(-1);
+  const row = lastActions();
   if (row && !row.querySelector(".msg-routed")) row.append(routedNote(routed));
 }
 
 /** `talk.meter`, what the answer took, comes the same way. */
 export function answerMetered(meter) {
-  const row = [...el.transcript.querySelectorAll(".msg-actions")].at(-1);
+  const row = lastActions();
   const took = row && !row.querySelector(".answer-meter") && answerMeter(meter);
   if (took) row.append(took);
 }

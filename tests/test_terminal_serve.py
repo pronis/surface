@@ -11,6 +11,7 @@ import asyncio
 import base64
 import json
 import os
+import signal
 import subprocess
 import time
 import types
@@ -118,6 +119,21 @@ async def test_a_launcher_killed_by_a_signal_is_done_and_failed(tmp_path):
     path = tmp_path / "terminals.toml"
     path.write_text(TABLE.replace("exit 3", "kill -9 $$"))
     assert (await done_frame(terminal_table.load_table(path), failed=True))["failed"] is True
+
+
+@pytest.mark.parametrize(("dead", "status", "killed_by", "nudged"), [
+    ("1", "", "", True), ("1", "0", "", False), ("1", "3", "", False), ("1", "", "9", False), ("", "", "", False),
+])
+def test_tmux_is_told_to_collect_a_dead_program_it_has_no_status_for(
+        monkeypatch, table, dead, status, killed_by, nudged):
+    """tmux before 3.6 can miss the signal that its program ended, and then never learns how."""
+    line = "\t".join(["1", "echo-1", "/tmp", "", "", "", dead, status, killed_by, "4321", "", "987", "a title"])
+    monkeypatch.setattr(terminal_tmux, "_tmux", lambda *a: subprocess.CompletedProcess(a, 0, line + "\n", ""))
+    sent = []
+    monkeypatch.setattr(terminal_serve.os, "kill", lambda pid, sig: sent.append((pid, sig)))
+    (session,) = terminal_serve._sessions_frame(table)["sessions"]
+    assert session["task"] == "a title"
+    assert sent == ([(987, signal.SIGCHLD)] if nudged else [])
 
 
 async def test_a_launcher_that_exits_zero_is_done_and_not_failed(tmp_path):

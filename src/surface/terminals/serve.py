@@ -268,18 +268,23 @@ def _sessions_frame(table: dict[str, dict[str, Any]]) -> dict[str, Any]:
         "list-sessions", "-F",
         f"#{{session_created}}\t#{{session_name}}\t#{{session_path}}\t#{{{tmux.STATE_OPTION}}}"
         f"\t#{{{tmux.SESSION_ID_OPTION}}}\t#{{window_activity}}\t#{{pane_dead}}\t#{{pane_dead_status}}\t#{{pane_dead_signal}}\t#{{pane_pid}}"
-        f"\t#{{{tmux.STATE_AT_OPTION}}}\t{tmux.TITLE_FORMAT}",
+        f"\t#{{{tmux.STATE_AT_OPTION}}}\t#{{pid}}\t{tmux.TITLE_FORMAT}",
     )
     sessions = []
     open_tabs: dict[str, dict[str, str]] = {}
     for line in sorted(listed.stdout.splitlines()):
-        _, name, cwd, state, session_id, stamp, dead, status, killed_by, pid, since, task = (
-            line.split("\t", 11) + [""] * 11)[:12]
+        _, name, cwd, state, session_id, stamp, dead, status, killed_by, pid, since, server, task = (
+            line.split("\t", 12) + [""] * 12)[:13]
         if not (match := tmux.SESSION_RE.match(name)):
             continue
         key = tmux.canonical_key(match.group("key"))
         if key in table and dead != "1":
             open_tabs[name] = {"key": key, "cwd": cwd, "session_id": session_id}
+        if dead == "1" and not status and not killed_by and server.isdigit():
+            # tmux before 3.6 can lose the signal that its program ended (tmux/tmux#4559) and would
+            # never learn how; sent again, the next read has it. One that was only early does no harm.
+            with contextlib.suppress(ProcessLookupError):
+                os.kill(int(server), signal.SIGCHLD)
         # remain-on-exit keeps a finished launcher's output on screen
         # (terminal.tmux.conf), so the pane outlives its program: the tab
         # row would read that stillness as an agent still working.

@@ -81,25 +81,42 @@ def launchers_taking_prefill(table: dict[str, dict[str, Any]]) -> list[str]:
     return [key for key, spec in table.items() if takes_prefill(key, spec)]
 
 
-def _record_reported_ids(reported: dict[str, str]) -> None:
-    """Write back the conversation id each pane says it is actually in.
+def _record_open_tabs(tabs: dict[str, dict[str, Any]]) -> None:
+    """Make the file agree with the tabs that are open: `{key, cwd, session_id}` by name,
+    `session_id` being the conversation the pane says it is in, empty when it says none.
 
-    Called from the once-a-second list every open socket makes, and it writes
-    only when a record disagrees with its pane — so the file is touched when an
-    agent starts or resumes, not on every poll. A name with no record of its own
-    is ignored: `stop` and a program that ended have already forgotten it, and
-    this is not the place that decides a tab is worth bringing back.
+    Called from the once-a-second list every open socket makes, and it writes only when
+    a record disagrees with its tab, so not on every poll. A live tab with no record gets
+    one back: whatever dropped it, the next reboot must not lose the tab (2026-12-15,
+    five of seven gone). `stop` kills the session before it forgets it, so a tab the owner
+    closed is never in this list.
     """
     records = _records()
     changed = False
-    for name, session_id in reported.items():
-        record = records.get(name)
-        if record is None or record.get("session_id") == session_id:
-            continue
-        record["session_id"] = session_id
-        changed = True
+    for name, tab in tabs.items():
+        if name not in records:
+            logger.warning("terminal: %s was open with no record; written again", name)
+            records[name] = {k: v for k, v in tab.items() if v}
+            changed = True
+        elif tab["session_id"] and records[name].get("session_id") != tab["session_id"]:
+            records[name]["session_id"] = tab["session_id"]
+            changed = True
     if changed:
         _write_records(records)
+
+
+def session_ending() -> bool:
+    """Whether systemd is taking this login down (a poweroff, a reboot, a logout): a tab
+    that ends now was not closed by the owner. No answer in time counts as yes, since a
+    record kept by mistake costs one tab to close and one dropped costs the tab."""
+    try:
+        done = subprocess.run(["systemctl", "--user", "is-system-running"],
+                              capture_output=True, text=True, timeout=2, check=False)
+    except subprocess.TimeoutExpired:
+        return True
+    except OSError:  # no systemd on this box
+        return False
+    return done.stdout.strip() == "stopping"
 
 
 def _host_records_file() -> Path:

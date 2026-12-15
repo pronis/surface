@@ -271,15 +271,15 @@ def _sessions_frame(table: dict[str, dict[str, Any]]) -> dict[str, Any]:
         f"\t#{{{tmux.STATE_AT_OPTION}}}\t{tmux.TITLE_FORMAT}",
     )
     sessions = []
-    reported: dict[str, str] = {}
+    open_tabs: dict[str, dict[str, str]] = {}
     for line in sorted(listed.stdout.splitlines()):
         _, name, cwd, state, session_id, stamp, dead, status, pid, since, task = (
             line.split("\t", 10) + [""] * 10)[:11]
         if not (match := tmux.SESSION_RE.match(name)):
             continue
-        if session_id:
-            reported[name] = session_id
         key = tmux.canonical_key(match.group("key"))
+        if key in table and dead != "1":
+            open_tabs[name] = {"key": key, "cwd": cwd, "session_id": session_id}
         # remain-on-exit keeps a finished launcher's output on screen
         # (terminal.tmux.conf), so the pane outlives its program: the tab
         # row would read that stillness as an agent still working.
@@ -298,7 +298,7 @@ def _sessions_frame(table: dict[str, dict[str, Any]]) -> dict[str, Any]:
             # The conversation the pane reports, so Past sessions can tell an open one.
             "session_id": session_id,
         })
-    records._record_reported_ids(reported)
+    records._record_open_tabs(open_tabs)
     return {"sessions": sessions}
 
 
@@ -723,9 +723,12 @@ async def _pump(
         # A server with nothing left is a poweroff or logout stopping the tmux
         # scope before this gateway: keep the record, so the tab comes back.
         # shortcut: a last session killed by hand outside the cockpit also comes back.
-        # An unreachable tmux says nothing: keep the record.
+        # The panes can also stop one by one, the server still holding the others, so
+        # systemd is asked too; and a view that ended (its client killed) with the
+        # session still live is no closed tab. An unreachable tmux says nothing: keep it.
         with contextlib.suppress(TerminalError):
-            if tmux._list_sessions():
+            live = tmux._list_sessions()
+            if live and name not in live and not records.session_ending():
                 records._forget(name)
         # The real exit status lived inside tmux's pane and is gone with the
         # session; null is the honest answer, not a guess at a number.

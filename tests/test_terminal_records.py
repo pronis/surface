@@ -93,6 +93,68 @@ async def test_a_tab_still_attached_when_the_box_powers_off_comes_back(table):
     assert listed == [name], f"the tab did not come back: {listed}"
 
 
+def _two_tabs(table):
+    for name in ("cat-1", "cat-2"):
+        terminal_tmux._create_session(name, table["cat"], "token", "/tmp", 80, 24, key="cat")
+        terminal_records._remember(name, {"key": "cat", "cwd": "/tmp"})
+
+
+@pytest.mark.parametrize(("ending", "kept"), [(True, True), (False, False)])
+async def test_a_tab_that_ends_while_others_run_is_kept_only_at_poweroff(
+    table, monkeypatch, ending, kept
+):
+    """systemd stops each pane's scope on its own, so a tab can end while the server
+    still holds the others; only outside a shutdown does that mean it was closed."""
+    monkeypatch.setattr(terminal_records, "session_ending", lambda: ending)
+    _two_tabs(table)
+    conn = FakeConnection({"attach": "cat-1", "cols": 80, "rows": 24})
+    served = asyncio.ensure_future(terminal_serve.serve(conn, "token", table))
+    await conn.wait_for("attached")
+    terminal_tmux._tmux("kill-session", "-t", "=cat-1")
+    await conn.wait_for("exit")
+    conn.hang_up()
+    await served
+    assert ("cat-1" in terminal_records._records()) is kept
+    assert "cat-2" in terminal_records._records()
+
+
+async def test_a_view_that_dies_with_its_session_live_forgets_nothing(table, monkeypatch):
+    monkeypatch.setattr(terminal_records, "session_ending", lambda: False)
+    forgotten = []
+    monkeypatch.setattr(terminal_records, "_forget", forgotten.append)
+    _two_tabs(table)
+    conn = FakeConnection({"attach": "cat-1", "cols": 80, "rows": 24})
+    served = asyncio.ensure_future(terminal_serve.serve(conn, "token", table))
+    await conn.wait_for("attached")
+    for _ in range(50):  # the client registers with the server a moment after the attach
+        if terminal_tmux._tmux("list-clients", "-t", "=cat-1").stdout:
+            break
+        await asyncio.sleep(0.05)
+    terminal_tmux._tmux("detach-client", "-s", "=cat-1")
+    await conn.wait_for("exit")
+    conn.hang_up()
+    await served
+    assert forgotten == []
+
+
+def test_an_open_tab_whose_record_was_lost_gets_it_back(table):
+    _two_tabs(table)
+    terminal_tmux._tmux("set-option", "-p", "-t", "cat-1", terminal_tmux.SESSION_ID_OPTION, "its-talk")
+    terminal_records._write_records({})
+    terminal_serve._sessions_frame(table)
+    assert terminal_records._records() == {
+        "cat-1": {"key": "cat", "cwd": "/tmp", "session_id": "its-talk"},
+        "cat-2": {"key": "cat", "cwd": "/tmp"},
+    }
+
+
+@pytest.mark.parametrize(("says", "ending"), [("stopping", True), ("running", False), ("degraded", False)])
+def test_systemd_says_whether_the_login_is_ending(monkeypatch, says, ending):
+    monkeypatch.setattr(terminal_records.subprocess, "run",
+                        lambda *a, **k: subprocess.CompletedProcess(a, 0, says + "\n", ""))
+    assert terminal_records.session_ending() is ending
+
+
 async def test_a_session_the_owner_stopped_is_not_brought_back(table):
     """A stop is a decision, and the file is the record of what he would expect
     back — not of everything that ever ran."""

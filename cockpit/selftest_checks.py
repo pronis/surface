@@ -86,7 +86,7 @@ def view() -> dict:
                   [_rule("down_min", "A background service is down", 1, 10),
                    _rule("errors_h", "A background service keeps failing at something", 100, None)]),
             check("network", "Network quality", "Delay and lost packets to your router and to one address on the internet, over the last 10 minutes, and the speed of the link.", "ok",
-                  {"delay_ms": _m("Delay to the internet", "ms"), "loss_pct": _m("Lost on the way to the internet", "%"),
+                  {"delay_ms": _m("Delay to the internet", "ms"), "loss_pct": _m("Lost packets, internet", "%"),
                    "delay_x": _m("Delay to the internet", "× usual", False), "router_up": _m("Connected to your router", "yes/no", False),
                    "online": _m("Connected to the internet", "yes/no", False)},
                   [{"subject": "", "values": {"online": 1, "router_up": 1, "delay_ms": 8.9, "loss_pct": 0.0, "delay_x": 1.04},
@@ -298,7 +298,7 @@ def leg(cdp, until, url: str, shot) -> str | None:
     said = cdp.evaluate("""[...document.querySelectorAll('[data-check="network:"] .check-figures > li')].map((l) =>
         l.querySelector('.check-name').textContent + ': ' + l.querySelector('.check-value').textContent)""")
     if said != ["Connected to the internet: yes", "Connected to your router: yes", "Delay to the internet: 8.9 ms",
-                "Lost on the way to the internet: 0%", "Delay to the internet: 1.0 × usual"]:
+                "Lost packets, internet: 0%", "Delay to the internet: 1.0 × usual"]:
         return f"the network's figures are not told in their own units: {said}"
     press('#checks-now [data-check="network:"] .check-head')
     checks = {c["id"]: c["readings"][0] for c in _STATE["view"]["checks"] if c["readings"]}

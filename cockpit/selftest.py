@@ -8621,9 +8621,13 @@ def main() -> int:
           if (!b || !b.checkVisibility()) return null;
           const r = b.getBoundingClientRect(), cx = r.x + r.width / 2, cy = r.y + r.height / 2;
           return {x: cx, y: cy, next: b.nextElementSibling === w,
-                  hit: document.elementFromPoint(cx, cy)?.closest('#edit-leave') === b}; })()""")
+                  hit: document.elementFromPoint(cx, cy)?.closest('#edit-leave') === b,
+                  lit: ['color', 'borderColor', 'backgroundColor'].every((k) =>
+                    getComputedStyle(b)[k] === getComputedStyle(document.getElementById('head-edit'))[k])}; })()""")
         if not leave or not leave["next"] or not leave["hit"]:
             return fail(f"edit mode's own pencil is not right left of the window menu: {leave!r}")
+        if not leave["lit"]:
+            return fail("the pencil beside the window menu is not lit like the menu's own in edit mode")
         cdp.click(leave["x"], leave["y"])
         if until_none(lambda: cdp.evaluate(EDIT_STATE), 3) is not None:
             return fail("the pencil beside the window menu did not leave edit mode")

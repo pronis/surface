@@ -572,7 +572,7 @@ body[data-edit] #head-win { color: var(--accent); border-color: rgba(var(--teal)
 /* Lives here rather than beside .modes button.active: it lights the same way
    (teal, the running state's colour) but keys off body[data-edit], the flag
    Phase 4's edit mode sets, rather than off a click on the button itself. */
-body[data-edit] #head-edit { color: var(--accent); border-color: rgba(var(--teal), .5); background: rgba(var(--teal), .1); }
+body[data-edit] :is(#head-edit, #edit-leave) { color: var(--accent); border-color: rgba(var(--teal), .5); background: rgba(var(--teal), .1); }
 /* Same keyed-off-a-flag pattern, but the flag lives on <html> (app.js sets it
    before this page's own body exists, to paint the right theme on first
    frame) rather than on body[data-edit]. */

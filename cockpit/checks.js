@@ -73,6 +73,7 @@ function button(cls, label, tip, press) {
 
 // -- what a new Claude Code is asked --------------------------------------------------------
 
+// Fixed words: what an alert is about came with the notice, from whoever sent it, and stays with the data.
 const FIRST_STEP = {
   disk: () => "machine/system/space.py lists the largest known folders.",
   memory: () => "Start with which programs hold the most memory and swap.",
@@ -81,9 +82,8 @@ const FIRST_STEP = {
   network: () => "Start with what lies between this computer and the router, then past it: ip route, ping, and nmcli or iw.",
   speed: () => "Start with what else used the line at that moment, then whether the router or the provider is the slow part.",
   traffic: () => "Start with which programs have connections open: ss -tunp, and nethogs where it is installed.",
-  crashes: (_, rule) => (rule === "cut_off" ? "Start with the end of the journal before the last start: journalctl -b -1 -e." : "Start with coredumpctl list --since -24h, then coredumpctl info with the PID of the crash."),
-  // The key came with the notice, from whoever sent it: anything but a service's name stays out.
-  services: (subject) => (/^[\w@.:-]{1,80}$/.test(subject) ? `Start with systemctl --user status ${subject} and its journal.` : ""),
+  crashes: (rule) => (rule === "cut_off" ? "Start with the end of the journal before the last start: journalctl -b -1 -e." : "Start with coredumpctl list --since -24h, then coredumpctl info with the PID of the crash."),
+  services: () => "Start with systemctl --user --failed, then the status and the journal of the service named below.",
 };
 
 /** Typed into the box of a new Claude Code and left for the person to send. The ask comes
@@ -92,7 +92,7 @@ export function alertAsk({ key, title, text }) {
   const at = key.indexOf(":");
   const [check, rule] = (at < 0 ? key : key.slice(0, at)).split(".");
   // Its own entries only: every object also has a "constructor", and the key is the sender's.
-  const first = Object.hasOwn(FIRST_STEP, check) && FIRST_STEP[check](at < 0 ? "" : key.slice(at + 1), rule);
+  const first = Object.hasOwn(FIRST_STEP, check) && FIRST_STEP[check](rule);
   return [
     `${NAME} raised an alert about this computer. Find the cause and say what you would do; ask before you stop, delete or change anything.`,
     first,

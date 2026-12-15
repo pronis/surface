@@ -4,7 +4,7 @@ import { alertAsk } from "./checks.js";
 import { $, clip, clock, el, MAX_ROWS, model, node, ROW_CAP, svg, text } from "./model.js";
 import { link, sendQuiet } from "./wire.js";
 import { NAME } from "./name.js";
-import { HELD_NOTICE, renderApprovals } from "./approvals.js";
+import { HELD_NOTICE, watchHeld } from "./approvals.js";
 import { showTopNotice } from "./dock.js";
 
 // -- the activity stream ----------------------------------------------------
@@ -459,18 +459,11 @@ export function notificationRead(value, ev) {
   }
   showTopNotice(!value.quiet && !row.classList.contains("seen"));
   /* Claude Code holding a peer session's message: a question with no hook
-     behind it (terminal.HELD_TITLE), so the card is ours, keyed on the
-     terminal, and the gateway answers it with keys into that pane. Only a
-     traced terminal gets one — anywhere else there is no pane to answer. */
+     behind it (terminal.HELD_TITLE), so the card is ours (approvals.js), and the
+     gateway answers it with keys into that pane. Only a traced terminal gets
+     one — anywhere else there is no pane to answer. */
   if (value.terminal && value.app === "Claude Code" && String(value.body).includes(HELD_NOTICE)) {
-    model.approvals.set(`held:${value.terminal}`, {
-      action: "Held message from another session",
-      payload: { agent: `Claude Code · ${value.terminal}` },
-      detail: "Deliver it to that session's Claude?",
-      held: value.terminal,
-    });
-    renderApprovals();
-    sendQuiet({ type: "held.read", terminal: value.terminal }); // the notice never says what it holds
+    watchHeld(value.terminal);
   }
   // What a double-click opens (the stream's dblclick handler), as the toast
   // beside the orb does: the terminal it was sent from, Messages on that

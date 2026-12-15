@@ -667,6 +667,7 @@ layout_frames: list[dict] = []
 notice_opens: list[dict] = []
 # Every {type:"held.answer"} the page sent, and the message `held.read` finds in the pane.
 held_answers: list[dict] = []
+HELD_OPEN = [True]  # whether the pane still shows its dialog; an answer closes it
 HELD_MESSAGE = {"from": "engine work",
                 "body": "The config key moved.\n\nReread engine.toml before your next edit of it."}
 # Every {type:"research.read"} the page sent: a research notice double-clicked.
@@ -2515,10 +2516,11 @@ class Handler(BaseHTTPRequestHandler):
             if message.get("type") in ("held.read", "held.answer"):
                 value = {"terminal": message.get("terminal")}
                 if message["type"] == "held.read":
-                    name, value["message"] = "held.message", HELD_MESSAGE
+                    name = "held.message"
+                    value.update(open=HELD_OPEN[0], message=HELD_MESSAGE if HELD_OPEN[0] else None)
                 else:
                     held_answers.append(message)
-                    name = "held.answered"
+                    name, HELD_OPEN[0] = "held.answered", False
                     value.update(decision=message.get("decision"), ok=True)
                 reply = {"type": "CUSTOM", "name": name, "value": value}
                 send_frame(self.connection, json.dumps(reply).encode(), mask=False)
@@ -14346,6 +14348,18 @@ def main() -> int:
             return fail("an answered held message kept its card")
         if [(a["decision"], a.get("shown")) for a in held_answers] != [("approve", HELD_MESSAGE)]:
             return fail(f"the answer did not carry the message it was given on: {held_answers}")
+        # The dialog closes by itself (answered in its terminal, or Claude Code's time limit):
+        # the card goes too, and the notice replayed by a reload brings no card back.
+        HELD_OPEN[0] = True
+        send_frame(PAGE_SOCKET[0], json.dumps(held_notice).encode(), mask=False)
+        if not until(lambda: cdp.evaluate(held_card), bool, 5):
+            return fail("a second held message got no card")
+        HELD_OPEN[0] = False
+        if until(lambda: cdp.evaluate(held_card), lambda c: c is None, 15) is not None:
+            return fail("a held message's card outlived its dialog")
+        send_frame(PAGE_SOCKET[0], json.dumps(held_notice).encode(), mask=False)
+        if until(lambda: cdp.evaluate(held_card), bool, 2):
+            return fail("an old notice raised a card for a dialog that is gone")
         # The window reloads the page on every close: the same notice replayed
         # onto a page showing research comes back dim, its terminal not shown.
         old_socket = PAGE_SOCKET[0]

@@ -1,7 +1,7 @@
 /* Approvals (R1): the cards, the notices beside them, and the answer back. */
 
 import { clip, el, model, node } from "./model.js";
-import { link } from "./wire.js";
+import { link, sendQuiet } from "./wire.js";
 import { approvalTerminal, fromTerminal, pushRow, rows, setPreview } from "./stream.js";
 
 // -- approvals (R1) ---------------------------------------------------------
@@ -140,17 +140,53 @@ export function approvalResolved(value, ev) {
   approvalOutcome(id, approvalWhat(value, id), value.decision || "resolved", ev.timestamp, true);
 }
 
-/** What the terminal's dialog holds, for the card its notice raised. */
+/* A held message's card stands for a dialog in a terminal, which closes without a word to
+   this page: answered there, or dropped by Claude Code after its time limit. The notice also
+   comes back on every reload. So the terminal decides: a card exists while its dialog is up. */
+const HELD_POLL_MS = 4000;
+const HELD_MISSES = 2; // one read can fall in the middle of a redraw
+const heldMisses = new Map(); // terminal -> reads in a row that found no dialog
+let heldTimer = 0;
+
+const readHeld = (terminal) => sendQuiet({ type: "held.read", terminal });
+
+export function watchHeld(terminal) {
+  heldMisses.set(terminal, 0);
+  readHeld(terminal);
+  heldTimer ||= setInterval(() => [...heldMisses.keys()].forEach(readHeld), HELD_POLL_MS);
+}
+
 export function heldMessage(value) {
-  const card = model.approvals.get(`held:${value.terminal}`);
-  if (!card) return;
-  if (value.message) {
-    card.shown = value.message;
-    card.payload.agent = `${value.message.from || "unnamed session"} to ${value.terminal}`;
-    card.payload.preview = value.message.body;
-  } else {
-    card.detail = "The message could not be read off that terminal: open it to see the message before you answer.";
+  const { terminal, message } = value;
+  const id = `held:${terminal}`;
+  if (!heldMisses.has(terminal) || model.answering.has(id)) return;
+  const card = model.approvals.get(id);
+  if (!value.open) {
+    const misses = heldMisses.get(terminal) + 1;
+    heldMisses.set(terminal, misses);
+    if (misses < HELD_MISSES) return;
+    heldMisses.delete(terminal);
+    if (!heldMisses.size) heldTimer = clearInterval(heldTimer) || 0;
+    if (!card) return;
+    model.approvals.delete(id);
+    renderApprovals();
+    const now = Date.now() / 1000;
+    fromTerminal(pushRow("approval", id,
+      "no longer waiting: answered in its terminal, or dropped at Claude Code's time limit", now), terminal, now);
+    return;
   }
+  heldMisses.set(terminal, 0);
+  // Unread behind the transcript view: the text already on the card still stands. The same
+  // text again draws nothing, so a message being scrolled keeps its place.
+  if (card && (!message || JSON.stringify(card.shown) === JSON.stringify(message))) return;
+  model.approvals.set(id, {
+    action: "Held message from another session",
+    payload: { agent: `${message?.from || "Claude Code"} to ${terminal}`, preview: message?.body },
+    detail: message ? "Deliver it to that session's Claude?"
+      : "The message could not be read off that terminal: open it to see the message before you answer.",
+    held: terminal,
+    shown: message || undefined,
+  });
   renderApprovals();
 }
 

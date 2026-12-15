@@ -123,7 +123,7 @@ async def on_held_read(
     # Private, like the rest of what a pane shows: never broadcast, never in the session log.
     name = str(message.get("terminal") or "")
     await gw.private(connection, "held.message",
-                       lambda: {"terminal": name, "message": terminal.read_held_message(name)})
+                       lambda: {"terminal": name, **terminal.read_held_message(name)})
 
 
 @handles("held.answer", principal=COCKPIT_ONLY)

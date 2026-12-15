@@ -619,14 +619,32 @@ def test_approving_a_held_message_types_down_then_enter_into_its_pane(tmp_path):
 
 def test_an_answer_goes_only_to_the_message_its_card_showed(tmp_path):
     name, typed = _held_pane(tmp_path, HELD_SCREEN_2)
-    shown = terminal_tmux.read_held_message(name)
-    assert shown["body"] == HELD_BODY
+    read = terminal_tmux.read_held_message(name)
+    shown = read["message"]
+    assert read["open"] is True and shown["body"] == HELD_BODY
     assert terminal_tmux.answer_held_message(name, "approve", {**shown, "body": "another"}) is False
     time.sleep(0.3)
     assert not typed.exists() or typed.read_text() == "", "a message nobody read was answered"
     assert terminal_tmux.answer_held_message(name, "approve", shown) is True
     assert _wait_for(typed) == "\x1b[B\n"
-    assert terminal_tmux.read_held_message("not-a-cockpit-session") is None
+    assert terminal_tmux.read_held_message("not-a-cockpit-session") == {"open": False, "message": None}
+
+
+def test_a_dialog_that_closed_is_not_read_as_one_still_open(monkeypatch):
+    """An expired message's card stayed up with nothing left to read or answer (2026-12-15)."""
+    def read(screen):
+        monkeypatch.setattr(terminal_tmux, "_pane_screen", lambda name: screen)
+        return terminal_tmux.read_held_message("claude-1")
+
+    closed = {"open": False, "message": None}
+    notice = HELD_SCREEN_2.split("─" * 20)[0]
+    assert "Held peer message" in notice
+    assert read(notice + "\n∷ A held message was dropped because nobody answered in time.\n❯ \n") == closed
+    assert read("") == closed
+    # Up, but not readable: drawn the older way, or behind the transcript view.
+    unread = {"open": True, "message": None}
+    assert read(HELD_SCREEN) == unread
+    assert read(notice + "\n  dialog waiting · Showing detailed transcript · ctrl+o to toggle\n\n") == unread
 
 
 def test_no_key_reaches_a_pane_the_dialog_has_left(tmp_path):

@@ -632,9 +632,19 @@ def _pane_screen(name: str) -> str:
     return shown.stdout if shown.returncode == 0 else ""
 
 
-def read_held_message(name: str) -> dict | None:
-    """The message held in cockpit terminal `name`, None if none is on its screen."""
-    return held_message(_pane_screen(name))
+def read_held_message(name: str) -> dict:
+    """Whether cockpit terminal `name` has a held-message dialog up, and its message.
+
+    Claude Code drops a message nobody answers (after 5 minutes, unless set otherwise), so
+    a dialog seen once is not one still open. `message` is None when the dialog is up but
+    unreadable: drawn another way, or behind the transcript view (ctrl+o), whose last line
+    says a dialog is waiting.
+    """
+    screen = _pane_screen(name)
+    asking = held_message_keys(screen, "deny") is not None
+    last = screen.strip().rpartition("\n")[2].strip()
+    return {"open": asking or last.startswith("dialog waiting"),
+            "message": held_message(screen) if asking else None}
 
 
 def answer_held_message(name: str, decision: str, shown: dict | None = None) -> bool:

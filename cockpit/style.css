@@ -1123,6 +1123,7 @@ button[disabled] { cursor: default; opacity: .5; }
   padding: 4px 0; border-top: 1px solid var(--hair); }
 .check-folders b { text-align: right; font-weight: normal; }
 .check-folder, .check-what { min-width: 0; overflow-wrap: anywhere; }
+.check-grew { display: block; color: var(--ink); }
 /* Armed, the button says what it will do, on a line of its own. */
 .check-clean.armed { grid-column: 1 / -1; border-color: var(--bad); color: var(--st-absent); text-align: left; white-space: normal; }
 .check-rows > li, .check-figures > li { border-top: 1px solid var(--hair); }

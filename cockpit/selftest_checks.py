@@ -105,20 +105,21 @@ AT_FAULT = {"id": "m", "key": "memory", "check": "memory", "subject": "", "level
             "resolved_at": None, "until": None, "state": "open", "session": {"tab": "claude-3", "uses": "2.5 GB of memory"}}
 
 SPACE = {
-    "at": time.time(), "free": 55_000_000_000, "total": 777_000_000_000,
+    "at": time.time(), "free": 55_000_000_000, "total": 777_000_000_000, "since": "2026-12-09",
     "folders": [
         {"id": "~/.cache/pronis-routing", "name": "~/.cache/pronis-routing", "bytes": 36_300_000_000,
-         "what": "AI models kept for comparing which one fits which task", "frees": None, "clean": None},
+         "what": "AI models kept for comparing which one fits which task", "frees": None, "clean": None, "grew": 15_300_000_000},
         {"id": "docker", "name": "Docker", "bytes": 29_300_000_000, "what": "Docker images", "frees": 15_200_000_000,
          "clean": {"says": "Removes every image no container uses. One built on this computer has to be built again.",
                    "command": "docker image prune --all --force"}},
         {"id": "~/.cache/worktrees", "name": "~/.cache/worktrees", "bytes": 20_000_000_000,
-         "what": "Working copies of code, with work that may not be saved elsewhere", "frees": None, "clean": None},
+         "what": "Working copies of code, with work that may not be saved elsewhere", "frees": None, "clean": None, "grew": -2_400_000_000},
         {"id": "uv", "name": "~/.cache/uv", "bytes": 11_500_000_000, "what": "Python packages uv downloaded",
-         "frees": None, "clean": {"says": "Removes the packages no longer in use; uv downloads one again when needed.",
+         "grew": 40_000_000, "frees": None, "clean": {"says": "Removes the packages no longer in use; uv downloads one again when needed.",
                                   "command": "uv cache prune"}},
     ],
     "unmeasured": ["~/.cache/huggingface"],
+    "other_disks": ["~/Games"],
 }
 
 _STATE: dict = {}
@@ -241,6 +242,12 @@ def leg(cdp, until, url: str, shot) -> str | None:
         return f"Clean is offered on the wrong folders: {listed['folders']}"
     if "~/.cache/huggingface" not in (cdp.evaluate("document.querySelector('.check-space .check-unmeasured')?.textContent") or ""):
         return "a folder that could not be measured in time is not named"
+    if "~/Games" not in (cdp.evaluate("document.querySelector('.check-space .check-elsewhere')?.textContent") or ""):
+        return "a folder on another disk is not named"
+    grew = cdp.evaluate("[...document.querySelectorAll('.check-folders li')].map((l) => l.querySelector('.check-grew')?.textContent ?? null)")
+    # Docker has no earlier size, and uv's 40 MB is too little to say.
+    if [g and g.split(" than on ")[0] for g in grew] != ["15 GB more", None, "2.4 GB less", None] or "9" not in grew[0].split(" than on ")[1]:
+        return f"what a folder gained since the older list is not said: {grew}"
     press('[data-clean="uv"]')
     armed = cdp.evaluate("""document.querySelector('[data-clean="uv"]').textContent""")
     if not armed.startswith("Press again: Removes") or any(f["type"] == "health.clean" for f in FRAMES):

@@ -143,7 +143,7 @@ async def test_typing_reaches_the_child_and_the_table_sets_its_environment(table
     served = asyncio.ensure_future(terminal_serve.serve(conn, "the-shared-token", table))
     await conn.wait_for("started")
     conn.push({"input": "ping\n"})
-    assert "ping" in (await conn.wait_for("output"))["output"]
+    await conn.wait_for_text("ping")
 
     # The token reaches the child by name, from the table, never written in it.
     env = terminal_tmux._child_env(table["cat"], "the-shared-token")
@@ -415,7 +415,7 @@ async def test_attaching_to_a_live_session_replays_history_then_streams(table):
     served_first = asyncio.ensure_future(terminal_serve.serve(first, "token", table))
     name = (await first.wait_for("started"))["session"]
     first.push({"input": "before-the-attach\n"})
-    await first.wait_for("output")  # round-tripped through the pane already
+    await first.wait_for_text("before-the-attach")
     first.hang_up()
     await served_first
 

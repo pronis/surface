@@ -60,6 +60,7 @@ import { askClearance, clearanceState, initClearance } from "./clearance.js";
 import { renderApprovals, approvalRequested, approvalResolved, heldAnswered, heldMessage, approvalFailed } from "./approvals.js";
 import { pushRow, amend, notificationSeen, notificationRead } from "./stream.js";
 import { renderSenses, senseMessage } from "./senses.js";
+import { checksCleaned, checksRead, checksSaved, checksSpace, checksTold, initChecks } from "./checks.js";
 import { loadCatalog, a2uiNode, renderPanels, renderPage, a2uiPanel, a2uiPage } from "./a2ui.js";
 import { voiceToggle, voicePartial, voiceTranscript, voiceSpeaking, voiceListening } from "./microphone.js";
 import { renderShutdown, renderPackUp, renderDnd, renderGpu, stackChecked, stackRefreshed } from "./header.js";
@@ -133,6 +134,8 @@ useLink(createLink({
     link.send({ type: "policy" });
     // The background jobs panel, same treatment: jobs.js asks again on its own timer.
     link.send({ type: "jobs" });
+    // This computer's checks and alerts (checks.js asks again on its own timer).
+    link.send({ type: "health.read" });
     // The Local model panel lists the models in the gateway, so nothing waits for a menu.
     askClearance();
     // The terminal heading's self-compact threshold (terminal.js), same treatment.
@@ -487,6 +490,16 @@ function custom(ev) {
   } else if (ev.name === "addons.run") {
     marketplaceRun(value);
     setupRunUpdate(value);
+  } else if (ev.name === "health.state") {
+    checksRead(value);
+  } else if (ev.name === "health.saved") {
+    checksSaved(value);
+  } else if (ev.name === "health.told") {
+    checksTold(ev.value);
+  } else if (ev.name === "health.space") {
+    checksSpace(value);
+  } else if (ev.name === "health.cleaned") {
+    checksCleaned(value);
   } else if (ev.name === "jobs.read") {
     jobsRead(value);
   } else if (ev.name === "jobs.saved") {
@@ -539,6 +552,7 @@ initTalk(sendQuiet);
 initResearch(sendQuiet, a2uiNode);
 initCoder(sendQuiet);
 initJobs(sendQuiet);
+initChecks(sendQuiet);
 initInbox(sendQuiet);
 initTailnet();
 initGate(sendQuiet);

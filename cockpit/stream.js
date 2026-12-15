@@ -1,5 +1,6 @@
 /* The activity stream: rows, sort, filter, the notice runs and the unread count. */
 
+import { alertAsk } from "./checks.js";
 import { $, clip, clock, el, MAX_ROWS, model, node, ROW_CAP, svg, text } from "./model.js";
 import { link, sendQuiet } from "./wire.js";
 import { NAME } from "./name.js";
@@ -273,6 +274,10 @@ el.stream.addEventListener("dblclick", (e) => {
     (tmux.clean_prefill). `value.key` names the background job (its prefix) when
     the sender gave one. */
 function askAbout(value, timestamp) {
+  // An alert about this computer (senses' adapters/machine.py names it so) has a better ask than a job's notice.
+  if (String(value.key).startsWith("health:")) {
+    return alertAsk({ key: value.key.slice("health:".length), title: value.summary, text: value.body });
+  }
   const job = value.key ? String(value.key).split(":")[0] : "";
   return [
     `Look into this ${NAME} notice${job ? ` from the background job \`${job}\`` : ""} (jobs' code is under background/ in the composition).`,
@@ -290,6 +295,8 @@ function askAbout(value, timestamp) {
 function openRow(li) {
   const opens = li._open || (KIND_OPENS[li.dataset.kind] && { surface: KIND_OPENS[li.dataset.kind] });
   if (li._terminal) window.openTerminal?.(li._terminal);
+  // An alert about this computer: the tab behind it, with what to ask of it typed in. Closed since: a new agent, below.
+  else if (li._tab && window.openTerminal?.(li._tab.name)) sendQuiet({ type: "health.tell", key: li._tab.alert, tab: li._tab.name });
   else if (li._cinny) window.openMessages?.(li._cinny);
   else if (li._action && li._nid && link.isOpen()) {
     link.send({ type: "notification.open", key: li._key, id: li._nid });
@@ -491,6 +498,10 @@ export function notificationRead(value, ev) {
     // `notice`, never sent quiet: its quiet is do not disturb, which hides the toast only.
     row._ask = askAbout(value, ev.timestamp);
     row.title = "Double-click to ask about it";
+    if (value.tab && String(value.key).startsWith("health:")) {
+      row._tab = { name: value.tab, alert: value.key.slice("health:".length) };
+      row.title = `Double-click to open ${value.tab} with a message typed in, not sent`;
+    }
   }
   if (row.title) row.classList.add("to-terminal");
   if (!ev.replay && !value.quiet && !row.classList.contains("seen")) toastNotice(row, value);

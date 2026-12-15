@@ -1378,6 +1378,8 @@
     showPanel();
     launchNew(key, opts);
   };
+  // Why something asked of a tab from elsewhere on the page did not happen, said where the person now looks.
+  window.terminalSays = (text) => flash(text, true);
   window.terminalFor = (sessionId) => conversations.get(sessionId);
   window.terminalSessions = () => [...conversations.keys()];
   window.openTerminal = (name) => {

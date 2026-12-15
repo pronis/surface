@@ -36,6 +36,8 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent / "src"))
 
+import selftest_checks  # noqa: E402
+
 from surface.pronis_env import env as read_env  # noqa: E402
 
 #: The prospecting addon's checkout (its cockpit panel is served the way the real cockpit
@@ -1571,7 +1573,7 @@ class Handler(BaseHTTPRequestHandler):
         "/header.js": "header.js",
         "/microphone.js": "microphone.js",
         "/a2ui.js": "a2ui.js",
-        "/senses.js": "senses.js",
+        "/senses.js": "senses.js", "/checks.js": "checks.js",
         "/stream.js": "stream.js",
         "/approvals.js": "approvals.js",
         "/tailnet.js": "tailnet.js",
@@ -1903,6 +1905,11 @@ class Handler(BaseHTTPRequestHandler):
                     name, value = "coding.error", {"error": "the fake lane runs nothing"}
                 if message["type"] == "subscription.limit":
                     name, value = "subscription.saved", {"limit_percent": message.get("percent")}
+                reply = {"type": "CUSTOM", "name": name, "value": value}
+                send_frame(self.connection, json.dumps(reply).encode(), mask=False)
+                continue
+            if str(message.get("type")).startswith("health."):
+                name, value = selftest_checks.answer(message)
                 reply = {"type": "CUSTOM", "name": name, "value": value}
                 send_frame(self.connection, json.dumps(reply).encode(), mask=False)
                 continue
@@ -3780,7 +3787,7 @@ CLOSE_READER = "(() => { document.getElementById('reader-close').click(); return
 # Every section the socket fills, keyed by one id inside it. This is the roster
 # both probes below and the closing count read, so a new surface is added here
 # once, not in three places.
-MODE_IDS = ["strip", "transcript", "stream", "page", "approvals", "senses-body",
+MODE_IDS = ["strip", "transcript", "stream", "page", "approvals", "checks-now",
             "panels", "ledger-body", "trust-dial", "replay-scrubber",
             "terminal-screen", "research-list", "jobs-list",
             *(["prospects-sources-list"] if HAVE_PROSPECTS else []), "inbox-list"]
@@ -14882,6 +14889,11 @@ def main() -> int:
         moved_shot = shot.with_name("cockpit-moved-lines.png")
         moved_shot.write_bytes(base64.b64decode(cdp.call("Page.captureScreenshot", format="png")["data"]))
 
+        if trouble := selftest_checks.leg(
+                cdp, until, f"http://127.0.0.1:{PORT}/index.html?gw=ws://127.0.0.1:{PORT}/ws&token=selftest&mode=cockpit",
+                shot):
+            return fail(f"Desktop senses: {trouble}")
+
         print(f"ok strip     {len(before['chips'])} impaired: {', '.join(before['chips'])}")
         print(f"ok activity  {len(before['rows'])} rows, tool line capped, a click opens it whole")
         print(f"ok layout    asked for first, rendered the stored document (talk/activity "
@@ -14912,6 +14924,8 @@ def main() -> int:
         print("ok gate      bar write lit, 1 rule; second click sent policy.bar network, lit moved")
         print(f"ok trust     dial {before['trust']['dial'][0]} lit, bar {before['trust']['pct']}% "
               f"{before['trust']['mode']}, {before['trust']['cloud']}")
+        print("ok checks    5 checks with their day, 2 alerts asked about, snoozed and undone, a clean "
+              "in two presses, limits moved and refused, senses stopped")
         print("ok painted   a reload paints the last mail and direction first")
         print(f"ok folded    budget, sessions and ingest lines on trust, history and senses "
               f"({moved_shot})")

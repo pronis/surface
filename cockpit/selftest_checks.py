@@ -50,16 +50,17 @@ def view() -> dict:
     return {
         "running": True, "at": now, "settings_error": "",
         "checks": [
-            check("disk", "Disk space", "Free space on each disk, how fast it fills, and the drive's temperature.", "warn",
+            check("disk", "Disk space", "Free space on each disk, and how many days until it is full at the current rate.", "warn",
                   {"free_pct": _m("Free", "%"), "free_gb": _m("Free space", "GB"),
                    "days_left": _m("Full in", "days", False), "drive_c": _m("Drive temperature", "°C")},
                   [{"subject": "/", "values": {"free_pct": 7.08, "free_gb": 55.0},
                     "lines": {"free_pct": _line(8, 1, None), "free_gb": _line(58, 4, None)}},
-                   {"subject": "nvme0", "values": {"drive_c": 48.85}, "lines": {"drive_c": _line(48, 3, usual)}}],
+                   {"subject": "NVMe drive", "values": {"drive_c": 48.85}, "lines": {"drive_c": _line(48, 3, usual)}}],
                   [_rule("free_pct", "Disk nearly full", 10, 5, below=True),
                    _rule("free_gb", "Disk nearly full", None, 10, below=True),
                    _rule("days_left", "Disk filling up", None, 3, below=True)]),
-            check("memory", "Memory", "RAM and swap left, and whether programs are waiting for memory.", "ok",
+            check("memory", "Memory", "Available RAM and swap, how much of the last minute every program spent waiting "
+                  "for memory, and programs closed to free some.", "ok",
                   {"free_pct": _m("RAM available", "%"), "swap_free_pct": _m("Swap free", "%"),
                    "stall_pct": _m("Time stalled", "%"), "kills": _m("Programs closed in 10 min", "")},
                   [{"subject": "", "values": {"free_pct": 44.1, "swap_free_pct": 22.64, "stall_pct": 0.2, "kills": 0},
@@ -69,7 +70,7 @@ def view() -> dict:
                   [_rule("free_pct", "Memory nearly full", 15, None, below=True, hold_s=60),
                    _rule("stall_pct", "Programs are waiting for memory", None, 10),
                    _rule("kills", "Programs were closed to free memory", None, 1)]),
-            check("heat", "Heat", "The processor's temperature, and how busy it is.", "ok",
+            check("heat", "Heat", "The processor's temperature and load. The NVIDIA card is not read: asking wakes it.", "ok",
                   {"cpu_c": _m("Processor", "°C"), "cpu_pct": _m("Processor load", "%")},
                   [{"subject": "", "values": {"cpu_c": 53, "cpu_pct": 12.5},
                     "lines": {"cpu_c": _line(55, 8, usual, gap=True), "cpu_pct": _line(20, 15, None)}}],
@@ -83,6 +84,7 @@ def view() -> dict:
                      for name in ("pronis-senses", "pronis-cockpit", "pronis-bridge@telegram"))],
                   [_rule("down_min", "A background service is down", 1, 10),
                    _rule("errors_h", "A background service keeps failing at something", 100, None)]),
+            # No such check ships: it stands for an addon's, on a computer that cannot read it.
             check("battery", "Battery", "How much its battery has worn.", "unavailable",
                   {"worn_pct": _m("Worn", "%")}, [], [], error="not available on this computer"),
         ],
@@ -97,8 +99,9 @@ def view() -> dict:
 
 
 #: Memory running out with a tab behind it, as src/surface/health.py `ask_with_tabs` sends it.
-AT_FAULT = {"id": "m", "key": "memory", "check": "memory", "subject": "", "level": 2, "title": "Memory nearly full",
-            "text": "6% of RAM and 3% of swap left", "opened_at": time.time() - 300, "critical_at": time.time() - 60,
+AT_FAULT = {"id": "m", "key": "memory", "check": "memory", "subject": "", "level": 2,
+            "title": "Programs were closed to free memory", "text": "4 closed in the last 10 minutes",
+            "opened_at": time.time() - 300, "critical_at": time.time() - 60,
             "resolved_at": None, "until": None, "state": "open", "session": {"tab": "claude-3", "uses": "2.5 GB of memory"}}
 
 SPACE = {
@@ -317,7 +320,7 @@ def _tab_at_fault(cdp, until, press, sent, shot) -> str | None:
       window.terminalSays = (text) => window.__said.push(text);
       document.dispatchEvent(new CustomEvent('pronis:layout', {detail: {}}))""")
     named = until(lambda: cdp.evaluate("""[...document.querySelectorAll('[data-alert="memory"] p')].map((p) => p.textContent)"""), bool, 5)
-    if named != ["6% of RAM and 3% of swap left", "claude-3 uses the most: 2.5 GB of memory."]:
+    if named != ["4 closed in the last 10 minutes", "claude-3 uses the most: 2.5 GB of memory."]:
         return f"the alert does not name the tab at fault: {named}"
     _shoot(cdp, shot, "cockpit-desktop-senses-tab.png")
     press('[data-alert="memory"] button', "Tell claude-3")

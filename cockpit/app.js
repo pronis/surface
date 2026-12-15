@@ -60,7 +60,7 @@ import { askClearance, clearanceState, initClearance } from "./clearance.js";
 import { renderApprovals, approvalRequested, approvalResolved, heldAnswered, approvalFailed } from "./approvals.js";
 import { pushRow, amend, notificationSeen, notificationRead } from "./stream.js";
 import { renderSenses, senseMessage } from "./senses.js";
-import { checksCleaned, checksRead, checksSaved, checksSpace, initChecks } from "./checks.js";
+import { checksCleaned, checksRead, checksSaved, checksSpace, checksTold, initChecks } from "./checks.js";
 import { loadCatalog, a2uiNode, renderPanels, renderPage, a2uiPanel, a2uiPage } from "./a2ui.js";
 import { voiceToggle, voicePartial, voiceTranscript, voiceSpeaking, voiceListening } from "./microphone.js";
 import { renderShutdown, renderPackUp, renderDnd, renderGpu, stackChecked, stackRefreshed } from "./header.js";
@@ -492,6 +492,8 @@ function custom(ev) {
     checksRead(value);
   } else if (ev.name === "health.saved") {
     checksSaved(value);
+  } else if (ev.name === "health.told") {
+    checksTold(ev.value);
   } else if (ev.name === "health.space") {
     checksSpace(value);
   } else if (ev.name === "health.cleaned") {

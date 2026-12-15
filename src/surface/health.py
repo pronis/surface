@@ -1,23 +1,34 @@
 """The Desktop senses panel's data: this computer's checks and alerts, from senses' door, and
 the list of what takes the disk space, from the composition's `machine/system/space.py`.
 
-senses keeps the checks, their history and the alerts; nothing is stored here. Both are asked
-only when the cockpit asks. `PRONIS_SENSES_URL` and `PRONIS_SPACE_CLI` replace the two (a
-test's stand-ins).
+senses keeps the checks, their history and the alerts; nothing is stored here. What is added
+here is the Claude Code tab that uses the most memory or processor while an alert about it
+stands, and the message for that tab: fixed words and one figure. A program's name or a path
+never enters it, since whoever chose the name would be writing to the agent.
+`PRONIS_SENSES_URL` and `PRONIS_SPACE_CLI` replace the two (a test's stand-ins).
 """
 
 from __future__ import annotations
 
+import asyncio
 import json
+import logging
+import os
 import shlex
 import subprocess
 import threading
+import time
+from collections.abc import Awaitable, Callable
 from pathlib import Path
 
 import httpx
 
 from surface.config import SURFACE, Config, token_for
 from surface.pronis_env import env as read_env
+from surface.terminals import tmux, usage
+from surface.terminals.table import TerminalError
+
+logger = logging.getLogger(__name__)
 
 SENSES_URL = "http://127.0.0.1:18702"
 SPACE_PYTHON = "engine/.venv/bin/python"
@@ -26,6 +37,17 @@ SPACE_SCRIPT = "machine/system/space.py"
 SCAN_TIMEOUT_S, CLEAN_TIMEOUT_S = 180, 960
 #: One at a time: a second press while `du` or a cleaner runs would only slow the first.
 _SPACE_BUSY = threading.Lock()
+
+#: The runner's notices carry this and the alert's key (senses' adapters/machine.py).
+NOTICE_KEY = "health:"
+CRITICAL = 2
+#: A tab is sent a message by itself at most this often, and the alerts are looked at this often.
+TELL_AGAIN_S, LOOK_S = 1800.0, 30.0
+_THEN = "Pause or reduce your test runs and other heavy commands, then say what you stopped."
+MESSAGE = {
+    "memory": f"Memory on this computer is running out and this session uses {{uses}}. {_THEN}",
+    "cpu": f"This computer's processor is running hot and this session uses {{uses}}. {_THEN}",
+}
 
 
 class HealthError(Exception):
@@ -53,6 +75,105 @@ def ask(config: Config, path: str = "", body: dict | None = None) -> dict:
     if answer.status_code != 200:
         raise HealthError(str(value.get("error") or f"refused ({answer.status_code})"))
     return value
+
+
+def uses(kind: str, amount: float) -> str:
+    return (f"{amount / 1e9:.1f} GB of memory" if kind == "memory"
+            else f"{amount:.1f} of its {os.cpu_count()} processor cores")
+
+
+def at_fault(view: dict, check: str) -> dict | None:
+    """The Claude Code tab that uses the most of what `check` watches, and what: None for a
+    check no tab can cause, when none uses enough to be the cause, and when tmux does not answer,
+    as it may not on a computer out of memory: the alert matters more than the tab."""
+    kind = next((c.get("blames") for c in view["checks"] if c["id"] == check), None)
+    if kind not in MESSAGE:
+        return None
+    try:
+        worst = usage.heaviest(kind)
+    except TerminalError as exc:
+        logger.warning("health: no tab looked up for %s: %s", check, exc)
+        return None
+    return {"tab": worst[0], "uses": uses(kind, worst[1])} if worst else None
+
+
+def ask_with_tabs(config: Config, path: str = "", body: dict | None = None) -> dict:
+    """`ask`, with `session` on each alert standing now that a tab is the likely cause of."""
+    view = ask(config, path, body)
+    found: dict[str, dict | None] = {}
+    for alert in view["alerts"] if view.get("running") else ():
+        if alert["state"] != "resolved":
+            check = alert["check"]
+            if check not in found:
+                found[check] = at_fault(view, check)
+            if found[check]:
+                alert["session"] = found[check]
+    return view
+
+
+def notice_tab(config: Config, key: str) -> dict | None:
+    """The tab a notice about this computer is about. It goes by the check, not the alert:
+    the runner sends the notice before it has written the alert down. The notice itself
+    never waits on a problem here."""
+    check = key.removeprefix(NOTICE_KEY).split(":")[0].split(".")[0]
+    try:
+        return at_fault(ask(config), check)
+    except (HealthError, KeyError, OSError) as exc:
+        logger.warning("health: no tab looked up for %s: %s", key, exc)
+        return None
+
+
+async def type_message(config: Config, key: object, tab: object) -> dict:
+    """The message for `tab`, typed into its box and left for the person to send. Asked again
+    here: what the page shows can be minutes old."""
+    def message() -> str:
+        view = ask(config)
+        alert = next((a for a in view["alerts"] if a["key"] == key and a["state"] != "resolved"), None)
+        if alert is None:
+            raise HealthError("That alert is over, so nothing was typed.")
+        kind = next((c.get("blames") for c in view["checks"] if c["id"] == alert["check"]), None)
+        amount = usage.used(kind).get(tab) if kind in MESSAGE else None
+        if amount is None:
+            raise HealthError(f"{tab} is closed, so nothing was typed.")
+        return MESSAGE[kind].format(uses=uses(kind, amount))
+
+    text = await asyncio.to_thread(message)
+    if not await tmux.type_claude(str(tab), text):
+        raise HealthError(f"Nothing was typed: {tab} has a question open, or text of yours in its box.")
+    return {"key": key, "tab": tab}
+
+
+async def tell_tabs(config: Config, told: dict[str, float],
+                    announce: Callable[..., Awaitable[None]]) -> None:
+    """Send the tab at fault its message, for the checks the person switched that on for: only
+    while the alert is critical and not silenced, and each tab at most every half hour.
+    `told` is when each tab last got one."""
+    try:
+        view = await asyncio.to_thread(ask, config)
+        kinds = {c["id"]: c.get("blames") for c in view["checks"] if c.get("tell") is True}
+        for alert in view["alerts"] if view.get("running") else ():
+            if alert["check"] not in kinds or alert["state"] != "open" or alert["level"] != CRITICAL:
+                continue
+            fault = await asyncio.to_thread(at_fault, view, alert["check"])
+            if not fault or time.monotonic() - told.get(fault["tab"], float("-inf")) < TELL_AGAIN_S:
+                continue
+            text = MESSAGE[kinds[alert["check"]]].format(uses=fault["uses"])
+            if await tmux.submit_claude(fault["tab"], text):
+                told[fault["tab"]] = time.monotonic()
+                await announce(f"Asked {fault['tab']} to slow down", f"{alert['title']}. Sent: {text}",
+                               terminal=fault["tab"])
+    except HealthError as exc:  # senses off or not installed: the panel says so when it is opened
+        logger.debug("health: %s", exc)
+
+
+#: Outlives `watch`, which is started again after a crash: no tab hears it twice for that.
+_TOLD: dict[str, float] = {}
+
+
+async def watch(gw) -> None:
+    while True:
+        await asyncio.sleep(LOOK_S)
+        await tell_tabs(gw.config, _TOLD, gw._announce)
 
 
 def space(cache: str | None = None) -> dict:

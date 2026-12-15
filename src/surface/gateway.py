@@ -1079,7 +1079,7 @@ class Gateway:
     async def _announce(
         self, summary: str, body: str, *, urgency: int = 1, app_name: str = NAME,
         terminal: str | None = None, quiet: bool = False, opens: dict | None = None,
-        key: str = "", mail: bool = False, ref: tuple[str, str] | None = None,
+        key: str = "", mail: bool = False, ref: tuple[str, str] | None = None, tab: str = "",
     ) -> None:
         """One notification from inside this process, exactly as if it had arrived
         on the bus. The composition owns ``org.freedesktop.Notifications``, so there is no
@@ -1087,13 +1087,17 @@ class Gateway:
         `quiet` keeps it to its Activity row: no toast, no orange line. `opens` is
         the cockpit panel its Activity row's double-click leads to. `key` is a job's
         notice key (machine/notify.py), which names the job to the Claude a row with
-        nowhere to lead opens. `mail` marks new mail in the dashboard's own accounts.
+        nowhere to lead opens. `tab` is the terminal tab it is about and did not come from: its
+        row opens that tab with a message typed in.
+        `mail` marks new mail in the dashboard's own accounts.
         `ref` is a sender's (principal, name) for it, which its `notify.done` marks seen."""
         data = {"app_name": app_name, "summary": summary, "body": body, "urgency": urgency}
         if key:
             data["key"] = key
         if terminal:
             data["terminal"] = terminal
+        if tab:
+            data["tab"] = tab
         if quiet:
             data["quiet"] = True
         if opens:

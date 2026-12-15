@@ -320,6 +320,10 @@ class Translator:
             # the job to the Claude a row with nowhere else to lead opens (stream.js).
             if isinstance(data.get("key"), str) and data["key"]:
                 value["key"] = data["key"]
+            # The terminal tab an alert about this computer is about (handlers/inbox.py `on_notify`),
+            # only from inside this process: a double-click types a message into it.
+            if isinstance(data.get("tab"), str) and data["tab"]:
+                value["tab"] = data["tab"]
             # A sender's own name for it (gateway `_announce`, "principal/name"): its next notice
             # under that name replaces this row, as an update's "done" replaces its "started" (stream.js).
             if isinstance(data.get("ref"), str) and data["ref"]:

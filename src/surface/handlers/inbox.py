@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING
 import httpx
 from websockets.asyncio.server import ServerConnection
 
-from surface import chats, dbus_daemon, inbox
+from surface import chats, dbus_daemon, health, inbox
 from surface.agui import EventType as AG
 from surface.agui import event
 from surface.config import CLAUDE_CODE, COCKPIT, SURFACE, token_for
@@ -91,14 +91,22 @@ async def on_notify(
     if ref and ref[0] == CLAUDE_CODE and ref[1].startswith(QUESTION_REF):
         # Only the terminal's name: the phone's lock screen must not carry the question.
         gw.question_open(ref[1], f"{sent_from or 'Claude Code'} asks you a question")
+    key = _capped(message.get("key"), NOTIFY_APP_MAX)
+    body = _capped(message.get("body"), NOTIFY_BODY_MAX)
+    fault = None
+    if key.startswith(health.NOTICE_KEY):
+        # An alert about this computer names the tab behind it, if one is.
+        if fault := await asyncio.to_thread(health.notice_tab, gw.config, key):
+            body = f"{body}. {fault['tab']} uses the most: {fault['uses']}."
     await gw._announce(
         _capped(message.get("summary"), NOTIFY_SUMMARY_MAX),
-        _capped(message.get("body"), NOTIFY_BODY_MAX),
+        body,
         urgency=urgency if urgency in (0, 1, 2) else 1,
         app_name=_capped(message.get("app_name"), NOTIFY_APP_MAX) or NAME,
         terminal=sent_from,
         quiet=message.get("quiet") is True,
-        key=_capped(message.get("key"), NOTIFY_APP_MAX),
+        key=key,
+        tab=fault["tab"] if fault else "",
         ref=ref,
     )
 

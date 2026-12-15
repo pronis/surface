@@ -295,6 +295,8 @@ function askAbout(value, timestamp) {
 function openRow(li) {
   const opens = li._open || (KIND_OPENS[li.dataset.kind] && { surface: KIND_OPENS[li.dataset.kind] });
   if (li._terminal) window.openTerminal?.(li._terminal);
+  // An alert about this computer: the tab behind it, with what to ask of it typed in. Closed since: a new agent, below.
+  else if (li._tab && window.openTerminal?.(li._tab.name)) sendQuiet({ type: "health.tell", key: li._tab.alert, tab: li._tab.name });
   else if (li._cinny) window.openMessages?.(li._cinny);
   else if (li._action && li._nid && link.isOpen()) {
     link.send({ type: "notification.open", key: li._key, id: li._nid });
@@ -495,6 +497,10 @@ export function notificationRead(value, ev) {
     // `notice`, never sent quiet: its quiet is do not disturb, which hides the toast only.
     row._ask = askAbout(value, ev.timestamp);
     row.title = "Double-click to ask about it";
+    if (value.tab && String(value.key).startsWith("health:")) {
+      row._tab = { name: value.tab, alert: value.key.slice("health:".length) };
+      row.title = `Double-click to open ${value.tab} with a message typed in, not sent`;
+    }
   }
   if (row.title) row.classList.add("to-terminal");
   if (!ev.replay && !value.quiet && !row.classList.contains("seen")) toastNotice(row, value);

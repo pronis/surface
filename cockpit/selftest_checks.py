@@ -1,4 +1,4 @@
-"""The Desktop senses leg of selftest.py: a stand-in for the gateway's five `health.*` answers,
+"""The Desktop senses leg of selftest.py: a stand-in for the gateway's `health.*` answers,
 shaped as senses' door sends them (its src/senses/health.py `view`), and the walk through the
 panel a person would take. Values are copied from a real run on 2026-12-15.
 """
@@ -36,6 +36,7 @@ def view() -> dict:
 
     def check(id_, title, about, state, metrics, readings, rules, error="", on=True):
         return {"id": id_, "title": title, "about": about, "order": 0, "on": on, "state": state,
+                "blames": {"memory": "memory", "heat": "cpu"}.get(id_, ""), "tell": False,
                 "error": error, "at": now, "interval_s": 30.0, "metrics": metrics,
                 "readings": readings, "rules": rules}
 
@@ -95,6 +96,11 @@ def view() -> dict:
     }
 
 
+#: Memory running out with a tab behind it, as src/surface/health.py `ask_with_tabs` sends it.
+AT_FAULT = {"id": "m", "key": "memory", "check": "memory", "subject": "", "level": 2, "title": "Memory nearly full",
+            "text": "6% of RAM and 3% of swap left", "opened_at": time.time() - 300, "critical_at": time.time() - 60,
+            "resolved_at": None, "until": None, "state": "open", "session": {"tab": "claude-3", "uses": "2.5 GB of memory"}}
+
 SPACE = {
     "at": time.time(), "free": 55_000_000_000, "total": 777_000_000_000,
     "folders": [
@@ -127,6 +133,8 @@ def answer(message: dict) -> tuple[str, dict]:
         return "health.space", SPACE
     if kind == "health.clean":
         return "health.cleaned", {"cleaned": message["cache"], "freed": 6_200_000_000}
+    if kind == "health.tell":
+        return "health.told", {"key": message["key"], "tab": message["tab"], "error": "Nothing was typed: claude-3 has a question open."}
     if kind == "health.act":
         alert = next(a for a in shown["alerts"] if a["key"] == message["key"])
         alert["state"] = {"snooze": "snoozed", "expected": "expected", "undo": "open"}[message["action"]]
@@ -135,6 +143,8 @@ def answer(message: dict) -> tuple[str, dict]:
     check = next(c for c in shown["checks"] if c["id"] == message["check"])
     if "on" in message:
         check["on"] = message["on"]
+    if "tell" in message:
+        check["tell"] = message["tell"]
     for metric, lines in (message.get("limits") or {}).items():
         rule = next(r for r in check["rules"] if r["metric"] == metric)
         both = {**rule, **(lines or rule["default"])}
@@ -269,6 +279,9 @@ def leg(cdp, until, url: str, shot) -> str | None:
     if not cdp.evaluate("!document.querySelector('#checks-now [data-check=\"heat:\"]') && document.querySelector('.check-more')?.textContent === '1 check is switched off'"):
         return "a check switched off is still a row, or nothing says it is off"
 
+    if wrong := _tab_at_fault(cdp, until, press, sent, shot):
+        return wrong
+
     # senses stopped: the last figures stay, and the page says so.
     DOWN["error"] = "Desktop senses does not answer. Its service is pronis-senses."
     try:
@@ -279,6 +292,52 @@ def leg(cdp, until, url: str, shot) -> str | None:
     if down["note"] != "Desktop senses does not answer. Its service is pronis-senses." or len(down["rows"]) != 4:
         return f"a stopped senses is not said, or took the figures away: {down}"
     cdp.evaluate("window.startTerminal = window.__start")
+    return None
+
+
+def _tab_at_fault(cdp, until, press, sent, shot) -> str | None:
+    """An alert with a tab behind it names the tab and leads into it, from the panel and from the
+    notice's row; the switch that lets it be sent unasked starts off."""
+    _STATE["view"]["alerts"].insert(0, AT_FAULT)
+    cdp.evaluate("""window.__open = window.openTerminal; window.__says = window.terminalSays; window.__opened = []; window.__said = [];
+      window.openTerminal = (name) => { window.__opened.push(name); return name === 'claude-3'; };
+      window.terminalSays = (text) => window.__said.push(text);
+      document.dispatchEvent(new CustomEvent('pronis:layout', {detail: {}}))""")
+    named = until(lambda: cdp.evaluate("""[...document.querySelectorAll('[data-alert="memory"] p')].map((p) => p.textContent)"""), bool, 5)
+    if named != ["6% of RAM and 3% of swap left", "claude-3 uses the most: 2.5 GB of memory."]:
+        return f"the alert does not name the tab at fault: {named}"
+    _shoot(cdp, shot, "cockpit-desktop-senses-tab.png")
+    press('[data-alert="memory"] button', "Tell claude-3")
+    tell = {"type": "health.tell", "key": "memory", "tab": "claude-3"}
+    if not sent(tell) or cdp.evaluate("window.__opened") != ["claude-3"]:
+        return f"Tell did not open the tab and ask for the message: {FRAMES[-1]}"
+    if not until(lambda: cdp.evaluate("window.__said[0] ?? null"), bool, 5):
+        return "a message that was not typed is not said"
+    if cdp.evaluate("""document.querySelectorAll('[data-alert="disk:/"] button').length""") != 4:
+        return "an alert with no tab behind it offers to tell one"
+
+    # The notice's row: its double-click does the same, and opens a new agent once the tab is closed.
+    FRAMES.clear()
+    cdp.evaluate("""window.__asked = []; import('/stream.js').then((m) => { for (const [at, tab] of [[1, 'claude-3'], [2, 'claude-9']])
+      m.notificationRead({ app: 'Pronis', summary: 'Memory ' + at, body: 'b', key: 'health:memory', tab }, { timestamp: Date.now() / 1000 + at });
+      window.__rows = [...document.querySelectorAll('#stream .row.kind-notice')].filter((r) => r._tab); })""")
+    if until(lambda: cdp.evaluate("window.__rows?.length ?? 0"), lambda n: n == 2, 5) != 2:
+        return "a notice about this computer does not know its tab"
+    cdp.evaluate("for (const r of window.__rows) r.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }))")
+    if not sent(tell) or len(FRAMES) != 1 or cdp.evaluate("window.__asked.length") != 1:
+        return f"the notice's double-click did not lead to its tab, or to a new agent once it is closed: {FRAMES}"
+    cdp.evaluate("""for (const r of window.__rows) r.remove(); window.openTerminal = window.__open; window.terminalSays = window.__says""")
+
+    press('#checks-tabs [data-tab="watching"]')
+    switches = cdp.evaluate("[...document.querySelectorAll('#checks-watching .check-tell')].map((l) => [l.closest('section').dataset.check, l.querySelector('input').checked])")
+    if switches != [["memory", False]]:  # heat is switched off by now, disk and services blame no tab
+        return f"the switch to message a tab unasked is on, or on the wrong checks: {switches}"
+    press("#checks-watching .check-tell input")
+    if not sent({"type": "health.set", "check": "memory", "tell": True}):
+        return f"the switch to message a tab was not sent: {FRAMES}"
+    _shoot(cdp, shot, "cockpit-desktop-senses-tell.png")
+    press('#checks-tabs [data-tab="now"]')
+    _STATE["view"]["alerts"].remove(AT_FAULT)
     return None
 
 

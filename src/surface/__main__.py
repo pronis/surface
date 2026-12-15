@@ -23,6 +23,7 @@ import time
 from surface import (
     addon_seam,
     away_mail,
+    health,
     library,
     mailwatch,
     models,
@@ -128,6 +129,9 @@ async def run(config: Config) -> None:
             await gateway.emit([agui_event(AG.CUSTOM, gateway.translator.session_id,
                                            name="setup.finished", value={})])
 
+    async def watch_health() -> None:
+        await health.watch(gateway)
+
     async def watch_shutdown() -> None:
         await shutdown.run(gateway.shutdown, on_poweroff=lambda: gateway._announce(
             "Shutting down", "Every terminal has been quiet; powering off."))
@@ -176,7 +180,7 @@ async def run(config: Config) -> None:
             logging.getLogger("surface").info(
                 "load when needed: idle time moved to %ss", models.SLEEP_IDLE_S)
         pumps = [pump_bus, pump_reasoning, pump_notifications, pump_budget, pump_terminal, pump_runs,
-                 watch_shutdown, watch_inbox,
+                 watch_shutdown, watch_inbox, watch_health,
                  gateway.watch_gpu, watch_reminders, watch_mail, watch_away, watch_fresh,
                  watch_answering, watch_setup]
         if config.approvals_source == "poll":

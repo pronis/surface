@@ -4,9 +4,11 @@
 
    Wire shapes (senses' src/senses/health.py `view`, relayed by src/surface/health.py):
      -> {"type":"health.read"}                                   <- CUSTOM health.state  {running, at, settings_error, checks, alerts}
-     -> {"type":"health.set","check":id,"on"?,"limits"?:{metric:{warn?,critical?}|null}}
+     -> {"type":"health.set","check":id,"on"?,"tell"?,"limits"?:{metric:{warn?,critical?}|null}}
      -> {"type":"health.act","key":alert,"action":"snooze"|"expected"|"undo","hours"?}
                                                                  <- CUSTOM health.saved  (the same view, or {error})
+     -> {"type":"health.tell","key":alert,"tab":name}            <- CUSTOM health.told   {key, tab, error?}
+   A standing alert carries `session` {tab, uses} when a Claude Code tab is the likely cause.
      -> {"type":"health.space"}                                  <- CUSTOM health.space  {free, total, at, folders}
      -> {"type":"health.clean","cache":id}                       <- CUSTOM health.cleaned {cleaned, freed}
    A name in here (a disk, a service, a folder) is whatever this computer calls it: textContent only. */
@@ -119,6 +121,13 @@ function alertRow(alert) {
   if (alert.check === "disk") {
     acts.append(button("chip", "Make space", "Lists what takes the space, and the caches that can be cleaned", openSpace));
   }
+  if (alert.session) {
+    const { tab } = alert.session;
+    acts.append(button("chip", `Tell ${tab}`, `Opens ${tab} with a message typed in that asks it to slow down. Nothing is sent until you press Enter.`, () => {
+      if (window.openTerminal?.(tab)) send({ type: "health.tell", key: alert.key, tab });
+      else { refused = { alert: alert.key, why: `${tab} is closed.` }; renderNow(); refused = null; }
+    }));
+  }
   acts.append(button("chip", "Ask Claude", "Opens a new agent tab with this alert typed in. Nothing is sent until you press Enter.",
     () => askClaude(alertAsk(alert))));
   const worse = alert.level < 2 ? " It still speaks up if it turns critical." : "";
@@ -130,7 +139,9 @@ function alertRow(alert) {
       button("chip", "Expected", `This is normal here: no more notices about it until you press Undo.${worse}`, () => act(alert, "expected")),
     );
   }
-  row.append(head, node("p", null, alert.text), acts);
+  row.append(head, node("p", null, alert.text));
+  if (alert.session) row.append(node("p", "check-dim", `${alert.session.tab} uses the most: ${alert.session.uses}.`));
+  row.append(acts);
   if (refused?.alert === alert.key) row.append(node("p", "check-refused", refused.why));
   return row;
 }
@@ -387,6 +398,18 @@ function set(check, change) {
   send({ type: "health.set", check: check.id, ...change });
 }
 
+/** Off by default: Pronis sends the tab at fault its message itself (src/surface/health.py `tell_tabs`). */
+function tellSwitch(check) {
+  const label = node("label", "check-switch check-tell");
+  const on = node("input");
+  on.type = "checkbox";
+  on.checked = check.tell;
+  on.onchange = () => set(check, { tell: on.checked });
+  label.title = `Off, a message is only typed in when you open the alert, and you send it.\nOn, ${NAME} sends it to the Claude Code tab that uses the most: only while the alert is critical, each tab at most every half hour, never over text of yours, and with a notice each time.`;
+  label.append(on, node("span", null, "When critical, message the Claude Code tab at fault by itself"));
+  return label;
+}
+
 function renderWatching() {
   if (!last) return;
   const box = $("checks-watching");
@@ -418,6 +441,7 @@ function renderWatching() {
         rules.append(row);
       }
       part.append(rules);
+      if (check.blames) part.append(tellSwitch(check));
     }
     if (refused?.check === check.id) part.append(node("p", "check-refused", refused.why));
     return part;
@@ -464,6 +488,11 @@ export function checksSaved(value) {
   checksRead(value);
   // The checks follow a moment later (an alert closes, a check gives its first figure).
   setTimeout(() => send({ type: "health.read" }), FOLLOWED_MS);
+}
+
+/** The text is in the tab's box, which is on screen now; only a refusal has to be said. */
+export function checksTold(value) {
+  if (value.error) window.terminalSays?.(value.error);
 }
 
 export function checksSpace(value) {

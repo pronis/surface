@@ -17,7 +17,7 @@ if TYPE_CHECKING:
 async def on_health(
     gw, connection: ServerConnection, client: _Client, message: dict
 ) -> None:
-    await gw.private(connection, "health.state", lambda: health.ask(gw.config))
+    await gw.private(connection, "health.state", lambda: health.ask_with_tabs(gw.config))
 
 
 @handles("health.set", "health.act", principal=COCKPIT_ONLY)
@@ -28,7 +28,23 @@ async def on_health_change(
     # silence an alert about itself from here.
     path = "/settings" if message.get("type") == "health.set" else "/alerts"
     asked = {k: v for k, v in message.items() if k != "type"}
-    await gw.private(connection, "health.saved", lambda: health.ask(gw.config, path, asked))
+    await gw.private(connection, "health.saved", lambda: health.ask_with_tabs(gw.config, path, asked))
+
+
+@handles("health.tell", principal=COCKPIT_ONLY)
+async def on_health_tell(
+    gw, connection: ServerConnection, client: _Client, message: dict
+) -> None:
+    # Keys into a tab are the person's hands: the page only, never an agent's `surface` token.
+    key, tab = message.get("key"), message.get("tab")
+    await gw.private_async(connection, "health.told", lambda: _told(gw, key, tab))
+
+
+async def _told(gw, key: object, tab: object) -> dict:
+    try:
+        return await health.type_message(gw.config, key, tab)
+    except health.HealthError as exc:
+        return {"key": key, "tab": tab, "error": str(exc)}
 
 
 @handles("health.space", principal=COCKPIT_ONLY)

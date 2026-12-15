@@ -734,12 +734,16 @@ def _box_empty(name: str) -> bool:
     return False
 
 
-async def submit_claude(name: str, text: str) -> bool:
-    """Type `text` into Claude's input box in session `name` and send it, only if the
+async def type_claude(name: str, text: str) -> bool:
+    """Type `text` into Claude's input box in session `name` and leave it unsent, only if the
     box is up and empty right now; a dialog or half-typed text leaves the session alone."""
-    if not await asyncio.to_thread(_box_empty, name):
-        return False
-    if not await prefill_claude(name, text, timeout=0):
+    return (SESSION_RE.match(name) is not None and await asyncio.to_thread(_box_empty, name)
+            and await prefill_claude(name, text, timeout=0))
+
+
+async def submit_claude(name: str, text: str) -> bool:
+    """`type_claude`, then Enter."""
+    if not await type_claude(name, text):
         return False
     # Enter in the same breath as the paste can land before Claude has taken the paste in.
     await asyncio.sleep(0.3)

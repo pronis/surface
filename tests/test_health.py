@@ -9,6 +9,7 @@ import sys
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from types import SimpleNamespace
 
 import pytest
 from websockets.asyncio.client import connect
@@ -16,6 +17,9 @@ from websockets.asyncio.client import connect
 from surface import health
 from surface.config import Config
 from surface.gateway import Gateway
+from surface.terminals import tmux, usage
+from surface.terminals.table import TerminalError
+from tests.support.terminal_kit import _pane, _until
 
 TOKENS = {"cockpit": "cockpit-secret", "surface": "surface-secret"}
 VIEW = {"running": True, "at": 1.0, "settings_error": "", "checks": [], "alerts": []}
@@ -63,8 +67,8 @@ def space_cli(tmp_path, monkeypatch):
     return program
 
 
-async def over_the_socket(*messages: dict, answers: int = 1) -> list[dict]:
-    """The `health.*` events the cockpit gets back, in the order they came."""
+async def over_the_socket(*messages: dict, answers: int = 1, names: str = "health.") -> list[dict]:
+    """The `health.*` (or `names`) events the cockpit gets back, in the order they came."""
     gateway = Gateway(Config(tokens=TOKENS, host="127.0.0.1", port=0))
     seen: list[dict] = []
     async with gateway.serve() as server:
@@ -76,7 +80,7 @@ async def over_the_socket(*messages: dict, answers: int = 1) -> list[dict]:
             async with asyncio.timeout(10):
                 while len(seen) < answers:
                     event = json.loads(await ws.recv())
-                    if str(event.get("name")).startswith("health."):
+                    if str(event.get("name")).startswith(names):
                         seen.append(event)
     return seen
 
@@ -153,3 +157,202 @@ def test_a_scan_that_fails_says_why_and_lets_the_next_one_run(space_cli, code, s
     assert said in str(refused.value)
     space_cli("print(json.dumps({'folders': []}))")
     assert health.space() == {"folders": []}
+
+
+# -- the tab at fault --------------------------------------------------------------------------
+
+CHECKS = [{"id": "memory", "blames": "memory", "tell": False}, {"id": "heat", "blames": "cpu", "tell": False},
+          {"id": "disk", "blames": "", "tell": False}]
+CALM, BUSY = 300_000_000, 2_500_000_000
+
+
+def standing(check="memory", level=2, state="open", tell=False, running=True) -> tuple[int, str]:
+    """The door's answer with one alert; `blames` and `tell` as senses' health.py sends them."""
+    alert = {"key": check, "check": check, "level": level, "state": state, "title": "Memory nearly full",
+             "text": "4% of RAM left", "opened_at": 1.0}
+    checks = [{**c, "tell": tell and c["id"] == check} for c in CHECKS]
+    return 200, json.dumps({**VIEW, "running": running, "checks": checks, "alerts": [alert]})
+
+
+@pytest.fixture
+def tabs(tmp_path, monkeypatch, _tmux_test_socket):
+    """Real tmux tabs, each drawing Claude's input box and writing every key it gets to a file;
+    the kernel's figures about them are files here, laid out as on the owner's laptop."""
+    proc, groups = tmp_path / "proc", tmp_path / "cgroup"
+    monkeypatch.setattr(usage, "PROC", proc)
+    monkeypatch.setattr(usage, "CGROUPS", groups)
+    monkeypatch.setattr(usage, "SAMPLE_S", 0.01)
+
+    class Tabs:
+        def open(self, name, anon=0, swap=0, box="", nested=False, cached=0):
+            typed, rule = tmp_path / f"{name}.typed", "─" * 8
+            tmux._tmux("new-session", "-d", "-s", name, "-x", "200", "-y", "20",
+                       f"stty raw -echo; printf '{rule}\\r\\n❯\u00a0{box}\\r\\n{rule}\\r\\n'; exec cat > {typed}")
+            scope = f"user.slice/app.slice/tmux-spawn-{name}.scope"
+            pid = proc / _pane(name, "#{pane_pid}")
+            pid.mkdir(parents=True)
+            (pid / "cgroup").write_text(f"1:net_cls:/\n0::/{scope}{'/init.scope' if nested else ''}\n")
+            (groups / scope).mkdir(parents=True)
+            (groups / scope / "memory.stat").write_text(f"anon {anon}\nfile {cached}\n")
+            (groups / scope / "memory.swap.current").write_text(f"{swap}\n")
+            (groups / scope / "cpu.stat").write_text("usage_usec 1000\n")
+            return groups / scope
+
+        def typed(self, name):
+            file = tmp_path / f"{name}.typed"
+            # Bytes: read as text, the Enter this looks for (\r) would come out as \n.
+            return file.read_bytes().decode() if file.exists() else ""
+
+        async def ready(self, name):
+            await _until(lambda: tmux._input_ready(name) or "❯" in
+                         tmux._tmux("capture-pane", "-p", "-t", f"={name}:").stdout)
+
+    return Tabs()
+
+
+async def test_a_memory_notice_names_the_tab_and_the_panel_types_into_it_unsent(door, tabs):
+    """The journey: the runner's notice, its double-click, the words in that tab's box."""
+    door.answer = standing()
+    tabs.open("claude-1", anon=CALM, cached=9_000_000_000)  # it only read files: never the cause
+    tabs.open("claude-2", anon=BUSY - 500_000_000, swap=500_000_000, nested=True)
+    tabs.open("cat-1", anon=8_000_000_000)  # not a Claude Code tab
+    await tabs.ready("claude-2")
+
+    [notice] = await over_the_socket({"type": "notify", "key": "health:memory", "ref": "health:memory",
+                                      "summary": "Memory nearly full", "body": "4% of RAM left"},
+                                     names="notification")
+    assert notice["value"]["tab"] == "claude-2"
+    assert notice["value"]["body"] == "4% of RAM left. claude-2 uses the most: 2.5 GB of memory."
+
+    [told] = await over_the_socket({"type": "health.tell", "key": "memory", "tab": "claude-2"})
+    assert (told["name"], told["value"]) == ("health.told", {"key": "memory", "tab": "claude-2"})
+    await _until(lambda: "stopped." in tabs.typed("claude-2"))
+    assert "this session uses 2.5 GB of memory. Pause or reduce your test runs" in tabs.typed("claude-2")
+    assert "\r" not in tabs.typed("claude-2"), "it was sent"
+    assert tabs.typed("claude-1") == ""
+
+
+async def test_the_panel_hears_which_tab_and_only_for_an_alert_that_stands(door, tabs):
+    tabs.open("claude-1", anon=BUSY)
+    named = {"tab": "claude-1", "uses": "2.5 GB of memory"}
+    for answer, session in ((standing(), named), (standing(state="snoozed"), named),
+                            (standing(state="resolved"), None), (standing("disk"), None),
+                            (standing(running=False), None)):
+        door.answer = answer
+        [event] = await over_the_socket({"type": "health.read"})
+        assert event["value"]["alerts"][0].get("session") == session, answer
+
+
+async def test_no_tab_is_named_when_none_uses_enough(door, tabs):
+    door.answer = standing()
+    tabs.open("claude-1", anon=CALM)
+    [notice] = await over_the_socket({"type": "notify", "key": "health:memory", "summary": "Memory",
+                                      "body": "4% left"}, names="notification")
+    assert "tab" not in notice["value"]
+    assert notice["value"]["body"] == "4% left"
+
+
+async def test_a_notice_goes_out_when_senses_does_not_answer(monkeypatch):
+    monkeypatch.setenv("PRONIS_SENSES_URL", "http://127.0.0.1:9")
+    [notice] = await over_the_socket({"type": "notify", "key": "health:memory", "summary": "Memory",
+                                      "body": "4% left"}, names="notification")
+    assert (notice["value"]["body"], "tab" in notice["value"]) == ("4% left", False)
+
+
+async def test_a_tmux_that_does_not_answer_costs_neither_the_notice_nor_the_panel(door, monkeypatch):
+    """Likely exactly when memory runs out."""
+    door.answer = standing()
+
+    def stuck(*_, **__):
+        raise TerminalError("tmux did not answer")
+
+    monkeypatch.setattr(tmux, "_tmux", stuck)
+    [notice] = await over_the_socket({"type": "notify", "key": "health:memory", "summary": "Memory",
+                                      "body": "4% left"}, names="notification")
+    assert notice["value"]["body"] == "4% left"
+    [event] = await over_the_socket({"type": "health.read"})
+    assert event["value"]["alerts"][0]["title"] == "Memory nearly full"
+
+
+@pytest.mark.parametrize(("box", "answer", "tab", "said"), [
+    ("half a thought", standing(), "claude-1", "text of yours in its box"),
+    ("", standing(state="resolved"), "claude-1", "alert is over"),
+    ("", standing(), "claude-7", "claude-7 is closed"),
+    ("", standing(), None, "is closed"),
+])
+async def test_nothing_is_typed_and_the_reason_is_said(door, tabs, box, answer, tab, said):
+    door.answer = answer
+    tabs.open("claude-1", anon=BUSY, box=box)
+    await tabs.ready("claude-1")
+    [told] = await over_the_socket({"type": "health.tell", "key": "memory", "tab": tab})
+    assert said in told["value"]["error"]
+    assert tabs.typed("claude-1") == ""
+
+
+async def test_switched_on_it_sends_once_says_so_and_waits_half_an_hour(door, tabs, monkeypatch):
+    door.answer = standing(tell=True)
+    tabs.open("claude-1", anon=BUSY)
+    await tabs.ready("claude-1")
+    said, told = [], {}
+
+    async def announce(summary, body, *, terminal):
+        said.append((summary, body, terminal))
+
+    for _ in range(3):
+        await health.tell_tabs(Config(tokens=TOKENS), told, announce)
+    await _until(lambda: "\r" in tabs.typed("claude-1"))
+    assert tabs.typed("claude-1").count("\r") == 1
+    [(summary, body, terminal)] = said
+    assert (summary, terminal) == ("Asked claude-1 to slow down", "claude-1")
+    assert "2.5 GB of memory" in body
+
+    told["claude-1"] -= health.TELL_AGAIN_S
+    await health.tell_tabs(Config(tokens=TOKENS), told, announce)
+    assert len(said) == 2
+
+
+@pytest.mark.parametrize(("answer", "box"), [
+    (standing(tell=False), ""), (standing(tell=True, level=1), ""),
+    (standing(tell=True, state="snoozed"), ""), (standing(tell=True, state="expected"), ""),
+    (standing(tell=True, running=False), ""), (standing(tell=True), "half a thought"),
+    ((503, "{}"), ""),
+])
+async def test_it_never_sends_by_itself_otherwise(door, tabs, answer, box):
+    door.answer = answer
+    tabs.open("claude-1", anon=BUSY, box=box)
+    await tabs.ready("claude-1")
+
+    async def announce(*said, **_):
+        raise AssertionError(said)
+
+    told: dict = {}
+    await health.tell_tabs(Config(tokens=TOKENS), told, announce)
+    assert (told, tabs.typed("claude-1")) == ({}, "")
+
+
+def test_heat_blames_the_tab_that_keeps_the_processor_busy(tabs, monkeypatch):
+    scope = tabs.open("claude-1", anon=BUSY)
+    tabs.open("claude-2")
+    def work(seconds):  # three cores' worth while the two readings are taken
+        time.sleep(0.05)
+        (scope / "cpu.stat").write_text(f"usage_usec {1000 + 3 * 50_000}\n")
+
+    monkeypatch.setattr(usage, "time", SimpleNamespace(sleep=work, monotonic=time.monotonic))
+    name, cores = usage.heaviest("cpu")
+    assert name == "claude-1"
+    assert 1.5 < cores <= 3
+
+
+def test_a_tab_without_a_scope_of_its_own_has_no_figures(tabs):
+    """Started from a shell with no user systemd, every tab would show the whole login's use."""
+    tabs.open("claude-1", anon=BUSY)
+    [pid] = usage.PROC.iterdir()
+    (pid / "cgroup").write_text("0::/user.slice/session-2.scope\n")
+    assert usage.used("memory") == {}
+
+
+def test_the_message_fits_the_box_and_carries_only_a_figure():
+    for kind, amount in (("memory", 123.4e9), ("cpu", 99.9)):
+        text = health.MESSAGE[kind].format(uses=health.uses(kind, amount))
+        assert tmux.clean_prefill(text) == text
+        assert "/" not in text

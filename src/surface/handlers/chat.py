@@ -96,6 +96,12 @@ async def on_chat_regenerate(
 async def on_chat_stop(
     gw, connection: ServerConnection, client: _Client, message: dict
 ) -> None:
+    # A `talk` names an @jarvis turn the Messages addon runs; without one it is the cockpit's own.
+    talk = message.get("talk")
+    if isinstance(talk, str) and talk:
+        if chats.jarvis_running(talk):
+            await chats.jarvis_stop(gw.config, talk)
+        return
     await gw.stop_turn()
 
 

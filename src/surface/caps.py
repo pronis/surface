@@ -4,15 +4,15 @@ The dial is one question — how much does he trust this box to act without him 
 and money is part of the answer, so the level sets what may be spent per task,
 per day and per month. The presets below are `background/trust.py`'s
 `TRUST_TABLE` caps, restated rather than imported for the reason every constant
-in this sidecar is (its venv does not carry hai-os; see `dial.py`). Change them
+in this sidecar is (its venv does not carry the composition; see `dial.py`). Change them
 there first, then here.
 
 Two files, one direction. `[operator.budget.<dial>]` in the owner's
 `dream.local.toml` overlay (`dreamfile.py`, D.59) holds the numbers he edited,
 so they survive a restart and the dream tick reads the same ones.
-`cloud-caps.json` is what hai-context reads per escalation — this module
+`cloud-caps.json` is what context reads per escalation — this module
 writes it on every change, which is what makes moving the dial move the cap
-on a running box (`hai_context.cloud.published_caps`, 2026-09-17).
+on a running box (context's `cloud.published_caps`, 2026-09-17).
 """
 
 from __future__ import annotations
@@ -131,7 +131,7 @@ def write_override(dream_toml: str | Path, dial: str, field: str, value: object)
 
 
 def publish(caps: dict[str, float] | None, path: Path | None = None) -> None:
-    """Write the caps in force where hai-context reads them, atomically.
+    """Write the caps in force where context reads them, atomically.
 
     Called on every dial click and every cap edit — that is what makes the
     change bind the next escalation instead of the next restart. Nothing is

@@ -21,7 +21,7 @@
    agent's token) is talk.list carrying {error}. Titles are the owner's own words, so
    like research.js nothing here uses innerHTML. */
 
-import { drawThread } from "./compose.js";
+import { drawThread, stopControls } from "./compose.js";
 import { el, model } from "./model.js";
 import { openPanel } from "./overlay.js";
 import { shortWhen } from "./reader.js";
@@ -86,6 +86,7 @@ function view(id, messages) {
 
 function viewClosed() {
   model.viewing = null;
+  if (model.stopTalk) { model.stopTalk = null; stopControls(); }
   leaving = false;
   $("talk-view").hidden = true;
   el.transcript.hidden = false;
@@ -134,6 +135,8 @@ export function talkList(value) {
 
 function drawList() {
   const value = shown;
+  const stoppable = model.viewing && answering(model.viewing) ? model.viewing : null;
+  if (stoppable !== model.stopTalk) { model.stopTalk = stoppable; stopControls(); }
   const onScreen = model.viewing || value?.current;
   const list = $("talk-list");
   $("talk-status").textContent = !model.viewing ? ""

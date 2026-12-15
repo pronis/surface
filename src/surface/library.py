@@ -211,6 +211,9 @@ MANIFEST: tuple[Entry, ...] = (
     Entry("pbr-greenfield", "A program from nothing on a local model",
           "Measured: a C++ and Vulkan demo asked of the local model in an empty folder",
           "docs/research/2026-12-02-pbr-greenfield-harnesses.md", DOCUMENTATION, _DOCS, hub="agents-and-coding"),
+    Entry("routing-battery", "Which local model should take which turn",
+          "Measured: a dedicated sorter, general models from 0.8B to 9B, and Lucy on searches",
+          "docs/research/2026-12-12-routing-battery-results.md", DOCUMENTATION, _DOCS, hub="agents-and-coding"),
     Entry("run-ledger", "The run ledger", "What ran, whether it finished, and what it cost",
           "docs/run-ledger.md", DOCUMENTATION, _DOCS, panels=("ledger",), hub="agents-and-coding"),
     Entry("terminal", "The terminal", "Launchers, tabs that outlive restarts, own commands",
@@ -251,7 +254,7 @@ MANIFEST: tuple[Entry, ...] = (
                   "managed"), hub="the-box"),
     Entry("notifications", "Notifications", "Which one stays on screen, and what a click opens",
           "docs/notifications.md", DOCUMENTATION, _DOCS, panels=("activity",), hub="messaging"),
-    # Last: how people work on HAI OS together, read once the parts above are known.
+    # Last: how people work on the composition together, read once the parts above are known.
     Entry("collaborating", "CONTRIBUTING.md", "How a change lands, and the current state for anyone building on it or running their own box",
           "CONTRIBUTING.md", DOCUMENTATION, _DOCS),
     # The How-to tab in the order a newcomer needs them: what it is and a running box, then
@@ -263,7 +266,7 @@ MANIFEST: tuple[Entry, ...] = (
           "docs/tutorials/first-box.md", HOW_TO, _START),
     Entry("vm", "Run it in a virtual machine",
           "A Linux guest on any host, Mac included, with the cockpit in the host's browser",
-          "docs/how-to/run-hai-os-in-a-vm.md", HOW_TO, _START),
+          "docs/how-to/run-in-a-vm.md", HOW_TO, _START),
     Entry("connect-google", "Connect your Google account",
           "The owner's Google app or your own, signing in, the 7-day limit",
           "docs/how-to/connect-google.md", HOW_TO, _CONNECT),
@@ -279,14 +282,14 @@ MANIFEST: tuple[Entry, ...] = (
           "The page a guest follows: Tailscale, the app, the first chat, in English and French",
           "docs/guest-guide.html", HOW_TO, _SHARE, kind="html"),
     Entry("tailscale", "Share it over Tailscale", "The repos on a private git server",
-          "docs/how-to/share-hai-os-over-tailscale.md", HOW_TO, _SHARE),
+          "docs/how-to/share-over-tailscale.md", HOW_TO, _SHARE),
     Entry("pool-laptops", "Pool several laptops into one model",
           "When it pays, keeping the worker private, the two drop-ins",
           "docs/how-to/pool-laptops.md", HOW_TO, _SHARE),
     Entry("blueprint", f"{NAME} — Blueprint", "Every part of the system, what fills it and how to change it",
-          "docs/hai-os-blueprint.json", HOW_TO, _BUILD, kind="blueprint", hidden=True),
+          "docs/blueprint.json", HOW_TO, _BUILD, kind="blueprint", hidden=True),
     Entry("coding-agent", "Work on it with a coding agent", "What an agent loads, where it writes",
-          "docs/how-to/work-on-hai-os-with-a-coding-agent.md", HOW_TO, _BUILD),
+          "docs/how-to/work-with-a-coding-agent.md", HOW_TO, _BUILD),
     Entry("editor", "Read and edit code with an editor",
           "Open a tab's folder and files in your editor, start agents from Zed",
           "docs/how-to/read-and-edit-code-with-an-editor.md", HOW_TO, _BUILD),
@@ -651,7 +654,7 @@ def share(entry_id: object, html: object) -> dict:
         raise LibraryError("a shared page must be a whole HTML document")
     if len(html.encode("utf-8")) > SHARE_MAX_BYTES:
         raise LibraryError(f"the page is over {SHARE_MAX_BYTES} bytes")
-    target = downloads_dir() / f"hai-os-{entry.id}-{time.strftime('%Y%m%d-%H%M%S')}.html"
+    target = downloads_dir() / f"{NAME.lower()}-{entry.id}-{time.strftime('%Y%m%d-%H%M%S')}.html"
     statefile.write_text(target, html)
     return {"id": entry.id, "path": str(target)}
 

@@ -33,7 +33,7 @@ USER_BIN = (
     Path.home() / ".npm-global" / "bin",
 )
 
-#: Launcher programs a hai-os companion app (machine/install/companions.py) installs,
+#: Launcher programs a composition companion app (machine/install/companions.py) installs,
 #: by the companion id that installs them; a tab missing one offers the install.
 COMPANION_PROGRAMS = {"omp", "claude"}
 
@@ -50,11 +50,21 @@ OLD_SOCKETS = {"cockpit": "hai"}
 TMUX_CONF = Path(__file__).resolve().parent.parent.parent.parent / "terminal.tmux.conf"
 
 # `<key>` is whatever terminals.toml allows, which may itself contain hyphens
-# (`omp-hai`); the trailing `-<n>` is what a launch or attach is checked
+# (`omp-door`); the trailing `-<n>` is what a launch or attach is checked
 # against, so the group is greedy and lets the final `-\d+` claim the digits.
 # A name an older surface minted carries a `hai-` prefix (`hai-claude-1`); both
 # spellings are ours until R7 (plan F5), and `plain_name` drops it.
 SESSION_RE = re.compile(r"^(?:hai-)?(?P<key>[a-z0-9_-]+)-(?P<n>\d+)\Z")
+
+#: Launcher ids renamed in plan F9 (old -> new). A tab, a record or an omp session folder
+#: made under an old id keeps its name until it is restored; every reader of a key reads
+#: it through `canonical_key`, so the old tab opens under the new launcher. Read until R7.
+OLD_KEYS = {"omp-hai": "omp-door", "claude-hai": "claude-shared"}
+
+
+def canonical_key(key: str) -> str:
+    """`key` as terminals.toml names it today: `omp-door` is `omp-door`."""
+    return OLD_KEYS.get(key, key)
 
 #: What every terminal this module opens calls itself. Never inherited: a
 #: systemd user service has no TERM at all, and `tmux attach` under one fails
@@ -78,7 +88,7 @@ TITLE_FORMAT = "#{?#{==:#{pane_title},#{host}},,#{pane_title}}"
 SESSION_ID_OPTION = "@hai_session"
 
 #: The pane option an agent's hooks set to say what it is doing, and the only
-#: values the page is handed from it. hai-os `machine/policy/pane_state.sh` is
+#: values the page is handed from it. The composition's `machine/policy/pane_state.sh` is
 #: the writer; anything else a program in the pane puts there reads as none.
 STATE_OPTION = "@hai_state"
 
@@ -89,15 +99,15 @@ STATE_AT_OPTION = "@hai_state_at"
 STATES = frozenset({"working", "waiting", "done"})
 
 #: The Claude Code launchers: `[terminals.claude]`, the owner's own as he runs it
-#: everywhere else, and `[terminals.claude-hai]`, the same binary with this
+#: everywhere else, and `[terminals.claude-shared]`, the same binary with this
 #: composition's configuration and none of his. Both mint and resume a session id
 #: and both follow the dial — the difference between them is which settings,
 #: setting sources and MCP servers load, which argv already carries.
-CLAUDE_KEYS = frozenset({"claude", "claude-hai"})
+CLAUDE_KEYS = frozenset({"claude", "claude-shared"})
 
 #: What Experimental buys that no other dial position does (`trust.py`'s
 #: `skip_local_permissions`) — dropped into this launcher's argv, never into
-#: `omp`/`omp-hai`'s, which keep their own gate (`--hook`) regardless of dial.
+#: `omp`/`omp-door`'s, which keep their own gate (`--hook`) regardless of dial.
 SKIP_PERMISSIONS_FLAG = "--dangerously-skip-permissions"
 
 #: What a program in a pane needs to reach the owner's desktop: Claude Code
@@ -126,11 +136,6 @@ def _desktop_env() -> dict[str, str]:
     return found
 
 
-def token_names(name: str) -> list[str]:
-    """The token variable under both spellings: programs on an older root read only HAI_. F7b: drop HAI_."""
-    return [name, "HAI_" + name.removeprefix("PRONIS_").removeprefix("HAI_")] if name.startswith(("PRONIS_", "HAI_")) else [name]
-
-
 def _child_env(spec: dict[str, Any], token: str) -> dict[str, str]:
     env = {**os.environ, **spec["env"], "TERM": TERM_NAME}
     # systemd's user manager hands a service a PATH of system directories only,
@@ -139,8 +144,24 @@ def _child_env(spec: dict[str, Any], token: str) -> dict[str, str]:
     path = [str(d) for d in USER_BIN] + (env.get("PATH") or os.defpath).split(os.pathsep)
     env["PATH"] = os.pathsep.join(dict.fromkeys(p for p in path if p))
     if spec["token_env"]:
-        env.update(dict.fromkeys(token_names(spec["token_env"]), token))
+        env.update({spec["token_env"]: token})
     return env
+
+
+def _carry_old_names() -> None:
+    """A server started before the rename holds the gateway's settings as `HAI_X` in
+    its global environment, which every pane is built from and nothing reads any
+    more: each gets its `PRONIS_X` name there too, unless that name is already set.
+    shortcut: needed only until no cockpit server older than the rename runs (the
+    box's next reboot); delete it with the old names' last reader."""
+    shown = _tmux("show-environment", "-g")
+    if shown.returncode != 0:
+        return
+    held = dict(line.split("=", 1) for line in shown.stdout.splitlines() if "=" in line)
+    for old, value in held.items():
+        new = "PRONIS_" + old.removeprefix("HAI_")
+        if old.startswith("HAI_") and new not in held:
+            _tmux("set-environment", "-g", new, value)
 
 
 def installed(spec: dict[str, Any]) -> bool:
@@ -164,7 +185,7 @@ def companion(spec: dict[str, Any]) -> str | None:
 #: reloading or crashing this gateway no longer reaches a single terminal.
 SCOPE_RUN = (
     "systemd-run", "--user", "--scope", "--quiet", "--collect",
-    "--description=HAI OS terminal tmux server",
+    "--description=Terminal tmux server",
 )
 
 
@@ -277,9 +298,10 @@ def socket_name() -> str:
 
 
 def plain_name(name: str) -> str:
-    """A session name without the `hai-` an older surface gave it: `hai-claude-1` is `claude-1`."""
+    """A session name without the `hai-` an older surface gave it, under today's launcher id:
+    `hai-claude-1` is `claude-1`, `claude-shared-4` is `claude-shared-4`."""
     m = SESSION_RE.match(name)
-    return f"{m['key']}-{m['n']}" if m else name
+    return f"{canonical_key(m['key'])}-{m['n']}" if m else name
 
 
 def _socket_path() -> Path:
@@ -733,7 +755,7 @@ def _next_name(key: str, live: dict[str, str]) -> str:
     used = {
         int(m.group("n"))
         for name in live
-        if (m := SESSION_RE.match(name)) and m.group("key") == key
+        if (m := SESSION_RE.match(name)) and canonical_key(m.group("key")) == key
     }
     n = 1
     while n in used:
@@ -825,14 +847,14 @@ def _create_session(
         # ponytail: the token rides the short-lived client's argv, which another
         # local user could read in /proc; a token file the launcher reads is the
         # upgrade if this box ever has a second user.
-        own.update(dict.fromkeys(token_names(spec["token_env"]), token))
+        own.update({spec["token_env"]: token})
     if prefill:
         # An omp tab's ask: read once by its state hook at a fresh session's start.
         # Only a launch passes it, never a restore, whose tab is a resumed one.
         own["PRONIS_PREFILL"] = clean_prefill(prefill)
     # tmux exec's a multi-word argv itself and keeps the dead pane blank
     # (remain-on-exit-format ""), so a program missing on this box opened as an
-    # empty window with no message (omp-hai on a second box, 2026-11-11).
+    # empty window with no message (omp-door on a second box, 2026-11-11).
     program = spec["argv"][0]
     if shutil.which(program, path=own["PATH"]) is None:
         raise TerminalError(
@@ -840,12 +862,15 @@ def _create_session(
             install=companion(spec),
         )
     pane_env = [arg for k, v in own.items() for arg in ("-e", f"{k}={v}")]
+    first = not _list_sessions()
+    if not first:
+        _carry_old_names()
     result = _tmux(
         "new-session", "-d", "-s", name, "-x", str(cols), "-y", str(rows), "-c", cwd,
         *pane_env,
         "--", *_argv_for(key, spec, dream_toml, extra, task),
         env=base,
-        scope=not _list_sessions(),
+        scope=first,
     )
     if result.returncode != 0:
         raise TerminalError(result.stderr.strip() or "tmux refused the session")

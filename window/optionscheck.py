@@ -42,7 +42,7 @@ st = importlib.util.module_from_spec(_SPEC)
 _SPEC.loader.exec_module(st)
 
 from pronis_env import env as read_env  # noqa: E402
-from shared import SWAP_BLANK_MS  # noqa: E402  (the script's own directory)
+from shared import NAME, SWAP_BLANK_MS  # noqa: E402  (the script's own directory)
 
 DPI_SCALE = 1.5  # Xft.dpi 144, the selftest's own
 COMMANDS: list = []
@@ -52,7 +52,7 @@ RELAY = """<script>(() => {
   const poll = async () => {
     try {
       const next = await (await fetch("/__cmd")).json();
-      if (next) window.webkit.messageHandlers.hai.postMessage(next);
+      if (next) window.webkit.messageHandlers.pronis.postMessage(next);
     } catch (_) { /* the server is gone */ }
     setTimeout(poll, 200);
   };
@@ -163,7 +163,7 @@ def tray_leg(proc, wid):
     got = call(item, "/StatusNotifierItem", "org.freedesktop.DBus.Properties", "GetAll",
                GLib.Variant("(s)", ("org.kde.StatusNotifierItem",)), None).unpack()[0]
     shown = {k: v for k, v in got.items() if k != "IconPixmap"}
-    st.check(got.get("Title") == "HAI OS" and got.get("Status") == "Active"
+    st.check(got.get("Title") == NAME and got.get("Status") == "Active"
              and got.get("Category") == "ApplicationStatus" and got.get("ItemIsMenu") is False,
              f"tray: the item answers its properties: {shown}")
     pixmaps = got.get("IconPixmap") or [(0, 0, b"")]
@@ -219,7 +219,7 @@ def main():
     running, logs = [], []
 
     def start(options, extra=()):
-        state = pathlib.Path(tempfile.mkdtemp(prefix="hai-options-")) / "window.json"
+        state = pathlib.Path(tempfile.mkdtemp(prefix="pronis-options-")) / "window.json"
         if options is not None:
             state.write_text(json.dumps({"options": options}))
         proc, log = launch(state, httpd.server_address[1], gateway.port, extra)

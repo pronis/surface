@@ -40,9 +40,11 @@ window_mod = importlib.util.module_from_spec(_SPEC)
 _SPEC.loader.exec_module(window_mod)  # imports gi lazily, so this needs no display
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "src"))
+from pick_path import CLASSES  # noqa: E402  (the script's own directory)
+
 from surface.name import module_source as name_module  # noqa: E402
 
-TITLE = "HAI OS avatar"
+TITLE = window_mod.TITLE
 #: The closed window: an orb over its dock, which is the only size it has when
 #: it is not the cockpit. `ORB_BOTTOM` is where the canvas ends inside it — the
 #: line clicks above and below have to land on opposite sides of.
@@ -153,7 +155,7 @@ def start_window_manager():
     if shutil.which("openbox"):
         # openbox writes its session state under XDG_CONFIG_HOME/XDG_CACHE_HOME
         # (mkdir on first run) — a throwaway dir keeps that off the real home.
-        home = tempfile.mkdtemp(prefix="hai-openbox-")
+        home = tempfile.mkdtemp(prefix="pronis-openbox-")
         env = dict(os.environ, XDG_CONFIG_HOME=home, XDG_CACHE_HOME=home)
         wm = subprocess.Popen(
             ["openbox", "--sm-disable"],
@@ -349,7 +351,7 @@ def main():
     # The window saves the cockpit's size on every configure-event; point it at
     # this run's own file so the check proves the write without touching
     # ~/.local/state/pronis/window.json.
-    state_file = pathlib.Path(tempfile.mkdtemp(prefix="hai-window-state-")) / "window.json"
+    state_file = pathlib.Path(tempfile.mkdtemp(prefix="window-state-")) / "window.json"
     # The cockpit too: without its own URL the window derives one with no `gw`,
     # adds the owner's real token, and the page attaches the live terminals at
     # this run's size, resizing the owner's Claude Code tabs mid-session.
@@ -417,7 +419,8 @@ def main():
               f"maps without taking focus: {user_time or 'no user time'}")
         # KWin window rules match the class, which Gtk freezes at import.
         wm_class = prop(wid, "WM_CLASS") or ""
-        check(wm_class.endswith('"hai-window", "Hai-window"'), f"class matches a rule: {wm_class}")
+        check(wm_class.endswith(tuple(f'"{c}", "{c.capitalize()}"' for c in CLASSES)),
+              f"class matches a rule: {wm_class}")
 
         motif = prop(wid, "_MOTIF_WM_HINTS")
         check(motif is not None, "asks for decorations explicitly (_MOTIF_WM_HINTS set)")

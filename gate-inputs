@@ -18,22 +18,21 @@
 
 # `../path` rows name files of the composition around this repo (the pronis checkout it sits in):
 # the leg is keyed on their content, a missing one as missing, and the trace fails on any read
-# there these rows leave out. The texting rows follow PRONIS_MESSAGES_DIR (or HAI_MESSAGES_DIR) when set; the trace
+# there these rows leave out. The texting rows follow PRONIS_MESSAGES_DIR when set; the trace
 # does not see reads there when it points outside the composition.
-# A read can depend on the box: the window reads dream.toml only when a hai-context answers on
+# A read can depend on the box: the window reads dream.toml only when a context answers on
 # :18701, so on CI and not on a box whose live one refuses the test token.
 cockpit ../NAME
-cockpit ../docs/hai-os-blueprint.json
+cockpit ../docs/blueprint.json
 cockpit ../machine/addons/catalogue.toml
 cockpit ../texting/addon.toml
-cockpit ../texting/hai-addon.toml
 cockpit ../texting/cockpit
 cockpit ../prospects/addon.toml
-cockpit ../prospects/hai-addon.toml
 cockpit ../prospects/cockpit
 window ../NAME
 window ../background/dream.toml
-# the Health panel reads hai-doctor's last run through cockpit/data/doctor.json, a link into the root
+window ../background/dream.local.toml
+# the Health panel reads doctor's last run through cockpit/data/doctor.json, a link into the root
 window ../machine/doctor/last.json
 
 # Each of its ~20 Chrome start-ups is slow under ptrace: 43 s plain, 128-154 s traced
@@ -100,6 +99,7 @@ window src/surface/dreamfile.py
 window src/surface/favorites.py
 window src/surface/llm.py
 window src/surface/models.py
+window src/surface/pick_path.py
 window src/surface/name.py
 window src/surface/pronis_env.py
 window src/surface/privacy.py
@@ -114,4 +114,3 @@ window src/surface/terminals/serve.py
 window src/surface/terminals/table.py
 window src/surface/terminals/tmux.py
 window src/surface/transcripts.py
-window src/surface/wire.py

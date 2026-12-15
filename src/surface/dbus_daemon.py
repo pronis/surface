@@ -45,6 +45,8 @@ from jeepney.io.asyncio import open_dbus_connection
 
 from surface import statefile, terminal
 from surface.dbus_notify import urgency_of
+from surface.name import NAME
+from surface.pick_path import state_file
 from surface.pronis_env import env as read_env
 
 logger = logging.getLogger(__name__)
@@ -63,7 +65,7 @@ _BUS = DBusAddress(
 )
 
 # GetServerInformation reply: (name, vendor, version, spec_version).
-_SERVER_INFO = ("hai-surface", "HAI OS", "0.1", "1.2")
+_SERVER_INFO = ("pronis-surface", NAME, "0.1", "1.2")
 # "actions" so an app hands over its "default" action: a click on its card
 # invokes it (`invoke_default`), which is how WhatsApp in Brave opens its own
 # tab. No other action is drawn as a button, and nothing plays a sound.
@@ -398,9 +400,10 @@ SILENCERS: dict[str, tuple[tuple[tuple[str, ...], ...], tuple[str, ...]]] = {
 }
 #: Where the restore argv waits for `pronis-surface --restore-notifications`, which
 #: `pronis-surface.service` runs as ExecStopPost — after a crash too.
-SILENCED_FILE = Path(
-    read_env("PRONIS_SURFACE_SILENCED_FILE") or "~/.local/state/hai-surface/silenced.json"
-).expanduser()
+def silenced_path() -> Path:
+    return Path(read_env("PRONIS_SURFACE_SILENCED_FILE") or state_file("surface", "silenced.json")).expanduser()
+
+
 SILENCE_RETRY_DELAY = 5.0
 
 
@@ -422,7 +425,7 @@ async def _run(argv) -> bool:
 
 
 async def silence_holder(
-    holder, is_owned, *, silencers=SILENCERS, silenced_file=SILENCED_FILE, run=_run,
+    holder, is_owned, *, silencers=SILENCERS, silenced_file=None, run=_run,
     delay: float = SILENCE_RETRY_DELAY,
 ) -> None:
     """Stop the current holder's popups, once, recording how to undo it.
@@ -432,6 +435,7 @@ async def silence_holder(
     can start before the desktop's shell. Returns without doing anything once
     this process owns the name itself, or for a holder with no known silencer.
     """
+    silenced_file = silenced_file or silenced_path()
     while not is_owned():
         comm = await holder()
         if comm is not None:
@@ -459,8 +463,9 @@ async def silence_holder(
         await asyncio.sleep(delay)
 
 
-def restore_holder(silenced_file: Path = SILENCED_FILE) -> int:
+def restore_holder(silenced_file: Path | None = None) -> int:
     """Undo `silence_holder`, if it did anything: the desktop pops again."""
+    silenced_file = silenced_file or silenced_path()
     try:
         restore = json.loads(silenced_file.read_text())
     except (OSError, ValueError):

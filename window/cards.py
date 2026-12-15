@@ -121,7 +121,7 @@ class Cards:
     def new_card(self, *classes):
         self.rescale()
         card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
-        for name in ("hai-toast", *classes):
+        for name in ("toast", *classes):
             card.get_style_context().add_class(name)
         card.set_size_request(self.card_metrics["width"], -1)
         return card
@@ -165,7 +165,7 @@ class Cards:
         elif notice.get("talk"):
             self.open_talk(notice["talk"])  # an answer's notice: the talk it was written into
         elif not self.focus_source(notice.get("pids"), took) and not took:
-            # Nothing on screen sent it (HAI OS's own notices, a job's) and no
+            # Nothing on screen sent it (the composition's own notices, a job's) and no
             # app takes the click: the cockpit is where it can be read.
             self.show(1)
         return False
@@ -184,7 +184,7 @@ class Cards:
                 kwin.focus_nearest(pids)
                 return True
         except (hypr.HyprError, kwin.KWinError) as exc:
-            print(f"hai-window: focusing the sender failed: {exc}", file=sys.stderr)
+            print(f"window: focusing the sender failed: {exc}", file=sys.stderr)
         return False
 
     def show_toast(self, said):
@@ -312,7 +312,7 @@ class Cards:
             self.restack()  # a line may have appeared or gone
             return
         self.hide_ask()  # the previous question, answered or superseded
-        card = self.new_card("hai-ask")
+        card = self.new_card("ask")
         what = self.add_line(card, "what", 1)
         what.set_text(str(asked.get("what") or "a tool call"))
         # A chat send: who gets what, which its arguments (a text file's path) never say.

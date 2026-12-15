@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
 """Pictures of the Marketplace in real WebKitGTK (the cockpit window's engine), for looking at.
 
-    cd hai-surface && GDK_BACKEND=x11 WEBKIT_DISABLE_DMABUF_RENDERER=1 \\
+    cd surface && GDK_BACKEND=x11 WEBKIT_DISABLE_DMABUF_RENDERER=1 \\
       xvfb-run -a -s "-screen 0 1440x900x24 -extension GLX" \\
       sh -c "PYTHONPATH=src:$(ls -d .venv/lib/python3*/site-packages) \\
              python3 window/marketshot.py OUT_DIR [PRONIS_OS_ROOT [ART_DIR]]"
 
-PRONIS_OS_ROOT (default: the folder this repo sits in) is a hai-os checkout: its
+PRONIS_OS_ROOT (default: the folder this repo sits in) is a composition checkout: its
 `machine/addons/addons.py` gives the addon rows and `addons.py images` their card
 pictures, its `machine/install/companions.py read` the companion rows and
 `machine/install/companion-images/` their icons, and ART_DIR (default: its
@@ -152,7 +152,7 @@ def resume():
 
 # (javascript run first, milliseconds to wait, picture name or None, pointer target or None)
 STEPS = [
-    ("window.haiPanels.open('marketplace')", 2500, None, None),
+    ("window.pronisPanels.open('marketplace')", 2500, None, None),
     ("", 300, "addons", None),
     (tab("companions"), 900, "companions", None),
     (f"{card_of('companions', 4)}.querySelector('.market-docs').focus()", 400, "companions-focus", None),
@@ -231,7 +231,7 @@ def step():
                 return False
         w, h = SIZES[state["size"]]
         win.resize(w, h)
-        js("window.haiPanels.close('marketplace')")
+        js("window.pronisPanels.close('marketplace')")
         GLib.timeout_add(800, step)
         return False
     if state["i"] == 0:

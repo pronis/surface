@@ -1,7 +1,7 @@
 """Talk's "best" pick (pronis D.200, plan `docs/plans/2026-12-11-best-model-routing.md` chunk 5).
 
-Each turn asks hai-context's `/v1/route` once which model takes it, with the turn's words, and
-gets a model and a reason line back; the gateway sends the turn there. hai-context sorts the
+Each turn asks context's `/v1/route` once which model takes it, with the turn's words, and
+gets a model and a reason line back; the gateway sends the turn there. context sorts the
 turn and picks among the models reachable now; this module only turns its answer into a pick
 `sources.chat_frames` routes on, and falls back to the loaded model when there is no answer.
 """
@@ -14,11 +14,11 @@ from surface import sources
 from surface.config import Config
 from surface.models import CLOUD_PREFIX
 
-#: hai-context's names for the model on this computer's card (its `modeltier.CARD_ALIASES`).
+#: context's names for the model on this computer's card (its `modeltier.CARD_ALIASES`).
 CARD = frozenset({"own-local", "hai-local", "local"})
-#: Why a talk that read the owner's notes asks for a local model (hai-os D.129).
+#: Why a talk that read the owner's notes asks for a local model (the composition's D.129).
 NOTES_READ = "this talk read your notes"
-OLD_CONTEXT = "this computer's hai-context does not know best yet, so the loaded model answers"
+OLD_CONTEXT = "this computer's context does not know best yet, so the loaded model answers"
 LOADED = "the loaded model"
 
 
@@ -63,7 +63,7 @@ async def resolve(config: Config, message: dict, *, secret: bool,
             return CLOUD_PREFIX + purpose, {"model": name, "text": reason}, None
     except (httpx.HTTPError, ValueError, AttributeError) as exc:
         # AttributeError: an answer that is no JSON object.
-        return "", {"model": LOADED, "text": f"best could not ask hai-context which model fits "
+        return "", {"model": LOADED, "text": f"best could not ask context which model fits "
                                              f"({type(exc).__name__}), so the loaded model "
                                              f"answers"}, None
     memo = {"model": model, "kind": answer.get("kind"), "weight": answer.get("weight")}

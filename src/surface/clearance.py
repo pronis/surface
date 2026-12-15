@@ -2,7 +2,7 @@
 here hold, what each may be given, the coding rate measured for it, the benches queued to measure
 more, a model's verdict on the whole fleet, and removing a model.
 
-Nothing here decides or stores anything. hai-os's `machine/install/capabilities.py` is the one
+Nothing here decides or stores anything. The composition's `machine/install/capabilities.py` is the one
 writer of the owner's `capabilities.json` (and says which rule decided: `yours`, `table`, `size`,
 `default`, and the size it judged from, `params_b`), `machine/bench/clearance.py` folds the measured
 rates, `machine/bench/clearance_bench.py` estimates, queues, lists and cancels a bench on a model
@@ -32,7 +32,7 @@ import httpx
 from surface import choices, jobs, models, setup, sources
 from surface.pronis_env import env as read_env
 
-#: The five kinds of work context routes by (`hai_context.identity.KINDS`). Copied, not imported:
+#: The five kinds of work context routes by (context's `identity.KINDS`). Copied, not imported:
 #: a lane's code stays out of the others' imports (RULES.md). The tool refuses a sixth too.
 KINDS = ("code", "research", "reasoning", "human", "memory")
 #: `machine/bench/clearance_bench.py`'s own MODEL_ID. A box catalogue id has slashes (`Org/Model`).
@@ -161,7 +161,7 @@ async def listing(config) -> tuple[list[dict], dict[str, str]]:
         errors["boxes"] = f"the model boxes could not be asked: {exc}"
         listed = []
     for entry in listed:
-        lent = entry.get("hai_box")
+        lent = entry.get("pronis_box")
         ident = str(entry.get("id") or "")
         parts = ident.split("/", 2)
         if not (isinstance(lent, dict) and lent.get("available") and len(parts) == 3
@@ -360,7 +360,7 @@ async def _bench_busy(box: str, model: str) -> str | None:
 async def remove(config, model: object) -> dict:
     """Delete a model from this disk or from a box; the answer is the state read back with
     `done: {removed, freed_bytes}` or `error`. The page asks twice (its own arming); every
-    refusal that depends on the live state is made here and by hai-context, never trusted to it."""
+    refusal that depends on the live state is made here and by context, never trusted to it."""
     qid = qualified(model)
     try:
         if qid.startswith(LOCAL):

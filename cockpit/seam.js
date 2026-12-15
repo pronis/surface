@@ -1,4 +1,4 @@
-/* What an addon's cockpit script may rely on (hai-os docs/addons: the panel seam).
+/* What an addon's cockpit script may rely on (the composition's docs/addons: the panel seam).
 
    An addon's panel script is loaded by addons.js after the page, so it cannot be imported
    by core; it imports this file instead and reaches the page's one gateway socket, the
@@ -52,4 +52,4 @@ export function seamOpened() {
   for (const fn of openers) fn();
 }
 
-window.haiSeam = seam;
+window.pronisSeam = seam;

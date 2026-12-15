@@ -31,7 +31,7 @@ def test_an_omp_turn_on_either_card_name_is_local_spend(name):
 
 
 def test_omp_lists_both_ids_and_swaps_the_edit_tool_for_both():
-    models = (ROOT / "omp-hai-models.yml").read_text()
+    models = (ROOT / "omp-door-models.yml").read_text()
     assert models.index("- id: own-local") < models.index("- id: hai-local")
-    config = (ROOT / "omp-hai-config.yml").read_text()
+    config = (ROOT / "omp-door-config.yml").read_text()
     assert all(f"    hai/{name}: replace\n" in config for name in NAMES)

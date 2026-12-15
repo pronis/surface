@@ -1,8 +1,8 @@
-"""The marketplace's wire: the Addons tab's subprocess seam onto hai-os's addons.py.
+"""The marketplace's wire: the Addons tab's subprocess seam onto the composition's addons.py.
 
 What enabling does belongs to `machine/addons/` and its own suite; here only the pipe is
 under test, through a stand-in script on `PRONIS_ADDONS_CLI` (the way test_setup.py fakes the
-companions CLI), so this runs with no hai-os beside it.
+companions CLI), so this runs with no composition beside it.
 """
 
 from __future__ import annotations
@@ -55,7 +55,7 @@ def fake(tmp_path, monkeypatch):
     return lambda: [json.loads(line) for line in log.read_text().splitlines()] if log.exists() else []
 
 
-def test_default_command_points_at_hai_os_beside_this_repo(monkeypatch):
+def test_default_command_points_at_pronis_beside_this_repo(monkeypatch):
     monkeypatch.delenv("PRONIS_ADDONS_CLI", raising=False)
     argv = setup.command(env="PRONIS_ADDONS_CLI", default=marketplace.ADDONS_COMMAND)
     assert argv[0].endswith("/machine/addons/addons.py")
@@ -338,7 +338,7 @@ def test_two_installs_back_to_back_both_run_in_order_never_together(companions):
 
 def test_a_failed_install_does_not_stop_the_queue_and_the_error_is_kept(companions, tmp_path, monkeypatch):
     sh = tmp_path / "companions.sh"
-    sh.write_text(f"#!/bin/bash\necho \"$*\" >> {tmp_path}/sh-calls\n[ \"$2\" = obsidian ] && {{ echo \"hai-companions: FAIL — obsidian: download failed: https://example.invalid/o.AppImage\" >&2; exit 3; }}\nexit 0\n")
+    sh.write_text(f"#!/bin/bash\necho \"$*\" >> {tmp_path}/sh-calls\n[ \"$2\" = obsidian ] && {{ echo \"companions: FAIL — obsidian: download failed: https://example.invalid/o.AppImage\" >&2; exit 3; }}\nexit 0\n")
 
     async def go():
         marketplace.queue_install("obsidian", False)  # both queued before the first can finish
@@ -518,3 +518,11 @@ def test_a_refused_enable_and_a_disable_queue_nothing(companions, tmp_path):
     asyncio.run(marketplace.change("enable", ["refused"]))
     asyncio.run(marketplace.change("disable", ["needy"], _needy_cli(tmp_path, ["voice"])))
     assert ran() == [] and marketplace.run_state("companions")["state"] == "idle"
+
+
+def test_a_failure_line_from_before_the_rename_is_still_read(companions):
+    marketplace.log_path("companions").parent.mkdir(parents=True, exist_ok=True)
+    marketplace.log_path("companions").write_text("hai-companions: FAIL — obsidian: old words\n")
+    assert marketplace._reason("obsidian") == "old words"
+    marketplace.log_path("companions").write_text("hai-companions: FAIL — obsidian: old\ncompanions: FAIL — obsidian: new\n")
+    assert marketplace._reason("obsidian") == "new"

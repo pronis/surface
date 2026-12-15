@@ -41,7 +41,7 @@ GEOCODE = "https://nominatim.openstreetmap.org/search"
 PLAN = "https://api.transitous.org/api/v1/plan"
 PLAN_PAGE = "https://api.transitous.org/"
 OSM = "https://www.openstreetmap.org"
-AGENT = "hai-os calendar reminders"
+AGENT = "pronis calendar reminders"
 #: A place found farther than this from home is a wrong match ("Room 3B" in another country).
 FAR_KM = 150
 NOT_FOUND_S, FAILED_S = 24 * 3600, 15 * 60

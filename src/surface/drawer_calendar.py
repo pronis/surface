@@ -20,7 +20,7 @@ def _link(url: object) -> str:
 
 def read(today: date | None = None) -> dict:
     """The next `CALENDAR_DAYS` days for the Morning drawer: each day's events off every
-    calendar Thunderbird keeps on disk and every one HAI OS keeps, the accepted suggestions among
+    calendar Thunderbird keeps on disk and every one the composition keeps, the accepted suggestions among
     them (one the calendar already holds by title is not shown twice), a `clash` label on one
     overlapping an event, and the names of the calendars that have no copy on disk."""
     first = today or date.today()

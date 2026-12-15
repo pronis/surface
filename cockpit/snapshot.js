@@ -5,7 +5,7 @@
 // what the system had already accumulated — the doctor's last board, the
 // KnowledgeStore, the audit trail, the agent transcripts, the day's windows,
 // the vault, the progress trail — so with the composition down the page was
-// blank, and with it up it was blank until something happened. hai-os's
+// blank, and with it up it was blank until something happened. The composition's
 // `background/observe.py` writes that state to `data/snapshot.json` every
 // scheduler tick; this renders it.
 //
@@ -14,8 +14,8 @@
 (() => {
   const SRC = new URLSearchParams(location.search).get("snapshot") || "data/snapshot.json";
   const EVERY_MS = 60_000;
-  // cockpit_server.py wants the token for data/; the window hands it as window.haiToken (app.js).
-  const token = () => window.haiToken || window.haiStore.get("pronis.token") || "";
+  // cockpit_server.py wants the token for data/; the window hands it as window.pronisToken (app.js).
+  const token = () => window.pronisToken || window.pronisStore.get("pronis.token") || "";
   const $ = (id) => document.getElementById(id);
   // Snapshot text is data: a link it names is drawn only for a scheme the page would let leave
   // (the siblings' guard, prospects.js and morning.js).
@@ -72,7 +72,7 @@
   // A tile with nothing in it is the common case on a box that has just been
   // installed, and "nothing here" leaves the reader stuck. Every empty state
   // says what would fill it and names the one command that does, run from
-  // the hai-os checkout (~/.local/share/pronis/root links to it).
+  // the composition checkout (~/.local/share/pronis/root links to it).
   const hint = (host, why, cmd) => {
     const p = node("p", "empty");
     p.append(document.createTextNode(why));
@@ -287,7 +287,7 @@
     fill("board-traces", snap.traces, (host, t) => {
       if (t.traces === 0) {
         hint(host, "Nothing has asked the model anything yet. The smoke test runs one call end to end, through the proxy, and shows up here.",
-             "machine/doctor/hai-smoke");
+             "machine/doctor/smoke");
         return;
       }
       host.append(node("p", "lede",
@@ -352,7 +352,7 @@
       for (const id of ["system", "components", "memory", "knowledge", "agents",
                         "activity", "vault", "work", "security",
                         "traces", "conversation", "model"]) {
-        fill(`board-${id}`, { error: "No snapshot yet. Run background/observe.py in hai-os." }, () => {});
+        fill(`board-${id}`, { error: "No snapshot yet. Run background/observe.py in the composition." }, () => {});
       }
     }
   }

@@ -4,7 +4,7 @@ The end-to-end case needs a session bus (`dbus-run-session`), so nothing here
 ever touches the real desktop bus. Some sandboxes block AF_UNIX sockets
 outright — D-Bus is unix-domain-socket-only — so that one test skips itself
 where the socket family isn't available: a limitation of the box, not the
-monitor (hai-senses' `tests/test_dbus_notify.py` hit the same wall and made
+monitor (senses' `tests/test_dbus_notify.py` hit the same wall and made
 the same call).
 
 It does not shell out to `notify-send`: the only activatable

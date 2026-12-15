@@ -5,7 +5,7 @@
 
    Query parameters, all optional:
      gw=ws://host:port   the surface gateway            (default ws://127.0.0.1:18700)
-     doctor=<url>        hai-doctor's last report       (default data/doctor.json)
+     doctor=<url>        doctor's last report       (default data/doctor.json)
      catalog=<url>       the a2ui component catalog     (default a2ui-catalog.json)
      token=<secret>      the shared local token; kept in localStorage, then
                          dropped from the URL so a reload does not carry it.
@@ -19,6 +19,7 @@
    A2UI itself describes (a type resolved through a client-side catalog) at a
    fraction of the dependency weight — the lighter renderer that still works. */
 
+import { NAME } from "./name.js";
 import { createAvatarBridge } from "./avatar/state.js";
 import { createLink } from "./gateway.js";
 import { initTalk, talkList, talkTurn } from "./talk.js";
@@ -74,13 +75,13 @@ const avatar = createAvatarBridge();
 function readToken() {
   const given = qs.get("token");
   if (given) {
-    window.haiStore.set("pronis.token", given);
+    window.pronisStore.set("pronis.token", given);
     qs.delete("token");
     const rest = qs.toString();
     history.replaceState(null, "", location.pathname + (rest ? "?" + rest : ""));
   }
-  // The window hands its token as `window.haiToken`, never in the URL (window.token_script).
-  return window.haiToken || window.haiStore.get("pronis.token") || "";
+  // The window hands its token as `window.pronisToken`, never in the URL (window.token_script).
+  return window.pronisToken || window.pronisStore.get("pronis.token") || "";
 }
 
 // -- the socket -------------------------------------------------------------
@@ -388,7 +389,7 @@ function custom(ev) {
   } else if (ev.name === "notification") {
     notificationRead(value, ev);
     // A reply's notice (gateway `_announce_reply`) landing while the cockpit is on screen was read here.
-    if (value.open?.talk && value.app === "HAI OS" && !ev.replay) noticesSeen();
+    if (value.open?.talk && (value.app === NAME || value.app === "HAI OS") && !ev.replay) noticesSeen();
   } else if (ev.name === "models.list") {
     modelsList(value);
   } else if (ev.name === "session.list") {

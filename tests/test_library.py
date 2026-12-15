@@ -41,7 +41,7 @@ def box(tmp_path, monkeypatch):
     proposals.mkdir(parents=True)
     (proposals / "SOUL.md").write_text(SOUL)
     (proposals / "USER.md").write_text(USER)
-    (tmp_path / "CLAUDE.md").write_text("# hai-os\n\nCompose, do not import.\n")
+    (tmp_path / "CLAUDE.md").write_text("# pronis\n\nCompose, do not import.\n")
     (tmp_path / "README.md").write_text("# HAI OS\n")
     docs = tmp_path / "docs"
     docs.mkdir()
@@ -156,9 +156,8 @@ def test_every_panel_with_a_heading_has_a_page_behind_its_question_mark():
 
 
 def _manifest(addon_dir: Path) -> Path:
-    """A real checkout's manifest: checkouts rename `hai-addon.toml` to `addon.toml` at different times."""
-    return next((f for n in ("addon.toml", "hai-addon.toml") if (f := addon_dir / n).is_file()),
-                addon_dir / "addon.toml")
+    """A real checkout's manifest."""
+    return addon_dir / "addon.toml"
 
 
 def _addon_page_panels() -> set[str]:
@@ -203,7 +202,7 @@ def test_a_page_cannot_name_its_own_file(box):
 def test_a_claude_md_saves_as_typed_without_the_prompts_guard(box, monkeypatch):
     monkeypatch.setattr(library.soul, "check", lambda text: pytest.fail("not a prompt file"))
     monkeypatch.setattr(library.soul, "compose", lambda: pytest.fail("no persona reads it"))
-    edited = "# hai-os\n\nNo audience tags here." + "x" * library.USER_MAX_CHARS + "\n"
+    edited = "# pronis\n\nNo audience tags here." + "x" * library.USER_MAX_CHARS + "\n"
 
     out = library.write("claude", edited)
 
@@ -242,8 +241,8 @@ def test_an_ask_that_is_not_a_pages_bounded_text_is_refused(box, tmp_path, monke
 
 def test_a_save_never_creates_a_file_the_box_does_not_have(box):
     with pytest.raises(LibraryError, match="not on this box"):
-        library.write("claude-voice", "# hai-voice\n")
-    assert not (box / "hai-voice").exists()
+        library.write("claude-voice", "# voice\n")
+    assert not (box / "voice").exists()
 
 
 def test_a_save_over_the_size_bound_is_refused(box):
@@ -458,12 +457,12 @@ def test_a_facts_save_without_the_text_it_was_edited_from_is_refused(box):
 
 def _blueprint():
     import json
-    return json.loads((Path(__file__).parents[2] / "docs" / "hai-os-blueprint.json").read_text())
+    return json.loads((Path(__file__).parents[2] / "docs" / "blueprint.json").read_text())
 
 
 def test_the_blueprint_points_only_at_pages_the_library_has():
     """The blueprint's "Open the details" links name library ids (`docs`/`doc` in
-    docs/hai-os-blueprint.json) and relative paths. Each id is a manifest entry
+    docs/blueprint.json) and relative paths. Each id is a manifest entry
     and each path is a file, so a renamed page fails here, not under a click."""
     data = _blueprint()
     used = {i for ids in data["docs"].values() for i in ids}
@@ -678,7 +677,7 @@ def test_every_blueprint_slot_says_where_to_change_it():
 
 
 def _addon_page(box, monkeypatch, pages):
-    """An enabled addon's page as `addons.py contributions` lists it (`pages`, hai-os machine/addons)."""
+    """An enabled addon's page as `addons.py contributions` lists it (`pages`, the composition's machine/addons)."""
     page = box / "hai-chat" / "docs" / "pages" / "chat.md"
     page.parent.mkdir(parents=True)
     page.write_text("# Chat\n\nThe addon's own page.\n")

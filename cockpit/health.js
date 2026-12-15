@@ -6,7 +6,7 @@ import { NAME } from "./name.js";
 
 // -- the impaired strip (R12) -----------------------------------------------
 
-/** hai-doctor's parts ({name, status, wired, checked_at}), each one not up named with how long ago it was
+/** doctor's parts ({name, status, wired, checked_at}), each one not up named with how long ago it was
     asked: the server asks a red part again on every read (`checked_at`), and a doctor that fails leaves the
     report's own, older time. */
 function doctorChips(report) {
@@ -57,40 +57,48 @@ export function renderStrip() {
 }
 
 // -- the health light -------------------------------------------------------
-/* One dot, three questions: is the socket up, is every part wired, was this box
-   ever installed. It is green only when all three answer yes, amber while
-   something is merely unfinished, red when something is down — and its tooltip
-   spells all three out in words. Nothing else on the page says "healthy": the
-   strip and the setup banner draw only what is wrong, so a good box has a
-   header with a title in it and nothing more. The avatar window's own dot
-   (avatar/link.js) is fed the same three facts, so the small window answers
-   the question without opening this one. */
+/* One dot, one question: is the interface itself working. Green when the socket
+   is up and every part is wired, red when either is not (amber only while the
+   socket connects). An unfinished install and a program never installed are the
+   setup card's and the strip's "missing" chips to say: they need the owner, they
+   are not a fault, so they stay out of the dot and only in its tooltip, which
+   spells out all of it in words. Nothing else on the page says "healthy": the
+   strip and the setup banner draw only what is wrong. The avatar window's own
+   dot (avatar/link.js) answers the same question for the small window. */
 export function renderLight() {
   const short = model.setupShort;
   const down = model.link !== "live" || model.impaired.length;
-  el.link.dataset.health = down ? "bad" : short.length || model.missing.length ? "warn" : "ok";
-  // The name's letters first, then the three answers: the name is what the pointer is on.
-  el.link.title = "Personal Reasoning Orchestrator:\nNotices, Interprets, Serves\n\n" + [
-    model.link === "live" ? "link live"
+  // Only the interface itself turns it red; an unfinished setup or a missing program needs the
+  // owner but is no fault here, so it stays in the help and on the setup card.
+  const health = down ? "bad" : "ok";
+  el.link.dataset.health = health;
+  el.link.querySelector(".brand").title = "Personal Reasoning Orchestrator:\nNotices, Interprets, Serves\n\n"
+    + `click: what ${NAME} is`;
+  // The dot's help answers "why this colour" first, in the words of whatever made it so.
+  const why = [
+    model.link === "live" ? null
       : `link ${model.link}${model.linkWhy ? ` (${model.linkWhy})` : ""}`,
-    model.impaired.length
-      ? `impaired: ${model.impaired.map((c) => c.part).join(", ")}`
-      : "every part wired",
-    model.missing.length ? `missing: ${model.missing.map((c) => c.part).join(", ")}` : null,
-    // No setup line at all until the gateway has answered: an absent claim
-    // beats a wrong one, and the dot stays keyed off the two facts it has.
-    !model.setup || model.setup.error ? null
-      : short.length ? `setup short: ${short.map((s) => s.label).join(", ")}`
-        : "install.sh has finished here",
-    `click: what ${NAME} is`,
-  ].filter(Boolean).join(" · ");
+    ...model.impaired.map((c) => `impaired: ${c.part}${c.detail ? ` (${c.detail})` : ""}`),
+    ...short.map((s) => `setup short, ${s.label}: ${s.detail || "not done"}`),
+    ...model.missing.map((c) => `not installed: ${c.part}`),
+  ].filter(Boolean);
+  const head = health === "bad" ? "Red: something is down."
+    : short.length || model.missing.length ? "Green: link live, every part wired; setup is unfinished (below)."
+      : "Green: link live, every part wired, install.sh has finished here.";
+  // No setup line at all until the gateway has answered: an absent claim beats a wrong one.
+  const unknown = !model.setup || model.setup.error ? "\n(setup not checked yet)" : "";
+  el.health.title = [head + unknown, why.join("\n"), "click: run the doctor in a terminal tab"]
+    .filter(Boolean).join("\n\n");
 }
 
+// The dot's click runs the doctor where its verbatim answers are readable; the name beside it opens the manual.
+el.health.addEventListener("click", () => window.startTerminal?.("doctor"));
+
 export async function loadDoctor() {
-  // "When present": hai-doctor writes machine/doctor/last.json, and nothing breaks without it.
+  // "When present": doctor writes machine/doctor/last.json, and nothing breaks without it.
   // pronis-cockpit.service links it under data/, which cockpit_server.py serves only with the token;
   // on a first ?token= load the token is still in the URL, stored only once the socket connects.
-  const token = window.haiToken || qs.get("token") || window.haiStore.get("pronis.token") || "";
+  const token = window.pronisToken || qs.get("token") || window.pronisStore.get("pronis.token") || "";
   try {
     const res = await fetch(DOCTOR, { cache: "no-store", headers: { "x-pronis-token": token } });
     if (!res.ok) return;

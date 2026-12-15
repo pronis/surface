@@ -45,7 +45,7 @@ el.trustSubLimit.onchange = () => {
   sendGate({ type: "subscription.limit", percent: raw === "" ? null : Number(raw) });
 };
 
-// Privacy mode: a press writes the file and restarts hai-context (privacy.py), which takes a
+// Privacy mode: a press writes the file and restarts context (privacy.py), which takes a
 // few seconds; until the answer the switch holds still and says so, then the budget behind
 // the answer lights what the running proxy reports.
 const PRIVACY_SAYS = {
@@ -69,7 +69,7 @@ for (const s of el.trustPrivacy.children) {
   };
 }
 
-/** What the running proxy applies, from the ledger: "" when this hai-context does not say. */
+/** What the running proxy applies, from the ledger: "" when this context does not say. */
 function privacyInForce(cloud) {
   if (cloud.local_only === undefined || cloud.local_only === null) return "";
   if (!cloud.local_only) return "off";
@@ -91,16 +91,16 @@ function renderPrivacy(b) {
   }
   el.trustPrivacy.classList.toggle("pending", !!privacyPending);
   el.trustPrivacyNote.textContent = privacyPending
-    ? `restarting hai-context…`
+    ? `restarting the model proxy…`
     : privacyError
       ? privacyError
       : !inForce
-        ? "hai-context has not said yet"
+        ? "the model proxy has not said yet"
         : chosen && chosen !== inForce
-          ? `${privacyLabel(chosen)} applies when hai-context restarts`
+          ? `${privacyLabel(chosen)} applies when the model proxy restarts`
           : "";
   el.trustPrivacy.title = inForce
-    ? `Privacy mode: ${PRIVACY_SAYS[inForce]}. A switch restarts hai-context, ending open guest chats.`
+    ? `Privacy mode: ${PRIVACY_SAYS[inForce]}. A switch restarts the model proxy, ending open guest chats.`
     : "";
 }
 

@@ -18,7 +18,7 @@ def main() -> int:
     # where GLib's own quit timer can never fire: past a minute every thread's
     # stack is printed and the check exits failed.
     faulthandler.dump_traceback_later(60, exit=True)
-    root = pathlib.Path(tempfile.mkdtemp(prefix="hai-music-"))
+    root = pathlib.Path(tempfile.mkdtemp(prefix="pronis-music-"))
     (root / "music").mkdir()
     # One second, so a few seconds of playing must have looped. Two rates, as the
     # shipped tracks have: the output must not change format between them.

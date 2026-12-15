@@ -53,6 +53,7 @@ RECAP_RETRY = (" Your last answer walked through the week day by day. Write it a
                "the week's threads, naming no weekday.")
 #: Naming this many weekdays is a day-by-day recap, not a look at the week.
 RECAP_DAYS = 2
+WEEK_HEADING = "## The week #llmwritten"
 _WEEKDAY = re.compile(r"\b(?:" + "|".join(brief.DAYS) + r")s?\b")
 
 _lock = threading.Lock()
@@ -112,11 +113,60 @@ def _note(start: date, text: str, force: bool) -> str | None:
     try:
         day._write_atomic(note, f"---\ndescription: Week review for {span}.\n"
                                 f'categories: ["[[{folder.name}]]"]\n---\n\n'
-                                f"## The week #llmwritten\n\n{text}\n\n## Days\n\n{links}")
+                                f"{WEEK_HEADING}\n\n{text}\n\n## Days\n\n{links}")
     except OSError as exc:
         brief.logger.warning("the week note was not written: %s", exc)
         return None
     return note.name
+
+
+def _from_note(start: date) -> str | None:
+    """The week as its journal note holds it, written on either box or edited in Obsidian."""
+    folder = day.journal_dir()
+    note = folder / f"{start:%G-W%V}.md" if folder else None
+    try:
+        if note is None or not note.is_file():
+            return None
+        return day.split(note.read_text(encoding="utf-8"))[2].get(WEEK_HEADING) or None
+    except OSError as exc:
+        brief.logger.warning("the week note was not read: %s", exc)
+        return None
+
+
+_SECTION = re.compile(r"^" + re.escape(WEEK_HEADING) + r"[^\n]*\n.*?(?=^## |\Z)", re.M | re.S)
+
+
+def _set_note(start: date, text: str) -> str | None:
+    """`text` as the week note's section, every other line of the note left as it is; the
+    note is written when there is none. None when the journal is off or cannot be written."""
+    folder = day.journal_dir()
+    if folder is None:
+        return None
+    note = folder / f"{start:%G-W%V}.md"
+    try:
+        if not note.is_file():
+            return _note(start, text, force=True)
+        body = note.read_text(encoding="utf-8")
+        section = f"{WEEK_HEADING}\n\n{text}\n\n"
+        body = (_SECTION.sub(lambda _: section, body, count=1) if _SECTION.search(body)
+                else f"{body.rstrip()}\n\n{section.rstrip()}\n")
+        day._write_atomic(note, body)
+    except OSError as exc:
+        brief.logger.warning("the week note was not written: %s", exc)
+        return None
+    return note.name
+
+
+def edit(text: str, now: datetime | None = None, seen: date | None = None) -> dict:
+    """The owner's own words as the week's text: kept in the cache and written into the
+    week's note, in place of the model's. The week is the one `read` shows for `seen`."""
+    text = brief.checked_edit(text)
+    start = monday((now or datetime.now()).astimezone(), seen)
+    with _lock:
+        brief._store(f"week-{start:%Y-%m-%d}", "week", text)
+        written = _set_note(start, text)
+    return {"part": "week", "date": f"{start:%Y-%m-%d}", "text": text, "cached": True,
+            **({"note": written} if written else {})}
 
 
 def _why() -> str:
@@ -131,9 +181,10 @@ def is_recap(text: str) -> bool:
 
 
 def read(token: str, force: bool = False, now: datetime | None = None,
-         seen: date | None = None) -> dict:
+         seen: date | None = None, job_off: bool = False) -> dict:
     """{part: "week", date: its Monday, text, cached} or {..., error}; `missing` names the
-    workdays without a note."""
+    workdays without a note. `job_off`: the week-review job is off on this box, so with
+    nothing kept or in the note only a press (`force`) writes it: {..., off: <job>}."""
     now = (now or datetime.now()).astimezone()
     start = monday(now, seen)
     key = f"week-{start:%Y-%m-%d}"
@@ -143,6 +194,13 @@ def read(token: str, force: bool = False, now: datetime | None = None,
         if hit:
             written = _note(start, hit, force=False)
             return {**out, "text": hit, "cached": True} | ({"note": written} if written else {})
+        # The cache is this box's alone; the note syncs, so the other box's week is kept.
+        hit = None if force else _from_note(start)
+        if hit:
+            brief._store(key, "week", hit)
+            return {**out, "text": hit, "cached": True, "note": f"{start:%G-W%V}.md"}
+        if job_off and not force:
+            return {**out, "off": brief.WRITTEN_BY["week"]}
         days = notes(start)
         out["missing"] = [_label(d) for d in workdays(start) if _label(d) not in days]
         if not days:

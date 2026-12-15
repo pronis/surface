@@ -1,5 +1,6 @@
 /* The compose box and the streamed reply (Spec 1's chat frame). */
 
+import { NAME } from "./name.js";
 import { copyText, el, model, node } from "./model.js";
 import { setMusicSpeaking } from "./morning.js";
 import { renderMarkdown } from "./reader.js";
@@ -79,7 +80,7 @@ function answerActions(bubble, text, box, routed) {
   showSpeaking();
 }
 
-/* Under "best", which model answered, with hai-context's reason on hover (surface best.py). */
+/* Under "best", which model answered, with context's reason on hover (surface best.py). */
 function routedNote(routed) {
   const said = node("span", "msg-routed", `via ${routed.model || "the loaded model"}`);
   said.title = routed.text || "";
@@ -135,7 +136,12 @@ export function replyStopped(id) {
 
 /** Read off the state, not off a press, so a reload or a second page keeps the same buttons. */
 export function stopControls() {
-  el.composeSend.textContent = model.state.chat_turn ? "Stop" : "Send";
+  const stopping = model.stopTalk || model.state.chat_turn;
+  el.composeSend.textContent = stopping ? "Stop" : "Send";
+  // The talk on screen wins: Stop there ends the chat's answer, not the cockpit's own turn.
+  el.composeSend.title = model.stopTalk
+    ? "Stop the answer being written in this chat talk. What it wrote so far is kept, marked stopped, and nothing more is sent to the chat."
+    : model.state.chat_turn ? "Stop the answer being written" : "Send your message";
   el.composeStopResearch.hidden = !model.state.researching;
   el.researchStop.hidden = !model.state.researching;
 }
@@ -326,6 +332,10 @@ export function noteAdded(text) {
     would double it up. */
 el.composeForm.onsubmit = (e) => {
   e.preventDefault();
+  if (model.stopTalk) {
+    if (e.submitter === el.composeSend) link.send({ type: "chat.stop", talk: model.stopTalk });
+    return;
+  }
   if (model.state.chat_turn) {
     // Enter is a submit with no button: during a reply it keeps what is typed and stops nothing.
     if (e.submitter === el.composeSend) link.send({ type: "chat.stop" });
@@ -382,7 +392,7 @@ function showResearchMode() {
   const on = researchMode();
   for (const [b, box] of proxies) { b.hidden = !on; b.setAttribute("aria-pressed", String(box.checked)); }
   for (const b of chatOnly) if (b) b.hidden = on;
-  el.composeInput.placeholder = on ? "Ask a research question…" : "Message hai…";
+  el.composeInput.placeholder = on ? "Ask a research question…" : `Message ${NAME}…`;
 }
 if (researchBtn) {
   researchBtn.onclick = () => {

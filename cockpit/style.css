@@ -9,10 +9,12 @@
   --layer-3: rgba(255, 255, 255, .11); --hair: rgba(255, 255, 255, .13);
   /* One hue per state, and only the avatar ring's own (avatar/body.js RING and
      CUE_RING) so the face and the page agree on what a colour means: teal is
-     idle/listening, violet thinking, amber speaking/working, green success,
+     idle/listening/working, violet thinking, amber speaking, green success,
      red warning, blue uncertainty. Channels, so a rule can pick its own alpha. */
   --teal: 0, 229, 204; --violet: 139, 92, 246; --amber: 245, 158, 11;
   --green: 74, 222, 128; --red: 239, 68, 68; --blue: 96, 165, 250;
+  /* A setting that is on and needs nobody: quiet slate, never a hue that asks for attention. */
+  --slate: 148, 163, 184;
   --ok: rgb(var(--green)); --warn: rgb(var(--amber)); --bad: rgb(var(--red));
   --accent: rgb(var(--teal)); --think: rgb(var(--violet)); --note: rgb(var(--blue));
   --glow: rgba(var(--teal), .28); --edge: rgba(var(--teal), .14);
@@ -72,18 +74,6 @@ html[data-theme="pronis"] {
   --teal: 127, 216, 200; --amber: 255, 140, 30;
   --frame: rgba(212, 175, 95, .50); --head: rgba(212, 175, 95, .10); --shade: rgba(0, 0, 0, .6);
 }
-/* AIPS, to go with the ape face (avatar/body.js apeFace): the ape's brown fur for structure
-   (frames, hairlines, heading bands) on a dark chocolate ground, cream ink, and the logo's red
-   heart for links. Idle (teal) becomes cream; a warning moves to a raspberry (hue 330) so it reads
-   apart from the heart red (hue 5). */
-html[data-theme="aips"] {
-  --bg: #120c08; --panel: #1f160f; --line: #4a3524; --ink: #f2e8da; --dim: #b5a48e;
-  --layer-1: rgba(31, 22, 15, .92); --layer-2: rgba(196, 140, 90, .06);
-  --layer-3: rgba(196, 140, 90, .12); --hair: rgba(196, 140, 90, .28);
-  --teal: 242, 232, 218; --red: 255, 77, 166; --st-absent: #ff4da6;
-  --accent: #ff5a4a; --glow: rgba(242, 232, 218, .22); --edge: rgba(242, 232, 218, .14);
-  --frame: rgba(196, 140, 90, .48); --head: rgba(196, 140, 90, .10); --shade: rgba(0, 0, 0, .65);
-}
 /* Light mode (the window menu's Light/Dark switch, header.js): each theme's hues on a bright
    ground. After the theme blocks so it wins at the same specificity. The state hues stay put —
    they're the avatar ring's own vocabulary too (avatar/body.js's RING/CUE_RING) — except where a
@@ -93,6 +83,7 @@ html[data-mode="light"] {
   --layer-1: rgba(255, 255, 255, .84); --panel: #ffffff;
   --chip-bad-ink: #8a2317; --approve-ink: #14532d; --deny-ink: #7f1d1d;
   --st-up: #15803d; --st-impaired: #9a5b00; --st-absent: #b91c1c;
+  --slate: 71, 85, 105;
 }
 /* Accent is text here too (links, the active page): each theme's neon on white read under 2:1,
    so it is the same hue deepened: Default's teal to 6:1, Synthwave's cyan 5.8:1, Cyberpunk's green 6.1:1, Pronis's
@@ -100,37 +91,28 @@ html[data-mode="light"] {
 /* Default: teal and grey on black in dark (:root), blue and navy on a pale ground in light (the
    former Light blue theme). */
 html[data-mode="light"][data-theme="default"] {
-  --bg: #dbe8f5; --panel: #f3f8fd; --layer-1: rgba(243, 248, 253, .9); --line: #b9cfe6; --ink: #16324a; --dim: #465d74;
-  --layer-2: rgba(22, 50, 74, .06); --layer-3: rgba(22, 50, 74, .11); --hair: rgba(22, 50, 74, .20);
+  --bg: #eaf3fb; --line: #c9dcee; --ink: #16324a; --dim: #465d74;
+  --layer-2: rgba(22, 50, 74, .04); --layer-3: rgba(22, 50, 74, .08); --hair: rgba(22, 50, 74, .12);
   --accent: #0a6b60;
-  --frame: rgba(22, 50, 74, .32); --head: rgba(40, 120, 200, .14); --shade: rgba(22, 50, 74, .14);
+  --frame: rgba(22, 50, 74, .18); --head: rgba(40, 120, 200, .08); --shade: rgba(22, 50, 74, .14);
 }
 html[data-mode="light"][data-theme="synthwave"] {
-  --bg: #ecdcf6; --panel: #faf3fd; --layer-1: rgba(250, 243, 253, .9); --line: #d7b3ea; --ink: #2b1242; --dim: #6a4d86;
-  --layer-2: rgba(214, 16, 154, .07); --layer-3: rgba(214, 16, 154, .13); --hair: rgba(214, 16, 154, .32);
+  --bg: #f6eefb; --line: #e2c8ef; --ink: #2b1242; --dim: #6a4d86;
+  --layer-2: rgba(214, 16, 154, .05); --layer-3: rgba(214, 16, 154, .10); --hair: rgba(214, 16, 154, .24);
   --accent: #0a6f85; --amber: 245, 158, 11;
-  --frame: rgba(214, 16, 154, .48); --head: rgba(214, 16, 154, .12); --shade: rgba(70, 20, 100, .14);
+  --frame: rgba(214, 16, 154, .32); --head: rgba(214, 16, 154, .07); --shade: rgba(70, 20, 100, .14);
 }
 html[data-mode="light"][data-theme="cyberpunk"] {
-  --bg: #d8ede3; --panel: #f2faf6; --layer-1: rgba(242, 250, 246, .9); --line: #a9d3c1; --ink: #0b2a22; --dim: #42675b;
-  --layer-2: rgba(0, 150, 105, .07); --layer-3: rgba(0, 150, 105, .13); --hair: rgba(0, 150, 105, .32);
+  --bg: #e9f5ef; --line: #bcdccf; --ink: #0b2a22; --dim: #42675b;
+  --layer-2: rgba(0, 150, 105, .05); --layer-3: rgba(0, 150, 105, .10); --hair: rgba(0, 150, 105, .24);
   --accent: #007052; --green: 22, 163, 74;
-  --frame: rgba(0, 150, 105, .46); --head: rgba(0, 170, 115, .13); --shade: rgba(10, 60, 45, .14);
+  --frame: rgba(0, 150, 105, .32); --head: rgba(0, 170, 115, .08); --shade: rgba(10, 60, 45, .14);
 }
 html[data-mode="light"][data-theme="pronis"] {
-  --bg: #dfe3ee; --panel: #f5f6fa; --layer-1: rgba(245, 246, 250, .9); --line: #c3cadb; --ink: #1b2440; --dim: #4f5670;
-  --layer-2: rgba(140, 105, 30, .07); --layer-3: rgba(140, 105, 30, .13); --hair: rgba(140, 105, 30, .36);
+  --bg: #f4f0e6; --line: #ddd3bc; --ink: #1b2440; --dim: #5a5648;
+  --layer-2: rgba(140, 105, 30, .05); --layer-3: rgba(140, 105, 30, .10); --hair: rgba(140, 105, 30, .26);
   --accent: #1f3f8f;
-  --frame: rgba(150, 115, 40, .52); --head: rgba(150, 115, 40, .13); --shade: rgba(60, 45, 15, .14);
-}
-/* AIPS in light: dark brown ink and brown lines on a latte paper, the heart deepened to 5.6:1 for
-   links. */
-html[data-mode="light"][data-theme="aips"] {
-  --bg: #e9dcc8; --panel: #f8f1e6; --layer-1: rgba(248, 241, 230, .9); --line: #d2b998; --ink: #2a1d14; --dim: #66574a;
-  --layer-2: rgba(120, 80, 45, .07); --layer-3: rgba(120, 80, 45, .13); --hair: rgba(120, 80, 45, .36);
-  --teal: 42, 29, 20; --accent: #b42318; --red: 190, 24, 93; --st-absent: #be185d;
-  --glow: rgba(42, 29, 20, .18); --edge: rgba(42, 29, 20, .12);
-  --frame: rgba(120, 80, 45, .52); --head: rgba(120, 80, 45, .13); --shade: rgba(60, 35, 15, .14);
+  --frame: rgba(150, 115, 40, .38); --head: rgba(150, 115, 40, .08); --shade: rgba(60, 45, 15, .14);
 }
 * { box-sizing: border-box; }
 /* Every text box wraps its lines, so it never scrolls sideways: at a fractional zoom (1.2, 1.5)
@@ -179,28 +161,36 @@ header::after {
 }
 h1 {
   margin: 0; font-size: var(--fs-4); letter-spacing: var(--track-wide); text-transform: uppercase;
-  display: flex; align-items: center; gap: 10px; cursor: pointer;
+  display: flex; align-items: center; gap: 10px;
 }
-/* The title's dot is the whole box's health, not just the socket's: green when
-   the link is live, every part is wired and install.sh has finished here; amber
-   while something is only unfinished; red when something is down. It is the one
+/* The title's dot is the interface's own health, not the box's setup: green when
+   the link is live and every part is wired; red when either is down. Amber is
+   never a verdict here (only the connecting breath below), so an orange or red dot
+   always means something is wrong with the cockpit itself. It is the one
    indicator on the page, so nothing else has to draw a pill saying "fine" — the
    strip and the setup banner beside it draw only what is wrong. app.js keys it
    off data-health and leaves data-link carrying the socket's own word; the
-   tooltip spells all three out. */
+   tooltip spells it out. */
 /* The name is a button inside the title so Tab reaches it; it looks like the title. */
 h1 .brand { all: unset; cursor: pointer; border-radius: var(--r-s); }
 h1 .brand:focus-visible { outline: 1px solid rgba(var(--teal), .7); outline-offset: 3px; }
-h1::before {
-  content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--accent);
+/* The dot is a button of its own: hover says why it has its colour, a click runs the doctor.
+   Its box is larger than the dot it draws, so the pointer finds it. */
+h1 .health {
+  all: unset; box-sizing: border-box; width: 17px; height: 17px; margin: -5px; cursor: pointer;
+  border-radius: 50%; display: grid; place-items: center;
+}
+h1 .health:focus-visible { outline: 1px solid rgba(var(--teal), .7); }
+h1 .health:hover::before { transform: scale(1.5); }
+h1 .health::before {
+  content: ""; width: 7px; height: 7px; transition: transform var(--t) var(--ease); border-radius: 50%; background: var(--accent);
   box-shadow: 0 0 8px var(--glow);
 }
-h1[data-health="ok"]::before { background: var(--ok); box-shadow: var(--live); }
-h1[data-health="warn"]::before { background: var(--warn); box-shadow: var(--live-warn); }
-h1[data-health="bad"]::before { background: var(--bad); box-shadow: var(--live-bad); }
+h1[data-health="ok"] .health::before { background: var(--ok); box-shadow: var(--live); }
+h1[data-health="bad"] .health::before { background: var(--bad); box-shadow: var(--live-bad); }
 /* Connecting is the one state that moves: it is transient by definition, and a
-   still amber dot would read as a box that is merely unfinished. */
-h1[data-link="connecting"]::before { background: var(--warn); box-shadow: var(--live-warn); animation: breathe 1.2s ease-in-out infinite; }
+   still amber dot would read as a standing fault. */
+h1[data-link="connecting"] .health::before { background: var(--warn); box-shadow: var(--live-warn); animation: breathe 1.2s ease-in-out infinite; }
 
 /* The mode strip: one segmented control, 1-4 switch, ⌘K opens the palette. */
 .modes {
@@ -282,7 +272,7 @@ header[data-tight="7"] .modes .palette-open { margin-left: 0; border-left: 0; bo
 /* Groups, left to right from this page to the whole box (index.html #head-controls):
    view, system, notices, voice, then the window's menu beside the face. */
 .head-controls > :is(.power-wrap, #head-mic, #head-dnd, #head-win-wrap) { margin-left: 5px; }
-/* The refresh button while this page is older than the checkout (header.js haiStale). */
+/* The refresh button while this page is older than the checkout (header.js pronisStale). */
 /* The menu button carries both looks too: the refresh button is out of sight in its menu. */
 :is(#head-refresh, #head-win).stale { color: #15803d; border-color: rgba(21,128,61,.6); }
 /* Pressing it now would cut off work in flight (header.js stackChecked): amber wins over stale. */
@@ -299,7 +289,7 @@ header[data-tight="7"] .modes .palette-open { margin-left: 0; border-left: 0; bo
 .head-btn.music.playing .glyph-pause { display: inline; }
 .head-btn.music.playing { color: var(--ink); border-color: rgba(var(--teal), .8); }
 .head-btn[hidden] { display: none; }
-/* Not do-not-disturb: its own amber (below) says it is on, and this rule's id outranks it. */
+/* Not do-not-disturb: its own slate (below) says it is on, and this rule's id outranks it. */
 .head-btn[aria-pressed="true"]:not(#head-mini, #head-dnd) { color: var(--ink); border-color: rgba(var(--teal), .8); }
 /* The small orb says it is on by its icon becoming the small orb, the dot without its
    ring, rather than the lit border the power button uses for armed. */
@@ -317,9 +307,9 @@ header[data-tight="7"] .modes .palette-open { margin-left: 0; border-left: 0; bo
 .confirm-actions button { padding: 5px 12px; border: 1px solid var(--hair); border-radius: var(--r-s);
   background: var(--layer-2); color: var(--ink); font: inherit; }
 .confirm-actions button:hover, .confirm-actions button:focus-visible { border-color: rgba(var(--teal), .6); outline: 0; }
-/* Do not disturb on: the sign filled, and amber like the other "the box is holding
-   something back" state. */
-.head-btn.dnd.on { color: rgb(var(--amber)); border-color: rgba(var(--amber), .6); }
+/* Do not disturb on: the sign filled, in slate. Amber means something needs the owner and
+   this is a choice he made, so it takes the quiet colour. */
+.head-btn.dnd.on { color: rgb(var(--slate)); border-color: rgba(var(--slate), .6); }
 /* The phones' do-not-disturb sign: on, the disc fills and the bar is cut out of it. */
 .head-btn.dnd.on .dnd-disc { fill: currentColor; }
 .head-btn.dnd.on .dnd-bar { stroke: var(--bg); }
@@ -424,17 +414,6 @@ header:has(.dock-say.notice) .deck-read { display: flex; }
 /* The page's tools hang from the right, refresh last: it sits under the menu's button. */
 #head-win-menu .menu-line:first-child { justify-content: flex-end; }
 #head-win-menu > :is(.menu-row, .menu-break) { flex: none; margin-right: 0; contain: none; flex-wrap: nowrap; }
-/* The look's rows scroll sideways rather than widen the menu: it keeps the width of its other rows
-   however many themes and faces there are, and a slider under a row shows there is more (header.js
-   turns the wheel sideways over them). */
-/* WebKitGTK lays its scrollbar over the row's bottom edge, so the padding keeps it under the
-   buttons, not across them. */
-#head-win-menu > .menu-row { contain: inline-size; overflow-x: auto; padding-bottom: 7px; scrollbar-width: thin; scrollbar-color: var(--layer-3) transparent; }
-#head-win-menu > .menu-row > * { flex: none; }
-#head-win-menu > .menu-row::-webkit-scrollbar { height: 3px; background: transparent; }
-#head-win-menu > .menu-row::-webkit-scrollbar-button { display: none; }
-#head-win-menu > .menu-row::-webkit-scrollbar-track { background: transparent; }
-#head-win-menu > .menu-row::-webkit-scrollbar-thumb { background: var(--layer-3); border-radius: 2px; }
 /* A theme's own colours whatever theme is on (model.js THEMES swatch): ground, half, dot. */
 .theme-swatch circle:first-child { fill: var(--sw-0); stroke: var(--sw-1); stroke-width: 1; }
 .theme-swatch path { fill: var(--sw-1); }
@@ -508,7 +487,7 @@ body[data-edit] #head-win { color: var(--accent); border-color: rgba(var(--teal)
 .model-btn:focus-visible { outline: 0; }
 .model-btn:disabled { cursor: default; }
 .model-name { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-/* One dot says what a model is doing: green running or loaded, amber busy, hollow idle, fainter
+/* One dot says what a model is doing: green running or loaded, blue busy, hollow idle, fainter
    when the gateway says nothing. No motion: a still dot is read, a pulsing one is looked at. */
 .model-dot {
   flex: none; width: 7px; height: 7px; border-radius: 50%; border: 1px solid var(--dim); opacity: .4;
@@ -517,7 +496,7 @@ body[data-edit] #head-win { color: var(--accent); border-color: rgba(var(--teal)
 .model-dot[data-state="running"], .model-dot[data-state="loaded"] {
   background: rgb(var(--green)); border-color: transparent; box-shadow: var(--live); opacity: 1;
 }
-.model-dot[data-state="busy"] { background: rgb(var(--amber)); border-color: transparent; opacity: 1; }
+.model-dot[data-state="busy"] { background: rgb(var(--blue)); border-color: transparent; opacity: 1; }
 .model-dot[data-state="switch"] { visibility: hidden; }
 /* The header's GPU dot beside it already lights for this computer and its box. */
 .head-controls .model-btn .model-dot { display: none; }
@@ -577,7 +556,7 @@ body[data-edit] #head-win { color: var(--accent); border-color: rgba(var(--teal)
 .model-tip b[hidden] { display: none; }
 /* The GPU dot, left of the picker. Off is near-invisible, idle is a steady teal,
    a local model generating glows, and another
-   process holding the card is amber. Hover text is the title (tip.js). */
+   process holding the card is blue (amber is kept for what needs the owner). Hover text is the title (tip.js). */
 .gpu-dot {
   flex: none; width: 10px; height: 10px; margin: 0 2px; border-radius: 50%;
   background: var(--dim); opacity: .25;
@@ -585,7 +564,7 @@ body[data-edit] #head-win { color: var(--accent); border-color: rgba(var(--teal)
 .gpu-dot[data-state="idle"] { background: rgb(var(--teal)); opacity: .75; }
 /* Generating is a steady glow, never motion (the owner, 2026-11-08). */
 .gpu-dot[data-state="busy"] { background: rgb(var(--teal)); opacity: 1; box-shadow: 0 0 8px var(--glow); }
-.gpu-dot[data-state="other"] { background: rgb(var(--amber)); opacity: 1; box-shadow: var(--live-warn); }
+.gpu-dot[data-state="other"] { background: rgb(var(--blue)); opacity: 1; box-shadow: 0 0 8px rgba(var(--blue), .5); }
 /* The owner's box is a second ring round the same dot: teal while it serves a request,
    grey while a model is only loaded on it. */
 .gpu-dot[data-box] { margin: 0 5px; outline: 2px solid var(--dim); outline-offset: 2px; }
@@ -939,7 +918,7 @@ body[data-mode="board"] .hero { max-height: none; }
 .panel > h2 {
   /* No side padding: a grid panel has none (the .doc-btn note), so the band
      already spans it edge to edge. */
-  padding: 6px 0 5px;
+  padding: 3px 0 2px;
   background: var(--head); border-bottom: 1px solid var(--line); color: var(--ink);
 }
 .panel > h2::after { background: none; }
@@ -1426,7 +1405,7 @@ h2 > .dial span { flex: none; padding: 1px 6px; }
    as wide as its words and no taller than the line, since the column has no row to spare. */
 .trust-line > .dial { display: inline-flex; vertical-align: middle; margin-block: -3px; letter-spacing: normal; }
 .trust-line > .dial span { flex: none; padding: 0 6px; }
-/* Privacy mode while hai-context restarts: the switch holds still until the proxy answers. */
+/* Privacy mode while context restarts: the switch holds still until the proxy answers. */
 #trust-privacy.pending span { cursor: progress; opacity: .6; }
 /* Experimental drops Claude Code's own permission gate (local only, never the
    cloud lane) — lit red rather than green, so the one dial position that
@@ -2227,6 +2206,10 @@ body[data-mode="board"] .hero { box-shadow: inset 1px 0 0 var(--accent), inset 0
   flex-wrap: nowrap; overflow-x: auto; overflow-y: hidden; scrollbar-width: none;
 }
 .terminal-panel .launchers::-webkit-scrollbar { display: none; }
+/* The ✳ in a tab's title made its row a fractional height (23.9px); at the window's
+   zoom the clip rounded down and cut every tab's bottom border, and a full row its
+   last tab's right one. 1px on each of those sides keeps them inside. */
+.terminal-panel .launchers { padding: 0 1px 1px 0; }
 .terminal-panel .launchers > *, .terminal-panel .launchers.dirs .here { flex-shrink: 0; white-space: nowrap; }
 .terminal-panel .term-add { flex-wrap: nowrap; }
 /* While "+" is open the row takes two lines: the launchers, then the form on its own,
@@ -2243,6 +2226,14 @@ body[data-mode="board"] .hero { box-shadow: inset 1px 0 0 var(--accent), inset 0
 /* One host div per tab, stacked in the same flex column; only the active
    tab's is unhidden, so this rule only ever sizes the one actually shown. */
 .terminal-panel .screen .term-tab { flex: 1; min-height: 0; position: relative; }
+/* xterm fits whole rows, leaving up to one row's height spare; centred, it splits
+   above and below instead of all piling up under the last line. Stretching the
+   rows cannot absorb it: a cell is a whole device pixel. */
+.terminal-panel .screen .term-tab:not([hidden]) { display: flex; flex-direction: column; justify-content: center; }
+/* With the remainder already above and below, the usual 8 px under the tab row and
+   10 px panel padding left a visible strip at each edge of the screen. */
+.terminal-panel .term-tabrow > .launchers { margin-bottom: 4px; }
+.terminal-panel { padding-bottom: 4px; }
 /* A tab refused for a missing program offers its install over the red line. */
 .term-tab .term-install {
   position: absolute; left: 12px; bottom: 12px; z-index: 2;
@@ -2293,6 +2284,12 @@ body[data-mode="board"] .hero { box-shadow: inset 1px 0 0 var(--accent), inset 0
 .terminal-panel.folded #terminal-launchers, .terminal-panel.folded #terminal-dirs,
 .terminal-panel.folded #terminal-runner-card, .terminal-panel.folded #coder-form { display: none; }
 .terminal-panel > h2 > #terminal-fold, .terminal-panel > h2 > #terminal-resume, .terminal-panel > h2 > .term-ask, .terminal-panel > h2 > .term-compact, .terminal-panel > h2 > .term-max, .terminal-panel > h2 > .doc-btn { flex-shrink: 0; }
+/* Overhang the band as the "?" does: the ⛶ and the form fields were taller than the
+   name and made this heading the tallest on the page (2026-12-13). */
+.terminal-panel > h2 > :is(#terminal-status, #terminal-fold, #terminal-resume, .term-compact, .term-ask, .term-max) { margin-block: -4px; }
+/* Half the usual 8px under the heading and between the rows, so the screen gets the room. */
+.terminal-panel > h2 { margin-bottom: 4px; }
+.terminal-panel .launchers, .terminal-panel .runner-card { margin-bottom: 4px; }
 /* The agent an ask opens, right of .term-compact and left of .term-max (same order: the DOM keeps it between). */
 .term-ask { order: 1; display: inline-flex; align-items: center; gap: 3px; font-size: var(--fs-0); }
 .term-ask[hidden] { display: none; }
@@ -2350,7 +2347,7 @@ body[data-mode="board"] .hero { box-shadow: inset 1px 0 0 var(--accent), inset 0
    starts scrolling sideways: border-box, so the floor is 10ch (eight letters
    and the ellipsis) plus padding, border and the state dot. */
 .terminal-panel .launchers.tabs > button { flex-shrink: 1; min-width: calc(10ch + 33px); }
-/* What the agent in a tab is doing, from its hooks (hai-os
+/* What the agent in a tab is doing, from its hooks (the composition
    machine/policy/pane_state.sh): working sits violet, waiting on the owner
    glows amber, done sits green. No state, no dot. Only waiting is lit,
    because it is the only one of the three that wants him.
@@ -2430,8 +2427,8 @@ body[data-edit] .edit-del { display: flex; }
 .grid-stack-item[gs-h="1"] { --del-right: 38px; } /* clears the handle and the strip alike */
 /* A text box is its own heading, as tall as its row: the line is its middle. */
 h2.band > .edit-del { top: calc(50% - 8px); }
-/* On a panel, level with the "?" in the heading band, under its 6px top padding. */
-.panel > .edit-del { top: 6px; }
+/* On a panel, level with the "?" in the heading band, under its 3px top padding. */
+.panel > .edit-del { top: 3px; }
 .edit-del:hover { color: var(--bad); border-color: rgba(var(--red), .5); background: rgba(var(--red), .12); }
 /* A panel's documentation (app.js docButtons): the heading's last item, after
    its rule, and left of the "x" while editing (the heading's padding below).

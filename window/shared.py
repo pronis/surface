@@ -19,9 +19,10 @@ import urllib.parse
 from dataclasses import dataclass, field
 from typing import Any, NamedTuple
 
+from name import NAME
 from pronis_env import env as read_env
 
-TITLE = "HAI OS avatar"
+TITLE = f"{NAME} avatar"
 
 
 class Toggle(NamedTuple):
@@ -113,7 +114,7 @@ MIN_DASHBOARD = (480, 320)
 # Notifications, and any question waiting on the owner, are drawn beside the
 # orb in one window holding a stack of cards — see `show_toast` and `show_ask`.
 # Width, gap from the window, and the title the checks find it by.
-TOAST_TITLE = "HAI OS toast"
+TOAST_TITLE = f"{NAME} toast"
 TOAST_WIDTH = 340
 TOAST_GAP = 12
 TOAST_MS = 12000  # avatar/index.html's own TOAST_MS
@@ -123,30 +124,30 @@ TOAST_STACK_MAX = 5
 # The stack's title while a question is waiting in it. Nothing reads a title on
 # an undecorated window but the checks, which have no other way to tell a pile
 # of notifications from one that is waiting on an answer.
-ASK_TITLE = "HAI OS asks"
+ASK_TITLE = f"{NAME} asks"
 # The cards mirror `#toast` in avatar/index.html, which a page outside this
 # window still draws over itself.
 TOAST_CSS = b"""
-.hai-toast { background-color: rgba(15,20,26,0.94); border: 1px solid rgba(255,255,255,0.14);
+.toast { background-color: rgba(15,20,26,0.94); border: 1px solid rgba(255,255,255,0.14);
   border-radius: 10px; padding: 8px 12px; color: #e8ebee; font-size: 14px; }
-.hai-toast label { color: #e8ebee; }
-.hai-toast .app { font-weight: 700; font-size: 11px; color: #8fd8cc; }
-.hai-toast .summary { font-weight: 600; }
-.hai-toast .body { opacity: 0.82; }
-.hai-toast.light { background-color: rgba(255,255,255,0.96); border-color: rgba(22,50,74,0.18);
+.toast label { color: #e8ebee; }
+.toast .app { font-weight: 700; font-size: 11px; color: #8fd8cc; }
+.toast .summary { font-weight: 600; }
+.toast .body { opacity: 0.82; }
+.toast.light { background-color: rgba(255,255,255,0.96); border-color: rgba(22,50,74,0.18);
   color: #16324a; }
 /* The popup never takes focus, and a theme's `label:backdrop` colours every
    label itself, beating the colour the card hands down: the labels need their own. */
-.hai-toast.light label { color: #16324a; }
-.hai-toast.light .app { color: #0f766e; }
-.hai-ask .what { font-weight: 600; color: #f59e0b; }
-.hai-ask .more { opacity: 0.7; font-size: 12px; }
-.hai-ask .message { background-color: rgba(255,255,255,0.05); padding: 4px 6px; }
-.hai-ask button { background-image: none; background-color: rgba(255,255,255,0.07);
+.toast.light label { color: #16324a; }
+.toast.light .app { color: #0f766e; }
+.ask .what { font-weight: 600; color: #f59e0b; }
+.ask .more { opacity: 0.7; font-size: 12px; }
+.ask .message { background-color: rgba(255,255,255,0.05); padding: 4px 6px; }
+.ask button { background-image: none; background-color: rgba(255,255,255,0.07);
   border: 1px solid rgba(255,255,255,0.14); color: #e8ebee; padding: 2px 0; }
-.hai-ask button.approve { color: #4ade80; border-color: rgba(74,222,128,0.45); }
-.hai-ask button.deny { color: #f87171; border-color: rgba(248,113,113,0.45); }
-.hai-ask entry { background-image: none; background-color: #0d1117; color: #e8ebee;
+.ask button.approve { color: #4ade80; border-color: rgba(74,222,128,0.45); }
+.ask button.deny { color: #f87171; border-color: rgba(248,113,113,0.45); }
+.ask entry { background-image: none; background-color: #0d1117; color: #e8ebee;
   border: 1px solid rgba(255,255,255,0.14); }
 """
 AVATAR_MARKERS = ("/avatar/index.html", "/avatar/rive/index.html")
@@ -222,7 +223,8 @@ def derive_cockpit_url(avatar_url):
 
 
 def token_script(token, origins):
-    """Page script handing the cockpit token over as `window.haiToken`, or None.
+    """Page script handing the cockpit token over as `window.pronisToken` (and `haiToken`, for a page
+    from before the rename, until R7), or None.
 
     Only a page whose `location.origin` is one of `origins` (`own_origin` form) gets
     it: WebKit's URL patterns ignore the port, so the pattern is only a prefilter.
@@ -237,7 +239,7 @@ def token_script(token, origins):
     if not token:
         return None
     return (f"if ({json.dumps(sorted(origins))}.includes(location.origin)) "
-            f"window.haiToken = {json.dumps(token)};")
+            f"window.pronisToken = window.haiToken = {json.dumps(token)};")
 
 
 DEFAULT_PORTS = {"http": 80, "https": 443}
@@ -263,7 +265,7 @@ def navigation_verdict(uri, origins):
     this window's own origins (and `about:`/`blob:`, which a srcdoc or error page uses),
     "external" for a link the default browser may open, else "block".
 
-    A page navigated away to would keep the `hai` message handler and the microphone.
+    A page navigated away to would keep the `pronis` message handler and the microphone.
     """
     if (urllib.parse.urlsplit(uri or "").scheme.lower() in ("about", "blob")
             or own_origin(uri) in origins):
@@ -351,7 +353,7 @@ def read_token(path):
     try:
         return pathlib.Path(path).expanduser().read_text(encoding="utf-8").strip()
     except OSError as exc:
-        print(f"hai-window: no shared token at {path} ({exc}); the cockpit will not connect",
+        print(f"window: no shared token at {path} ({exc}); the cockpit will not connect",
               file=sys.stderr)
         return ""
 
@@ -430,11 +432,11 @@ def read_window_size(path=WINDOW_STATE_FILE):
     except FileNotFoundError:
         return None
     except (OSError, ValueError, TypeError, KeyError) as exc:
-        print(f"hai-window: {path} is not a saved window size ({exc}); using the default",
+        print(f"window: {path} is not a saved window size ({exc}); using the default",
               file=sys.stderr)
         return None
     if width <= 0 or height <= 0:
-        print(f"hai-window: {path} holds a non-positive size {width}x{height}; using the default",
+        print(f"window: {path} holds a non-positive size {width}x{height}; using the default",
               file=sys.stderr)
         return None
     return width, height
@@ -447,7 +449,7 @@ def _read_state(path):
     except FileNotFoundError:
         return {}
     except (OSError, ValueError) as exc:
-        print(f"hai-window: {path} is unreadable ({exc}); starting it again", file=sys.stderr)
+        print(f"window: {path} is unreadable ({exc}); starting it again", file=sys.stderr)
         return {}
     return data if isinstance(data, dict) else {}
 
@@ -548,9 +550,9 @@ def write_face(face, path=WINDOW_STATE_FILE):
 
 
 def face_script(path=WINDOW_STATE_FILE):
-    """Page script naming the saved face as `window.haiFace`, or None for the classic one."""
+    """Page script naming the saved face as `window.pronisFace`, or None for the classic one."""
     face = read_face(path)
-    return f"window.haiFace = {json.dumps(face)};" if face != "classic" else None
+    return f"window.pronisFace = {json.dumps(face)};" if face != "classic" else None
 
 
 def mini_size(scale):

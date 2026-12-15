@@ -1,6 +1,6 @@
-"""`hai-surface` — the AG-UI gateway on :18700.
+"""`surface` — the AG-UI gateway on :18700.
 
-`hai-surface --voice-toggle` is the other thing this entry point does, and it is
+`pronis-surface --voice-toggle` is the other thing this entry point does, and it is
 not a server: it connects to a gateway that is already running, asks it to start
 or stop recording, and exits. That is what a global hotkey runs. The key itself
 belongs to the compositor — a page can only see a key pressed while it has
@@ -215,20 +215,20 @@ def main() -> int:
     try:
         config = Config.from_env()
     except ConfigError as exc:
-        print(f"hai-surface: {exc}", file=sys.stderr)
+        print(f"pronis-surface: {exc}", file=sys.stderr)
         return 1
     if "--voice-toggle" in sys.argv[1:]:
         try:
             asyncio.run(voice_toggle(config))
         except TimeoutError:
             # Before OSError, which TimeoutError subclasses: the gateway is there but busy.
-            print(f"hai-surface: the gateway never relayed the press within {TOGGLE_ACK_S}s",
+            print(f"pronis-surface: the gateway never relayed the press within {TOGGLE_ACK_S}s",
                   file=sys.stderr)
             return 1
         except OSError as exc:
             # A hotkey pressed with no gateway running says so in one line; it is
             # run from a compositor binding, where a traceback goes nowhere.
-            print(f"hai-surface: no gateway on {config.host}:{config.port} ({exc})",
+            print(f"pronis-surface: no gateway on {config.host}:{config.port} ({exc})",
                   file=sys.stderr)
             return 1
         return 0

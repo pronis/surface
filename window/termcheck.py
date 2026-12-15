@@ -44,6 +44,7 @@ sys.path.insert(0, str(ROOT / "src"))
 import websockets  # noqa: E402
 
 from surface import terminal  # noqa: E402
+from surface.name import NAME  # noqa: E402
 from surface.name import module_source as name_module  # noqa: E402
 from surface.pronis_env import env as read_env  # noqa: E402
 from surface.terminals import records as terminal_records  # noqa: E402
@@ -78,7 +79,7 @@ PAGE = b"""<!doctype html><html><head><meta charset="utf-8">
 <div id="terminal-screen"></div>
 <script src="vendor/xterm.js"></script><script src="vendor/xterm-addon-fit.js"></script>
 <script src="keyboard.js"></script><script src="terminal.js"></script>
-<script>window.webkit?.messageHandlers?.hai?.postMessage({ placed: true })</script>
+<script>window.webkit?.messageHandlers?.pronis?.postMessage({ placed: true })</script>
 </body></html>"""
 
 failures: list[str] = []
@@ -193,7 +194,7 @@ def open_window(http_port: int, ws_port: int, session: str, state: pathlib.Path)
     # This process's window only: under load the X server still listed the last
     # run's, already full size, and it vanished mid-check (2026-10-23).
     wid = until(lambda: run("xdotool", "search", "--all", "--pid", str(proc.pid),
-                            "--name", "HAI OS avatar").split(), 60)
+                            "--name", f"{NAME} avatar").split(), 60)
     if not wid:
         proc.kill()
         log = (state / f"window-{session}.log").read_text()
@@ -271,7 +272,7 @@ def main() -> int:
             print(f"SKIP: {tool} not installed, terminal check not run")
             return 0
     state = pathlib.Path(tempfile.mkdtemp(prefix="termcheck-"))
-    terminal_tmux.TMUX_SOCKET = f"hai-termcheck-{uuid.uuid4().hex[:8]}"
+    terminal_tmux.TMUX_SOCKET = f"pronis-termcheck-{uuid.uuid4().hex[:8]}"
     terminal_records.STATE_DIR = state / "terminal-state"
     # The pane's display is this run's virtual one, never the owner's: without
     # this, `_desktop_env` reads the user manager and a fixture's xclip writes
@@ -287,12 +288,12 @@ def main() -> int:
     threading.Thread(target=httpd.serve_forever, daemon=True).start()
     ws_port = start_socket(table)
     for key in ("fullscreen", "classic"):
-        terminal._create_session(f"hai-{key}-1", table[key], TOKEN, "/tmp", 120, 30, key=key)
+        terminal._create_session(f"{key}-1", table[key], TOKEN, "/tmp", 120, 30, key=key)
     fs_log, cl_log = state / "fullscreen.log", state / "classic.log"
 
     try:
         # --- Claude Code's shape: alternate screen, the program owns the mouse.
-        proc, g = open_window(httpd.server_address[1], ws_port, "hai-fullscreen-1", state)
+        proc, g = open_window(httpd.server_address[1], ws_port, "fullscreen-1", state)
         cx, cy = g["X"] + g["WIDTH"] // 2, g["Y"] + g["HEIGHT"] // 2
         env_lines = (state / "fullscreen.log.env").read_text().splitlines()
         env = dict(line.split("=", 1) for line in env_lines)
@@ -409,15 +410,15 @@ def main() -> int:
         proc.wait(10)
 
         # --- A normal-screen program: its history lives in tmux.
-        proc, g = open_window(httpd.server_address[1], ws_port, "hai-classic-1", state)
+        proc, g = open_window(httpd.server_address[1], ws_port, "classic-1", state)
         cx, cy = g["X"] + g["WIDTH"] // 2, g["Y"] + g["HEIGHT"] // 2
         run("xdotool", "mousemove", "--sync", str(cx), str(cy))
         run("xdotool", "click", "--repeat", "3", "--delay", "80", "4")
-        pos = until(lambda: pane("hai-classic-1", "#{scroll_position}") not in ("", "0")
-                    and pane("hai-classic-1", "#{scroll_position}"), 5)
+        pos = until(lambda: pane("classic-1", "#{scroll_position}") not in ("", "0")
+                    and pane("classic-1", "#{scroll_position}"), 5)
         check(bool(pos), f"the wheel scrolled back through the pane's history: position {pos!r}")
         run("xdotool", "type", "q")
-        left = until(lambda: pane("hai-classic-1", "#{pane_in_mode}") == "0", 5)
+        left = until(lambda: pane("classic-1", "#{pane_in_mode}") == "0", 5)
         run("xdotool", "type", "typed")
         got = until(lambda: b"typed" in cl_log.read_bytes() and cl_log.read_bytes(), 5) or b""
         check(bool(left) and b"typed" in got and b"\x1b[A" not in got,

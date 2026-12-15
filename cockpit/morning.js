@@ -73,9 +73,9 @@
      <- CUSTOM brief.read {part, date, text?, error?, off?, quote?:{text, author, work}}
    The two chat parts are off until ticked; the tick answers as the part read again:
      -> {"type":"brief.switch", part:"chats"|"conduct", on:bool}
-   The owner may rewrite either text; it replaces the model's for the day, so
-   the journal note's reflection is theirs:
-     -> {"type":"brief.edit", part, text}
+   The owner may rewrite the direction, the reflection or the week review, today's or a past
+   day's (the note's own section, and the week's note); it replaces the model's, so it is theirs:
+     -> {"type":"brief.edit", part:"dawn"|"dusk"|"week", text, date?}
      <- CUSTOM brief.read {part, date, text, quote?} | {error}
    and reads the mail the morning job rated Important (addons/morning/morning/mail_rank.py):
      -> {"type":"work"}  (after a day.read whose commit count moved)
@@ -216,7 +216,7 @@ let inboxLive = false;
 let lastInbox = null;
 // Whether a page holds the Inbox panel, as last drawn: a layout change that places or drops it redraws.
 let inboxPlaced = false;
-const holdsInbox = () => (window.HaiLayout?.pages || []).some((p) => p.items.some((it) => it.surface === "inbox"));
+const holdsInbox = () => (window.CockpitLayout?.pages || []).some((p) => p.items.some((it) => it.surface === "inbox"));
 // The Mail panel's lists switched on: each a toggle, at least one on. Stacked
 // unconditionally, a long waiting list squeezed the mail to nothing; both on,
 // they share the height and each scrolls.
@@ -254,13 +254,13 @@ const onScreen = (value) => !value.date || (viewDate ? value.date === viewDate :
 const ask = (type, extra = {}) => send({ type, ...(viewDate ? { date: viewDate } : {}), ...extra });
 
 function stored(key) {
-  return window.haiStore.get(key);
+  return window.pronisStore.get(key);
 }
 function store(key, value) {
-  window.haiStore.set(key, value);
+  window.pronisStore.set(key, value);
 }
 function unstore(key) {
-  window.haiStore.remove(key);
+  window.pronisStore.remove(key);
 }
 const today = () => new Date().toDateString();
 
@@ -329,11 +329,11 @@ let audio = newAudio();
 // <audio> it owns. The page only asks, and draws what the window reports:
 // {playing, src, volume} on each change and {bands} twenty times a second.
 // In a plain browser (the checks) the page plays it itself, as below.
-const host = window.webkit?.messageHandlers?.hai;
+const host = window.webkit?.messageHandlers?.pronis;
 let hostBands = null;
 const tell = (music) => host.postMessage({ music });
 
-window.haiMusic = (state) => {
+window.pronisMusic = (state) => {
   if (state.bands) { hostBands = state.bands; return; }
   playing = !!state.playing;
   if (!playing) hostBands = null;
@@ -1512,6 +1512,7 @@ function placeBriefs() {
 // A past day: the texts as they were kept, or the plain fact that none was. Its Week
 // button shows that day's week in the evening's place.
 function renderPast() {
+  if (editing) { if (editing.ctx === editContext()) return; cancelEdit(); return; }
   const [dusk, dawn] = [briefs.dusk, briefs.dawn];
   const pending = dusk === "pending" || dawn === "pending";
   const kept = (v) => v && v !== "pending" && v.text;
@@ -1524,7 +1525,7 @@ function renderPast() {
   $("direction-text").textContent = pending ? "Looking for what was kept for that day…"
     : kept(dawn) ? dawn.text : "No morning direction was kept for that day.";
   $("direction").classList.toggle("quiet", !kept(dawn));
-  for (const id of ["reflection-again", "reflection-edit", "direction-again", "direction-edit", "reflection-model", "direction-model", "direction-switch", "reflection-switch"]) $(id).hidden = true;
+  for (const id of ["reflection-again", "reflection-ok", "reflection-cancel", "direction-again", "direction-ok", "direction-cancel", "reflection-model", "direction-model", "direction-switch", "reflection-switch"]) $(id).hidden = true;
   // Each text sits on its own side: what needed him that morning on the left, the week and
   // how he chatted that day on the right.
   for (const b of document.querySelectorAll(".brief-swap")) {
@@ -1536,12 +1537,15 @@ function renderPast() {
     b.setAttribute("aria-pressed", String(lit));
   }
   $("direction-quote").hidden = true;
+  showEdit("direction");
+  showEdit("reflection");
   if (swap) renderSwap(SWAPS[swap].side);
 }
 
 function askExtra(part, force = false) {
   const have = extras[part];
-  if (!send || (!force && have && (have === "pending" || !have.error))) return;
+  // One whose job is off asks again, in case the other box's text has come since.
+  if (!send || (!force && have && (have === "pending" || !(have.error || typeof have.off === "string")))) return;
   if (!ask("brief", { part, force })) return;
   extrasFor[part] = viewDate;
   extras[part] = "pending";
@@ -1559,14 +1563,18 @@ function renderSwap(label) {
   const value = extras[swap];
   const kind = SWAPS[swap];
   const waiting = !value || value === "pending";
-  const off = !waiting && !!value.off;
+  // `off: true` is a chat part's tick left off; a string is the job that writes it, off here.
+  const off = !waiting && value.off === true;
+  const jobOff = !waiting && typeof value.off === "string";
   $(label).hidden = false;
   $(`${label}-text`).textContent = waiting ? kind.waiting
     : off ? "Reading your chats for this is off. Tick the box to let the model on your computers read them."
+      : jobOff ? `${kind.what} is not written on its own here: press ↻ to write it now, or turn on the ${value.off} job in Background.`
       : value.error ? `${kind.what} could not be written: ${value.error}.`
         : value.text || kind.none || "";
-  $(`${label}-text`).parentElement.classList.toggle("quiet", waiting || off || !!value.error || !value.text);
-  for (const id of [`${label}-edit`, `${label}-model`]) $(id).hidden = true;
+  $(`${label}-text`).parentElement.classList.toggle("quiet", waiting || off || jobOff || !!value.error || !value.text);
+  $(`${label}-model`).hidden = true;
+  showEdit(label);
   $(`${label}-again`).hidden = waiting || off;
   const chat = CHAT_PARTS.includes(swap);
   $(`${label}-switch`).hidden = !chat;
@@ -1579,6 +1587,7 @@ function renderSwap(label) {
 }
 
 function renderGenerated() {
+  if (editing) { if (editing.ctx === editContext()) return; cancelEdit(); return; }
   if (viewDate) return renderPast();
   const dusk = phase() === "dusk";
   const label = dusk ? "reflection" : "direction";
@@ -1604,7 +1613,7 @@ function renderGenerated() {
   $(`${label}-again`).hidden = !value || pending;
   for (const attr of ["title", "aria-label"]) $(`${label}-again`).setAttribute(attr, value?.off ? "Write it now" : "Write it again");
   $(`${label}-model`).hidden = !value || pending;
-  $(`${label}-edit`).hidden = !value || pending || !value.text;
+  showEdit(label);
   $(`${label}-text`).parentElement.classList.toggle("quiet", !value || pending || !!value.error || !!value.off);
   const quote = !dusk && value && value.quote;
   $("direction-quote").hidden = !quote;
@@ -1616,39 +1625,84 @@ function renderGenerated() {
 
 // The text being rewritten, put back if the gateway refuses the edit.
 let edited = null;
+// The one text open for rewriting: its box, which block it sits in and what the page showed
+// then (a render for another day, phase or swap closes it).
+let editing = null;
+const EDIT_MAX = 4000;
+const editContext = () => [viewDate, swap, viewDate ? "" : phase()].join("|");
 
+// What a block's pencil rewrites: the morning direction, the evening reflection or, when the
+// Week button is lit, the week review; null while it is being written and for the chat texts.
+function editTarget(label) {
+  const swapped = swap && (!viewDate || SWAPS[swap].side === label);
+  const part = swapped ? swap : label === "reflection" ? "dusk" : "dawn";
+  if (CHAT_PARTS.includes(part)) return null;
+  const value = part === "week" ? extras.week : briefs[part];
+  return value && value !== "pending" ? { part, value } : null;
+}
+
+// The pencil sits on every text that can be rewritten, written on this box, on the other
+// one or not at all, today or on a day gone by.
+function showEdit(label) {
+  $(`${label}-edit`).hidden = !editTarget(label);
+}
+
+function cancelEdit() {
+  if (!editing) return;
+  const { box } = editing;
+  editing = null;
+  box.remove();
+  renderGenerated();
+  window.pronisKeyboard?.refresh();
+}
+
+// ✓ sends the words; ✗, Escape or a render for another view puts the old text back.
+function finishEdit(keep) {
+  if (!editing) return;
+  const { part, value, box } = editing;
+  const text = box.value.trim();
+  editing = null;
+  box.remove();
+  if (keep && text && text !== value.text && ask("brief.edit", { part, text })) {
+    const { off, error, ...rest } = value;
+    edited = { part, before: value };
+    (part === "week" ? extras : briefs)[part] = { ...rest, text };
+  }
+  renderGenerated();
+  window.pronisKeyboard?.refresh();
+}
+
+// The text itself turns into a box in its own place and size; the block's buttons give way to
+// ✓ and ✗. Enter is a line break: the text is several lines.
 function editBrief(label) {
-  const part = label === "reflection" ? "dusk" : "dawn";
+  const target = editTarget(label);
+  if (!target || editing) return;
+  const { part, value } = target;
   const span = $(`${label}-text`);
-  const value = briefs[part];
-  if (span.hidden || !value || !value.text) return;
   const box = node("textarea", "brief-edit");
-  Object.assign(box, { value: value.text, maxLength: 4000, rows: 4, title: "Enter keeps it, Escape puts it back" });
-  for (const el of [span, $(`${label}-edit`), $(`${label}-again`), $(`${label}-model`)]) el.hidden = true;
-  span.parentElement.after(box);
-  let open = true;
-  const finish = (keep) => {
-    if (!open) return;
-    open = false;
-    box.remove();
-    span.hidden = false;
-    const text = box.value.trim();
-    if (keep && text && text !== value.text && send({ type: "brief.edit", part, text })) {
-      edited = { part, before: value };
-      briefs[part] = { ...value, text };
-    }
-    renderGenerated();
-    window.haiKeyboard?.refresh();
+  Object.assign(box, { value: value.text || "", maxLength: EDIT_MAX, rows: 1, placeholder: "Write it in your own words" });
+  box.setAttribute("aria-label", "Your own words for this");
+  const ok = $(`${label}-ok`);
+  const fit = () => {
+    box.style.height = "auto";
+    box.style.height = `${box.scrollHeight}px`;
+    ok.disabled = !box.value.trim();
   };
+  span.hidden = true;
+  span.before(box);
+  for (const el of span.parentElement.querySelectorAll("button, select, .brief-switch")) el.hidden = true;
+  for (const id of [`${label}-ok`, `${label}-cancel`]) $(id).hidden = false;
+  editing = { part, value, box, ctx: editContext() };
+  box.addEventListener("input", fit);
   box.addEventListener("keydown", (e) => {
     // The page's own keys (digits pick a page) must not fire while typing.
     e.stopPropagation();
-    if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); finish(true); }
-    if (e.key === "Escape") { e.preventDefault(); finish(false); }
+    if (e.key === "Escape") { e.preventDefault(); finishEdit(false); }
   });
-  box.addEventListener("blur", () => finish(true));
+  fit();
   box.focus();
-  window.haiKeyboard?.refresh();
+  box.setSelectionRange(box.value.length, box.value.length);
+  window.pronisKeyboard?.refresh();
 }
 
 function hours(seconds) {
@@ -1831,9 +1885,11 @@ function setView(date) {
 function renderNav() {
   const iso = viewDate || localDate();
   $("day-label").dataset.date = iso;
+  const day = new Date(`${iso}T12:00:00`);
   $("day-label").textContent = viewDate
-    ? new Date(`${iso}T12:00:00`).toLocaleDateString([], { weekday: "long", day: "numeric", month: "long", year: "numeric" })
+    ? day.toLocaleDateString([], { weekday: "short", day: "numeric", month: "short", year: "numeric" })
     : "Today";
+  $("day-label").title = day.toLocaleDateString([], { weekday: "long", day: "numeric", month: "long", year: "numeric" });
   $("day-next").disabled = !viewDate;
   $("day-today").hidden = !viewDate;
 }
@@ -1916,6 +1972,10 @@ export function initMorning(sendFn) {
   }
   $("direction-edit").onclick = () => editBrief("direction");
   $("reflection-edit").onclick = () => editBrief("reflection");
+  for (const label of ["direction", "reflection"]) {
+    $(`${label}-ok`).onclick = () => finishEdit(true);
+    $(`${label}-cancel`).onclick = () => finishEdit(false);
+  }
   $("day-prev").onclick = () => shiftDay(-1);
   $("day-next").onclick = () => shiftDay(1);
   $("day-today").onclick = () => setView(null);
@@ -1962,7 +2022,7 @@ export function initMorning(sendFn) {
     wantCalendar = !$("mail-add-cal").hidden && f.calendar.checked;
     $("mail-add-status").textContent = send({
       type: "mail.connect", email: f.email.value, password: f.password.value, host: f.host.value,
-    }) ? "Logging in…" : "Not connected to hai-surface.";
+    }) ? "Logging in…" : "Not connected to surface.";
   };
 
   $("agenda-max").onclick = () => {
@@ -1975,7 +2035,7 @@ export function initMorning(sendFn) {
       .map((box, i) => (box.checked ? memoryToday[i].text : null)).filter((t) => t !== null);
     // Everything listed counts as reviewed, so what stays ticked off stops coming back.
     const seen = memoryToday.map((f) => f.text);
-    $("memory-status").textContent = send({ type: "memory.archive", texts, seen }) ? "Archiving…" : "Not connected to hai-surface.";
+    $("memory-status").textContent = send({ type: "memory.archive", texts, seen }) ? "Archiving…" : "Not connected to surface.";
   };
 
   applyPhase();
@@ -2054,6 +2114,7 @@ export function briefRead(value) {
   // before: never the day on screen, so the day it was asked for decides.
   if (value.part in extras) {
     if (extrasFor[value.part] !== viewDate) return;
+    if (value.part === edited?.part) edited = null;
     extras[value.part] = value;
     renderGenerated();
     return;
@@ -2062,7 +2123,7 @@ export function briefRead(value) {
   // A refused edit is the only answer without a part: its text goes back.
   if (value.error && !value.part && edited) {
     console.warn("morning: the edit was not kept:", value.error);
-    briefs[edited.part] = edited.before;
+    (edited.part === "week" ? extras : briefs)[edited.part] = edited.before;
   }
   if (value.part) edited = null;
   // Whichever part came back is kept; only the current phase's is drawn.

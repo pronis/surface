@@ -1,6 +1,6 @@
 /* The coder launcher: the "coder" button in the terminal's launcher row opens a form
    under the row, the way "+" opens its own, and a goal typed there becomes a run of
-   hai-os's coding lane (`background/coder.py --goal`) — opus plans it, each task runs
+   the composition's coding lane (`background/coder.py --goal`) — opus plans it, each task runs
    on the tier the plan names, and what is kept lands on a branch of its own,
    `hai-coder/<run>`, never in the checkout. It opens no terminal tab. This module owns
    that button (terminal.js puts it in the row it rebuilds) and `#coder-form`.
@@ -67,7 +67,7 @@ function show(open) {
   if (open && !running) e.goal.focus();
   // A focused field inside .term-add holds Escape (keyboard.js); closing frees it.
   if (!open && e.form.contains(document.activeElement)) document.activeElement.blur();
-  window.haiKeyboard?.refresh();
+  window.pronisKeyboard?.refresh();
 }
 
 // A run starts in the folder the terminal is in, like every other launcher: terminal.js
@@ -97,8 +97,8 @@ export function initCoder(sendMessage) {
   e.cancel.onclick = () => show(false);
   e.form.addEventListener("keydown", (ev) => { if (ev.key === "Escape") show(false); });
   // terminal.js puts the button in each row it builds; a row built before this module ran gets it now.
-  window.haiCoderButton = e.button;
-  window.haiCoderFollow = follow;
+  window.pronisCoderButton = e.button;
+  window.pronisCoderFollow = follow;
   follow($("terminal-here")?.title);
   $("terminal-add-custom")?.before(e.button);
   // The lists come from the gateway's models.list, the same as the header's (model-select.js).

@@ -55,7 +55,7 @@ def test_the_tmux_server_runs_outside_this_process_cgroup(table):
 
 def test_a_launcher_missing_on_this_box_is_refused_with_its_name(table):
     """tmux exec's a multi-word argv itself and keeps the dead pane blank, so a
-    program not installed here opened as an empty tab with no message (omp-hai
+    program not installed here opened as an empty tab with no message (omp-door
     on a second box, 2026-11-11). The launch is refused, naming the program."""
     spec = {**table["cat"], "argv": ["omp-not-installed-here", "--profile", "door"]}
     with pytest.raises(terminal_table.TerminalError, match="omp-not-installed-here is not installed") as err:
@@ -65,7 +65,7 @@ def test_a_launcher_missing_on_this_box_is_refused_with_its_name(table):
 
 
 async def test_a_missing_omp_tab_offers_its_companion_install(table, tmp_path, monkeypatch):
-    """omp is a hai-os companion app, so the refusal frame names it for the tab's
+    """omp is a composition companion app, so the refusal frame names it for the tab's
     Install button; the program is looked for in every USER_BIN directory."""
     monkeypatch.setattr(terminal_tmux, "USER_BIN", (tmp_path / "nothing-here",))
     monkeypatch.setenv("PATH", "/usr/bin:/bin")
@@ -193,7 +193,7 @@ async def test_the_tmux_config_leaves_no_key_that_could_start_a_second_thing(tab
     # answer and not a config that failed to load and took the keys with it.
     assert name in terminal_tmux._list_sessions()
 
-    # A one-shot launcher (status, doctor, smoke) is only readable because the
+    # A one-shot launcher (doctor) is only readable because the
     # pane outlives it: without remain-on-exit the session dies with the
     # program and the tab closes on the last line it printed.
     assert terminal_tmux._tmux(
@@ -222,6 +222,30 @@ async def test_every_pane_gets_its_own_environment_and_no_other_panes(tmp_path):
     for conn, served in ((first, first_served), (second, second_served)):
         conn.hang_up()
         await served
+
+
+async def test_a_server_older_than_the_rename_hands_its_settings_on_under_the_new_names(tmp_path, monkeypatch):
+    """A cockpit server started before the rename holds the gateway's settings as
+    `HAI_X` in its own environment, and every pane is built from it; nothing reads
+    that name any more. The next pane finds each as `PRONIS_X`, and a `PRONIS_X`
+    the server already holds keeps its value."""
+    # Run from a cockpit tab, the suite inherits the live values, which the server would keep.
+    for name in ("PRONIS_JOURNAL_DIR", "PRONIS_WEATHER_LAT"):
+        monkeypatch.delenv(name, raising=False)
+    table = _fixture_table(tmp_path)
+    first, first_served, _ = await _launched(table, "plain")
+    sock = ["tmux", "-L", terminal_tmux.TMUX_SOCKET, "set-environment", "-g"]
+    subprocess.run([*sock, "HAI_JOURNAL_DIR", "/old/journal"], check=True)
+    subprocess.run([*sock, "HAI_WEATHER_LAT", "1.5"], check=True)
+    subprocess.run([*sock, "PRONIS_WEATHER_LAT", "2.5"], check=True)
+    conn, served, _ = await _launched(table, "classic")
+    shown = subprocess.run(["tmux", "-L", terminal_tmux.TMUX_SOCKET, "show-environment", "-g"],
+                           capture_output=True, text=True, check=True).stdout.splitlines()
+    assert "PRONIS_JOURNAL_DIR=/old/journal" in shown, shown
+    assert "PRONIS_WEATHER_LAT=2.5" in shown and "PRONIS_WEATHER_LAT=1.5" not in shown, shown
+    for c, s in ((first, first_served), (conn, served)):
+        c.hang_up()
+        await s
 
 
 async def test_a_pane_gets_the_desktop_the_owner_is_on_now(tmp_path, monkeypatch):
@@ -448,7 +472,7 @@ def test_argv_for_appends_the_flag_only_to_claude_at_experimental(tmp_path, monk
             "~/.local/bin/claude", terminal_tmux.SKIP_PERMISSIONS_FLAG,
         ], f"{key} does not follow the dial"
     # A different launcher keeps its own gate even at Experimental.
-    assert terminal_tmux._argv_for("omp-hai", spec, str(dream_toml)) == spec["argv"]
+    assert terminal_tmux._argv_for("omp-door", spec, str(dream_toml)) == spec["argv"]
 
     dream_toml.write_text('dial = "partner"\n')
     assert terminal_tmux._argv_for("claude", spec, str(dream_toml)) == spec["argv"]
@@ -463,12 +487,12 @@ def test_a_sandboxed_launcher_runs_its_whole_argv_inside_the_tab_sandbox(monkeyp
     turns it off: a pane never sees that environment, so the script cannot read it."""
     monkeypatch.delenv("PRONIS_TAB_SANDBOX", raising=False)
     spec = {"argv": ["omp", "--profile", "door"], "sandbox": "/root/machine/policy/tab_sandbox.py"}
-    assert terminal_tmux._argv_for("omp-hai", spec, None, ["--resume", "x"], "fix it") == [
+    assert terminal_tmux._argv_for("omp-door", spec, None, ["--resume", "x"], "fix it") == [
         "python3", "/root/machine/policy/tab_sandbox.py", "--", "omp", "--profile", "door", "--resume", "x", "fix it",
     ]
-    assert terminal_tmux._argv_for("omp-hai", {"argv": ["omp"]}, None) == ["omp"]
+    assert terminal_tmux._argv_for("omp-door", {"argv": ["omp"]}, None) == ["omp"]
     monkeypatch.setenv("PRONIS_TAB_SANDBOX", "0")
-    assert terminal_tmux._argv_for("omp-hai", spec, None) == ["omp", "--profile", "door"]
+    assert terminal_tmux._argv_for("omp-door", spec, None) == ["omp", "--profile", "door"]
 
 
 def test_an_omp_tab_starts_the_profile_folder_this_box_holds(tmp_path, monkeypatch):
@@ -478,12 +502,12 @@ def test_an_omp_tab_starts_the_profile_folder_this_box_holds(tmp_path, monkeypat
     monkeypatch.setenv("PRONIS_OMP_PROFILES", str(profiles))
     spec = {"argv": ["omp", "--profile", "door", "--profile=door"]}
     (profiles / "hai").mkdir(parents=True)
-    assert terminal_tmux._argv_for("omp-hai", spec, None) == ["omp", "--profile", "hai", "--profile=hai"]
+    assert terminal_tmux._argv_for("omp-door", spec, None) == ["omp", "--profile", "hai", "--profile=hai"]
     (profiles / "door").mkdir()
-    assert terminal_tmux._argv_for("omp-hai", spec, None) == spec["argv"]
+    assert terminal_tmux._argv_for("omp-door", spec, None) == spec["argv"]
     (profiles / "hai").rmdir()
     (profiles / "hai").symlink_to("door")
-    assert terminal_tmux._argv_for("omp-hai", spec, None) == spec["argv"]
+    assert terminal_tmux._argv_for("omp-door", spec, None) == spec["argv"]
     assert terminal_tmux._argv_for("cloud", {"argv": ["omp", "--profile", "cloud"]}, None) == [
         "omp", "--profile", "cloud"]
 

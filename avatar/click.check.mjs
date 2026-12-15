@@ -52,12 +52,12 @@ try {
   await call("Page.enable");
   // The window's side, as the page sees it: what it posts is kept for reading.
   await call("Page.addScriptToEvaluateOnNewDocument", { source:
-    "window.__posts = []; window.webkit = { messageHandlers: { hai: { postMessage: (m) => __posts.push(m) } } };" });
+    "window.__posts = []; window.webkit = { messageHandlers: { pronis: { postMessage: (m) => __posts.push(m) } } };" });
   const now = Math.floor(Date.now() / 1000);
   const events = [
     { type: "CUSTOM", name: "notification", timestamp: now - 20,
       value: { app: "Messages", summary: "Ana", body: "call me", urgency: 1, importance: 3,
-               cinny: "/direct/!room:hai/$event" } },
+               cinny: "/direct/!room:srv/$event" } },
     { type: "CUSTOM", name: "notification", timestamp: now - 10,
       value: { app: "Claude", summary: "Waiting", body: "", urgency: 1, importance: 1,
                terminal: "hai-2" } },
@@ -83,7 +83,7 @@ try {
     return value("__posts.filter((m) => m.messages || m.terminal || m.talk)");
   };
   await toasts();
-  assert.deepEqual(await clicked(0), [{ messages: "/direct/!room:hai/$event" }],
+  assert.deepEqual(await clicked(0), [{ messages: "/direct/!room:srv/$event" }],
     "a Messages notice's toast clicked opens Messages on its message");
   console.log("ok toast     a Messages notice opens Messages on it");
   assert.deepEqual(await clicked(1), [{ terminal: "hai-2" }],
@@ -104,17 +104,19 @@ try {
   assert.ok(!(await value("document.getElementById('dock').innerText")).includes("a reply"), "the reply is in the dock");
   console.log("ok dock      nothing under the compose row");
 
-  // The dot's order: down and unfinished outrank stale, stale outranks live.
+  // The dot's order: down outranks stale, stale outranks live. An unfinished install is the
+  // tooltip's to say, never the colour's.
   const dot = (expr) => value(`${expr}; document.getElementById('link').className`);
   assert.equal(await dot("__link.setLink('live')"), "live");
-  assert.equal(await dot("haiStale(true)"), "stale", "a page older than HEAD shows dark green");
-  assert.equal(await dot("haiStale(false)"), "live");
-  assert.equal(await dot(`haiStale(true); __link.feed({ type: "CUSTOM", name: "setup.read",
-    value: { steps: [{ ok: false, label: "tokens" }] } })`), "unfinished", "unfinished outranks stale");
+  assert.equal(await dot("pronisStale(true)"), "stale", "a page older than HEAD shows dark green");
+  assert.equal(await dot("pronisStale(false)"), "live");
+  assert.equal(await dot(`pronisStale(true); __link.feed({ type: "CUSTOM", name: "setup.read",
+    value: { steps: [{ ok: false, label: "tokens" }] } })`), "stale", "an unfinished install does not colour the dot");
+  assert.match(await value("document.getElementById('link').title"), /setup short: tokens/, "the tooltip still names it");
   assert.equal(await dot("__link.setLink('offline')"), "offline", "down outranks stale");
-  console.log("ok dot       stale is dark green under offline and unfinished");
+  console.log("ok dot       stale is dark green under offline; unfinished stays in the tooltip");
 
-  // The wake word's service records with no page of its own (hai-os D.145): the
+  // The wake word's service records with no page of its own (the composition's D.145): the
   // mic lights while it does, as if this page were recording (2026-11-19).
   const lit = (active) => value(`__link.feed({ type: "CUSTOM", name: "sense.listening",
     value: { active: ${active} } }); document.getElementById('mic').classList.contains('recording')`);
@@ -150,7 +152,7 @@ try {
   };
   const type = (text) => `(() => { const i = document.getElementById('compose-input');
     i.value = ${JSON.stringify(text)}; i.dispatchEvent(new Event('input')); })()`;
-  const empty = await lastDock("haiShown()");
+  const empty = await lastDock("pronisShown()");
   const draft = await lastDock(type("a long sentence that wraps ".repeat(12)));
   assert.ok(draft > empty + 40, `a long draft asks for more window: ${empty} -> ${draft}`);
   assert.ok(await lastDock(type("")) < draft, "a sent draft gives the height back");
@@ -158,17 +160,29 @@ try {
   // The window menu's face picker redraws a loaded page (window/pages.py set_face): the
   // face takes at once and frames keep coming; an unknown name is the classic face.
   const before = await value("__avatar.frames");
-  await value("haiSetFace('lantern')");
+  await value("pronisSetFace('lantern')");
   let drawn = [];
   for (let i = 0; i < 40 && !(drawn[1] > before); i++) {
     await until(50);
     drawn = await value("[__avatar.face, __avatar.frames, __avatar.error]");
   }
   assert.ok(drawn[0] === "lantern" && drawn[1] > before && drawn[2] === null,
-    `haiSetFace('lantern') did not redraw the loaded orb: ${drawn}`);
-  await value("haiSetFace('nonsense')");
+    `pronisSetFace('lantern') did not redraw the loaded orb: ${drawn}`);
+  await value("pronisSetFace('nonsense')");
   assert.equal(await value("__avatar.face"), "classic", "an unknown face did not fall back to the classic one");
-  console.log("ok face      the picker's haiSetFace redraws the loaded orb");
+  console.log("ok face      the picker's pronisSetFace redraws the loaded orb");
+  // Working shared idle's teal and read as idle at a glance (2026-12-15).
+  for (const [name, want] of [["idle", "0,229,204"], ["working", "74,222,128"]]) {
+    await value(`setAvatarState("${name}"); true`);
+    let ring;
+    // Polled: a cue fired by an earlier step holds the ring for up to 1.2 s.
+    for (let i = 0; i < 50 && ring !== want; i++) {
+      await until(100);
+      ring = await value("document.documentElement.style.getPropertyValue('--ring')");
+    }
+    assert.equal(ring, want, `the ${name} ring's colour`);
+  }
+  console.log("ok ring      working is green, idle teal");
   // A screen switched off shows no frame but leaves the page visible: frames are held
   // as WebKit holds them, and the orb must stop drawing (each draw was kept until a
   // frame was shown: 6 MB a minute, 2026-11-30), then draw again once one is.

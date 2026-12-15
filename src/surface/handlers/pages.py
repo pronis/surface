@@ -46,7 +46,7 @@ async def on_calendars_change(
     gw, connection: ServerConnection, client: _Client, message: dict
 ) -> None:
     kind = message.get("type")
-    # The calendars HAI OS keeps (calendars.py), cockpit only; an add fetches its
+    # The calendars the composition keeps (calendars.py), cockpit only; an add fetches its
     # address (up to 10 s), so in the background like the morning's.
     def change() -> list[dict]:
         if kind == "calendars.remove":
@@ -150,7 +150,7 @@ async def on_proposals(
     gw, connection: ServerConnection, client: _Client, message: dict
 ) -> None:
     # The evening's look at what the machine changed or proposes (proposals.py).
-    # An act can run git or hai-memory: in the background, off the socket's loop.
+    # An act can run git or pronis-memory: in the background, off the socket's loop.
     gw._background(gw.private(
         connection, "proposals.listed", lambda: review_proposals(gw, client, message)))
 
@@ -183,9 +183,9 @@ async def on_brief_switch(
 async def on_brief_edit(
     gw, connection: ServerConnection, client: _Client, message: dict
 ) -> None:
-    # The owner's rewrite of that text; answered as the text itself.
+    # The owner's rewrite of that text, today's or a past day's; answered as the text itself.
     await gw.private(connection, "brief.read", lambda: edit_brief(
-        gw, client, message.get("part"), message.get("text")))
+        gw, client, message.get("part"), message.get("text"), message.get("date")))
 
 
 @handles("work", principal=COCKPIT_ONLY)
@@ -302,19 +302,21 @@ def review_proposals(gw, client, message):
 
 def read_brief(gw, client, part, force, when=None):
     # The model reads the owner's private files and mail: the cockpit alone.
+    job = brief.WRITTEN_BY.get(part)
+    job_off = False
+    if job:
+        job_off = not jobs.enabled(gw.config.jobs_toml, job)
     if part == "week":
         # The last finished work week, or a past day's own week, read from its journal notes (week.py).
         return week.read(token_for(gw.config.tokens, SURFACE), force is True,
-                         seen=day.parse_date(when))
+                         seen=day.parse_date(when), job_off=job_off)
     past = day.parse_date(when)
     if past and part not in brief.CHAT_PARTS:
         # A day that is over is read from the cache and never written: no model call.
         return brief.past(part, day.noon(past))
     # A chat part reads that day's chats as they stood, kept like today's once read.
-    job = brief.WRITTEN_BY.get(part)
     return brief.read(token_for(gw.config.tokens, SURFACE), part, force is True,
-                      now=brief.as_of(part, past) if past else None,
-                      job_off=bool(job) and not jobs.enabled(gw.config.jobs_toml, job))
+                      now=brief.as_of(part, past) if past else None, job_off=job_off)
 
 
 def switch_brief(gw, client, part, on, count=None, when=None):
@@ -325,9 +327,12 @@ def switch_brief(gw, client, part, on, count=None, when=None):
     return read_brief(gw, client, part, None, when)
 
 
-def edit_brief(gw, client, part, text):
-    # It becomes the journal note's reflection: the cockpit alone.
-    return brief.edit(part, text)
+def edit_brief(gw, client, part, text, when=None):
+    # It becomes the day's note section (the week's, for the week): the cockpit alone.
+    past = day.parse_date(when)
+    if part == "week":
+        return week.edit(text, seen=past)
+    return brief.edit(part, text, now=day.noon(past) if past else None, past=bool(past))
 
 
 def read_work(gw, client, when=None):

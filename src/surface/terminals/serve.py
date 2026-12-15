@@ -92,7 +92,9 @@ MAX_PASTE_BYTES = 10 * 1024 * 1024
 
 #: The `cd` that means "the composition root" (the parent of this checkout), so
 #: the page asks for it without knowing where the home is.
-PRONIS_OS_CD = "@hai-os"
+PRONIS_OS_CD = "@composition"
+#: The same token as a cockpit page loaded before the rename sends it, until it reloads.
+OLD_OS_CD = "@hai-os"
 PRONIS_OS_ROOT = Path(__file__).resolve().parents[4]
 
 #: Prefill typing in flight; the loop keeps only weak references to tasks.
@@ -105,7 +107,7 @@ def _resolve(path: str) -> Path:
     Anything outside it, or not a directory, silently becomes the root: the page
     offers buttons built from what this returns, so there is nothing to report.
     """
-    return _inside(PRONIS_OS_ROOT if path == PRONIS_OS_CD else Path(path).expanduser()) or BROWSE_ROOT
+    return _inside(PRONIS_OS_ROOT if path in (PRONIS_OS_CD, OLD_OS_CD) else Path(path).expanduser()) or BROWSE_ROOT
 
 
 def _inside(here: Path) -> Path | None:
@@ -277,7 +279,7 @@ def _sessions_frame(table: dict[str, dict[str, Any]]) -> dict[str, Any]:
             continue
         if session_id:
             reported[name] = session_id
-        key = match.group("key")
+        key = tmux.canonical_key(match.group("key"))
         # remain-on-exit keeps a finished launcher's output on screen
         # (terminal.tmux.conf), so the pane outlives its program: the tab
         # row would read that stillness as an agent still working.
@@ -610,7 +612,7 @@ async def serve(
                 if not tmux.SESSION_RE.match(name) or name not in listed:
                     await connection.send(json.dumps({"error": f"{name!r} is not a live session"}))
                     continue
-                key = tmux.SESSION_RE.match(name).group("key")
+                key = tmux.canonical_key(tmux.SESSION_RE.match(name).group("key"))
                 cols, rows = _dim(msg.get("cols"), 80), _dim(msg.get("rows"), 24)
                 attachment = Attachment(name, cols, rows)
                 attached = name
@@ -657,7 +659,7 @@ async def serve(
                 # and a live `tmux list-sessions` (the `attach` branch above)
                 # — never a path the client names — so it is safe to use as a
                 # directory component with no further check here.
-                paste_dir = records.STATE_DIR / records.PASTE_DIR / attached
+                paste_dir = records.state_dir() / records.PASTE_DIR / attached
                 try:
                     paste_dir.mkdir(parents=True, exist_ok=True)
                     dest = paste_dir / f"{uuid.uuid4().hex}.{ext}"

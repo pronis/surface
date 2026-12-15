@@ -139,7 +139,7 @@ def test_a_resumed_launcher_is_handed_the_conversation_it_had(tmp_path, monkeypa
     # after a reboot comes back empty.
     other: dict = {}
     resumed = terminal_records._resume_args(
-        "claude-hai", "hai-claude-hai-1", other, resuming=False
+        "claude-shared", "hai-claude-shared-1", other, resuming=False
     )
     assert resumed[0] == "--session-id"
 
@@ -166,7 +166,7 @@ def test_an_omp_tab_resumes_the_file_its_pane_reported_not_the_newest_in_its_dir
     profiles = tmp_path / "profiles"
     monkeypatch.setenv("PRONIS_OMP_PROFILES", str(profiles))
     monkeypatch.setenv("PRONIS_OMP_SESSIONS", str(tmp_path / "default"))
-    session_dir = tmp_path / "state" / "omp" / "hai-omp-hai-1"
+    session_dir = tmp_path / "state" / "omp" / "hai-omp-door-1"
     session_dir.mkdir(parents=True)
     newest = session_dir / "2026-09-02T00-00-00-000Z_newest00.jsonl"
     newest.write_text("{}\n")
@@ -176,7 +176,7 @@ def test_an_omp_tab_resumes_the_file_its_pane_reported_not_the_newest_in_its_dir
     fresh = ["--session-dir", str(session_dir)]
 
     def resume(record):
-        return terminal_records._resume_args("omp-hai", "hai-omp-hai-1", record, resuming=True)
+        return terminal_records._resume_args("omp-door", "hai-omp-door-1", record, resuming=True)
 
     assert resume({"session_id": reported.stem}) == [*fresh, "--resume", str(reported)]
     # No id, or an id that names nothing here: the newest file in the tab's directory.
@@ -260,23 +260,23 @@ async def test_a_resume_that_cannot_be_honoured_is_refused_and_starts_nothing(
 
 def test_records_are_one_file_per_host_written_whole(monkeypatch):
     terminal_records._remember("hai-cat-1", {"key": "cat", "cwd": "/tmp"})
-    assert sorted(p.name for p in terminal_records.STATE_DIR.iterdir()) == ["sessions-box-a.json"]
+    assert sorted(p.name for p in terminal_records.state_dir().iterdir()) == ["sessions-box-a.json"]
     monkeypatch.setattr(socket, "gethostname", lambda: "box-b")
     assert terminal_records._records() == {}, "box B read box A's tabs"
     terminal_records._remember("hai-cat-2", {"key": "cat", "cwd": "/tmp"})
-    assert sorted(p.name for p in terminal_records.STATE_DIR.iterdir()) == [
+    assert sorted(p.name for p in terminal_records.state_dir().iterdir()) == [
         "sessions-box-a.json", "sessions-box-b.json"]
     assert list(terminal_records._records()) == ["hai-cat-2"]
 
 
 def test_a_corrupt_record_file_is_kept_and_logged_not_read_as_empty(caplog):
     terminal_records._remember("hai-cat-1", {"key": "cat", "cwd": "/tmp"})
-    record = terminal_records.STATE_DIR / "sessions-box-a.json"
+    record = terminal_records.state_dir() / "sessions-box-a.json"
     record.write_text('{"hai-cat-1": {"key": "ca')
     with caplog.at_level("ERROR"):
         assert terminal_records._records() == {}
     assert "is corrupt" in caplog.text
-    kept = terminal_records.STATE_DIR / "sessions-box-a.json.corrupt"
+    kept = terminal_records.state_dir() / "sessions-box-a.json.corrupt"
     assert kept.read_text() == '{"hai-cat-1": {"key": "ca'
     terminal_records._remember("hai-cat-2", {"key": "cat", "cwd": "/tmp"})
     assert kept.exists(), "the next write replaced the evidence"
@@ -284,7 +284,7 @@ def test_a_corrupt_record_file_is_kept_and_logged_not_read_as_empty(caplog):
 
 def test_an_unreadable_record_file_is_never_written_over(caplog):
     terminal_records._remember("hai-cat-1", {"key": "cat", "cwd": "/tmp"})
-    record = terminal_records.STATE_DIR / "sessions-box-a.json"
+    record = terminal_records.state_dir() / "sessions-box-a.json"
     before = record.read_text()
     record.chmod(0)
     try:
@@ -301,8 +301,8 @@ def test_an_unreadable_record_file_is_never_written_over(caplog):
 
 
 def test_the_old_shared_record_is_read_once_and_never_deleted(monkeypatch):
-    terminal_records.STATE_DIR.mkdir(parents=True)
-    legacy = terminal_records.STATE_DIR / terminal_records.SESSIONS_FILE
+    terminal_records.state_dir().mkdir(parents=True)
+    legacy = terminal_records.state_dir() / terminal_records.SESSIONS_FILE
     legacy.write_text(json.dumps({"hai-cat-1": {"key": "cat", "cwd": "/tmp"},
                                   "hai-cat-2": {"key": "cat", "cwd": "/tmp"}}))
     # This box, with one of them still live: only that one is migrated.
@@ -317,8 +317,8 @@ def test_the_old_shared_record_is_read_once_and_never_deleted(monkeypatch):
 
 
 def test_the_other_box_never_migrates_a_tab_that_only_shares_a_name(monkeypatch):
-    terminal_records.STATE_DIR.mkdir(parents=True)
-    (terminal_records.STATE_DIR / terminal_records.SESSIONS_FILE).write_text(
+    terminal_records.state_dir().mkdir(parents=True)
+    (terminal_records.state_dir() / terminal_records.SESSIONS_FILE).write_text(
         json.dumps({"hai-cat-1": {"key": "cat", "cwd": "/tmp"}}))
     # The other box, rebooted onto an empty server: none of these tabs are its own.
     monkeypatch.setattr(terminal_tmux, "_list_sessions", lambda: {})

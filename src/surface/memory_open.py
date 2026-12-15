@@ -1,6 +1,6 @@
 """Open one kind of memory where the owner can look at it, from the Memory panel.
 
-The panel lists the box's memory tiers off hai-os's snapshot (`observe.py
+The panel lists the box's memory tiers off the composition's snapshot (`observe.py
 memory()`), each with the `store` it lives in. A click asks for one tier by
 name and this opens it on the desktop: in Obsidian when a registered vault
 holds it (the memoryfield, through the `memoryfield` vault that

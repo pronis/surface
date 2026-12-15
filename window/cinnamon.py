@@ -26,7 +26,9 @@ DEFAULT_RUN = subprocess.run
 TIMEOUT_S = 3.0
 LIST_SCHEMA = "org.cinnamon.desktop.keybindings"
 ENTRY_SCHEMA = "org.cinnamon.desktop.keybindings.custom-keybinding"
-ENTRY_ID = "custom-hai-window"
+ENTRY_ID = "custom-pronis-window"
+#: What an older window installed; `install` takes it out of the list once.
+OLD_ENTRY_ID = "custom-hai-window"
 ENTRY_PATH = f"/org/cinnamon/desktop/keybindings/custom-keybindings/{ENTRY_ID}/"
 # Hyprland's modifier names, as `--summon-key` is written, to GTK accelerator form.
 MODIFIERS = {"SUPER": "<Super>", "CTRL": "<Control>", "CONTROL": "<Control>",
@@ -98,8 +100,8 @@ def bind(key: str, command: str, name: str, run=None) -> None:
             _gsettings(run, "set", entry, field, _gvariant(value))
             changed = True
     listed = _strv(_gsettings(run, "get", LIST_SCHEMA, "custom-list"))
-    others = [i for i in listed if i != ENTRY_ID]
-    if ENTRY_ID in listed and not changed:
+    others = [i for i in listed if i not in (ENTRY_ID, OLD_ENTRY_ID)]
+    if ENTRY_ID in listed and OLD_ENTRY_ID not in listed and not changed:
         return
     if ENTRY_ID in listed:  # a list without it first: Cinnamon only rereads on a change
         _gsettings(run, "set", LIST_SCHEMA, "custom-list", _gvariant(others))

@@ -9,7 +9,7 @@ mail; dusk reads the day's work summaries (`work`), where the time
 went (`day.read`) and the day's plan (the morning's text, the calendar, the
 tasks due).
 
-The model is reached only through hai-context (:18701) as the `surface`
+The model is reached only through context (:18701) as the `surface`
 principal, with no `x-pronis-escalate` header: the proxy escalates to a paid model
 only on that header, so a request without it can only reach the local
 llama-server (`own-local`). Nothing here can spend.
@@ -68,6 +68,8 @@ from surface import (
     prospects,
     stages,
 )
+from surface.name import NAME
+from surface.pick_path import shared_dir
 from surface.pronis_env import env as read_env
 
 logger = logging.getLogger(__name__)
@@ -130,7 +132,7 @@ MAIL_SYSTEM = (
 TIME_SYSTEM = (
     "From the computer's record of the owner's day, say in 2 short sentences where the "
     "time went. A window title is only what was on screen: read no meaning into it. The "
-    "window 'HAI OS avatar' is the owner's cockpit, where his terminals and coding agents "
+    f"window '{NAME} avatar' (named 'HAI OS avatar' before the rename) is the owner's cockpit, where his terminals and coding agents "
     "run: time in it is that work, never time spent on an interface."
 )
 DAWN_SYSTEM = (
@@ -250,7 +252,7 @@ def _store(date: str, part: str, text: str) -> None:
 
 @contextmanager
 def _generating(part: str) -> Iterator[None]:
-    """One writer of a part across processes: the page (hai-surface) and the jobs
+    """One writer of a part across processes: the page (surface) and the jobs
     (`addons/morning/morning_brief.py`, `scripts/chat_review.py`) each run the pipeline, and
     `_lock` only holds within one process. The second waits, then reads the first's text."""
     folder = state_dir()
@@ -787,7 +789,8 @@ def _clean(text: str, sep: str = " ") -> str:
 
 
 #: The background job that writes each part before the page opens.
-WRITTEN_BY = {"dawn": "morning-brief", "dusk": "work-summary"}
+WRITTEN_BY = {"dawn": "morning-brief", "dusk": "work-summary", "conduct": "chat-review",
+              "week": "week-review"}
 
 
 def _local_pick() -> bool:
@@ -802,7 +805,8 @@ def read(token: str, part: str, force: bool = False, now: datetime | None = None
 
     Returns {part, date, text} or {part, date, error}; the quote rides along either way.
     `job_off`: the job that writes the part (WRITTEN_BY) is off on this box, so only a
-    press (`force`) writes it; until then {part, date, off: <job>}.
+    press (`force`) writes it; until then {part, date, off: <job>}. A chat part's own
+    `off: True` is its unticked switch.
     """
     if part not in PARTS:
         raise ValueError(f"brief part must be one of {PARTS}")
@@ -974,10 +978,10 @@ def _signature(subjects: list[str]) -> str:
 
 
 def work_dir() -> Path:
-    """`PRONIS_WORK_DIR`, else `.hai-shared/work` in the composition root: a Syncthing
+    """`PRONIS_WORK_DIR`, else `work` in the composition's shared folder: a Syncthing
     folder, so each box's summaries reach the other."""
     return Path(read_env("PRONIS_WORK_DIR")
-                or Path(__file__).resolve().parents[3] / ".hai-shared" / "work")
+                or shared_dir(Path(__file__).resolve().parents[3]) / "work")
 
 
 def _host() -> str:
@@ -1049,7 +1053,7 @@ def work(token: str, now: datetime | None = None) -> dict:
     is its own summary and costs no call. Kept in this box's own file in
     `work_dir()`, which syncs; a repository the other box already summarised
     from the same commits takes its text, and the day's overall likewise. Run by the `work-summary` background job
-    (hai-os `background/jobs.toml`), never by the page. Returns
+    (the composition's `background/jobs.toml`), never by the page. Returns
     {date, repos, overall, error?}.
     """
     now = (now or datetime.now()).astimezone()
@@ -1125,20 +1129,28 @@ def work(token: str, now: datetime | None = None) -> dict:
             **({"error": error} if error else {})}
 
 
-def edit(part: str, text: str, now: datetime | None = None) -> dict:
-    """The owner's own words in place of the model's for today's part.
+def checked_edit(text: object) -> str:
+    """The owner's rewrite of a text, trimmed; refused when empty or over `MAX_EDIT_CHARS`."""
+    if not isinstance(text, str) or not text.strip():
+        raise ValueError("brief.edit needs a text")
+    if len(text) > MAX_EDIT_CHARS:
+        raise ValueError(f"brief text is over {MAX_EDIT_CHARS} characters")
+    return text.strip()
+
+
+def edit(part: str, text: str, now: datetime | None = None, past: bool = False) -> dict:
+    """The owner's own words in place of the model's for the day's part.
 
     Stored where the model's text was, so a reload shows it and the journal
-    note reads it back; asking the model again overwrites it.
+    note reads it back; asking the model again overwrites it. `past`: a day that
+    is over, whose own note section is written (the note started when it has none)
+    and no other day's note is touched.
     """
     if part not in PARTS:
         raise ValueError(f"brief part must be one of {PARTS}")
     if part in CHAT_PARTS:
         raise ValueError("the chat parts are not editable")
-    if not isinstance(text, str) or not text.strip():
-        raise ValueError("brief.edit needs a text")
-    if len(text) > MAX_EDIT_CHARS:
-        raise ValueError(f"brief text is over {MAX_EDIT_CHARS} characters")
+    text = checked_edit(text)
     now = (now or datetime.now()).astimezone()
     if part == "dusk":
         now = _evening(now)  # the reflection the page is showing
@@ -1147,10 +1159,13 @@ def edit(part: str, text: str, now: datetime | None = None) -> dict:
     if part == "dawn":
         out["quote"] = quote(now)
     with _lock:
-        _store(date, part, text.strip())
-    if part == "dusk":
+        _store(date, part, text)
+    if past:
+        out["note"] = (day.set_evening(text, now, work_cached(now)) if part == "dusk"
+                       else day.set_morning(text, now))
+    elif part == "dusk":
         # The note already written today shows the edit too, under the same heading.
         out["note"] = day.set_reflection(text, now)
     else:
         out["note"] = _to_note(part, text, now)
-    return {**out, "text": text.strip(), "cached": True}
+    return {**out, "text": text, "cached": True}

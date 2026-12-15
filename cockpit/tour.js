@@ -6,7 +6,7 @@
    tour is taken or dismissed in any of them (`tour.state`, one file per box, asked on every
    connect: app.js askTour); the play button under the face (#tour-main), for the welcome
    tour again; a panel's tour button, beside its "?"; and the palette
-   (modes.js reads `window.haiTours.list()`).
+   (modes.js reads `window.pronisTours.list()`).
 
    A step that rings a control (`press`) says so on the card: clicking that control, or Next,
    moves on, and the next step does what the control does (opens the handbook, the menu,
@@ -74,7 +74,7 @@ for (const n of [spot, card]) if (n.showPopover) n.popover = "manual";
 document.body.append(spot, card);
 
 let active = null;   // { name, tour, steps (those whose `when` holds), index, run, said: Set<step index>, spoke }
-let muted = window.haiStore.get(MUTE) === "1";
+let muted = window.pronisStore.get(MUTE) === "1";
 
 const shown = (n) => (n.showPopover ? n.matches(":popover-open") : n.classList.contains("on"));
 function show(n) { if (n.showPopover) { if (!shown(n)) n.showPopover(); } else n.classList.add("on"); }
@@ -140,7 +140,7 @@ function finish() {
   removeEventListener("resize", place);
   hide(card);
   hide(spot);
-  window.haiKeyboard?.refresh();
+  window.pronisKeyboard?.refresh();
 }
 
 // What a step opens, its next step closes, unless that one opens the same kind of thing.
@@ -148,7 +148,7 @@ function undo(prev, next) {
   if (!prev) return;
   const reading = (s) => Boolean(s.library || s.doc);
   if (reading(prev) && !reading(next) && $("reader")?.open) $("reader").close();
-  if (prev.market && !next.market) window.haiPanels?.close("marketplace");
+  if (prev.market && !next.market) window.pronisPanels?.close("marketplace");
   if (prev.menu && !next.menu && !$("head-win-menu")?.hidden) $("head-win")?.click();
   if (prev.edit && !next.edit) delete document.body.dataset.edit;
 }
@@ -201,7 +201,7 @@ function reshow() {
   show(spot);
   show(card);
   place();
-  window.haiKeyboard?.refresh();
+  window.pronisKeyboard?.refresh();
 }
 
 function place() {
@@ -291,7 +291,7 @@ ui.keep.onclick = () => {
 };
 ui.mute.onclick = () => {
   muted = !muted;
-  window.haiStore.set(MUTE, muted ? "1" : "0");
+  window.pronisStore.set(MUTE, muted ? "1" : "0");
   if (muted && active?.spoke) sendQuiet({ type: "voice.hush" });
   paintMute();
 };
@@ -385,7 +385,7 @@ for (const [name, tour] of Object.entries(TOURS)) {
   if (doc) doc.before(b); else h2.append(b);
 }
 
-window.haiTours = {
+window.pronisTours = {
   start,
   end: finish,
   list: () => Object.entries(TOURS).map(([key, t]) => ({ key, title: t.title })),

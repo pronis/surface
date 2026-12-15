@@ -162,12 +162,12 @@ def test_unpin_is_guarded_and_names_the_avatar_by_pid_and_title():
     # the cockpit until it was unpinned (2026-11-23). `pin` toggles, so the
     # dispatch only runs on a pinned window.
     run = FakeRun(stdout="ok")
-    assert hypr.unpin(4242, "HAI OS avatar", run=run) is True
+    assert hypr.unpin(4242, "Window avatar", run=run) is True
     code = run.calls[0][-1]
-    assert "c.pid == 4242 and string.sub(c.title or '', -13) == 'HAI OS avatar'" in code
+    assert "c.pid == 4242 and string.sub(c.title or '', -13) == 'Window avatar'" in code
     assert "if w.pinned then hl.dispatch(hl.dsp.window.pin(" in code
     # Before the map there is no window to unpin: the caller retries, as for `place`.
-    assert hypr.unpin(4242, "HAI OS avatar", run=FakeRun(stdout="pending")) is False
+    assert hypr.unpin(4242, "Window avatar", run=FakeRun(stdout="pending")) is False
 
 
 def test_the_blur_opt_out_is_a_rule_and_names_the_class():
@@ -176,10 +176,10 @@ def test_the_blur_opt_out_is_a_rule_and_names_the_class():
     # the compositor fills the transparent avatar with a blurred copy of the
     # desktop and it reads as an opaque grey square.
     run = FakeRun(stdout="ok")
-    hypr.no_blur("hai-window", run=run)
+    hypr.no_blur("pronis", run=run)
     code = run.calls[0][-1]
     assert code.startswith("hl.window_rule(")
-    assert "class = 'hai-window'" in code
+    assert "class = 'pronis'" in code
     assert "no_blur = true" in code
     # One field only: Hyprland drops a whole rule that carries a name it does
     # not know, silently, and the blur comes back.
@@ -191,10 +191,10 @@ def test_the_avatar_maps_without_taking_focus():
     # focus over a fullscreen video takes the fullscreen: the avatar, restarted
     # mid-video, filled the screen. One field, as with the blur rule.
     run = FakeRun(stdout="ok")
-    hypr.no_initial_focus("hai-window", run=run)
+    hypr.no_initial_focus("pronis", run=run)
     code = run.calls[0][-1]
     assert code.startswith("hl.window_rule(")
-    assert "class = 'hai-window'" in code
+    assert "class = 'pronis'" in code
     assert "no_initial_focus = true" in code
     assert code.count("=") == 3
 
@@ -207,28 +207,28 @@ def test_a_class_that_could_carry_lua_is_refused():
 
 
 def test_the_voice_key_is_bound_in_the_compositor_and_only_once():
-    # The page's own F10 handler only hears the key while a hai window has
+    # The page's own F10 handler only hears the key while a window has
     # focus. On Hyprland nothing else ever bound it, so the key did nothing
     # from anywhere else — which is where it is wanted.
     run = FakeRun(stdout="ok")
-    hypr.bind("F10", "/opt/hai/window/voice-toggle", "HAI voice", run=run)
+    hypr.bind("F10", "/opt/pronis/window/voice-toggle", "Voice", run=run)
     code = run.calls[0][-1]
-    assert "hl.bind('F10', hl.dsp.exec_cmd('/opt/hai/window/voice-toggle')" in code
-    assert "description = 'HAI voice'" in code
+    assert "hl.bind('F10', hl.dsp.exec_cmd('/opt/pronis/window/voice-toggle')" in code
+    assert "description = 'Voice'" in code
     # Unbound first: the window binds on every start, and a key bound twice
     # runs the toggle twice — a recording that starts and stops on one press.
     assert code.index("hl.unbind('F10')") < code.index("hl.bind(")
 
 
 @pytest.mark.parametrize("keys, command", [
-    ("F10') os.execute('x", "/opt/hai/window/voice-toggle"),
+    ("F10') os.execute('x", "/opt/pronis/window/voice-toggle"),
     ("F10", "true') os.execute('x"),
-    ("", "/opt/hai/window/voice-toggle"),
+    ("", "/opt/pronis/window/voice-toggle"),
 ])
 def test_a_binding_that_could_carry_lua_or_names_no_key_is_refused(keys, command):
     run = FakeRun(stdout="ok")
     with pytest.raises(hypr.HyprError):
-        hypr.bind(keys, command, "HAI voice", run=run)
+        hypr.bind(keys, command, "Voice", run=run)
     assert run.calls == []
 
 
@@ -236,26 +236,26 @@ def test_the_title_tells_the_avatar_from_the_notification_stack():
     # Both windows belong to one process on Hyprland, so the pid alone matched
     # whichever the compositor listed first — and the avatar's placement could
     # have moved the stack instead of itself.
-    code = hypr._place_lua(4242, 0, 0, None, "HAI OS toast")
-    assert ("if c.pid == 4242 and string.sub(c.title or '', -12) == 'HAI OS toast'"
+    code = hypr._place_lua(4242, 0, 0, None, "Window toast")
+    assert ("if c.pid == 4242 and string.sub(c.title or '', -12) == 'Window toast'"
             " then return c end") in code
     with pytest.raises(hypr.HyprError):
         hypr._place_lua(4242, 0, 0, None, "x' end os.exit() --")
 
 
 def test_geometry_reads_the_window_or_none_before_it_maps():
-    assert hypr.geometry(42, "HAI OS avatar", run=FakeRun(stdout="1392 24 120 188")) == (
+    assert hypr.geometry(42, "Window avatar", run=FakeRun(stdout="1392 24 120 188")) == (
         1392, 24, 120, 188)
-    assert hypr.geometry(42, "HAI OS avatar", run=FakeRun(stdout="none")) is None
+    assert hypr.geometry(42, "Window avatar", run=FakeRun(stdout="none")) is None
 
 
 def test_the_popup_rule_floats_pins_and_never_focuses_by_exact_title():
-    # Both titles: the stack maps as "HAI OS asks" when a question is the
+    # Both titles: the stack maps as "the composition asks" when a question is the
     # first thing in it, and a static rule only sees the title it maps with.
     run = FakeRun(stdout="ok")
-    hypr.popup_rule("HAI OS toast", "HAI OS asks", run=run)
+    hypr.popup_rule("Window toast", "Window asks", run=run)
     code = run.calls[0][-1]
-    assert "title = '^(' .. 'HAI OS toast' .. '|' .. 'HAI OS asks' .. ')$'" in code
+    assert "title = '^(' .. 'Window toast' .. '|' .. 'Window asks' .. ')$'" in code
     for field in ("float = true", "pin = true", "no_initial_focus = true"):
         assert field in code
 
@@ -267,37 +267,37 @@ def _client(pid, title, monitor, workspace, fullscreen=0):
 
 def test_another_window_fullscreen_on_the_visible_workspace_covers_that_monitor():
     monitors = [{"id": 0, "activeWorkspace": {"id": 2}}, {"id": 1, "activeWorkspace": {"id": 5}}]
-    clients = [_client(42, "HAI OS avatar", 0, 2), _client(7, "mpv", 0, 2, fullscreen=2)]
-    assert hypr.covering(clients, monitors, 42, "HAI OS avatar") == (0, {0})
+    clients = [_client(42, "Window avatar", 0, 2), _client(7, "mpv", 0, 2, fullscreen=2)]
+    assert hypr.covering(clients, monitors, 42, "Window avatar") == (0, {0})
 
 
 def test_the_avatar_is_found_while_its_title_names_a_project():
     monitors = [{"id": 0, "activeWorkspace": {"id": 2}}]
-    clients = [_client(42, "hai-os : claude — HAI OS avatar", 0, 2)]
-    assert hypr.covering(clients, monitors, 42, "HAI OS avatar") == (0, set())
-    toast = [_client(42, "HAI OS toast", 0, 2)]
-    assert hypr.covering(toast, monitors, 42, "HAI OS avatar") == (None, set())
+    clients = [_client(42, "repo : claude — Window avatar", 0, 2)]
+    assert hypr.covering(clients, monitors, 42, "Window avatar") == (0, set())
+    toast = [_client(42, "Window toast", 0, 2)]
+    assert hypr.covering(toast, monitors, 42, "Window avatar") == (None, set())
 
 
 def test_maximize_a_hidden_workspace_and_our_own_f11_cover_nothing():
     monitors = [{"id": 0, "activeWorkspace": {"id": 2}}]
     clients = [
-        _client(42, "HAI OS avatar", 0, 2, fullscreen=2),  # the cockpit's own F11
+        _client(42, "Window avatar", 0, 2, fullscreen=2),  # the cockpit's own F11
         _client(7, "browser", 0, 2, fullscreen=1),  # maximized, not fullscreen
         _client(8, "mpv", 0, 3, fullscreen=2),  # fullscreen, but off screen
     ]
-    assert hypr.covering(clients, monitors, 42, "HAI OS avatar") == (0, set())
+    assert hypr.covering(clients, monitors, 42, "Window avatar") == (0, set())
 
 
 def test_an_unmapped_avatar_has_no_monitor_of_its_own():
-    assert hypr.covering([], [{"id": 0, "activeWorkspace": {"id": 1}}], 42, "HAI OS avatar") == (
+    assert hypr.covering([], [{"id": 0, "activeWorkspace": {"id": 1}}], 42, "Window avatar") == (
         None, set())
 
 
 def test_a_card_click_unfullscreens_only_what_covers_the_orbs_monitor():
     monitors = [{"id": 0, "activeWorkspace": {"id": 2}}, {"id": 1, "activeWorkspace": {"id": 5}}]
     clients = [
-        {**_client(42, "HAI OS avatar", 0, 2, fullscreen=2), "address": "0x1"},  # our own F11
+        {**_client(42, "Window avatar", 0, 2, fullscreen=2), "address": "0x1"},  # our own F11
         {**_client(7, "mpv", 0, 2, fullscreen=2), "address": "0xa7"},
         {**_client(8, "browser", 0, 2, fullscreen=1), "address": "0xb8"},  # maximized
         {**_client(9, "mpv", 1, 5, fullscreen=2), "address": "0xc9"},  # the other monitor
@@ -334,12 +334,10 @@ def test_focus_nearest_refuses_a_pid_that_is_not_one():
             hypr._focus_lua([900, bad])
 
 
-def test_the_renamed_toggle_replaces_the_binding_an_older_window_made():
-    # The compositor still holds the old script's binding until the new window starts; its first bind unbinds
-    # the key, so the key runs one script, the new one, never both (F4e).
+def test_binding_a_key_again_unbinds_it_first_so_one_script_runs():
     run = FakeRun(stdout="ok")
-    hypr.bind("SUPER + F10", "/opt/window/hai-window-toggle", "Hide or show HAI OS", run=run)
+    hypr.bind("SUPER + F10", "/opt/window/window-toggle", "Hide or show the window", run=run)
     hypr.bind("SUPER + F10", "/opt/window/window-toggle", "Hide or show the window", run=run)
     new = run.calls[-1][-1]
     assert new.startswith("hl.unbind('SUPER + F10') hl.bind('SUPER + F10', hl.dsp.exec_cmd('/opt/window/window-toggle')")
-    assert "hai-window-toggle" not in new
+    assert new.count("hl.bind(") == 1

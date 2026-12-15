@@ -1,7 +1,7 @@
 """The local model's thinking switch: `{"chat": bool, "research": bool}`, owner-set.
 
-The cockpit writes `thinking.json`; hai-context reads it on every request
-(`hai_context.thinking`, which restates `LANES`). Missing means both off.
+The cockpit writes `thinking.json`; context reads it on every request
+(context's `thinking`, which restates `LANES`). Missing means both off.
 """
 
 from __future__ import annotations

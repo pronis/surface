@@ -1,6 +1,6 @@
-"""What the enabled addons contribute, read from hai-os's `machine/addons/addons.py`.
+"""What the enabled addons contribute, read from the composition's `machine/addons/addons.py`.
 
-hai-surface's venv lacks hai-os's `background/` and `machine/` packages, so the
+surface's venv lacks the composition's `background/` and `machine/` packages, so the
 seam is reached the one way every reader of it may: run `addons.py contributions`
 and parse its JSON (`machine/addons/README.md`). Stdlib only, so the cockpit's
 static server can load this file by path too.
@@ -11,7 +11,7 @@ and panels. The one exception is a tree with no `addons.py` at all (a bare
 `jobs.toml` in a test or a hand-made folder): there is no seam to ask.
 
 `load_handlers` is the one function here that is not stdlib-only in effect: it imports the
-enabled addons' hai-surface handler modules (`[surface]` in `addon.toml`) and runs only
+enabled addons' surface handler modules (`[surface]` in `addon.toml`) and runs only
 inside the gateway process, never in the cockpit's static server.
 """
 
@@ -50,7 +50,7 @@ class AddonSeamError(RuntimeError):
 
 
 def root_of(jobs_toml: str | Path) -> Path:
-    """The hai-os root: `jobs.toml` lives in `<root>/background/` (the composition root may be a symlink)."""
+    """The composition root: `jobs.toml` lives in `<root>/background/` (the composition root may be a symlink)."""
     return Path(jobs_toml).expanduser().resolve().parents[1]
 
 

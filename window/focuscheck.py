@@ -134,7 +134,7 @@ def until(fn, seconds=15.0):
 def start_wm():
     """openbox preferred (no KDE deps to pull in), kwin_x11 as a fallback."""
     if shutil.which("openbox"):
-        home = tempfile.mkdtemp(prefix="hai-openbox-")
+        home = tempfile.mkdtemp(prefix="pronis-openbox-")
         env = dict(os.environ, XDG_CONFIG_HOME=home, XDG_CACHE_HOME=home)
         wm = subprocess.Popen(
             ["openbox", "--sm-disable"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=env
@@ -221,7 +221,7 @@ def main():
         ),
     )
     try:
-        wid = until(lambda: run("xdotool", "search", "--name", "HAI OS avatar").split(), 60)[0]
+        wid = until(lambda: run("xdotool", "search", "--name", st.TITLE).split(), 60)[0]
 
         def geo():
             out = run("xdotool", "getwindowgeometry", "--shell", wid)

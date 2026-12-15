@@ -183,7 +183,7 @@ def test_the_page_asks_for_the_week_of_the_day_on_screen(seams):
 
     journal, _ = seams
     (journal / "2026-11-03.md").write_text("A day.\n", encoding="utf-8")
-    gw = type("Gw", (), {"config": type("C", (), {"tokens": {"surface": "t"}})()})()
+    gw = type("Gw", (), {"config": type("C", (), {"tokens": {"surface": "t"}, "jobs_toml": ""})()})()
     out = pages.read_brief(gw, None, "week", None, "2026-11-04")
     assert out["date"] == "2026-11-02" and out["note"] == "2026-W45.md"
     with pytest.raises(ValueError):
@@ -199,3 +199,37 @@ def test_a_section_left_twice_by_two_boxes_is_read_once(seams):
     days = [c for c in calls if c["system"].startswith(week.DAY_SYSTEM)]
     assert len(days) == 1
     assert "Newer words." in days[0]["user"] and "Older words." not in days[0]["user"]
+
+
+def test_a_week_the_other_box_wrote_is_read_from_its_note(seams):
+    # The cache is this box's alone; the week note reaches it through Obsidian Sync
+    # (2026-12-13: W50 was written on the other box, this box's page asked its own model).
+    journal, calls = seams
+    (journal / "2026-11-10.md").write_text("A day.\n", encoding="utf-8")
+    (journal / "2026-W46.md").write_text(
+        "---\ndescription: Week review for 9 to 13 November 2026.\n---\n\n"
+        "## The week #llmwritten\n\nWritten on the other box.\n\n## Days\n\n- [[2026-11-10]]\n",
+        encoding="utf-8")
+
+    out = week.read("token", now=SUNDAY)
+
+    assert out["text"] == "Written on the other box."
+    assert out["cached"] is True
+    assert calls == [], "a week the note holds asks the model nothing"
+    assert brief.cached("week-2026-11-09")["week"]["text"] == "Written on the other box."
+
+
+def test_a_week_whose_job_is_off_waits_for_a_press_or_the_other_box(seams):
+    # week-review off on this box (2026-12-13): the Week button asked this box's model unasked.
+    journal, calls = seams
+    (journal / "2026-11-10.md").write_text("A day.\n", encoding="utf-8")
+    out = week.read("token", now=SUNDAY, job_off=True)
+    assert out["off"] == "week-review" and "text" not in out and "error" not in out
+    assert calls == [] and not brief.cached("week-2026-11-09")
+    (journal / "2026-W46.md").write_text(
+        "---\ndescription: Week review for 9 to 13 November 2026.\n---\n\n"
+        "## The week #llmwritten\n\nWritten on the other box.\n\n## Days\n\n- [[2026-11-10]]\n",
+        encoding="utf-8")
+    assert week.read("token", now=SUNDAY, job_off=True)["text"] == "Written on the other box."
+    out = week.read("token", force=True, now=SUNDAY, job_off=True)
+    assert out["text"].startswith("You spent the week") and calls

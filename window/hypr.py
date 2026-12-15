@@ -33,7 +33,7 @@ import socket
 import subprocess
 
 HYPRCTL = "hyprctl"
-# Patched by the tests; the same seam haictl.py uses for systemctl.
+# Patched by the tests; the same seam pronis.py uses for systemctl.
 DEFAULT_RUN = subprocess.run
 # The compositor maps a window a beat after the client shows it, and answers
 # for a Lua call in well under a second when it is alive at all.
@@ -126,7 +126,7 @@ def _lua_title(title: str) -> str:
 def _find_lua(pid: int, title: str | None) -> str:
     # A local `find()` naming the window by pid and, when given, its title's
     # ending: the avatar's title gains the focused terminal's project in front
-    # ("hai-os : claude — HAI OS avatar") for ActivityWatch. The pid alone
+    # ("<project> : claude — <title>") for ActivityWatch. The pid alone
     # stopped being enough once the notification stack became a window of its
     # own on Hyprland: the avatar and the stack share a
     # process, and `hl.get_window('pid:...')` answers with whichever it meets
@@ -367,7 +367,7 @@ def events(env: dict[str, str] | None = None):
 def _popup_rule_lua(*titles: str) -> str:
     either = " .. '|' .. ".join(_lua_title(t) for t in titles)
     return (
-        "hl.window_rule({name = 'hai-popup', "
+        "hl.window_rule({name = 'pronis-popup', "
         f"match = {{title = '^(' .. {either} .. ')$'}}, "
         "float = true, pin = true, no_initial_focus = true}) return 'ok'"
     )
@@ -471,8 +471,8 @@ def _self_check() -> None:
     # The generated Lua must name the window by pid, never by title: two
     # avatar windows would otherwise fight over one placement.
     assert "c.pid == 4242 then" in _place_lua(4242, 10, 20, None)
-    toast = _place_lua(4242, 10, 20, None, "HAI OS toast")
-    assert "c.pid == 4242 and string.sub(c.title or '', -12) == 'HAI OS toast'" in toast
+    toast = _place_lua(4242, 10, 20, None, "Window toast")
+    assert "c.pid == 4242 and string.sub(c.title or '', -12) == 'Window toast'" in toast
     assert "resize" not in _place_lua(4242, 10, 20, None)
     # Both layout dispatches are guarded on the state they mean to reach —
     # unguarded, each one toggles, and the second placement undoes the first.
@@ -482,7 +482,7 @@ def _self_check() -> None:
     assert "x = 320, y = 320" in _place_lua(4242, 10, 20, (320, 320))
     assert "hl.get_active_monitor()" in _workarea_lua(-1)
     assert "hl.get_monitors()[2]" in _workarea_lua(1)
-    assert "no_blur = true" in _no_blur_lua("hai-window")
+    assert "no_blur = true" in _no_blur_lua("pronis")
     print("ok hypr self-check")
 
 

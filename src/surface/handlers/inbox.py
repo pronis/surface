@@ -1,4 +1,4 @@
-"""The Inbox panel and the Messages notices: what Matrix and HAI OS raise on the owner's screen."""
+"""The Inbox panel and the Messages notices: what Matrix and the composition raise on the owner's screen."""
 
 from __future__ import annotations
 
@@ -13,8 +13,9 @@ from websockets.asyncio.server import ServerConnection
 from surface import chats, dbus_daemon, inbox
 from surface.agui import EventType as AG
 from surface.agui import event
-from surface.config import COCKPIT, SURFACE, token_for
+from surface.config import CLAUDE_CODE, COCKPIT, SURFACE, token_for
 from surface.handlers import ANY, COCKPIT_ONLY, handles
+from surface.name import NAME
 from surface.pronis_env import env as read_env
 
 if TYPE_CHECKING:
@@ -36,6 +37,8 @@ def _capped(value: object, limit: int) -> str:
 
 # `notify` is open to every agent token: what it may put on the owner's screen is bounded.
 NOTIFY_SUMMARY_MAX, NOTIFY_BODY_MAX, NOTIFY_APP_MAX = 200, 2000, 100
+# Claude Code's question notices are named `question-<session>` (claude_permission_hook.question_ref).
+QUESTION_REF = "question-"
 
 
 @handles(*INBOX_ACTIONS, principal=COCKPIT_ONLY)
@@ -72,7 +75,7 @@ async def on_notification(
 async def on_notify(
     gw, connection: ServerConnection, client: _Client, message: dict
 ) -> None:
-    # HAI OS's own notices (machine/notify.py) come in here rather than
+    # The composition's own notices (machine/notify.py) come in here rather than
     # through `notify-send`, so on Omarchy — where the shell owns the
     # desktop name and route `off` leaves it alone — they show on the
     # avatar once instead of on both. No `terminal` is taken from the
@@ -84,15 +87,19 @@ async def on_notify(
         dbus_daemon.socket_terminal,
         connection.remote_address[1], connection.local_address[1],
     )
+    ref = _ref(client, message)
+    if ref and ref[0] == CLAUDE_CODE and ref[1].startswith(QUESTION_REF):
+        # Only the terminal's name: the phone's lock screen must not carry the question.
+        gw.question_open(ref[1], f"{sent_from or 'Claude Code'} asks you a question")
     await gw._announce(
         _capped(message.get("summary"), NOTIFY_SUMMARY_MAX),
         _capped(message.get("body"), NOTIFY_BODY_MAX),
         urgency=urgency if urgency in (0, 1, 2) else 1,
-        app_name=_capped(message.get("app_name"), NOTIFY_APP_MAX) or "HAI OS",
+        app_name=_capped(message.get("app_name"), NOTIFY_APP_MAX) or NAME,
         terminal=sent_from,
         quiet=message.get("quiet") is True,
         key=_capped(message.get("key"), NOTIFY_APP_MAX),
-        ref=_ref(client, message),
+        ref=ref,
     )
 
 
@@ -109,6 +116,8 @@ async def on_notify_done(
     # the row dims as if clicked. Keyed by principal, so one agent token never clears
     # what another put on the owner's screen.
     ref = _ref(client, message)
+    if ref and ref[0] == CLAUDE_CODE and ref[1].startswith(QUESTION_REF):
+        gw.question_closed(ref[1])
     key = gw._notice_refs.pop(ref, None) if ref else None
     if key is not None:
         await gw.emit([event(AG.CUSTOM, gw.translator.session_id,

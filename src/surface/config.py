@@ -4,9 +4,10 @@ from __future__ import annotations
 
 import os
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
+from surface.pick_path import state_file
 from surface.pronis_env import env_in
 
 DEFAULT_PORT = 18700
@@ -18,7 +19,7 @@ DEFAULT_TOKEN_DIR = "~/.config/pronis/tokens"
 GATEWAY = "gateway"
 # This sidecar as a client: the budget poll on context and the engine calls.
 SURFACE = "surface"
-# The coding agents this sidecar starts (the `omp-hai` tab, a Coder panel run): their
+# The coding agents this sidecar starts (the `omp-door` tab, a Coder panel run): their
 # own name, so a token an agent can read off its environment answers no approval and
 # reaches none of the cockpit's messages. Absent until install.sh mints it, and then
 # the agent's gate fails closed rather than borrowing another principal's secret.
@@ -32,23 +33,32 @@ COCKPIT = "cockpit"
 # The owner's own phone app, reaching the Talk thread through context's door, which holds
 # this token and admits only his Tailscale login (`/talk`). Minted by install.sh.
 PHONE = "phone"
+# The Claude Code hooks (machine/policy/claude_permission_hook.py): the only principal whose
+# `question-` notices ring the phone.
+CLAUDE_CODE = "claude-code"
 DEFAULT_OPENJARVIS = "http://127.0.0.1:8000"
 # ws_bridge forwards only a fixed event-type whitelist over `/v1/agents/events`,
 # and approvals are not in it yet — poll is the only source that works today.
 DEFAULT_APPROVALS_SOURCE = "poll"
 APPROVALS_SOURCES = ("poll", "bus")
-DEFAULT_SESSION_LOG = "~/.local/state/hai-surface/sessions.db"
+
+
+def default_session_log() -> str:
+    """`~/.local/state/pronis/surface/sessions.db`, or the old folder's file on a box not yet moved."""
+    return str(state_file("surface", "sessions.db"))
+
+
 DEFAULT_SESSION_LOG_MAX_BYTES = 64 * 1024 * 1024
 # Every desktop notification on the avatar and only there, on any desktop:
 # own the name where it is free, otherwise watch the bus and switch the
 # holder's popups off (dbus_daemon.takeover_notifications). `daemon` and
-# `monitor` are its two halves alone; `off` ignores the bus, leaving HAI OS's
+# `monitor` are its two halves alone; `off` ignores the bus, leaving the composition's
 # own notices (the socket's `notify` message) as the avatar's only toasts.
 DEFAULT_NOTIFICATIONS_ROUTE = "takeover"
 NOTIFICATIONS_ROUTES = ("takeover", "daemon", "monitor", "off")
 DEFAULT_BUDGET_POLL_S = 30.0
-# hai-os owns the trust dial; this sidecar reads it off disk rather than
-# importing hai-os, which is not a dependency of any sidecar.
+# The composition owns the trust dial; this sidecar reads it off disk rather than
+# importing the composition, which is not a dependency of any sidecar.
 DEFAULT_DREAM_TOML = "~/.local/share/pronis/root/background/dream.toml"
 # Where the lit level's caps are published for context to read per
 # escalation (`caps.publish`). Its own default path, restated for the same
@@ -92,7 +102,7 @@ class Config:
     agent_id: str | None = None
     raw: bool = False
     approvals_source: str = DEFAULT_APPROVALS_SOURCE
-    session_log: str = DEFAULT_SESSION_LOG
+    session_log: str = field(default_factory=default_session_log)
     session_log_max_bytes: int = DEFAULT_SESSION_LOG_MAX_BYTES
     notifications_route: str = DEFAULT_NOTIFICATIONS_ROUTE
     budget_poll_s: float = DEFAULT_BUDGET_POLL_S
@@ -146,7 +156,7 @@ class Config:
             voice_prewarm=flag(env, "PRONIS_VOICE_PREWARM"),
             speak=on_flag(env, "PRONIS_SURFACE_SPEAK", DEFAULT_SPEAK),
             open_mic=flag(env, "PRONIS_SURFACE_OPEN_MIC"),
-            session_log=env_in(env, "PRONIS_SURFACE_SESSION_LOG", DEFAULT_SESSION_LOG),
+            session_log=env_in(env, "PRONIS_SURFACE_SESSION_LOG", None) or default_session_log(),
             session_log_max_bytes=int(
                 env_in(env, "PRONIS_SURFACE_SESSION_LOG_MAX_BYTES", DEFAULT_SESSION_LOG_MAX_BYTES)
             ),

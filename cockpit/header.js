@@ -43,13 +43,13 @@ function paintTheme() {
 }
 function setTheme(theme) {
   root.dataset.theme = theme.id;
-  window.haiStore.set("hai-theme", theme.id);
+  window.pronisStore.set("hai-theme", theme.id);
   paintTheme();
 }
 function setMode(mode) {
   if (mode === "light") root.dataset.mode = "light";
   else delete root.dataset.mode;
-  window.haiStore.set("hai-mode", mode);
+  window.pronisStore.set("hai-mode", mode);
   paintTheme();
 }
 // A sun and a moon, each with its word: the switch must read as light/dark at a glance.
@@ -91,7 +91,7 @@ let shutdown = { armed: false, minutes: 5 };
 // The last time each daily row was on at, shown dimmed while it is off.
 const LAST_TIMES_KEY = "pronis.timesLast";
 const lastTimes = { at: "20:00", wake: "08:00" };
-try { Object.assign(lastTimes, JSON.parse(window.haiStore.get(LAST_TIMES_KEY))); } catch { /* defaults */ }
+try { Object.assign(lastTimes, JSON.parse(window.pronisStore.get(LAST_TIMES_KEY))); } catch { /* defaults */ }
 const setTimeRow = (input, on) => {
   input.closest("label").classList.toggle("off", !on);
   const sw = input.closest("label").querySelector(".time-switch");
@@ -122,12 +122,12 @@ export function renderShutdown(v) {
   for (const [input, key] of [[el.timeAt, "at"], [el.timeWake, "wake"]]) {
     if (v[key] && v[key] !== lastTimes[key]) {
       lastTimes[key] = v[key];
-      window.haiStore.set(LAST_TIMES_KEY, JSON.stringify(lastTimes));
+      window.pronisStore.set(LAST_TIMES_KEY, JSON.stringify(lastTimes));
     }
     if (document.activeElement !== input) input.value = v[key] || lastTimes[key];
     setTimeRow(input, !!v[key]);
   }
-  const explain = !!v.at && !window.haiStore.get(AT_EXPLAINED_KEY);
+  const explain = !!v.at && !window.pronisStore.get(AT_EXPLAINED_KEY);
   const explainEl = $("time-explain");
   explainEl.hidden = !explain;
   explainEl.textContent = explain
@@ -184,17 +184,17 @@ const TIMES_OPEN_KEY = "pronis.timesOpen";
 // The Auto shut down note is said once: closing the drawer while it shows marks it read.
 const AT_EXPLAINED_KEY = "pronis.autoShutdownExplained";
 const setTimesOpen = (open) => {
-  if (!open && !$("time-explain").hidden) { window.haiStore.set(AT_EXPLAINED_KEY, "1"); renderShutdown(shutdown); }
+  if (!open && !$("time-explain").hidden) { window.pronisStore.set(AT_EXPLAINED_KEY, "1"); renderShutdown(shutdown); }
   el.timesToggle.setAttribute("aria-expanded", String(open));
   el.headPower.closest(".power-wrap").classList.toggle("times-open", open);
-  window.haiStore.set(TIMES_OPEN_KEY, open ? "1" : "");
+  window.pronisStore.set(TIMES_OPEN_KEY, open ? "1" : "");
 };
 el.timesToggle.onclick = () => setTimesOpen(el.timesToggle.getAttribute("aria-expanded") !== "true");
 // A press anywhere outside the drawer and its power button closes it.
 document.addEventListener("pointerdown", (e) => {
   if (el.timesToggle.getAttribute("aria-expanded") === "true" && !el.headPower.closest(".power-wrap").contains(e.target)) setTimesOpen(false);
 });
-setTimesOpen(window.haiStore.get(TIMES_OPEN_KEY) === "1");
+setTimesOpen(window.pronisStore.get(TIMES_OPEN_KEY) === "1");
 // Read even while disarmed: the scheduled time arms the watch from the gateway side.
 setInterval(() => sendQuiet({ type: "shutdown" }), 5000);
 
@@ -255,7 +255,7 @@ function titleRefresh() {
 }
 // The refresh button sits in the window menu, so the menu's button wears its look too.
 const refreshLooks = (cls, on) => { for (const id of ["head-refresh", "head-win"]) $(id).classList.toggle(cls, on); };
-window.haiStale = (on) => {
+window.pronisStale = (on) => {
   staleNow = !!on;
   refreshLooks("stale", staleNow || restartingNow);
   titleRefresh();
@@ -346,14 +346,14 @@ function askConfirm(title, body, okLabel, ok) {
 
 // The window's controls (index.html #head-full, #head-mini, #head-minimise). Only the always-on
 // window hosts a message handler, so a browser tab never shows them. The window answers
-// every change with haiWindowOptions, so what is drawn is what the window holds.
-const windowHost = window.webkit?.messageHandlers?.hai;
+// every change with pronisWindowOptions, so what is drawn is what the window holds.
+const windowHost = window.webkit?.messageHandlers?.pronis;
 function windowPost(msg) { windowHost?.postMessage({ window: msg }); }
 const windowState = { full: false, mini: false, summon: "", minutes: 0 };
 // The orb's face (index.html #head-faces): the window saves it for this box and redraws the
 // orb and this page's face at once (window/pages.py set_face), then answers with it here.
 const faceButtons = $("head-faces").querySelectorAll("button[data-face]");
-window.haiWindowOptions = (o) => {
+window.pronisWindowOptions = (o) => {
   Object.assign(windowState, { full: !!o.full, mini: !!o.mini, summon: o.summon || "",
                                minutes: o.minutes || 0 });
   $("head-full").setAttribute("aria-pressed", String(windowState.full));
@@ -380,7 +380,7 @@ if (windowHost) {
   $("head-minimise").onclick = () => askConfirm(
     "Hide the window?", minimiseText(), "Hide", () => windowPost({ minimise: true }));
 }
-// Shut down HAI OS (the gateway runs `pronis down`; cockpit principal only), also in a browser.
+// Shut down the composition (the gateway runs `pronis down`; cockpit principal only), also in a browser.
 $("head-stop").onclick = () => askConfirm(
   `Shut down ${NAME}?`,
   "This stops the whole interface: the window, the cockpit, the gateway and the background "

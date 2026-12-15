@@ -1,7 +1,7 @@
 """Where the Messages addon plugs into core: chat history, the unread dot, `@jarvis` talks, `/matrix`.
 
-Core never imports the addon (hai-os guard 1). The addon's hai-surface handler module calls
-`register` when hai-surface imports it (`addon_seam.load_handlers`), the way `suggestions` works.
+Core never imports the addon (the composition's guard 1). The addon's surface handler module calls
+`register` when surface imports it (`addon_seam.load_handlers`), the way `suggestions` works.
 With nothing registered every reader here answers as a box with no chats would, so the Inbox,
 the brief and the talk panel run and never fail: no history, no room, no `@jarvis` talk running,
 no badge, no `/matrix` route.
@@ -17,6 +17,7 @@ The hooks, by name (`register(name=callable, ...)`; an unknown name is a bug and
 - `jarvis_archive(config, agent_id)` (async): retire the talk's managed agent.
 - `jarvis_frames(gateway, request)`: the reply stream of a `local_only` talk.
 - `jarvis_partial(talk_id) -> dict | None`: the reply a running `@jarvis` hit has written so far.
+- `jarvis_stop(config, talk_id) -> bool` (async): end the `@jarvis` hit writing that talk; False when none does.
 - `badges(gateway) -> list[dict]`: frames a cockpit that connects owes the page.
 - `notice_seen(gateway, keys, key)` (async): notices were seen (`keys` all of them, or one `key`).
 - `routes`: `{path: async serve(connection, caller)}` for a websocket path of the gateway.
@@ -45,6 +46,10 @@ async def _no_archive(config, agent_id: str) -> None:
     return None
 
 
+async def _no_stop(config, talk_id: str) -> bool:
+    return False
+
+
 async def _no_seen(gateway, keys, key) -> None:
     return None
 
@@ -61,6 +66,7 @@ _DEFAULTS: dict[str, Callable] = {
     "missed_jarvis": lambda start_ms, end_ms: [],
     "jarvis_running": lambda talk_id="": False,
     "jarvis_partial": lambda talk_id: None,
+    "jarvis_stop": _no_stop,
     "jarvis_archive": _no_archive,
     "jarvis_frames": _no_frames,
     "badges": lambda gateway: [],
@@ -124,6 +130,10 @@ def jarvis_running(talk_id: str = "") -> bool:
 
 def jarvis_partial(talk_id: str) -> dict | None:
     return _hooks["jarvis_partial"](talk_id)
+
+
+async def jarvis_stop(config, talk_id: str) -> bool:
+    return await _hooks["jarvis_stop"](config, talk_id)
 
 
 def jarvis_steps(talk_id: str) -> int:

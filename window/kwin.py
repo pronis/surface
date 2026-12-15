@@ -41,7 +41,7 @@ GDBUS = "gdbus"
 # Patched by the tests; the same seam as `hypr.DEFAULT_RUN`.
 DEFAULT_RUN = subprocess.run
 TIMEOUT_S = 3.0
-PLUGIN = "hai-focus"
+PLUGIN = "pronis-focus"
 
 
 class KWinError(RuntimeError):
@@ -96,6 +96,9 @@ def _run_script(code: str, plugin: str, run, script_dir: str | None) -> None:
     # The last call's script is still loaded under the name: loadScript refuses a
     # loaded name with -1, and unloading it right after `run` could beat its run.
     _call(run, "/Scripting", "org.kde.kwin.Scripting.unloadScript", plugin)
+    # A script an older window loaded under its `hai-` id is still running in KWin until
+    # unloaded; unloading an id nothing holds is a no-op.
+    _call(run, "/Scripting", "org.kde.kwin.Scripting.unloadScript", plugin.replace("pronis-", "hai-", 1))
     reply = _call(run, "/Scripting", "org.kde.kwin.Scripting.loadScript", path, plugin)
     number = reply.strip("(),").split(",")[0].strip()
     if not number.lstrip("-").isdigit() or int(number) < 0:
@@ -115,11 +118,11 @@ def focus_nearest(pids: list[int], run=None, script_dir: str | None = None) -> N
 
 
 # The window's object the watcher reports to, on the window's own bus connection.
-OBJECT_PATH = "/hai/window/Frames"
-INTERFACE = "hai.window.Frames"
+OBJECT_PATH = "/pronis/window/Frames"
+INTERFACE = "pronis.window.Frames"
 NODE_XML = (f'<node><interface name="{INTERFACE}"><method name="Report">'
             '<arg type="s" name="json" direction="in"/></method></interface></node>')
-WATCH_PLUGIN = "hai-window-watch"
+WATCH_PLUGIN = "pronis-window-watch"
 _UNIQUE_NAME = re.compile(r":[0-9]+\.[0-9]+")
 
 
@@ -290,7 +293,7 @@ class Session:
         try:
             self.on_change(self.take(params.unpack()[0]))
         except KWinError as exc:
-            print(f"hai-window: {exc}", file=sys.stderr)
+            print(f"window: {exc}", file=sys.stderr)
 
     def take(self, text: str):
         """Fold one report into the cache; the report."""
@@ -307,7 +310,7 @@ class Session:
 
     def place(self, pid: int, x: int, y: int, size, title: str) -> bool:
         """Always True: the script itself waits for the window to map."""
-        _run_script(place_js(pid, x, y, size, title), f"hai-window-place-{self.titles.index(title)}",
+        _run_script(place_js(pid, x, y, size, title), f"pronis-window-place-{self.titles.index(title)}",
                     self.run, self.script_dir)
         return True
 

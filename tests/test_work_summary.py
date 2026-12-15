@@ -36,7 +36,7 @@ def test_the_job_reports_repositories_and_fails_on_an_error(monkeypatch, capsys,
                                        "1 changes reviewed\n")
     assert graded == ["surface-secret:fact"]  # the grading asks the model as `surface`
     assert asked == [("surface-secret", "dusk")]
-    # The quiet Activity row hai-os's runner sends: what this run actually wrote.
+    # The quiet Activity row the composition's runner sends: what this run actually wrote.
     assert report.read_text() == "Work summary written for a\nThe evening reflection is written\n"
     report.write_text("")
     graded = []

@@ -82,7 +82,7 @@ function show(entry) {
 
 $("avatar-canvas")?.addEventListener("click", () => openLibrary());
 // The name top left opens the introduction: what the box is, before any panel.
-el.link.addEventListener("click", () => openGoverning({ id: "handbook", title: `${NAME} — Documentation`,
+el.link.querySelector(".brand").addEventListener("click", () => openGoverning({ id: "handbook", title: `${NAME} — Documentation`,
   blurb: "What the box is and how its parts fit" }));
 // A file's way back is to the tab it is listed under, not the index's first.
 const tabOf = (id) => libraryIndex?.tabs.find((t) =>
@@ -142,6 +142,8 @@ export function libraryIndexRead(value) {
   if (!value.error) docButtons(value);
   if (libraryWanted) {
     libraryWanted = false;
+    // Closed before the index landed: the person left, so it must not pop back open.
+    if (!$("reader").open) return;
     if (value.error) readerMessage(value.error);
     else renderLibrary(openReader(LIBRARY_TITLE, LIBRARY_SUB), value, openGoverning, libraryTab);
   }
@@ -241,15 +243,15 @@ export function librarySaved(value) {
 }
 
 // A page's "Ask an AI": the gateway saves its Markdown, then the Terminal
-// panel's ask agent (Claude Code by default) opens in hai-os on a prefill naming it.
+// panel's ask agent (Claude Code by default) opens in the composition on a prefill naming it.
 document.addEventListener("pronis:ask", (e) => send({ type: "library.ask", id: e.detail.id, text: e.detail.text }));
 
 export function libraryAsked(value) {
   // A refusal goes in the reader's subtitle: the page stays as the owner left it.
   if (value.error) { $("reader-sub").textContent = `Not asked: ${value.error}`; return; }
   $("reader")?.close();
-  window.haiPanels?.close("marketplace");
-  window.startTerminal?.(window.askAgent?.() ?? "claude", { cd: "@hai-os", prefill: value.prompt });
+  window.pronisPanels?.close("marketplace");
+  window.startTerminal?.(window.askAgent?.() ?? "claude", { cd: "@composition", prefill: value.prompt });
 }
 
 export function noteRead(value) {

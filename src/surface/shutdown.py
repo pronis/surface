@@ -13,8 +13,8 @@ turn ended (`terminal.background_sessions`: a subagent between its start and
 stop hooks, or a background command under the agent while it spends CPU, since a
 server left under an agent would otherwise hold the box up for good; a subagent
 whose stop hook never came stops counting after `terminal.SUBAGENT_MAX_S`, a dead
-pane at once), or when its pane drew something in the last
-`terminal.ACTIVE_WITHIN_S` without having said `done`. The quiet clock
+pane at once), or, for a pane with no agent hooks, when it drew something in the last
+`terminal.ACTIVE_WITHIN_S` (an agent at its prompt redraws once a minute). The quiet clock
 restarts on every busy reading, and the box powers off once it has run for the
 armed number of minutes. Someone using the desktop holds it too: input within
 `desk_idle.IDLE_S` on the compositor's idle clock, a Moonlight stream's included.
@@ -76,9 +76,8 @@ def idle_minutes(path: Path | None = None, key: str = ENV_KEY, default: float = 
     for line in lines:
         name, _, value = line.strip().removeprefix("export ").partition("=")
         found[name.strip()] = value
-    # The new spelling wins, as `pronis_env.env` reads it.
-    suffix = key.removeprefix("PRONIS_").removeprefix("HAI_")
-    for name in ("PRONIS_" + suffix, "HAI_" + suffix):
+    # The root's local.env keeps its old key until the box runs setup (rename_box renames it); the new one wins.
+    for name in (key, "HAI_" + key.removeprefix("PRONIS_")):
         if name in found:
             try:
                 minutes = float(found[name].strip().strip("'\""))
@@ -172,7 +171,8 @@ def busy(
             if wait_limit_s is not None and now - seen[name] >= wait_limit_s:
                 continue
         drawing = activity is not None and now - activity <= terminal.ACTIVE_WITHIN_S
-        if effective in ("working", "waiting") or (drawing and effective != "done"):
+        # A hooked agent (`idle`, `done`) says when it works; only an unhooked pane is read by its output.
+        if effective in ("working", "waiting") or (drawing and state not in ("idle", "done") and effective != "done"):
             out.append(name)
     if waited is not None:
         waited.clear()
@@ -351,7 +351,7 @@ async def run(watch: Watch, on_poweroff: Callable[[], object] | None = None) -> 
 
 def now_state(now: float | None = None) -> dict:
     """The watch as `ARMED_FILE` last recorded it, for readers outside the gateway
-    (hai-os `machine/system/status.py`, which the local model's system_status calls)."""
+    (the composition's `machine/system/status.py`, which the local model's system_status calls)."""
     now = time.time() if now is None else now
     saved = statefile.read_json(ARMED_FILE)
     out: dict = {"armed": saved is not None, "at": schedule()["at"]}

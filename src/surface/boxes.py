@@ -1,6 +1,6 @@
-"""The owner's own inference boxes, as hai-context's box lane reads them (its boxes.py).
+"""The owner's own inference boxes, as context's box lane reads them (its boxes.py).
 
-`boxes.json` is `{"boxes": {"<name>": {"url": "http://<usb address>", ...}}}`; hai-context
+`boxes.json` is `{"boxes": {"<name>": {"url": "http://<usb address>", ...}}}`; context
 skips any entry it would not trust, so this side only names what the file lists. Each box's
 key is `credentials/box-<name>`, beside the llama key.
 
@@ -171,7 +171,7 @@ def _merge(found: list[dict]) -> None:
 
 
 def save_key(name: str, key: str) -> None:
-    """Store a box's API key where hai-context reads it, readable by the owner alone."""
+    """Store a box's API key where context reads it, readable by the owner alone."""
     if not isinstance(name, str) or not NAME_SHAPE.fullmatch(name) or name not in names():
         raise ValueError(f"No box called {name!r} is listed; plug the box in and try again.")
     key = key.strip() if isinstance(key, str) else ""
@@ -210,20 +210,20 @@ def state() -> list[dict]:
 
 
 def summary(listed: list[dict] | None) -> list[dict]:
-    """The header dot's view of each configured box, from hai-context's list (sources.shared_models).
+    """The header dot's view of each configured box, from context's list (sources.shared_models).
 
     `[{"name", "state": "running" | "idle" | "down", "text"}]`, `models` on a running row: running names the loaded
     chat model (loaded, not necessarily serving: the gateway adds `busy` from `working`), idle is a box up with none loaded, down carries the list's own reason (`listed`
-    None: hai-context itself did not answer). No box configured, no rows.
+    None: context itself did not answer). No box configured, no rows.
     """
     rows = []
     for name in names():
-        mine = [m["hai_box"] for m in listed or [] if isinstance(m.get("hai_box"), dict)
-                and m["hai_box"].get("box") == name]
+        mine = [m["pronis_box"] for m in listed or [] if isinstance(m.get("pronis_box"), dict)
+                and m["pronis_box"].get("box") == name]
         up = [b for b in mine if b.get("available")]
         running = [m["id"].removeprefix(f"{PREFIX}{name}/") for m in listed or []
-                   if isinstance(m.get("hai_box"), dict) and m["hai_box"].get("box") == name
-                   and m["hai_box"].get("loaded")]
+                   if isinstance(m.get("pronis_box"), dict) and m["pronis_box"].get("box") == name
+                   and m["pronis_box"].get("loaded")]
         if running:
             rows.append({"name": name, "state": "running", "text": f"{name}: {', '.join(running)} loaded",
                          "models": running})

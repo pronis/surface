@@ -1,6 +1,6 @@
 """One completion, on whichever model the owner picked for the caller.
 
-`brief.chat` (the Morning page) and `inbox.chat` (reply drafts) each posted to hai-context's
+`brief.chat` (the Morning page) and `inbox.chat` (reply drafts) each posted to context's
 local model. They now share this, so a picker steers both: the Morning picker's saved choice,
 and a background job's `PRONIS_JOB_MODEL` (the tier the Background panel set; the runner exports
 it). With no choice the request is the one they always sent, tuning included.
@@ -36,7 +36,7 @@ DEFAULT_MODEL = "any-local"
 # context records it on the exchange, so the bar's GPU label can say which caller is
 # using the model; the cloud ledger reads the same header.
 TASK_HEADER = "x-pronis-task"
-# Set by the job runner (hai-os background/runner.py) in every job it starts: a call made
+# Set by the job runner (the composition's background/runner.py) in every job it starts: a call made
 # inside one is marked background, and the model's gate holds it behind the owner's own
 # requests and, as `sharing.json` `background_yield` says, guests'. So is one made with nobody at
 # the desktop: a Morning page left open writes the new day's text at 04:00, and as the owner's
@@ -49,11 +49,16 @@ OWNER_FIRST = "owner_first"
 CUT_TRIES = 4
 CUT_WAIT_CAP_S = 300.0
 CUT_WAIT_DEFAULT_S = 60.0
-# A call that met a restart of hai-context (500, a refused or dropped connection) or outran its
+# A call that met a restart of context (500, a refused or dropped connection) or outran its
 # read timeout behind the box's queue is posted again after these waits, then raises: one such
 # call failed a whole morning brief that the next call would have served (2026-12-12).
 TRANSIENT_WAITS_S = (30.0, 90.0)
 TRANSIENT_STATUSES = (500, 502, 504)
+# How long a background call may wait in the model box's gate before its own `timeout` starts to
+# count: the call ahead (a Tiiny cuts a reply at 600 s) and the box's rest after it (context's
+# `REST_MAX_S`, 300 s), twice, since a coding lane's next request can be queued ahead of it. A
+# shorter wait ran out in the queue and the retry rejoined its back (work-summary, 2026-12-13).
+BOX_TURN_S = 1800.0
 
 
 class AskError(RuntimeError):
@@ -94,7 +99,7 @@ def ask(tier: str, prompt: str, *, parent: str, timeout: float = ASK_TIMEOUT_S) 
 
 
 def _local(tier: str) -> str:
-    """The name to ask hai-context for when this tier is a local model, which keeps the direct
+    """The name to ask context for when this tier is a local model, which keeps the direct
     request and its tuning: `own-local`, or `any-local` (the owner's box first); else ""."""
     from surface import coding
     listed = next((t for t in coding.tiers() if t.get("name") == tier), None)
@@ -108,7 +113,7 @@ class LocalOnly(RuntimeError):
 
 
 def local_name(chosen: str) -> str:
-    """The name to ask hai-context for when `chosen` is a model on the owner's own computers
+    """The name to ask context for when `chosen` is a model on the owner's own computers
     (his box, or a local tier), with the local tuning; "" for the default and for anything else."""
     if chosen.startswith(choices.BOX):
         return chosen
@@ -117,7 +122,7 @@ def local_name(chosen: str) -> str:
 
 def _box_gone(token: str, model: str) -> bool:
     """True when the box lists its models and `model` is not one. A saved pick outlives the
-    model it named: hai-context stops the running model to start the missing one (2026-12-12).
+    model it named: context stops the running model to start the missing one (2026-12-12).
     A list that cannot be read says nothing, so the pick stands."""
     try:
         response = httpx.get(f"{CONTEXT_URL}/v1/models", params={"shared": "boxes"},
@@ -162,14 +167,13 @@ def complete(token: str, system: str, user: str, *, max_tokens: int, local_extra
         return str(answer["text"])
     cuts = failures = 0
     while True:
+        background = bool(read_env(RUNNER_JOB_ENV, "").strip()) or (
+            not waited_on and desk_idle.unattended())
         try:
             response = httpx.post(
                 f"{CONTEXT_URL}/v1/chat/completions",
                 headers={"Authorization": f"Bearer {token}", TASK_HEADER: parent,
-                         **({PRIORITY_HEADER: "background"}
-                            if read_env(RUNNER_JOB_ENV, "").strip()
-                            or (not waited_on and desk_idle.unattended())
-                            else {})},
+                         **({PRIORITY_HEADER: "background"} if background else {})},
                 json={
                     "model": local or DEFAULT_MODEL,
                     "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}],
@@ -177,7 +181,7 @@ def complete(token: str, system: str, user: str, *, max_tokens: int, local_extra
                     "max_tokens": max_tokens,
                     **local_extra,
                 },
-                timeout=timeout,
+                timeout=timeout + (BOX_TURN_S if background else 0.0),
             )
         except httpx.TransportError:
             if failures == len(TRANSIENT_WAITS_S):

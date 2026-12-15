@@ -1,4 +1,4 @@
-// Loads cockpit/keyboard.js into a stub page and drives window.haiStore through
+// Loads cockpit/keyboard.js into a stub page and drives window.pronisStore through
 // a fake localStorage; prints one JSON object of results for test_store_migration.py.
 import { readFileSync } from "node:fs";
 import vm from "node:vm";
@@ -18,7 +18,7 @@ function load(seed, { blocked = false } = {}) {
   const document = { documentElement: {}, addEventListener: noop, getElementById: () => null, querySelector: () => null };
   const window = { addEventListener: noop };
   vm.runInNewContext(src, { window, document, localStorage, MutationObserver: class { observe() {} }, setTimeout, Element: class {} });
-  return { store: window.haiStore, data };
+  return { store: window.pronisStore, data };
 }
 
 const out = {};

@@ -20,7 +20,7 @@ const STREAM_SORT = "pronis.activity-sort";
 const ACT_ON = new Set(["approval", "error", "security"]);
 let streamSort = "time";
 const SORTS = ["time", "priority", "unread"];
-{ const kept = window.haiStore.get(STREAM_SORT); if (SORTS.includes(kept)) streamSort = kept; }
+{ const kept = window.pronisStore.get(STREAM_SORT); if (SORTS.includes(kept)) streamSort = kept; }
 let rowSeq = 0;
 const unread = (r) => (r.classList.contains("kind-notice") || r._terminal) && !r.classList.contains("seen");
 function ahead(a, b) {
@@ -78,10 +78,10 @@ let hidden = new Set();
 let streamPage = "";
 function keptFilter() {
   let old = false;
-  let kept = window.haiStore.get(`${STREAM_HIDDEN}.${streamPage}`);
+  let kept = window.pronisStore.get(`${STREAM_HIDDEN}.${streamPage}`);
   if (kept === null) {
     old = true;
-    kept = window.haiStore.get(`${STREAM_FILTER}.${streamPage}`) ?? window.haiStore.get(STREAM_FILTER);
+    kept = window.pronisStore.get(`${STREAM_FILTER}.${streamPage}`) ?? window.pronisStore.get(STREAM_FILTER);
   }
   const names = old && kept in OLD_FILTER ? OLD_FILTER[kept] : (kept || "").split(" ");
   hidden = new Set(names.filter((n) => n in FILTERS));
@@ -98,7 +98,7 @@ for (const name of Object.keys(FILTERS)) {
   btn.innerHTML = FILTER_ICON[name];
   btn.addEventListener("click", () => {
     if (!hidden.delete(name)) hidden.add(name);
-    window.haiStore.set(`${STREAM_HIDDEN}.${streamPage}`, [...hidden].join(" "));
+    window.pronisStore.set(`${STREAM_HIDDEN}.${streamPage}`, [...hidden].join(" "));
     filterStream();
   });
   $("stream-filter").append(btn);
@@ -197,7 +197,7 @@ export function pushRow(kind, label, preview, ts, key, rank) {
    until each tab was shown again. A closed window hides the page, which
    `visibilityState` reports, so nothing is seen while it is closed. */
 const TERMINAL_SEEN = "pronis.activity.terminal-seen";
-const terminalSeenAt = () => { try { return JSON.parse(window.haiStore.get(TERMINAL_SEEN)) || {}; } catch { return {}; } };
+const terminalSeenAt = () => { try { return JSON.parse(window.pronisStore.get(TERMINAL_SEEN)) || {}; } catch { return {}; } };
 function terminalSeen() {
   const screen = document.getElementById("terminal-screen");
   const name = screen?.dataset.tab;
@@ -213,7 +213,7 @@ function terminalSeen() {
   const map = terminalSeenAt();
   if (newest > (map[name] || 0)) {
     map[name] = newest;
-    window.haiStore.set(TERMINAL_SEEN, JSON.stringify(map));
+    window.pronisStore.set(TERMINAL_SEEN, JSON.stringify(map));
   }
 }
 for (const type of ["pronis:terminal-shown", "pronis:layout", "visibilitychange"]) {
@@ -275,7 +275,7 @@ el.stream.addEventListener("dblclick", (e) => {
 function askAbout(value, timestamp) {
   const job = value.key ? String(value.key).split(":")[0] : "";
   return [
-    `Look into this ${NAME} notice${job ? ` from the background job \`${job}\`` : ""} (jobs' code is under background/ in hai-os).`,
+    `Look into this ${NAME} notice${job ? ` from the background job \`${job}\`` : ""} (jobs' code is under background/ in the composition).`,
     `Arrived ${new Date(timestamp * 1000).toLocaleString()}.`,
     value.key && `Key: ${value.key}.`,
     `${value.summary || value.app || NAME}:`,
@@ -285,7 +285,7 @@ function askAbout(value, timestamp) {
 
 /** What a row leads to: its terminal, Messages on its message, its app's own
     action, its web link (the window hands it to the browser), the panel its
-    kind belongs to, or a new agent (the Terminal panel's ask setting, Claude Code by default) about an HAI OS notice. Any other
+    kind belongs to, or a new agent (the Terminal panel's ask setting, Claude Code by default) about a composition notice. Any other
     notice leads nowhere. A row's double-click and its card. */
 function openRow(li) {
   const opens = li._open || (KIND_OPENS[li.dataset.kind] && { surface: KIND_OPENS[li.dataset.kind] });
@@ -295,11 +295,11 @@ function openRow(li) {
     link.send({ type: "notification.open", key: li._key, id: li._nid });
     // Its app cannot raise itself without an activation token we cannot mint:
     // the window asks the compositor to (cards.focus_source).
-    if (li._pids) window.webkit?.messageHandlers?.hai?.postMessage({ focus: li._pids });
+    if (li._pids) window.webkit?.messageHandlers?.pronis?.postMessage({ focus: li._pids });
   } else if (li._url) {
     window.open(li._url, "_blank", "noopener");
   } else if (li._ask) {
-    window.startTerminal?.(window.askAgent?.() ?? "claude", { cd: "@hai-os", prefill: li._ask });
+    window.startTerminal?.(window.askAgent?.() ?? "claude", { cd: "@composition", prefill: li._ask });
   } else if (opens) {
     document.dispatchEvent(new CustomEvent("pronis:jump", { detail: { surface: opens.surface } }));
     if (opens.slug) sendQuiet({ type: "research.read", slug: opens.slug });
@@ -348,7 +348,7 @@ function toastNotice(row, value) {
   close.title = "Put it away";
   close.onmousedown = (e) => e.preventDefault(); // never takes the focus out of a terminal
   close.onclick = (e) => { e.stopPropagation(); card.remove(); };
-  card.append(close, node("p", "app", value.app || "hai"));
+  card.append(close, node("p", "app", value.app || NAME));
   if (value.summary && value.summary !== value.app) card.append(node("h3", null, value.summary));
   if (value.body) card.append(node("p", "body", value.body));
   card.onmousedown = (e) => e.preventDefault();
@@ -375,7 +375,7 @@ new MutationObserver(() => { if (streamSort === "unread") sortStream(); })
   .observe(el.stream, { subtree: true, attributeFilter: ["class"] });
 $("stream-sort").addEventListener("click", () => {
   streamSort = SORTS[(SORTS.indexOf(streamSort) + 1) % SORTS.length];
-  window.haiStore.set(STREAM_SORT, streamSort);
+  window.pronisStore.set(STREAM_SORT, streamSort);
   sortStream();
 });
 sortStream();
@@ -411,11 +411,11 @@ export function notificationRead(value, ev) {
   const rank = value.importance ?? 1;
   // An app that sends the same notice again (a device plugged, a site nagging
   // every second) gets one row, the newest, not one per send.
-  const same = `${value.app || "hai"}\n${said}`;
+  const same = `${value.app || NAME}\n${said}`;
   /* Notices from one sender (a messenger's summary is the person or the room)
      are one row, newest text first, until that row is seen: the next one then
      starts a new row. The run's keys ride along so a click reads all of them. */
-  const group = `${value.app || "hai"}\n${value.summary || ""}\n${value.terminal || ""}`;
+  const group = `${value.app || NAME}\n${value.summary || ""}\n${value.terminal || ""}`;
   const run = [...el.stream.querySelectorAll(".kind-notice:not(.seen)")].find((li) => li._group === group);
   const bodies = run ? (run._bodies[0] === value.body ? run._bodies : [value.body, ...run._bodies]) : [value.body];
   const keys = run ? [...run._keys, ev.timestamp] : [ev.timestamp];
@@ -427,7 +427,7 @@ export function notificationRead(value, ev) {
   }
   const shown = bodies.length > 1
     ? [summary && `${summary} ×${bodies.length}`, bodies.join("\n")].filter(Boolean).join(" — ") : said;
-  const row = pushRow("notice", value.app || "hai", shown, ev.timestamp, undefined, rank);
+  const row = pushRow("notice", value.app || NAME, shown, ev.timestamp, undefined, rank);
   const sender = value.work ? "work" : value.mail ? "mail" : value.message ? "message"
     : value.terminal ? "terminal" : value.open?.talk ? "talk" : "notice";
   const tag = row.querySelector(".tag");
@@ -436,13 +436,13 @@ export function notificationRead(value, ev) {
   tag.innerHTML = inDashboard ? DASHBOARD_MAIL : NOTICE_ICON[sender][1];
   // The icon stands for the app: its name is on hover (style.css hides the label).
   tag.title = inDashboard ? `new mail in the dashboard, to ${value.app}, ${IMPORTANCE[rank] || rank}`
-    : `${NOTICE_ICON[sender][0]} from ${value.app || "hai"}, ${IMPORTANCE[rank] || rank}`;
+    : `${NOTICE_ICON[sender][0]} from ${value.app || NAME}, ${IMPORTANCE[rank] || rank}`;
   tag.setAttribute("aria-label", tag.title);
   countStream();
   // A run's row is never a repeat to drop: that would take its earlier messages with it.
   Object.assign(row, { _key: ev.timestamp, _keys: keys, _group: group, _bodies: bodies,
     _nid: value.id, _thread: ev.threadId, _same: bodies.length > 1 ? null : same,
-    _at: ev.timestamp ? ev.timestamp * 1000 : Date.now(), _line: `${value.app || "hai"}: ${said}`,
+    _at: ev.timestamp ? ev.timestamp * 1000 : Date.now(), _line: `${value.app || NAME}: ${said}`,
     _quiet: !!value.quiet, _ref: value.ref });
   fromTerminal(row, value.terminal, ev.timestamp);
   // An answer that lands while its talk is on screen was read as it was written: no toast, no line.
@@ -482,10 +482,10 @@ export function notificationRead(value, ev) {
   } else if (!value.terminal && value.open) {
     row._open = value.open;
     row.title = "Double-click to open it";
-  } else if (!row.title && value.app === "HAI OS" && (!value.quiet || value.key) && rank > 0) {
+  } else if (!row.title && (value.app === NAME || value.app === "HAI OS") && (!value.quiet || value.key) && rank > 0) {
     // Nowhere to lead: the notice itself goes to a new Claude Code, typed into
-    // its input box and left for the owner to read and send (openRow). Only HAI
-    // OS's own condition notices: another app's, a quiet report or a low one
+    // its input box and left for the owner to read and send (openRow). Only this
+    // composition's own condition notices: another app's, a quiet report or a low one
     // (a merge done) is nothing for Claude to look into. A keyed one is a job's
     // `notice`, never sent quiet: its quiet is do not disturb, which hides the toast only.
     row._ask = askAbout(value, ev.timestamp);

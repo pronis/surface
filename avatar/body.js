@@ -19,9 +19,9 @@
   let W = 320, H = 320, CX = W / 2, CY = H / 2;
   const ORB_R = 86, RING_R = ORB_R + 16;
   // Which face this box draws (`face` in the window's window.json, handed to the page
-  // as `window.haiFace`; `?face=` for a check). Unknown or unset is the classic one,
+  // as `window.pronisFace`; `?face=` for a check). Unknown or unset is the classic one,
   // so a box that never chose keeps the look it had. The window menu's picker changes
-  // it live through `window.haiSetFace`; every frame reads these three afresh.
+  // it live through `window.pronisSetFace`; every frame reads these three afresh.
   const FACES = ["classic", "axela", "lantern", "owl"];
   const QUERY_FACE = new URLSearchParams(location.search).get("face");
   let FACE, RING_W, GLOW;
@@ -43,8 +43,9 @@
 
   // Colour + motion per state, lifted from nexus's ringColor/ringAnimation
   // tables: idle/listening teal, thinking violet, speaking amber, both
-  // pulsing; working reuses nexus's "acting" entry (amber, fast spin) since
-  // this contract's "working" is that state under a different name.
+  // pulsing; working reuses nexus's "acting" entry (slow spin) since this
+  // contract's "working" is that state under a different name, but in green:
+  // amber means the box needs the owner, and teal read as idle at a glance.
   const RING = {
     idle:      { color: "0,229,204",  alpha: [0.20, 0.45], period: 4.0, spin: false },
     listening: { color: "0,229,204",  alpha: [0.55, 1.00], period: 0.8, spin: false },
@@ -53,7 +54,7 @@
     // Working is the state the orb sits in longest with nobody watching the
     // cockpit, so it is the calmest of the spin states: a slow sweep, a short
     // arc, and a base ring bright enough that the arc barely stands out of it.
-    working:   { color: "245,158,11", alpha: [0.75, 0.85], period: 3.2, spin: true, arc: 0.3, base: 0.5 },
+    working:   { color: "74,222,128", alpha: [0.75, 0.85], period: 3.2, spin: true, arc: 0.3, base: 0.5 },
     // Research is minutes of reading, not a turn: its own blue, and the
     // slowest spin on the table, so a glance tells it from thinking.
     research:  { color: "56,189,248", alpha: [0.45, 0.80], period: 3.0, spin: true },
@@ -80,8 +81,8 @@
   const diag = (window.__avatar = {
     ready: false, error: null, frames: 0, state: "idle", viseme: 0, cue: null, fallback: true, face: null,
   });
-  setFace([window.haiFace, QUERY_FACE].find((f) => FACES.indexOf(f) !== -1));
-  window.haiSetFace = setFace;
+  setFace([window.pronisFace, QUERY_FACE].find((f) => FACES.indexOf(f) !== -1));
+  window.pronisSetFace = setFace;
 
   const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 

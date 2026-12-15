@@ -314,6 +314,8 @@ def leg(cdp, until, url: str, shot) -> str | None:
 def _tab_at_fault(cdp, until, press, sent, shot) -> str | None:
     """An alert with a tab behind it names the tab and leads into it, from the panel and from the
     notice's row; the switch that lets it be sent unasked starts off."""
+    heading = "getComputedStyle(document.getElementById('checks-count')).backgroundColor"
+    calm = cdp.evaluate(heading)
     _STATE["view"]["alerts"].insert(0, AT_FAULT)
     cdp.evaluate("""window.__open = window.openTerminal; window.__says = window.terminalSays; window.__opened = []; window.__said = [];
       window.openTerminal = (name) => { window.__opened.push(name); return name === 'claude-3'; };
@@ -322,6 +324,10 @@ def _tab_at_fault(cdp, until, press, sent, shot) -> str | None:
     named = until(lambda: cdp.evaluate("""[...document.querySelectorAll('[data-alert="memory"] p')].map((p) => p.textContent)"""), bool, 5)
     if named != ["4 closed in the last 10 minutes", "claude-3 uses the most: 2.5 GB of memory."]:
         return f"the alert does not name the tab at fault: {named}"
+    red = cdp.evaluate("""(() => { const probe = document.body.appendChild(document.createElement('i'));
+      probe.style.color = 'var(--bad)'; const c = getComputedStyle(probe).color; probe.remove(); return c; })()""")
+    if calm == red or until(lambda: cdp.evaluate(heading), lambda now: now == red, 5) != red:
+        return f"the number in the heading is not red for a critical alert only: {calm} then {cdp.evaluate(heading)}, red is {red}"
     _shoot(cdp, shot, "cockpit-desktop-senses-tab.png")
     press('[data-alert="memory"] button', "Tell claude-3")
     tell = {"type": "health.tell", "key": "memory", "tab": "claude-3"}

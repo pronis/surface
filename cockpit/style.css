@@ -970,6 +970,7 @@ h2 > .h2-title { flex: 0 1 auto; min-width: 0; overflow: hidden; white-space: no
   background: var(--layer-2); font-size: var(--fs-0); letter-spacing: 0;
 }
 .count.hot { color: #12181c; background: var(--warn); border-color: var(--warn); box-shadow: var(--live-warn); }
+.count.bad { color: #12181c; background: var(--bad); border-color: var(--bad); box-shadow: var(--live-bad); }
 
 /* A row reads left to right, packed: the minute, the kind, who sent it, then
    the text from its first word on one line, using whatever width is left and

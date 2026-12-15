@@ -217,6 +217,22 @@ def test_dawn_ends_yesterdays_note_when_the_evening_was_never_opened(box, desk, 
     assert not yesterday.exists()
 
 
+def test_dawn_ends_a_note_a_skipped_morning_left_open(box, desk, tmp_path):
+    folder = tmp_path / "Daily Journal"
+    folder.mkdir()
+    ended = f"## Journal\n\nWords.\n\n{day.THE_DAY} · 6 Oct 04:01\n\n- As it was.\n"
+    for date, text in (("2026-10-04", "Left open.\n"), ("2026-10-05", ended),
+                       ("2026-09-29", "Too old.\n")):
+        (folder / f"{date}.md").write_text(text)
+    brief.read("tok", "dawn", now=NOW)
+    text = (folder / "2026-10-04.md").read_text()
+    assert day.journal_text(text) == "Left open." and "at the desk" in text
+    # One already ended keeps its facts, a day with no note gets none, and the week is the limit.
+    assert (folder / "2026-10-05.md").read_text() == ended
+    assert not (folder / "2026-10-06.md").exists()
+    assert (folder / "2026-09-29.md").read_text() == "Too old.\n"
+
+
 def test_the_owners_edit_replaces_the_text_for_the_page_and_the_journal(box, desk):
     brief.read("tok", "dusk", now=NOW)
     answer = brief.edit("dusk", "  My own words.  ", now=NOW)

@@ -99,6 +99,8 @@ CHAT_KEEP_DAYS = 7
 SWITCH_ON = "on"
 #: The page shows the evening until this hour (morning.js `phase`).
 DUSK_UNTIL_HOUR = 4
+#: How many days back a dawn ends the notes no earlier dawn did.
+CLOSE_DAYS = 7
 #: From this hour How you chatted is today's; before it, yesterday's (morning.js DUSK_HOUR).
 CONDUCT_FROM_HOUR = 17
 # The owner's rewrite of a part: room for a long paragraph, not a document.
@@ -967,10 +969,18 @@ def _to_note(part: str, text: str, now: datetime) -> str | None:
 
 def _close(evening: datetime) -> None:
     """Yesterday's note gets the whole day's facts at dawn, and its reflection if
-    one was written: an evening never opened on the page still ends its note."""
+    one was written: an evening never opened on the page still ends its note. So does
+    each note of the week before that no dawn ended: a morning nobody opened left
+    2026-12-12 without its facts for good."""
     folder = day.journal_dir()
-    if folder and (folder / f"{evening:%Y-%m-%d}.md").is_file():
-        day.set_evening(reflection(evening), evening, work_cached(evening))
+    if not folder:
+        return
+    for back in range(CLOSE_DAYS):
+        note = folder / f"{evening:%Y-%m-%d}.md"
+        if note.is_file() and (
+                not back or day.THE_DAY not in day.split(note.read_text(encoding="utf-8"))[2]):
+            day.set_evening(reflection(evening), evening, work_cached(evening))
+        evening = day.midnight(evening) - timedelta(seconds=1)
 
 
 def _signature(subjects: list[str]) -> str:

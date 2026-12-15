@@ -81,7 +81,7 @@ const FIRST_STEP = {
   network: () => "Start with what lies between this computer and the router, then past it: ip route, ping, and nmcli or iw.",
   speed: () => "Start with what else used the line at that moment, then whether the router or the provider is the slow part.",
   traffic: () => "Start with which programs have connections open: ss -tunp, and nethogs where it is installed.",
-  crashes: (subject) => (/^[\w@.+-]{1,80}$/.test(subject) ? `Start with coredumpctl list ${subject}, then coredumpctl info.` : "Start with the end of the journal before the last start: journalctl -b -1 -e."),
+  crashes: (_, rule) => (rule === "cut_off" ? "Start with the end of the journal before the last start: journalctl -b -1 -e." : "Start with coredumpctl list --since -24h, then coredumpctl info with the PID of the crash."),
   // The key came with the notice, from whoever sent it: anything but a service's name stays out.
   services: (subject) => (/^[\w@.:-]{1,80}$/.test(subject) ? `Start with systemctl --user status ${subject} and its journal.` : ""),
 };
@@ -90,9 +90,9 @@ const FIRST_STEP = {
     before the alert's own words: the server cuts the end of a long line (tmux.clean_prefill). */
 export function alertAsk({ key, title, text }) {
   const at = key.indexOf(":");
-  const check = (at < 0 ? key : key.slice(0, at)).split(".")[0];
+  const [check, rule] = (at < 0 ? key : key.slice(0, at)).split(".");
   // Its own entries only: every object also has a "constructor", and the key is the sender's.
-  const first = Object.hasOwn(FIRST_STEP, check) && FIRST_STEP[check](at < 0 ? "" : key.slice(at + 1));
+  const first = Object.hasOwn(FIRST_STEP, check) && FIRST_STEP[check](at < 0 ? "" : key.slice(at + 1), rule);
   return [
     `${NAME} raised an alert about this computer. Find the cause and say what you would do; ask before you stop, delete or change anything.`,
     first,

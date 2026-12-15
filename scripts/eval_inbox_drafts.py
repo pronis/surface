@@ -15,6 +15,10 @@ wording can be judged by eye too.
 
 Exit code is the number of points missed, plus any leak or invented owner fact, the same
 convention as the composition's `machine/evals/run.py`'s failing-task count.
+
+Measured on Qwen3.8-27B (2026-10-22): 3 and 4 flags over 11 cases in two runs, so one run is
+not a verdict; 14 to 17 s a draft on the topic cases. What stayed wrong: invented status or
+commitments, and the urgent topic first in only one of the two runs.
 """
 
 from __future__ import annotations

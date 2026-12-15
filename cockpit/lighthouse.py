@@ -6,6 +6,10 @@ throwaway profile: the live gateway would attach the live terminals and hear the
 page's saves. Every page gets three runs (compare medians, never one report),
 and the medians print as one line each; the reports stay in --out.
 
+The pages are the gate layout's (`selftest.gate_layout()`), which the stub answers: a page only
+the shipped layout has would fall back to Morning and be graded under the wrong name. A 401 on
+`data/` files in the console audit is this harness, which holds no real token.
+
     .venv/bin/python cockpit/lighthouse.py [--runs 3] [--pages morning board] [--out DIR] [--wake]
 
 What the scores leave out: this is Chromium, the window is WebKitGTK; the panels

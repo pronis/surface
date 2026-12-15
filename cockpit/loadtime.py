@@ -14,6 +14,11 @@ Share button sits (never pressing it) and saves a screenshot of the reader;
 `--hover hands` on the blueprint first rests the pointer on that part, to see its hover card.
 
     python3 cockpit/loadtime.py [--runs 3] [--url http://127.0.0.1:18704/index.html]
+    env -u DISPLAY -u WAYLAND_DISPLAY xvfb-run -a -s "-screen 0 1920x1200x24" /usr/bin/python3 cockpit/loadtime.py --webkit
+
+`--webkit` times the engine the real window uses; it keeps localStorage between runs, so its
+"cold" run is cold for the HTTP cache only. :18704 always serves the main checkout: to time a
+worktree, serve its `cockpit/` yourself and pass `--url`.
 
 Reads the cockpit's token file itself (window/window.py's default) and
 hands it to the page as `window.pronisToken` over devtools, the way the window's

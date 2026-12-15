@@ -2,7 +2,8 @@
 
 CalDAV servers differ in details a library would hide and a probe showed (GMX, 2026-11-02):
 an XML body without `Content-Type: application/xml; charset=utf-8` is answered 400, and
-`MKCALENDAR` works although `Allow` does not list it. So this module sends what the server
+`MKCALENDAR` works although `Allow` does not list it. Its calendar-query with a time range
+returned 16 of 32 resources, where `PROPFIND` at depth 1 lists them all. So this module sends what the server
 needs and nothing more, with no dependency beyond httpx.
 
 An address here carries a login (the path of GMX's calendar home holds the account), so an

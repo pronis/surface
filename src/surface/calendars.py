@@ -310,6 +310,7 @@ def _download(url: str) -> bytes:
     require_public(url)
     _fetching.on = True
     try:
+        # Luma answers 403 to urllib's default User-Agent and 200 to httpx's (2026-11-17).
         with httpx.stream("GET", url, timeout=FETCH_TIMEOUT_S, follow_redirects=False) as r:
             if r.status_code != 200:
                 raise CalendarError(f"the server answered {r.status_code}")

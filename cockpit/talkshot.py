@@ -3,7 +3,8 @@
 For judging the panel's look by eye: the gate grades it, this only draws it. Headless
 chrome-headless-shell with a throwaway profile, killed on exit; nothing reaches the desktop.
 The page is laid out with the owner's saved layout (~/.config/pronis/cockpit-layout.json) when
-there is one, so the panel has the size it really has; --gate-layout uses the check's own.
+there is one, so the panel has the size it really has; --gate-layout uses the check's own, where
+Talk is about 345 px wide: the narrow case, where the compose bar wraps.
 
   python3 cockpit/talkshot.py <out-prefix> [<cockpit dir>] [--gate-layout] [--answering] [--width=N]
 

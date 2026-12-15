@@ -24,6 +24,7 @@ health.clean
 health.read
 health.set
 health.space
+health.tell
 held.answer
 inbox
 inbox.about

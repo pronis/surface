@@ -23,6 +23,7 @@ from pathlib import Path
 
 import httpx
 
+from surface import statefile
 from surface.config import SURFACE, Config, token_for
 from surface.name import NAME
 from surface.pronis_env import env as read_env
@@ -44,6 +45,8 @@ NOTICE_KEY = "health:"
 CRITICAL = 2
 #: A tab is sent a message by itself at most this often, and the alerts are looked at this often.
 TELL_AGAIN_S, LOOK_S = 1800.0, 30.0
+#: With every switch off there is nothing to send: only a switch set outside the panel waits this long.
+IDLE_S = 300.0
 _THEN = "Pause or reduce your test runs and other heavy commands, then say what you stopped."
 MESSAGE = {
     "memory": f"Memory on this computer is running out and this session uses {{uses}}. {_THEN}",
@@ -57,6 +60,9 @@ class HealthError(Exception):
 
 def ask(config: Config, path: str = "", body: dict | None = None) -> dict:
     """The panel's whole view, after `body`'s change when there is one."""
+    global _next_look
+    if body is not None:
+        _next_look = 0.0  # the change may be the switch that `look` waits for
     url = f"{read_env('PRONIS_SENSES_URL', SENSES_URL)}/v1/senses/health{path}"
     headers = {"x-pronis-token": token_for(config.tokens, SURFACE)}
     try:
@@ -145,10 +151,10 @@ async def type_message(config: Config, key: object, tab: object) -> dict:
 
 
 async def tell_tabs(config: Config, told: dict[str, float],
-                    announce: Callable[..., Awaitable[None]]) -> None:
+                    announce: Callable[..., Awaitable[None]]) -> bool:
     """Send the tab at fault its message, for the checks the person switched that on for: only
     while the alert is critical and not silenced, and each tab at most every half hour.
-    `told` is when each tab last got one."""
+    `told` is when each tab last got one, by the wall clock. False when every switch is off."""
     try:
         view = await asyncio.to_thread(ask, config)
         kinds = {c["id"]: c.get("blames") for c in view["checks"] if c.get("tell") is True}
@@ -156,25 +162,62 @@ async def tell_tabs(config: Config, told: dict[str, float],
             if alert["check"] not in kinds or alert["state"] != "open" or alert["level"] != CRITICAL:
                 continue
             fault = await asyncio.to_thread(at_fault, view, alert["check"])
-            if not fault or time.monotonic() - told.get(fault["tab"], float("-inf")) < TELL_AGAIN_S:
+            if not fault or time.time() - told.get(fault["tab"], float("-inf")) < TELL_AGAIN_S:
                 continue
             text = MESSAGE[kinds[alert["check"]]].format(uses=fault["uses"])
             if await tmux.submit_claude(fault["tab"], text):
-                told[fault["tab"]] = time.monotonic()
+                told[fault["tab"]] = time.time()
                 await announce(f"Asked {fault['tab']} to slow down", f"{alert['title']}. Sent: {text}",
                                terminal=fault["tab"])
+        return bool(kinds)
     except HealthError as exc:  # senses off or not installed: the panel says so when it is opened
         logger.debug("health: %s", exc)
+        return True
 
 
-#: Outlives `watch`, which is started again after a crash: no tab hears it twice for that.
+#: When each tab was last sent its message, also in `told_path`: neither a crash of `watch` nor a
+#: restart of the gateway makes a tab hear it twice.
 _TOLD: dict[str, float] = {}
+_next_look = 0.0
+
+
+def told_path() -> Path:
+    base = os.environ.get("XDG_STATE_HOME") or "~/.local/state"
+    return Path(base).expanduser() / "pronis" / "health-told.json"
+
+
+def _told_before() -> dict[str, float]:
+    try:
+        kept = statefile.read_json(told_path(), {})
+        return {str(tab): float(at) for tab, at in kept.items()}
+    except (OSError, ValueError, TypeError, AttributeError) as exc:
+        logger.warning("health: who was told is not known: %s", exc)
+        return {}
+
+
+async def look(config: Config, announce: Callable[..., Awaitable[None]]) -> None:
+    global _next_look
+    if time.monotonic() < _next_look:
+        return
+    if not _TOLD:
+        _TOLD.update(_told_before())
+    before = dict(_TOLD)
+    _next_look = time.monotonic() + IDLE_S  # set first: a change made meanwhile puts it back to 0
+    try:
+        if await tell_tabs(config, _TOLD, announce):
+            _next_look = 0.0
+    finally:
+        if before != _TOLD:
+            try:
+                statefile.write_json(told_path(), _TOLD)
+            except OSError as exc:
+                logger.warning("health: who was told is not written: %s", exc)
 
 
 async def watch(gw) -> None:
     while True:
         await asyncio.sleep(LOOK_S)
-        await tell_tabs(gw.config, _TOLD, gw._announce)
+        await look(gw.config, gw._announce)
 
 
 def space(cache: str | None = None) -> dict:

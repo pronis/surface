@@ -330,6 +330,52 @@ async def test_it_never_sends_by_itself_otherwise(door, tabs, answer, box):
     assert (told, tabs.typed("claude-1")) == ({}, "")
 
 
+async def test_a_restart_does_not_send_the_same_tab_a_second_message(door, tabs, tmp_path, monkeypatch):
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    monkeypatch.setattr(health, "_TOLD", {})
+    door.answer = standing(tell=True)
+    tabs.open("claude-1", anon=BUSY)
+    await tabs.ready("claude-1")
+    said = []
+
+    async def announce(summary, *_, **__):
+        said.append(summary)
+
+    await health.look(Config(tokens=TOKENS), announce)
+    health._TOLD.clear()  # what a restart of the gateway leaves of it
+    await health.look(Config(tokens=TOKENS), announce)
+    assert said == ["Asked claude-1 to slow down"]
+
+    health._TOLD.clear()
+    health.told_path().write_text("{half")  # damaged: the limit starts over, the watch goes on
+    await health.look(Config(tokens=TOKENS), announce)
+    assert len(said) == 2
+
+
+async def test_with_every_switch_off_senses_is_asked_rarely_until_one_is_changed(door, monkeypatch, tmp_path):
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path))
+    clock = SimpleNamespace(monotonic=lambda: clock.now, time=time.time, now=1000.0)
+    monkeypatch.setattr(health, "time", clock)
+    monkeypatch.setattr(health, "_next_look", 0.0)
+    config = Config(tokens=TOKENS)
+
+    async def asked(answer, looks=4) -> int:
+        door.answer = answer
+        door.asked.clear()
+        for _ in range(looks):
+            await health.look(config, None)
+            clock.now += health.LOOK_S
+        return len(door.asked)
+
+    calm = standing(state="resolved")
+    assert await asked(calm) == 1
+    clock.now += health.IDLE_S
+    assert await asked(calm) == 1
+    health.ask(config, "/settings", {"check": "memory", "tell": True})
+    assert await asked(standing(state="resolved", tell=True)) == 4
+    assert await asked((503, "{}")) == 4  # senses being restarted is no word on the switches
+
+
 def test_heat_blames_the_tab_that_keeps_the_processor_busy(tabs, monkeypatch):
     scope = tabs.open("claude-1", anon=BUSY)
     tabs.open("claude-2")

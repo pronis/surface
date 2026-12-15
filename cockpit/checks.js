@@ -33,7 +33,7 @@ let armTimer = 0;
 const open = new Set(); // the rows folded out, by key
 
 const LEVEL = { 1: "warn", 2: "critical" };
-const STATE = { ok: "fine", warn: "warning", critical: "critical", unavailable: "not available", waiting: "waiting" };
+const STATE = { ok: "fine", warn: "warning", critical: "critical", unavailable: "not available", waiting: "waiting", checking: "checking" };
 
 const when = (at) => new Date(at * 1000).toLocaleString([], { weekday: "short", hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
 
@@ -45,14 +45,20 @@ function ago(at) {
   return `${Math.round(s / 86400)} days ago`;
 }
 
+const FLAG = "yes/no"; // the unit of a state: 1 while it is so, 0 while it is not
+
 /** A figure with its unit, as many decimals as it can use. */
 export function figure(value, unit) {
+  if (unit === FLAG) return value ? "yes" : "no";
   const shown = Math.abs(value) >= 10 || Number.isInteger(value) ? Math.round(value) : value.toFixed(1);
   return `${shown}${unit === "%" ? "%" : unit ? ` ${unit}` : ""}`;
 }
 
 /** A label inside a sentence: "Free" to "free", and "RAM available" as it is. */
 const inline = (label) => (/^[A-Z][a-z]/.test(label) ? label[0].toLowerCase() + label.slice(1) : label);
+
+/** A state in words: "Running" at 0 is "not running". */
+const flag = (m, value) => `${value ? "" : "not "}${inline(m.label)}`;
 
 const bytes = (n) => (n >= 1e9 ? `${(n / 1e9).toFixed(n >= 1e10 ? 0 : 1)} GB` : `${Math.round(n / 1e6)} MB`);
 
@@ -70,6 +76,10 @@ const FIRST_STEP = {
   disk: () => "machine/system/space.py lists the largest known folders.",
   memory: () => "Start with which programs hold the most memory and swap.",
   heat: () => "Start with which programs keep the processor busy.",
+  graphics: () => "Start with nvidia-smi: which programs use the card.",
+  network: () => "Start with what lies between this computer and the router, then past it: ip route, ping, and nmcli or iw.",
+  speed: () => "Start with what else used the line at that moment, then whether the router or the provider is the slow part.",
+  traffic: () => "Start with which programs have connections open: ss -tunp, and nethogs where it is installed.",
   // The key came with the notice, from whoever sent it: anything but a service's name stays out.
   services: (subject) => (/^[\w@.:-]{1,80}$/.test(subject) ? `Start with systemctl --user status ${subject} and its journal.` : ""),
 };
@@ -200,12 +210,13 @@ function dayLine(check, metric, line) {
   const usual = line.normal.learning ? null : [line.normal.median - line.normal.spread, line.normal.median + line.normal.spread];
   let low = Math.min(...values, ...(usual ?? [])), high = Math.max(...values, ...(usual ?? []));
   if (m.unit === "%") [low, high] = [0, 100];
+  else if (m.unit === FLAG) [low, high] = [0, 1];
   else if (high - low < Math.abs(high) * .1 + 1) { const mid = (high + low) / 2, half = Math.abs(mid) * .05 + 1; [low, high] = [mid - half, mid + half]; }
   const x = (t) => W * (1 - Math.min(1, Math.max(0, (end - t) / 86400)));
   const y = (v) => 1 + (H - 2) * (1 - (Math.min(high, Math.max(low, v)) - low) / (high - low));
   const svg = draw("svg", { viewBox: `0 0 ${W} ${H}`, preserveAspectRatio: "none", "aria-hidden": "true" });
   if (usual) svg.append(draw("rect", { class: "usual", x: 0, width: W, y: y(usual[1]), height: Math.max(1, y(usual[0]) - y(usual[1])) }));
-  const rule = check.rules.find((r) => r.metric === metric);
+  const rule = m.unit === FLAG ? null : check.rules.find((r) => r.metric === metric);
   const warns = rule && (rule.warn ?? rule.critical);
   if (warns != null && warns > low && warns < high) svg.append(draw("path", { class: "limit", d: `M0 ${y(warns)}H${W}` }));
   const path = line.day.map(([t, v], i) => {
@@ -215,6 +226,10 @@ function dayLine(check, metric, line) {
   }).join("");
   svg.append(draw("path", { class: "day", d: path }));
   box.append(svg);
+  if (m.unit === FLAG) {
+    box.title = Math.min(...values) === 1 ? `${m.label} the whole time over the last 24 hours.` : `Over the last 24 hours it was ${flag(m, 0)} where the line drops.`;
+    return box;
+  }
   box.title = `${m.label} over the last 24 hours: between ${figure(Math.min(...values), m.unit)} and ${figure(Math.max(...values), m.unit)}.`
     + (usual ? `\nThe band is what is usual at this hour: ${figure(Math.max(0, usual[0]), m.unit)} to ${figure(usual[1], m.unit)}.`
       : `\nStill learning what is usual here: day ${line.normal.days} of 14.`)
@@ -227,7 +242,10 @@ function checkRow(view, check, reading, main, subjects) {
   const mine = view.alerts.filter((a) => a.check === check.id && a.state !== "resolved"
     && (a.subject === (reading?.subject ?? "") || !subjects.includes(a.subject)));
   const level = Math.max(0, ...mine.map((a) => a.level));
-  const state = ["unavailable", "waiting"].includes(check.state) ? check.state : LEVEL[level] ?? "ok";
+  const off = reading ? null : missing(check);
+  // Not running since a moment ago: no alert yet, and not fine either.
+  const failing = off || (reading && check.metrics[main].unit === FLAG && !reading.values[main]);
+  const state = ["unavailable", "waiting"].includes(check.state) ? check.state : LEVEL[level] ?? (failing ? "checking" : "ok");
   const row = node("li", `check-row ${state}`);
   row.dataset.check = key;
   const head = node("button", "check-head");
@@ -240,11 +258,14 @@ function checkRow(view, check, reading, main, subjects) {
   const value = node("span", "check-value");
   // An alert about something no row stands for (one service of many) says itself what is wrong.
   const other = mine.find((a) => a.subject !== (reading?.subject ?? ""));
-  if (reading && other) value.append(node("span", null, other.title));
+  const told = other ?? (reading ? null : mine[0]);
+  if (told) value.append(node("span", null, told.title));
   else if (reading) {
     const m = check.metrics[main];
-    value.append(node("b", null, figure(reading.values[main], m.unit)), node("span", "check-dim", ` ${inline(m.label)}`));
-  } else value.append(node("span", "check-dim", check.error || "no reading yet"));
+    if (m.unit === FLAG) value.append(node("b", null, flag(m, reading.values[main])));
+    else value.append(node("b", null, figure(reading.values[main], m.unit)), node("span", "check-dim", ` ${inline(m.label)}`));
+  } else if (off) value.append(node("b", null, flag(off, 0)));
+  else value.append(node("span", "check-dim", check.error || "no reading yet"));
   head.append(name, value, reading ? dayLine(check, main, reading.lines[main]) : node("span", "check-day"),
     node("span", `check-word ${state}`, STATE[state]));
   row.append(head);
@@ -276,6 +297,17 @@ function details(check, subject) {
   if (quiet) list.append(node("li", "check-dim check-quiet", `${quiet} more with nothing to report`));
   if (check.error) list.append(node("li", "check-refused", check.error));
   return list;
+}
+
+/** Why a check has no main figure: the first thing it says is not so (no connection, a program
+    that stopped). */
+function missing(check) {
+  for (const r of check.readings) {
+    for (const [metric, value] of Object.entries(r.values)) {
+      if (check.metrics[metric].unit === FLAG && !value) return check.metrics[metric];
+    }
+  }
+  return null;
 }
 
 const mainMetric = (check) => Object.keys(check.metrics).find((m) => check.metrics[m].keep);
@@ -333,6 +365,8 @@ function spacePart() {
   const head = node("div", "check-alert-head");
   const { scan, busy } = space;
   head.append(node("b", null, "What takes the space"));
+  // The scan's own words for "since" are a day, or nothing on its first run.
+  const since = scan?.since ? new Date(`${scan.since}T12:00`).toLocaleDateString([], { day: "numeric", month: "long" }) : "";
   if (scan) head.append(node("span", "check-dim", `${bytes(scan.free)} free of ${bytes(scan.total)}, looked at ${when(scan.at)}`));
   const acts = node("div", "check-acts");
   const again = button("chip", busy === "scan" ? "looking…" : "Look again", "Measures the folders again", openSpace);
@@ -351,7 +385,11 @@ function spacePart() {
       const row = node("li");
       const name = node("span", "check-folder", f.name);
       name.title = f.name;
-      row.append(node("b", null, bytes(f.bytes)), name, node("span", "check-dim check-what", f.what));
+      const what = node("span", "check-dim check-what", f.what);
+      if (since && Math.abs(f.grew ?? 0) >= 1e8) {
+        what.append(node("span", "check-grew", ` ${bytes(Math.abs(f.grew))} ${f.grew > 0 ? "more" : "less"} since ${since}.`));
+      }
+      row.append(node("b", null, bytes(f.bytes)), name, what);
       if (f.clean) row.append(cleanButton(f));
       list.append(row);
     }
@@ -382,6 +420,14 @@ function renderNow() {
 function focusName(b) {
   const row = b.closest("[data-alert], [data-check], .check-space");
   return `${row?.dataset.alert ?? row?.dataset.check ?? ""} ${b.dataset.clean ?? (b.matches(".check-head") ? "" : b.textContent)}`;
+}
+
+/** What a state's rule does: there is no line to move, only how long it has to last. */
+function flagRule(check, rule) {
+  const row = node("li");
+  row.append(node("span", "check-name", check.metrics[rule.metric].label),
+    node("span", "check-dim", `alerts after ${Math.max(1, Math.round(rule.hold_s / 60))} min without`));
+  return row;
 }
 
 function limitField(check, rule, level) {
@@ -435,6 +481,7 @@ function renderWatching() {
     if (check.on) {
       const rules = node("ul", "check-rules");
       for (const rule of check.rules) {
+        if (check.metrics[rule.metric].unit === FLAG) { rules.append(flagRule(check, rule)); continue; }
         const row = node("li");
         row.append(node("span", "check-name", `${check.metrics[rule.metric].label}, ${rule.below ? "at most" : "at least"}`));
         const fields = node("span", "check-limits");

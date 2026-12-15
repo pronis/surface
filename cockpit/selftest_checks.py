@@ -8,6 +8,7 @@ from __future__ import annotations
 import base64
 import json
 import math
+import re
 import time
 
 FRAMES: list[dict] = []  # every health.* message the page sent, reads left out
@@ -84,6 +85,25 @@ def view() -> dict:
                      for name in ("pronis-senses", "pronis-cockpit", "pronis-bridge@telegram"))],
                   [_rule("down_min", "A background service is down", 1, 10),
                    _rule("errors_h", "A background service keeps failing at something", 100, None)]),
+            check("network", "Network quality", "Delay and lost packets to your router and to one address on the internet, over the last 10 minutes, and the speed of the link.", "ok",
+                  {"delay_ms": _m("Delay to the internet", "ms"), "loss_pct": _m("Lost on the way to the internet", "%"),
+                   "delay_x": _m("Delay to the internet", "× usual", False), "router_up": _m("Connected to your router", "yes/no", False),
+                   "online": _m("Connected to the internet", "yes/no", False)},
+                  [{"subject": "", "values": {"online": 1, "router_up": 1, "delay_ms": 8.9, "loss_pct": 0.0, "delay_x": 1.04},
+                    "lines": {"delay_ms": _line(9, 1, {"learning": False, "days": 31, "median": 8.8, "spread": 0.6}), "loss_pct": _line(0, 0, None)}}],
+                  [_rule("router_up", "This computer lost its network", None, 0, below=True, hold_s=120),
+                   _rule("online", "The internet connection is down", None, 0, below=True, hold_s=120),
+                   _rule("delay_x", "The internet connection is slow to answer", 3, None, hold_s=300)]),
+            # Two a computer adds for itself under `own` in its senses.json.
+            check("node", "Node", "The quality the network gives this node.", "ok",
+                  {"quality": _m("Quality", "of 3"), "up": _m("Running", "yes/no", False)},
+                  [{"subject": "", "values": {"quality": 2.3, "up": 1}, "lines": {"quality": _line(2.3, .1, None)}}],
+                  [_rule("up", "The node stopped", None, 0, below=True, hold_s=120),
+                   _rule("quality", "The node's quality is poor", 1.8, 0.5, below=True)]),
+            check("site", "Web page", "Added on this computer.", "ok",
+                  {"up": _m("Answering", "yes/no")},
+                  [{"subject": "", "values": {"up": 1}, "lines": {"up": _line(1, 0, None)}}],
+                  [_rule("up", "Web page is down", None, 0, below=True, hold_s=120)]),
             # No such check ships: it stands for an addon's, on a computer that cannot read it.
             check("battery", "Battery", "How much its battery has worn.", "unavailable",
                   {"worn_pct": _m("Worn", "%")}, [], [], error="not available on this computer"),
@@ -105,10 +125,10 @@ AT_FAULT = {"id": "m", "key": "memory", "check": "memory", "subject": "", "level
             "resolved_at": None, "until": None, "state": "open", "session": {"tab": "claude-3", "uses": "2.5 GB of memory"}}
 
 SPACE = {
-    "at": time.time(), "free": 55_000_000_000, "total": 777_000_000_000,
+    "since": "2026-12-09", "at": time.time(), "free": 55_000_000_000, "total": 777_000_000_000,
     "folders": [
         {"id": "~/.cache/pronis-routing", "name": "~/.cache/pronis-routing", "bytes": 36_300_000_000,
-         "what": "AI models kept for comparing which one fits which task", "frees": None, "clean": None},
+         "grew": 12_400_000_000, "what": "AI models kept for comparing which one fits which task.", "frees": None, "clean": None},
         {"id": "docker", "name": "Docker", "bytes": 29_300_000_000, "what": "Docker images", "frees": 15_200_000_000,
          "clean": {"says": "Removes every image no container uses. One built on this computer has to be built again.",
                    "command": "docker image prune --all --force"}},
@@ -185,17 +205,18 @@ def leg(cdp, until, url: str, shot) -> str | None:
     _STATE.clear()
     FRAMES.clear()
     cdp.call("Page.navigate", url=url)
-    seen = until(lambda: cdp.evaluate(READ), lambda v: v and len(v["rows"]) == 5, 10)
+    seen = until(lambda: cdp.evaluate(READ), lambda v: v and len(v["rows"]) == 8, 10)
     want = [["disk:/", "7.1% free", "warning"], ["memory:", "44% RAM available", "fine"],
             ["heat:", "53 °C processor", "fine"], ["services:", "A background service keeps failing at something", "warning"],
-            ["battery:", "not available on this computer", "not available"]]
+            ["network:", "8.9 ms delay to the internet", "fine"], ["node:", "2.3 of 3 quality", "fine"],
+            ["site:", "answering", "fine"], ["battery:", "not available on this computer", "not available"]]
     if not seen or seen["rows"] != want:
         return f"the checks are not drawn a row each: {seen}"
     if seen["alerts"] != [["services.errors:pronis-llama-proxy", "warn"], ["disk:/", "warn"]] or seen["count"] != "2":
         return f"the open alerts are not first, newest first, and counted: {seen}"
     if seen["injected"] or not seen["said"].startswith("<b>pronis-llama-proxy</b>"):
         return f"a name the computer chose was read as markup: {seen['said']!r}"
-    if (seen["lines"], seen["usual"], seen["settled"]) != (4, 2, "1 settled in the last 7 days"):
+    if (seen["lines"], seen["usual"], seen["settled"]) != (7, 3, "1 settled in the last 7 days"):
         return f"a day line, a usual band or the settled alerts are missing: {seen}"
 
     def press(sel: str, text: str = "") -> bool:
@@ -241,6 +262,9 @@ def leg(cdp, until, url: str, shot) -> str | None:
         return f"Clean is offered on the wrong folders: {listed['folders']}"
     if "~/.cache/huggingface" not in (cdp.evaluate("document.querySelector('.check-space .check-unmeasured')?.textContent") or ""):
         return "a folder that could not be measured in time is not named"
+    grew = cdp.evaluate("[...document.querySelectorAll('.check-folders .check-grew')].map((g) => g.textContent.trim())")
+    if len(grew) != 1 or not re.fullmatch(r"12 GB more since (9 December|December 9)\.", grew[0]):
+        return f"what a folder grew by is not said, or said where it is not known: {grew}"
     press('[data-clean="uv"]')
     armed = cdp.evaluate("""document.querySelector('[data-clean="uv"]').textContent""")
     if not armed.startswith("Press again: Removes") or any(f["type"] == "health.clean" for f in FRAMES):
@@ -269,10 +293,43 @@ def leg(cdp, until, url: str, shot) -> str | None:
     if listed != ["Services down0", "Down for pronis-llama-proxy0 min", "Errors in an hour pronis-llama-proxy182", "3 more with nothing to report"]:
         return f"the services' figures are not cut to what has something to say: {listed}"
 
+    # What is a state is told in words, and one that fails says so where the figure was.
+    press('#checks-now [data-check="network:"] .check-head')
+    said = cdp.evaluate("""[...document.querySelectorAll('[data-check="network:"] .check-figures > li')].map((l) =>
+        l.querySelector('.check-name').textContent + ': ' + l.querySelector('.check-value').textContent)""")
+    if said != ["Connected to the internet: yes", "Connected to your router: yes", "Delay to the internet: 8.9 ms",
+                "Lost on the way to the internet: 0%", "Delay to the internet: 1.0 × usual"]:
+        return f"the network's figures are not told in their own units: {said}"
+    press('#checks-now [data-check="network:"] .check-head')
+    checks = {c["id"]: c["readings"][0] for c in _STATE["view"]["checks"] if c["readings"]}
+    was = {name: dict(checks[name]["values"]) for name in ("network", "node", "site")}
+    checks["network"]["values"] = {"online": 0, "router_up": 1}
+    checks["node"]["values"] = {"up": 0}
+    checks["site"]["values"] = {"up": 0}
+    down = {"id": "n", "key": "network", "check": "network", "subject": "", "level": 2, "title": "The internet connection is down",
+            "text": "Nothing on the internet answers", "opened_at": time.time() - 300, "critical_at": time.time() - 300,
+            "resolved_at": None, "until": None, "state": "open"}
+    _STATE["view"]["alerts"].append(down)
+    cdp.evaluate("document.dispatchEvent(new CustomEvent('pronis:layout', {detail: {}}))")
+    rows = until(lambda: {r[0]: r[1:] for r in cdp.evaluate(READ)["rows"]}, lambda r: r["network:"][1] == "critical", 5)
+    if [rows[k] for k in ("network:", "node:", "site:")] != [
+            ["The internet connection is down", "critical"], ["not running", "checking"], ["not answering", "checking"]]:
+        return f"a lost connection or a stopped program is not said in its row: {rows}"
+    _shoot(cdp, shot, "cockpit-desktop-senses-offline.png")
+    _STATE["view"]["alerts"].remove(down)
+    for name, values in was.items():
+        checks[name]["values"] = values
+    cdp.evaluate("document.dispatchEvent(new CustomEvent('pronis:layout', {detail: {}}))")
+    until(lambda: cdp.evaluate(READ)["count"], lambda n: n == "2", 5)
+
     # Watching: a switch, a limit, a refusal drawn on the check it is about, and back.
     press('#checks-tabs [data-tab="watching"]')
     limit = """((v) => { const i = document.querySelectorAll('#checks-watching [data-check="disk"] .check-limit input')[0];
       i.value = v; i.dispatchEvent(new Event('change')); })"""
+    states = cdp.evaluate("""[...document.querySelectorAll('#checks-watching [data-check="network"] .check-rules li')].map((l) => [l.textContent, l.querySelectorAll('input').length])""")
+    if states != [["Connected to your routeralerts after 2 min without", 0], ["Connected to the internetalerts after 2 min without", 0],
+                  ["Delay to the internet, at leastwarn× usual", 1]]:
+        return f"a state offers a limit to move, or a figure has none: {states}"
     cdp.evaluate(f"{limit}(3)")
     refusal = until(lambda: cdp.evaluate("""document.querySelector('#checks-watching [data-check="disk"] .check-refused')?.textContent ?? null"""),
                     bool, 5)
@@ -305,7 +362,7 @@ def leg(cdp, until, url: str, shot) -> str | None:
         down = until(lambda: cdp.evaluate(READ), lambda v: v["note"], 5)
     finally:
         DOWN["error"] = ""
-    if down["note"] != "Desktop senses does not answer. Its service is pronis-senses." or len(down["rows"]) != 4:
+    if down["note"] != "Desktop senses does not answer. Its service is pronis-senses." or len(down["rows"]) != 7:
         return f"a stopped senses is not said, or took the figures away: {down}"
     cdp.evaluate("window.startTerminal = window.__start")
     return None

@@ -1321,7 +1321,7 @@ button[disabled] { cursor: default; opacity: .5; }
 .answer-meter dl { display: grid; grid-template-columns: auto 1fr; gap: 2px 12px; margin: 6px 0; font-variant-numeric: tabular-nums; }
 .answer-meter dd { margin: 0; color: var(--ink); overflow-wrap: anywhere; }
 .answer-meter p { margin: 0 0 6px; max-width: 65ch; }
-.reader-body > .answer-meter { margin: -2px 0 14px; padding-left: 0; }
+.reader-body > .answer-meter { margin: -2px 0 6px 94px; padding-left: 0; } /* under the answer's text: .turn's first column and gap */
 .compose { display: flex; gap: 8px; padding-top: 8px; border-top: 1px solid var(--hair); }
 /* The research form's single-line input is the same field, just not a
    textarea — one rule for both rather than a second one that would only ever
@@ -1644,7 +1644,7 @@ body:has(> .reader:not(.lift)[open]) > .reader.lift { visibility: hidden; }
 /* One turn of a conversation. The role is the gutter, so the eye runs down the
    left edge and finds who was speaking without reading anything. */
 .turn { display: grid; grid-template-columns: 84px 1fr; gap: 10px; padding: 6px 0; align-items: start; }
-.turn + .turn { border-top: 1px solid rgba(255, 255, 255, .04); }
+.turn + .turn, .answer-meter + .turn { border-top: 1px solid rgba(255, 255, 255, .04); }
 .turn-role {
   font-size: var(--fs-0); letter-spacing: var(--track); text-transform: uppercase;
   color: var(--dim); padding-top: 3px; overflow: hidden; text-overflow: ellipsis;

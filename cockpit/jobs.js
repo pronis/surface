@@ -25,7 +25,7 @@
      -> {"type":"jobs.remove","job":id}                  <- CUSTOM jobs.saved (cockpit principal only)
         a job added on this box carries `own` ({kind, command, prompt, workdir, edits}); others null
         jobs.read's `timers` are run by systemd: [{id, timer, description, systemd:{last, next,
-        result, armed, running, since}|null, known, own, enabled, every}]; Run now and Stop act on the timer's service
+        result, armed, running, since}|null, known, own, enabled, every, observer_phase?, off?}]; Run now and Stop act on the timer's service
         a timer with `every` set (git sync) takes jobs.save {job, enabled?|every?}, every out of `timer_every`
         `unlisted` ([{timer, description, next}] or null when systemd did not answer) are the
         timers installed for this user that no job shows; Add sends jobs.add {id, timer}
@@ -370,7 +370,8 @@ function runningNote(job) {
   const stop = node("button", "chip" + (armed === job.id ? " bad" : ""),
     armed === job.id ? "Click again to stop" : "Stop");
   stop.type = "button";
-  stop.title = "end this run's process; the job is offered again by its own gates";
+  stop.title = job.timer ? `stop ${job.systemd.service} without changing its timer`
+    : "end this run's process; the job is offered again by its own gates";
   stop.onclick = () => {
     if (armed !== job.id) {
       armed = job.id;
@@ -565,7 +566,7 @@ function schedulerLine(s) {
     line.textContent = "the runner's timer did not answer";
     return line;
   }
-  const bits = [s.armed ? "runner passes every 5 minutes" : "runner stopped: no job below runs"];
+  const bits = [s.armed ? "runner passes every 5 minutes" : "runner stopped: jobs on their own timers are independent"];
   if (ago(s.last)) bits.push(`last ${ago(s.last)}`);
   if (s.armed && until(s.next)) bits.push(`next ${until(s.next)}`);
   if (s.result && s.result !== "success") bits.push(`last pass: ${s.result}`);
@@ -584,7 +585,8 @@ function timerRow(t, periods) {
   const info = t.systemd;
   // `every` is set only for a timer the composition lets the panel switch and re-time (git sync).
   const settable = t.every != null;
-  const row = node("div", "job job-timer" + ((settable ? !t.enabled : info?.armed === false) ? " off" : ""));
+  const off = t.off || (settable ? !t.enabled : info?.armed === false);
+  const row = node("div", "job job-timer" + (off ? " off" : ""));
   const head = node("div", "job-head");
   const rest = node("span", "job-rest");
   const name = node(settable ? "label" : "span", "job-switch");
@@ -611,11 +613,17 @@ function timerRow(t, periods) {
     rest.append(pair("every", pick));
   }
   const status = node("span", "job-status");
-  if (!info) {
+  if (t.off) {
+    // Even an armed timer may be doing nothing. Its stale result is not a job failure.
+    status.textContent = t.off;
+  } else if (!info) {
     status.textContent = t.known ? "no such timer on this machine" : "systemd did not answer";
   } else {
     const bits = [];
-    if (settable && !t.enabled) bits.push("off");
+    if (t.observer_phase) {
+      bits.push(`timer ${info.file_state}, ${info.armed ? "active" : "stopped"}`);
+      if (t.observer_phase === "trial") bits.push("awaiting first verified publication");
+    } else if (settable && !t.enabled) bits.push("off");
     else if (!info.armed) bits.push("timer stopped");
     if (info.result && info.result !== "success") bits.push(`last run failed (${info.result})`);
     bits.push(ago(info.ended || info.last) ? `ran ${ago(info.ended || info.last)}` : "never ran");
@@ -627,7 +635,9 @@ function timerRow(t, periods) {
   const end = node("span", "job-actions");
   if (info?.running) end.append(runningNote({ ...t, running: { since: info.since } }));
   const run = runNow({ ...t, running: info?.running ? {} : null });
-  run.disabled = run.disabled || !info;
+  run.disabled = run.disabled || !info || Boolean(t.off);
+  if (t.off) run.title = t.off;
+  else if (!run.disabled) run.title = `start ${info.service} once without changing its timer`;
   end.append(run);
   if (t.own) end.append(removeButton(t.id));
   const tail = node("span", "job-tail");

@@ -69,3 +69,25 @@ def test_a_tree_without_the_seam_has_no_addon_jobs(tmp_path):
     (tmp_path / "background").mkdir()
     (tmp_path / "background/jobs.toml").write_text('[jobs.a]\nrepo = "r"\nentrypoint = "e"\ntrigger = "idle"\n')
     assert list(dreamfile.load_jobs_table(tmp_path / "background/jobs.toml")) == ["a"]
+
+
+@pytest.mark.parametrize("change", [{"enabled": False}, {"every": "1h"}])
+def test_addon_every_cannot_make_the_adopted_observer_settable(box, monkeypatch, change):
+    tmp, root = box
+    manifest = root / "background/jobs.toml"
+    manifest.write_text('[jobs.observe]\nindependent_timer = "pronis-observe.timer"\n')
+    add_addon(tmp, "other", override_job="observe", panel=False,
+              jobs='[jobs.observe]\ntimer = "other.timer"\nevery = "15m"\ntrigger = "timer"\n')
+    enable(tmp, "other")
+    choice = tmp / "home/.local/state/pronis/observe-timer"
+    choice.parent.mkdir(parents=True)
+    choice.write_text("verified")
+    dream = root / "background/dream.toml"
+    dream.touch()
+    applied = []
+    monkeypatch.setattr(jobs, "_apply_timer", lambda *args: applied.append(args))
+    (row,) = jobs.read(str(manifest), str(dream))["timers"]
+    assert row["every"] is None and row["off"] == "off: incompatible observer job"
+    with pytest.raises(jobs.JobsError, match="systemd timer"):
+        jobs.save(str(manifest), str(dream), {"job": "observe", **change})
+    assert not applied and not dreamfile.local_of(manifest).exists()

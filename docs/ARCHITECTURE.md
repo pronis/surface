@@ -18,6 +18,19 @@ It does not. Client only, no plugin, no `[plugins] modules` entry: it reads `/v1
 
 ## Seams
 
+**Background → observe.** On an older composition, or until this box opts in and
+reboots, the snapshot stays in the runner list. `dreamfile._observer` mirrors
+`background/observe_timer.py` after addon and local overrides. Only a tracked
+`independent_timer` declaration makes the per-box choice relevant. Once adopted,
+look under **On their own timers**. Enabled/disabled describes future starts;
+active/stopped describes the timer now. “Awaiting first verified publication”
+means a timer run has yet to confirm both snapshots. A manual run does not count.
+**Run now** starts `pronis-observe.service` once; **Stop** ends that run without
+changing the schedule. An off row gives the reason instead of a stale result.
+A disabled or incompatible job cannot start here; correct the job override, not
+the timer period. The panel never changes the ownership choice or enables a unit.
+
+
 | seam | direction | contract |
 | --- | --- | --- |
 | `/v1/agents/events` | in | OpenJarvis's bus, as an async iterator (`sources.py`). A fake must emit the frame shapes `translate.py` maps. |

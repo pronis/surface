@@ -22,6 +22,7 @@ import json
 import re
 import tomllib
 from pathlib import Path
+from uuid import UUID
 
 from surface import addon_seam, statefile
 
@@ -97,6 +98,41 @@ def tracked_jobs(jobs_toml: str | Path) -> dict:
     return with_addon_jobs(tomllib.loads(path.read_text(encoding="utf-8")).get("jobs") or {}, path)
 
 
+OBSERVER_TIMER = "pronis-observe.timer"
+BOOT_ID = Path("/proc/sys/kernel/random/boot_id")
+
+
+def _observer(spec: dict) -> dict:
+    """Mirror background/observe_timer.py's boot barrier; never infer adoption from systemd."""
+    choice = Path.home() / ".local/state/pronis/observe-timer"
+    try:
+        try:
+            phase = choice.read_text().strip()
+        except FileNotFoundError:
+            if not choice.is_symlink():
+                return spec
+            raise
+        if phase not in ("trial", "verified"):
+            if UUID(phase) == UUID(BOOT_ID.read_text().strip()):
+                return spec
+            phase = "trial"
+    except (OSError, ValueError):
+        phase = "blocked"
+    # Compare after both overlays; reordering a different job can write priority.
+    settings = {k: v for k, v in spec.items() if k not in ("priority", "description")}
+    reason = ""
+    if phase == "blocked":
+        reason = "off: cannot determine schedule"
+    elif spec.get("enabled") is False:
+        reason = "off: disabled job"
+    elif settings != {"repo": "~/.local/share/pronis/root", "entrypoint": "background/observe.py",
+                      "trigger": "idle", "gates": [], "enabled": True, "independent_timer": OBSERVER_TIMER}:
+        reason = "off: incompatible observer job"
+    # Never turn an incompatible overlay's `every` into permission to re-time the unit.
+    return {"description": spec.get("description"), "trigger": "timer", "timer": OBSERVER_TIMER,
+            "observer_phase": phase, "off": reason, "enabled": not reason}
+
+
 def load_jobs_table(jobs_toml: str | Path) -> dict:
     """`[jobs]` as `trust.load_jobs_table` reads it: jobs.toml, the addons' files, then jobs.local.toml.
 
@@ -105,8 +141,13 @@ def load_jobs_table(jobs_toml: str | Path) -> dict:
     """
     path = Path(jobs_toml).expanduser()
     tracked = tomllib.loads(path.read_text(encoding="utf-8"))
+    # The tracked declaration, not a local override or a leftover marker on an
+    # older checkout, tells us the runner knows about the handoff.
+    observer = tracked.get("jobs", {}).get("observe", {})
     tracked["jobs"] = known = with_addon_jobs(tracked.get("jobs") or {}, path)
     merged = load(path, tracked).get("jobs") or {}
+    if isinstance(observer, dict) and observer.get("independent_timer") == OBSERVER_TIMER:
+        merged["observe"] = _observer(merged["observe"])
     return {job_id: spec for job_id, spec in merged.items()
             if job_id in known or (isinstance(spec, dict) and set(spec) & OWN_JOB_KEYS)}
 

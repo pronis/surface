@@ -397,7 +397,7 @@ def shared_load(listed: list[dict]) -> dict[str, dict]:
 
 def model_options(consumer: str, *, local: list[dict], cloud: dict, tiers: list[dict],
                   on_demand: bool = False, sharing: bool = False, stt_box: str = "",
-                  stt: bool = False) -> list[dict]:
+                  stt: bool = False, runner_notes: dict[str, str] | None = None) -> list[dict]:
     """The options one picker offers, in the order it shows them: each model once, with
     what this picker cannot run left out. `local` is the GGUFs on disk (models.local_models,
     each with its `label`); the header lists them all, the other pickers run on the loaded
@@ -447,6 +447,10 @@ def model_options(consumer: str, *, local: list[dict], cloud: dict, tiers: list[
         seen.add(key)
         option = {"id": TIER + str(tier["name"]), "label": _label(tier, loaded),
                   "kind": tier_kind(tier), "hint": str(tier.get("use_for") or "")}
+        if consumer in ("planner", "coder") and runner_notes:
+            note = runner_notes.get(str(tier.get("runner")))
+            if note:
+                option["meta"] = note
         if consumer == "header":
             option["modes"] = list(chat_modes(option["id"]))
         if consumer == "jobs":

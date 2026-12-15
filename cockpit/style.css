@@ -572,7 +572,7 @@ body[data-edit] #head-win { color: var(--accent); border-color: rgba(var(--teal)
 /* Lives here rather than beside .modes button.active: it lights the same way
    (teal, the running state's colour) but keys off body[data-edit], the flag
    Phase 4's edit mode sets, rather than off a click on the button itself. */
-body[data-edit] #head-edit { color: var(--accent); border-color: rgba(var(--teal), .5); background: rgba(var(--teal), .1); }
+body[data-edit] :is(#head-edit, #edit-leave) { color: var(--accent); border-color: rgba(var(--teal), .5); background: rgba(var(--teal), .1); }
 /* Same keyed-off-a-flag pattern, but the flag lives on <html> (app.js sets it
    before this page's own body exists, to paint the right theme on first
    frame) rather than on body[data-edit]. */
@@ -1123,6 +1123,7 @@ button[disabled] { cursor: default; opacity: .5; }
   padding: 4px 0; border-top: 1px solid var(--hair); }
 .check-folders b { text-align: right; font-weight: normal; }
 .check-folder, .check-what { min-width: 0; overflow-wrap: anywhere; }
+.check-grew { display: block; color: var(--ink); }
 /* Armed, the button says what it will do, on a line of its own. */
 .check-clean.armed { grid-column: 1 / -1; border-color: var(--bad); color: var(--st-absent); text-align: left; white-space: normal; }
 .check-rows > li, .check-figures > li { border-top: 1px solid var(--hair); }
@@ -1313,6 +1314,15 @@ button[disabled] { cursor: default; opacity: .5; }
 .msg-routed { align-self: center; max-width: 100%; padding: 1px 8px; font-size: var(--fs-2); color: var(--dim); cursor: help;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .msg-routed:hover, .msg-routed:focus-visible { color: var(--ink); }
+/* What an answer took (reader.js answerMeter), under a Talk answer and a coding session's. Opened, it takes the row's full width. */
+.answer-meter { align-self: center; max-width: 100%; padding: 1px 8px; font-size: var(--fs-2); color: var(--dim); }
+.answer-meter summary { width: fit-content; cursor: pointer; font-variant-numeric: tabular-nums; }
+.answer-meter summary:hover, .answer-meter[open] summary { color: var(--ink); }
+.msg-actions .answer-meter[open] { flex-basis: 100%; }
+.answer-meter dl { display: grid; grid-template-columns: auto 1fr; gap: 2px 12px; margin: 6px 0; font-variant-numeric: tabular-nums; }
+.answer-meter dd { margin: 0; color: var(--ink); overflow-wrap: anywhere; }
+.answer-meter p { margin: 0 0 6px; max-width: 65ch; }
+.reader-body > .answer-meter { margin: -2px 0 6px 94px; padding-left: 0; } /* under the answer's text: .turn's first column and gap */
 .compose { display: flex; gap: 8px; padding-top: 8px; border-top: 1px solid var(--hair); }
 /* The research form's single-line input is the same field, just not a
    textarea — one rule for both rather than a second one that would only ever
@@ -1635,7 +1645,7 @@ body:has(> .reader:not(.lift)[open]) > .reader.lift { visibility: hidden; }
 /* One turn of a conversation. The role is the gutter, so the eye runs down the
    left edge and finds who was speaking without reading anything. */
 .turn { display: grid; grid-template-columns: 84px 1fr; gap: 10px; padding: 6px 0; align-items: start; }
-.turn + .turn { border-top: 1px solid rgba(255, 255, 255, .04); }
+.turn + .turn, .answer-meter + .turn { border-top: 1px solid rgba(255, 255, 255, .04); }
 .turn-role {
   font-size: var(--fs-0); letter-spacing: var(--track); text-transform: uppercase;
   color: var(--dim); padding-top: 3px; overflow: hidden; text-overflow: ellipsis;

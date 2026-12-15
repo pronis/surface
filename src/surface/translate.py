@@ -588,6 +588,19 @@ class Translator:
             out.extend(self._mode(self._rest(), thread))
         return out
 
+    def meter(self, chunk: dict, seconds: float, thread_id: str | None = None) -> list[dict]:
+        """What an answer took, off its finish chunk: the tokens the model read and wrote, the
+        time, and which model. Nothing when the backend counted nothing or only guessed: an
+        answer without numbers shows none, never a zero."""
+        usage = chunk.get("usage") or {}
+        read, wrote = usage.get("prompt_tokens") or 0, usage.get("completion_tokens") or 0
+        if not read + wrote or usage.get("estimated"):
+            return []
+        model = (chunk.get("telemetry") or {}).get("model_name") or chunk.get("model") or ""
+        return [event(AG.CUSTOM, thread_id or self.session_id, name="talk.meter",
+                      value={"read": read, "wrote": wrote, "seconds": round(seconds, 1),
+                             "model": str(model).rsplit("/", 1)[-1]})]
+
     def flag(self, name: str, on: bool, thread_id: str | None = None) -> list[dict]:
         """A fact of the box's a page must find on connect, so a reload keeps its buttons."""
         return [event(AG.STATE_DELTA, thread_id or self.session_id,

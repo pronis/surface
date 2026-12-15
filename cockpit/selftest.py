@@ -8621,9 +8621,13 @@ def main() -> int:
           if (!b || !b.checkVisibility()) return null;
           const r = b.getBoundingClientRect(), cx = r.x + r.width / 2, cy = r.y + r.height / 2;
           return {x: cx, y: cy, next: b.nextElementSibling === w,
-                  hit: document.elementFromPoint(cx, cy)?.closest('#edit-leave') === b}; })()""")
+                  hit: document.elementFromPoint(cx, cy)?.closest('#edit-leave') === b,
+                  lit: ['color', 'borderColor', 'backgroundColor'].every((k) =>
+                    getComputedStyle(b)[k] === getComputedStyle(document.getElementById('head-edit'))[k])}; })()""")
         if not leave or not leave["next"] or not leave["hit"]:
             return fail(f"edit mode's own pencil is not right left of the window menu: {leave!r}")
+        if not leave["lit"]:
+            return fail("the pencil beside the window menu is not lit like the menu's own in edit mode")
         cdp.click(leave["x"], leave["y"])
         if until_none(lambda: cdp.evaluate(EDIT_STATE), 3) is not None:
             return fail("the pencil beside the window menu did not leave edit mode")
@@ -11271,7 +11275,7 @@ def main() -> int:
             type_into(block, words)
             cdp.evaluate(f"document.getElementById('{block}-ok').click()")
             seen = until(lambda: text_of(block), lambda t: t == words, 5)
-            sent = BRIEF_EDITS[n:]
+            sent = until(lambda: BRIEF_EDITS[n:], bool, 5)  # the page shows it before it is received
             if seen != words or [(e["part"], e["text"], e.get("date")) for e in sent] \
                     != [(part, words, YESTERDAY)]:
                 return f"a past day's {part} edit did not reach the gateway with its day: {sent} {seen!r}"
@@ -11473,7 +11477,8 @@ def main() -> int:
             # and pressing it asks the last question again with the context before it.
             thread = [{"id": "rq1", "role": "user", "content": "first question"},
                       {"id": "ra1", "role": "assistant", "content": "first answer",
-                       "routed": {"model": "qwen3.6-35b", "text": "human · light: kept"}},
+                       "routed": {"model": "qwen3.6-35b", "text": "human · light: kept"},
+                       "meter": {"read": 9886, "wrote": 29, "seconds": 8.1, "model": "qwen3.6-35b"}},
                       {"id": "rq2", "role": "user", "content": "second question"},
                       {"id": "ra2", "role": "assistant", "content": "second answer"}]
             for ev in [*Translator("thread-selftest").flag("chat_turn", False),
@@ -11481,10 +11486,10 @@ def main() -> int:
                 send_frame(PAGE_SOCKET[0], json.dumps(ev).encode(), mask=False)
             rows = until(lambda: cdp.evaluate(
                 "[...document.querySelectorAll('#transcript > *')].map(n =>"
-                " n.classList.contains('msg-actions') ? n.textContent : n.className.includes('msg-') ? 'msg' : '')"),
-                lambda r: r.count("CopySpeakvia qwen3.6-35b") + r.count("CopySpeakRegenerate") == 2,
+                " n.classList.contains('msg-actions') ? [...n.children].map(c => c.querySelector('summary')?.textContent ?? c.textContent).join('') : n.className.includes('msg-') ? 'msg' : '')"),
+                lambda r: r.count("CopySpeakvia qwen3.6-35b9.9k tokens") + r.count("CopySpeakRegenerate") == 2,
                 5)  # fmt: skip
-            if rows != ["msg", "msg", "CopySpeakvia qwen3.6-35b", "msg", "msg", "CopySpeakRegenerate"]:
+            if rows != ["msg", "msg", "CopySpeakvia qwen3.6-35b9.9k tokens", "msg", "msg", "CopySpeakRegenerate"]:
                 return fail(f"the answer buttons are not Copy and Speak under each answer, Regenerate under the last, best's model beside them: {rows}")
             # "best": the reason shows on hover, and a live `talk.routed` marks the last answer.
             send_frame(PAGE_SOCKET[0], json.dumps(snapshot_event(
@@ -11498,6 +11503,21 @@ def main() -> int:
             if notes != [["via qwen3.6-35b", "human · light: kept"],
                          ["via lucy", "research · light: lucy on tiiny"]]:
                 return fail(f"best's model and reason are not under the answers they explain: {notes}")
+            # What an answer took: kept on an old one, live on the last, its details behind a click.
+            send_frame(PAGE_SOCKET[0], json.dumps(snapshot_event(
+                AG.CUSTOM, "thread-selftest", name="talk.meter",
+                value={"read": 412, "wrote": 88, "seconds": 75, "model": "lucy"})).encode(),
+                mask=False)  # fmt: skip
+            took = until(lambda: cdp.evaluate(
+                "[...document.querySelectorAll('#transcript .answer-meter')].map(n =>"
+                " [n.querySelector('summary').textContent,"
+                " [...n.querySelectorAll('dd')].map(d => d.textContent.replace(/(\\d)\\D(?=\\d{3})/, '$1'))])"),
+                lambda v: len(v or []) == 2, 5)  # fmt: skip
+            if took != [
+                    ["9.9k tokens", ["9886 tokens", "29 tokens", "8.1 s", "qwen3.6-35b"]],
+                    ["500 tokens", ["412 tokens", "88 tokens", "1 min 15 s", "lucy"]]]:
+                return fail(f"what each answer took is not under it: {took}")
+            cdp.evaluate("document.querySelectorAll('#transcript .answer-meter').forEach((n, i) => { n.open = i === 0; })")
             # Graded by eye: the leg runs on another page, so the picture is taken on the Cockpit's.
             back = cdp.evaluate("document.body.dataset.mode")
             cdp.evaluate("document.querySelector('#modes button[data-mode=cockpit]').click()")
@@ -14477,8 +14497,8 @@ def main() -> int:
         cdp.evaluate(dblclick_row(row))
         focus = until(lambda: cdp.evaluate("window.__focus.filter(m => 'focus' in m)"), bool, 5)
         cdp.evaluate("delete window.webkit")
-        if focus != [{"focus": [4321, 99]}] or not any(
-                o.get("id") == 4242 for o in notice_opens):
+        if focus != [{"focus": [4321, 99]}] or not until(
+                lambda: any(o.get("id") == 4242 for o in notice_opens), bool, 5):
             return fail(f"an app's double-clicked row did not click it and focus it: "
                         f"{focus} {notice_opens[-3:]}")
 

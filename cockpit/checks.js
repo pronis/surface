@@ -9,7 +9,7 @@
                                                                  <- CUSTOM health.saved  (the same view, or {error})
      -> {"type":"health.tell","key":alert,"tab":name}            <- CUSTOM health.told   {key, tab, error?}
    A standing alert carries `session` {tab, uses} when a Claude Code tab is the likely cause.
-     -> {"type":"health.space"}                                  <- CUSTOM health.space  {free, total, at, folders, unmeasured}
+     -> {"type":"health.space"}                                  <- CUSTOM health.space  {free, total, at, since, folders, unmeasured, other_disks}
      -> {"type":"health.clean","cache":id}                       <- CUSTOM health.cleaned {cleaned, freed}
    A name in here (a disk, a service, a folder) is whatever this computer calls it: textContent only. */
 
@@ -372,14 +372,19 @@ function cleanButton(folder) {
   return b;
 }
 
+/** What a folder gained or lost since the oldest list of the last week; under 0.1 GB says nothing. */
+function grewNote(f, since) {
+  if (!since || Math.abs(f.grew ?? 0) < 1e8) return [];
+  const day = new Date(`${since}T12:00`).toLocaleDateString([], { weekday: "short", day: "numeric", month: "short" });
+  return [node("span", "check-grew", `${bytes(Math.abs(f.grew))} ${f.grew > 0 ? "more" : "less"} than on ${day}`)];
+}
+
 function spacePart() {
   if (!space) return [];
   const box = node("section", "check-space");
   const head = node("div", "check-alert-head");
   const { scan, busy } = space;
   head.append(node("b", null, "What takes the space"));
-  // The scan's own words for "since" are a day, or nothing on its first run.
-  const since = scan?.since ? new Date(`${scan.since}T12:00`).toLocaleDateString([], { day: "numeric", month: "long" }) : "";
   if (scan) head.append(node("span", "check-dim", `${bytes(scan.free)} free of ${bytes(scan.total)}, looked at ${when(scan.at)}`));
   const acts = node("div", "check-acts");
   const again = button("chip", busy === "scan" ? "looking…" : "Look again", "Measures the folders again", openSpace);
@@ -399,17 +404,18 @@ function spacePart() {
       const name = node("span", "check-folder", f.name);
       name.title = f.name;
       const what = node("span", "check-dim check-what", f.what);
-      if (since && Math.abs(f.grew ?? 0) >= 1e8) {
-        what.append(node("span", "check-grew", ` ${bytes(Math.abs(f.grew))} ${f.grew > 0 ? "more" : "less"} since ${since}.`));
-      }
+      what.append(...grewNote(f, scan.since));
       row.append(node("b", null, bytes(f.bytes)), name, what);
       if (f.clean) row.append(cleanButton(f));
       list.append(row);
     }
-    if (!scan.folders.length && !scan.unmeasured?.length) list.append(node("li", "check-dim", "No known folder is larger than half a gigabyte."));
+    if (!scan.folders.length && !scan.unmeasured?.length) list.append(node("li", "check-dim", "No folder takes 1 GB or more."));
     box.append(list);
     if (scan.unmeasured?.length) {
       box.append(node("p", "check-dim check-unmeasured", `Not measured, because it took too long: ${scan.unmeasured.join(", ")}. A large folder is the slowest to measure, so look there too.`));
+    }
+    if (scan.other_disks?.length) {
+      box.append(node("p", "check-dim check-elsewhere", `On another disk, so not counted: ${scan.other_disks.join(", ")}.`));
     }
   }
   box.append(acts);

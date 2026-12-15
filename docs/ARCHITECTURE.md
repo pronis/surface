@@ -66,7 +66,7 @@ It does not. Client only, no plugin, no `[plugins] modules` entry: it reads `/v1
 | `cockpit/microphone.js` | Talk instead of type: the microphone, the `F10` key, and the `voice.toggle`, `voice.partial`, `voice.transcript` and `voice.speaking` events. A `voice.partial` grows in place as `prefix + partial`, the prefix frozen when recording starts, and the accurate `voice.transcript` replaces it and leaves as a turn; `voice.toggle` is answered only while the page is visible, so a background tab does not record alongside the window in front. |
 | `cockpit/answering.js` | the model picker and the chat-mode switch. |
 | `cockpit/stream.js` | the activity stream: rows, sort, filter, `pushRow`, the notice runs (`notification`, `notification.seen`), `amend` and the unread count. |
-| `cockpit/approvals.js` | the approval cards and the notices beside them, the answer back, and the `approval.*` and `held.answered` events. Imports `stream.js`, which imports it back; only call-time use crosses, so the cycle is safe. |
+| `cockpit/approvals.js` | the approval cards and the notices beside them, the answer back, and the `approval.*`, `held.message` and `held.answered` events. Imports `stream.js`, which imports it back; only call-time use crosses, so the cycle is safe. |
 | `cockpit/ledger.js` | the run ledger and `ingestActivity`. |
 | `cockpit/trust.js` | the trust dial and the day's budget, with the `dial.saved`, `subscription.saved` and `cap.saved` events. |
 | `cockpit/replay.js` | the session replay list. |

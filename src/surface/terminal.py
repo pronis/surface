@@ -56,6 +56,7 @@ from surface.terminals.tmux import (
     effective_state,
     has_subagents,
     held_message_keys,
+    read_held_message,
     runs_shell,
 )
 
@@ -68,5 +69,5 @@ __all__ = [
     "_pump", "_records", "_remember", "_resume_args", "_sessions_frame", "_tmux",
     "_user_table_path", "active_sessions", "add_custom_terminal", "answer_held_message",
     "background_sessions", "effective_state", "has_subagents", "held_message_keys",
-    "load_table", "remove_custom_terminal", "restore_sessions", "runs_shell", "serve",
+    "load_table", "read_held_message", "remove_custom_terminal", "restore_sessions", "runs_shell", "serve",
 ]

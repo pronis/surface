@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING
 
 from websockets.asyncio.server import ServerConnection
 
-from surface import chats, talks
+from surface import chats, talks, terminal
 from surface.agui import EventType as AG
 from surface.agui import event
 from surface.config import COCKPIT, PHONE
@@ -114,6 +114,16 @@ async def on_approval(
     if not gw.owner(client.principal):
         message = {**message, "always": False}
     await resolve_approval(gw, message)
+
+
+@handles("held.read", principal=COCKPIT_ONLY)
+async def on_held_read(
+    gw, connection: ServerConnection, client: _Client, message: dict
+) -> None:
+    # Private, like the rest of what a pane shows: never broadcast, never in the session log.
+    name = str(message.get("terminal") or "")
+    await gw.private(connection, "held.message",
+                       lambda: {"terminal": name, "message": terminal.read_held_message(name)})
 
 
 @handles("held.answer", principal=COCKPIT_ONLY)

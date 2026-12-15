@@ -172,12 +172,48 @@ HELD_SCREEN = """\
     Deliver this message to Claude
 """
 
+# The same dialog from Claude Code 2.1.346 (captured 2026-12-15 at 122 columns), under the
+# line it prints above it. It clips each body line, and drops the body's heading in a narrow pane.
+HELD_SCREEN_2 = """\
+∷ Held peer message — from uds:/run/user/1000/cc-socks/1.sock [verified pid 1] (peer claims name:
+  Image #1 message display); preview: «Probe: the config key moved, so reread engine.toml before your next edit of
+  it.» …[6 lines, 362 chars total — expand to review before approving] — not delivered to Claude (1 held).
+
+──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+ Held message from another session
+
+ Another Claude session sent a message: from uds:/run/user/1000/cc-socks/1.sock [verified pid 1] (peer claims
+ name: Image #1 message display)
+
+ The sending session's permission mode class doesn't match this session's, so it wasn't delivered automatically.
+
+ Message body (this is what will be delivered):
+╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+ │ Probe: the config key moved, so reread engine.toml before your next edit
+ │
+ │ - Deny  drop it
+ │ Last line.
+ │ …[6 lines, 362 chars total — full body will be delivered on approve]
+╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌╌
+ Deliver by default: /config → Messaging → Messages from your other sessions
+ ❯ Deny — drop it and tell the sender it was declined
+   Deliver this message to Claude
+
+ ctrl+x a to always deliver › · esc to cancel
+"""
+HELD_BODY = """\
+Probe: the config key moved, so reread engine.toml before your next edit
+
+- Deny  drop it
+Last line.
+…[6 lines, 362 chars total — full body will be delivered on approve]"""
+
 
 def _held_pane(tmp_path, screen: str) -> tuple[str, Path]:
     """A real pane showing `screen`, whose keys land in the returned file."""
     name, typed, shown = "hai-claude-1", tmp_path / "typed", tmp_path / "screen"
     shown.write_text(screen)
-    terminal_tmux._tmux("new-session", "-d", "-s", name, "-x", "120", "-y", "20",
+    terminal_tmux._tmux("new-session", "-d", "-s", name, "-x", "122", "-y", "32",
                    f"cat {shown}; cat > {typed}")
     until = time.monotonic() + 5
     while "Deliver" not in terminal_tmux._tmux("capture-pane", "-p", "-t", name).stdout:

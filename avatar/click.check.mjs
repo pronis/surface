@@ -171,6 +171,18 @@ try {
   await value("pronisSetFace('nonsense')");
   assert.equal(await value("__avatar.face"), "classic", "an unknown face did not fall back to the classic one");
   console.log("ok face      the picker's pronisSetFace redraws the loaded orb");
+  // Working shared idle's teal and read as idle at a glance (2026-12-15).
+  for (const [name, want] of [["idle", "0,229,204"], ["working", "74,222,128"]]) {
+    await value(`setAvatarState("${name}"); true`);
+    let ring;
+    // Polled: a cue fired by an earlier step holds the ring for up to 1.2 s.
+    for (let i = 0; i < 50 && ring !== want; i++) {
+      await until(100);
+      ring = await value("document.documentElement.style.getPropertyValue('--ring')");
+    }
+    assert.equal(ring, want, `the ${name} ring's colour`);
+  }
+  console.log("ok ring      working is green, idle teal");
   // A screen switched off shows no frame but leaves the page visible: frames are held
   // as WebKit holds them, and the orb must stop drawing (each draw was kept until a
   // frame was shown: 6 MB a minute, 2026-11-30), then draw again once one is.

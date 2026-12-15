@@ -90,15 +90,16 @@ async def test_a_named_launcher_runs_and_its_output_comes_back(table):
     await served
 
 
-async def done_frame(table) -> dict:
-    """The row's entry for the `echo` launcher once its program has ended."""
+async def done_frame(table, *, failed: bool) -> dict:
+    """The row's entry for the `echo` launcher once its program has ended with that mark.
+    tmux marks the pane dead before it has the exit status, so the first "done" may not have it."""
     conn = FakeConnection({"launch": "echo", "cols": 100, "rows": 30})
     served = asyncio.ensure_future(terminal_serve.serve(conn, "token", table))
     await conn.wait_for_text("hello-from-the-pty")
     name = conn.of_type("started")[0]["session"]
     async with asyncio.timeout(5):
         while not (done := [s for s in terminal_serve._sessions_frame(table)["sessions"]
-                            if s["name"] == name and s["state"] == "done"]):
+                            if s["name"] == name and s["state"] == "done" and s["failed"] is failed]):
             await asyncio.sleep(0.05)
     conn.hang_up()
     await served
@@ -109,13 +110,20 @@ async def test_a_launcher_that_exits_non_zero_is_done_and_failed(table):
     """A launcher that gave up (openjarvis-open's "engine did not answer", 2026-12-11)
     showed the same green dot as one that succeeded: the row read only that the pane
     was dead, never its exit status."""
-    assert (await done_frame(table))["failed"] is True
+    assert (await done_frame(table, failed=True))["failed"] is True
+
+
+async def test_a_launcher_killed_by_a_signal_is_done_and_failed(tmp_path):
+    """A crash or the out-of-memory killer leaves a signal and no exit status."""
+    path = tmp_path / "terminals.toml"
+    path.write_text(TABLE.replace("exit 3", "kill -9 $$"))
+    assert (await done_frame(terminal_table.load_table(path), failed=True))["failed"] is True
 
 
 async def test_a_launcher_that_exits_zero_is_done_and_not_failed(tmp_path):
     path = tmp_path / "terminals.toml"
     path.write_text(TABLE.replace("exit 3", "exit 0"))
-    assert (await done_frame(terminal_table.load_table(path)))["failed"] is False
+    assert (await done_frame(terminal_table.load_table(path), failed=False))["failed"] is False
 
 
 async def test_a_launch_works_with_no_TERM_in_the_environment(table, monkeypatch):

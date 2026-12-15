@@ -79,7 +79,8 @@ const FIRST_STEP = {
 export function alertAsk({ key, title, text }) {
   const at = key.indexOf(":");
   const check = (at < 0 ? key : key.slice(0, at)).split(".")[0];
-  const first = FIRST_STEP[check]?.(at < 0 ? "" : key.slice(at + 1));
+  // Its own entries only: every object also has a "constructor", and the key is the sender's.
+  const first = Object.hasOwn(FIRST_STEP, check) && FIRST_STEP[check](at < 0 ? "" : key.slice(at + 1));
   return [
     `${NAME} raised an alert about this computer. Find the cause and say what you would do; ask before you stop, delete or change anything.`,
     first,

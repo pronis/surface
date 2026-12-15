@@ -61,8 +61,6 @@ class HealthError(Exception):
 def ask(config: Config, path: str = "", body: dict | None = None) -> dict:
     """The panel's whole view, after `body`'s change when there is one."""
     global _next_look
-    if body is not None:
-        _next_look = 0.0  # the change may be the switch that `look` waits for
     url = f"{read_env('PRONIS_SENSES_URL', SENSES_URL)}/v1/senses/health{path}"
     headers = {"x-pronis-token": token_for(config.tokens, SURFACE)}
     try:
@@ -70,6 +68,9 @@ def ask(config: Config, path: str = "", body: dict | None = None) -> dict:
                   else httpx.post(url, headers=headers, json=body, timeout=10))
     except httpx.HTTPError as exc:
         raise HealthError("Desktop senses does not answer. Its service is pronis-senses.") from exc
+    finally:
+        if body is not None:  # the change may be the switch that `look` waits for
+            _next_look = 0.0
     if answer.status_code == 404:
         raise HealthError("Desktop senses on this computer is older than this panel. "
                           f"Update {NAME}, then restart pronis-senses.")
@@ -203,10 +204,12 @@ async def look(config: Config, announce: Callable[..., Awaitable[None]]) -> None
         _TOLD.update(_told_before())
     before = dict(_TOLD)
     _next_look = time.monotonic() + IDLE_S  # set first: a change made meanwhile puts it back to 0
+    wanted = True  # as far as a look that fails can tell
     try:
-        if await tell_tabs(config, _TOLD, announce):
-            _next_look = 0.0
+        wanted = await tell_tabs(config, _TOLD, announce)
     finally:
+        if wanted:
+            _next_look = 0.0
         if before != _TOLD:
             try:
                 statefile.write_json(told_path(), _TOLD)

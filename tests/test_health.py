@@ -375,6 +375,24 @@ async def test_with_every_switch_off_senses_is_asked_rarely_until_one_is_changed
     assert await asked(standing(state="resolved", tell=True)) == 4
     assert await asked((503, "{}")) == 4  # senses being restarted is no word on the switches
 
+    async def broken(*_):
+        raise OSError("no memory to start a process")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(health, "tell_tabs", broken)
+        with pytest.raises(OSError, match="no memory"):
+            await health.look(config, None)
+    assert await asked(calm, looks=1) == 1  # nor is a look that failed
+
+    def meanwhile(*_, **__):  # a look that began before the change landed read the old switches
+        health._next_look = clock.now + health.IDLE_S
+        return post(*_, **__)
+
+    post = health.httpx.post
+    monkeypatch.setattr(health.httpx, "post", meanwhile)
+    health.ask(config, "/settings", {"check": "memory", "tell": True})
+    assert await asked(standing(state="resolved", tell=True), looks=1) == 1
+
 
 def test_heat_blames_the_tab_that_keeps_the_processor_busy(tabs, monkeypatch):
     scope = tabs.open("claude-1", anon=BUSY)

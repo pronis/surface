@@ -605,14 +605,47 @@ def held_message_keys(screen: str, decision: str) -> list[str] | None:
     return [*move, "Enter"]
 
 
-def answer_held_message(name: str, decision: str) -> bool:
-    """Answer the held-message dialog in cockpit terminal `name`; False if it is not up."""
+def held_message(screen: str) -> dict | None:
+    """Who sent the message the dialog in `screen` holds, and its text as drawn there.
+
+    The name is the one the sender claims. Claude Code (2.1.346) clips each line of the
+    text and ends a clipped one with its own count of lines and characters. None when no
+    dialog laid out this way is on screen.
+    """
+    _, found, dialog = screen.rpartition(HELD_TITLE)
+    parts = re.split(r"^ *╌{10,} *$", dialog, flags=re.MULTILINE)
+    if not found or len(parts) < 3:
+        return None
+    head = " ".join(parts[0].split())
+    sender = re.search(r"\(peer claims name: (.+?)\)(?: |$)", head) or re.search(r": from (\S+)", head)
+    rows = [line.strip() for line in parts[1].splitlines()]
+    body = "\n".join(row[1:].strip() for row in rows if row.startswith("│")).strip()
+    return {"from": sender[1] if sender else "", "body": body} if body else None
+
+
+def _pane_screen(name: str) -> str:
+    """What cockpit terminal `name` shows now; empty when there is no such terminal."""
     if not SESSION_RE.match(name):
-        return False
+        return ""
     # `=name:` is tmux's exact session match: bare `claude-1` also finds `claude-10`.
     shown = _tmux("capture-pane", "-p", "-t", f"={name}:")
-    keys = held_message_keys(shown.stdout, decision) if shown.returncode == 0 else None
-    if keys is None:
+    return shown.stdout if shown.returncode == 0 else ""
+
+
+def read_held_message(name: str) -> dict | None:
+    """The message held in cockpit terminal `name`, None if none is on its screen."""
+    return held_message(_pane_screen(name))
+
+
+def answer_held_message(name: str, decision: str, shown: dict | None = None) -> bool:
+    """Answer the held-message dialog in cockpit terminal `name`; False if it is not up.
+
+    `shown` is the message the owner read when answering: a dialog that has moved on to
+    another message is left alone.
+    """
+    screen = _pane_screen(name)
+    keys = held_message_keys(screen, decision)
+    if keys is None or (shown and held_message(screen) != shown):
         return False
     return _tmux("send-keys", "-t", f"={name}:", *keys).returncode == 0
 

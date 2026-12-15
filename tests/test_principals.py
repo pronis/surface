@@ -235,7 +235,7 @@ async def test_the_phone_asks_in_talk_and_sends_nothing_else(monkeypatch):
     assert talk == {"approval", "chat", "chat.regenerate", "chat.stop", "talk.delete", "talk.list", "talk.new",
                     "talk.open"}
     closed = sorted(dispatched_kinds() - ANY_PRINCIPAL - talk)
-    assert "held.answer" in closed and "policy" in closed
+    assert {"held.answer", "held.read"} <= set(closed) and "policy" in closed
 
     answered = []
 

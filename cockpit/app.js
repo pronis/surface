@@ -57,7 +57,7 @@ import { revealed, shared } from "./share.js";
 import { renderTailnet, initTailnet } from "./tailnet.js";
 import { initSharing, remoteStatus, sharingState } from "./sharing.js";
 import { askClearance, clearanceState, initClearance } from "./clearance.js";
-import { renderApprovals, approvalRequested, approvalResolved, heldAnswered, approvalFailed } from "./approvals.js";
+import { renderApprovals, approvalRequested, approvalResolved, heldAnswered, heldMessage, approvalFailed } from "./approvals.js";
 import { pushRow, amend, notificationSeen, notificationRead } from "./stream.js";
 import { renderSenses, senseMessage } from "./senses.js";
 import { loadCatalog, a2uiNode, renderPanels, renderPage, a2uiPanel, a2uiPage } from "./a2ui.js";
@@ -370,6 +370,8 @@ function custom(ev) {
     a2uiPanel(value, ev);
   } else if (ev.name === "a2ui.page") {
     a2uiPage(value, ev);
+  } else if (ev.name === "held.message") {
+    if (!value.error) heldMessage(value);
   } else if (ev.name === "held.answered") {
     heldAnswered(value, ev);
   } else if (ev.name === "approval.failed") {

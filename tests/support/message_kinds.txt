@@ -20,6 +20,7 @@ companions.install
 dial
 dnd.set
 held.answer
+held.read
 inbox
 inbox.about
 inbox.done

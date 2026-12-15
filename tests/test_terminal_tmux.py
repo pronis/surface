@@ -15,7 +15,9 @@ from surface.terminals import serve as terminal_serve
 from surface.terminals import table as terminal_table
 from surface.terminals import tmux as terminal_tmux
 from tests.support.terminal_kit import (
+    HELD_BODY,
     HELD_SCREEN,
+    HELD_SCREEN_2,
     FakeConnection,
     _env_file,
     _fixture_table,
@@ -558,6 +560,20 @@ def test_held_message_keys_walk_the_focus_to_the_asked_option():
     assert terminal_tmux.held_message_keys(HELD_SCREEN, "always") is None
 
 
+def test_the_held_message_is_read_off_its_dialog():
+    """The card named no sender and no text, so it asked for a blind yes (2026-12-15)."""
+    held = {"from": "Image #1 message display", "body": HELD_BODY}
+    assert terminal_tmux.held_message(HELD_SCREEN_2) == held
+    assert terminal_tmux.held_message_keys(HELD_SCREEN_2, "approve") == ["Down", "Enter"]
+    # A sender that gives no name is named by its address.
+    unnamed = HELD_SCREEN_2.replace(" (peer claims\n name: Image #1 message display)", "")
+    assert terminal_tmux.held_message(unnamed) == {
+        "from": "uds:/run/user/1000/cc-socks/1.sock", "body": HELD_BODY}
+    # A dialog drawn another way, or none, is never read as an empty message.
+    assert terminal_tmux.held_message(HELD_SCREEN) is None
+    assert terminal_tmux.held_message("❯ some prompt") is None
+
+
 #: Claude Code 2.1.311's folder-trust dialog, as `capture-pane` shows it at a tab's start.
 TRUST_SCREEN = """\
  /home/someone
@@ -599,6 +615,18 @@ def test_approving_a_held_message_types_down_then_enter_into_its_pane(tmp_path):
     name, typed = _held_pane(tmp_path, HELD_SCREEN)
     assert terminal_tmux.answer_held_message(name, "approve") is True
     assert _wait_for(typed) == "\x1b[B\n"
+
+
+def test_an_answer_goes_only_to_the_message_its_card_showed(tmp_path):
+    name, typed = _held_pane(tmp_path, HELD_SCREEN_2)
+    shown = terminal_tmux.read_held_message(name)
+    assert shown["body"] == HELD_BODY
+    assert terminal_tmux.answer_held_message(name, "approve", {**shown, "body": "another"}) is False
+    time.sleep(0.3)
+    assert not typed.exists() or typed.read_text() == "", "a message nobody read was answered"
+    assert terminal_tmux.answer_held_message(name, "approve", shown) is True
+    assert _wait_for(typed) == "\x1b[B\n"
+    assert terminal_tmux.read_held_message("not-a-cockpit-session") is None
 
 
 def test_no_key_reaches_a_pane_the_dialog_has_left(tmp_path):

@@ -427,6 +427,9 @@ def test_only_the_cockpit_may_answer_a_held_message_in_a_terminal(monkeypatch):
         gateway.answer_held(_Client(SURFACE), ask)
     assert asked == []
     assert gateway.answer_held(_Client(COCKPIT), ask) == {**ask, "ok": True}
+    shown = {"from": "a peer", "body": "hello"}
+    gateway.answer_held(_Client(COCKPIT), {**ask, "shown": shown})
+    assert asked == [("hai-claude-1", "approve", None), ("hai-claude-1", "approve", shown)]
 
 
 async def test_an_old_idle_time_moves_to_the_current_one(tmp_path, monkeypatch):

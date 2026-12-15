@@ -101,8 +101,8 @@ function answer(id, decision) {
   if (!link.isOpen()) return;
   model.answering.add(id);
   renderApprovals();
-  const held = model.approvals.get(id)?.held;
-  link.send(held ? { type: "held.answer", terminal: held, decision }
+  const { held, shown } = model.approvals.get(id) || {};
+  link.send(held ? { type: "held.answer", terminal: held, decision, shown }
                  : { type: "approval", id, decision });
 }
 
@@ -140,6 +140,20 @@ export function approvalResolved(value, ev) {
   approvalOutcome(id, approvalWhat(value, id), value.decision || "resolved", ev.timestamp, true);
 }
 
+/** What the terminal's dialog holds, for the card its notice raised. */
+export function heldMessage(value) {
+  const card = model.approvals.get(`held:${value.terminal}`);
+  if (!card) return;
+  if (value.message) {
+    card.shown = value.message;
+    card.payload.agent = `${value.message.from || "unnamed session"} to ${value.terminal}`;
+    card.payload.preview = value.message.body;
+  } else {
+    card.detail = "The message could not be read off that terminal: open it to see the message before you answer.";
+  }
+  renderApprovals();
+}
+
 export function heldAnswered(value, ev) {
   if (value.error) {
     model.answering.forEach((id) => id.startsWith("held:") && model.answering.delete(id));
@@ -154,7 +168,7 @@ export function heldAnswered(value, ev) {
   // Not answered here: the dialog had already gone (answered in the pane,
   // or a newer one replaced it), so the terminal is where to look.
   if (!value.ok) window.openTerminal?.(value.terminal);
-  fromTerminal(pushRow("approval", id, value.ok ? value.decision : "dialog gone, opened the terminal", ev.timestamp),
+  fromTerminal(pushRow("approval", id, value.ok ? value.decision : "dialog gone or changed, opened the terminal", ev.timestamp),
     value.terminal, ev.timestamp);
 }
 

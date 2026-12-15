@@ -1126,7 +1126,7 @@ class Gateway:
         name = str(message.get("terminal") or "")
         decision = str(message.get("decision") or "")
         return {"terminal": name, "decision": decision,
-                "ok": terminal.answer_held_message(name, decision)}
+                "ok": terminal.answer_held_message(name, decision, message.get("shown"))}
 
     async def _chat_turn(self, request: dict) -> None:
         self._turn, self._turn_id = asyncio.current_task(), uuid.uuid4().hex

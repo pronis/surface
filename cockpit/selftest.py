@@ -663,6 +663,10 @@ PAGE_SOCKET: list = [None]
 layout_frames: list[dict] = []
 # Every {type:"notification.open"} the page sent: a notice row clicked is read.
 notice_opens: list[dict] = []
+# Every {type:"held.answer"} the page sent, and the message `held.read` finds in the pane.
+held_answers: list[dict] = []
+HELD_MESSAGE = {"from": "engine work",
+                "body": "The config key moved.\n\nReread engine.toml before your next edit of it."}
 # Every {type:"research.read"} the page sent: a research notice double-clicked.
 research_reads: list[dict] = []
 # Every {type:"matrix.opened"} the page sent: Messages opened, the unread dot let go.
@@ -2500,6 +2504,17 @@ class Handler(BaseHTTPRequestHandler):
                 continue
             if message.get("type") == "notification.open":
                 notice_opens.append(message)
+                continue
+            if message.get("type") in ("held.read", "held.answer"):
+                value = {"terminal": message.get("terminal")}
+                if message["type"] == "held.read":
+                    name, value["message"] = "held.message", HELD_MESSAGE
+                else:
+                    held_answers.append(message)
+                    name = "held.answered"
+                    value.update(decision=message.get("decision"), ok=True)
+                reply = {"type": "CUSTOM", "name": name, "value": value}
+                send_frame(self.connection, json.dumps(reply).encode(), mask=False)
                 continue
             if message.get("type") == "matrix.opened":
                 matrix_opens.append(message)
@@ -14302,6 +14317,28 @@ def main() -> int:
         asked = until(lambda: cdp.evaluate(TERMINAL_APPROVALS), lambda a: a == [True], 10)
         if asked != [True]:
             return fail(f"a terminal's approval rows did not dim once it was shown: {asked}")
+        # A peer session's message Claude Code holds: its card says who sent it and what it
+        # says, whole, and the answer carries that text back (the gateway checks it).
+        held_notice = {"type": "CUSTOM", "name": "notification", "timestamp": time.time(),
+                       "value": {"app": "Claude Code", "summary": "Claude Code", "importance": 1,
+                                 "body": "A message from another session needs your approval",
+                                 "terminal": live[-1]}}
+        send_frame(PAGE_SOCKET[0], json.dumps(held_notice).encode(), mask=False)
+        held_card = """(() => { const c = [...document.querySelectorAll('.approval')].find(
+            (x) => x.dataset.approval.startsWith('held:') && x.checkVisibility());
+          const m = c?.querySelector('.message');
+          return c ? {meta: c.querySelector('.meta').textContent, text: m?.textContent ?? null,
+                      cut: m ? m.scrollHeight - m.clientHeight : null} : null; })()"""
+        card = until(lambda: cdp.evaluate(held_card), lambda c: bool(c and c["text"]), 5)
+        if not card or card["text"] != HELD_MESSAGE["body"] \
+                or HELD_MESSAGE["from"] not in card["meta"] or card["cut"] > 1:
+            return fail(f"a held message's card does not show the message: {card}")
+        cdp.evaluate("[...document.querySelectorAll('.approval')].find((x) => x.dataset.approval"
+                     ".startsWith('held:') && x.checkVisibility()).querySelector('.approve').click()")
+        if until(lambda: cdp.evaluate(held_card), lambda c: c is None, 5) is not None:
+            return fail("an answered held message kept its card")
+        if [(a["decision"], a.get("shown")) for a in held_answers] != [("approve", HELD_MESSAGE)]:
+            return fail(f"the answer did not carry the message it was given on: {held_answers}")
         # The window reloads the page on every close: the same notice replayed
         # onto a page showing research comes back dim, its terminal not shown.
         old_socket = PAGE_SOCKET[0]

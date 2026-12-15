@@ -463,6 +463,7 @@ export function notificationRead(value, ev) {
       held: value.terminal,
     });
     renderApprovals();
+    sendQuiet({ type: "held.read", terminal: value.terminal }); // the notice never says what it holds
   }
   // What a double-click opens (the stream's dblclick handler), as the toast
   // beside the orb does: the terminal it was sent from, Messages on that

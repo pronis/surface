@@ -25,4 +25,6 @@ if ! command -v openbox >/dev/null 2>&1 \
 fi
 # The tray leg speaks D-Bus: a private bus, never the owner's session.
 export PRONIS_CHECK_PRIVATE_BUS=1
-exec xvfb-run -a -n "${XVFB_FROM:-99}" -s "-screen 0 1280x900x24 -extension GLX" dbus-run-session --config-file=private-bus.conf -- python3 optionscheck.py
+# -noreset: else the server forgets the scale the check sets on it the moment no client is
+# connected, which is whenever the window manager did not come up.
+exec xvfb-run -a -n "${XVFB_FROM:-99}" -s "-screen 0 1280x900x24 -extension GLX -noreset" dbus-run-session --config-file=private-bus.conf -- python3 optionscheck.py

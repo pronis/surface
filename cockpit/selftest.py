@@ -650,6 +650,8 @@ shutdown_frames: list[dict] = []
 shutdown_schedule: dict = {}  # the daily times the page last sent (shutdown.schedule)
 # Every {type:"dnd.set"} the page sent; the fake gateway keeps the switch as dnd.py does.
 dnd_frames: list[dict] = []
+# The same for focus mode (focus.py), the button's step past it.
+focus_frames: list[dict] = []
 # Every {type:"stack.down"} the page sent: the header's "Shut down" button.
 stack_frames: list[dict] = []
 # What the fake gateway answers `stack.check` with: the work a forced restart would cut.
@@ -1591,6 +1593,7 @@ class Handler(BaseHTTPRequestHandler):
         "/compose.js": "compose.js",
         "/dock.js": "dock.js",
         "/wire.js": "wire.js",
+        "/quiet.js": "quiet.js",
         "/model.js": "model.js",
     }
     types = {".html": "text/html", ".js": "text/javascript",
@@ -2201,6 +2204,12 @@ class Handler(BaseHTTPRequestHandler):
                 value = {"on": bool(message.get("on"))}
                 for reply in ({"type": "CUSTOM", "name": "dnd.read", "value": value},
                               {"type": "dnd", "on": value["on"]}):
+                    send_frame(self.connection, json.dumps(reply).encode(), mask=False)
+                continue
+            if message.get("type") == "focus.set":
+                focus_frames.append(message)
+                for reply in ({"type": "focus", "on": bool(message.get("on")), "activity": "vlc"},
+                              {"type": "dnd", "on": False}):
                     send_frame(self.connection, json.dumps(reply).encode(), mask=False)
                 continue
             if message.get("type") == "setup":
@@ -5427,6 +5436,33 @@ def main() -> int:
         unlit = until(dnd_state, lambda d: not d["on"], 5)
         if [f.get("on") for f in dnd_frames] != [True, False] or unlit["on"]:
             return fail(f"pressing do-not-disturb again did not turn it off: {dnd_frames} {unlit}")
+        # On a box with focus mode the second press goes there instead, the third turns both off, and the
+        # three looks differ: an outline, the sign filled, the whole button filled.
+        QUIET = """(() => { const b = document.getElementById('head-dnd'), s = getComputedStyle(b);
+          return {level: b.classList.contains('focus') ? 'focus' : b.classList.contains('on') ? 'dnd' : 'off',
+                  color: s.color, ground: s.backgroundColor, pressed: b.getAttribute('aria-pressed'),
+                  label: b.getAttribute('aria-label'), title: b.title || b.dataset.tip || '',
+                  drawn: ['.dnd-glyph', '.focus-glyph'].filter(g => b.querySelector(g).getBoundingClientRect().width > 0)}; })()"""
+        send_frame(PAGE_SOCKET[0], json.dumps({"type": "focus", "on": False, "activity": "vlc"}).encode(), mask=False)
+        del dnd_frames[:]
+        looks = []
+        for step in ("dnd", "focus", "off"):
+            cdp.click(dnd["cx"], dnd["cy"])
+            if not until(lambda step=step: cdp.evaluate(QUIET)["level"] == step, bool, 5):
+                return fail(f"the press for {step} left the button at {cdp.evaluate(QUIET)}: {dnd_frames} {focus_frames}")
+            cdp.call("Input.dispatchMouseEvent", type="mouseMoved", x=5, y=500)
+            time.sleep(0.5)  # the colours fade
+            looks.append(cdp.evaluate(QUIET))
+            (Path(tempfile.gettempdir()) / f"cockpit-header-quiet-{step}.png").write_bytes(base64.b64decode(
+                cdp.call("Page.captureScreenshot", format="png", clip={**head, "scale": 2})["data"]))
+        if [f["on"] for f in dnd_frames] != [True] or [f["on"] for f in focus_frames] != [True, False]:
+            return fail(f"three presses did not send do not disturb, focus mode, off: {dnd_frames} {focus_frames}")
+        on, focused, off = looks
+        if (len({(k["color"], k["ground"]) for k in looks}) != 3 or [k["pressed"] for k in looks] != ["true", "true", "false"]
+                or focused["drawn"] != [".focus-glyph"] or on["drawn"] != [".dnd-glyph"] or off["drawn"] != [".dnd-glyph"]
+                or focused["label"] != "Focus mode" or '"vlc"' not in focused["title"]):
+            return fail(f"off, do not disturb and focus mode do not look and read apart: {looks}")
+        cdp.evaluate("window.__quiet.focus(null)")  # the header legs below count two presses
         # Hovering the window menu's button shows every theme as a swatch of its own colours,
         # the one in use pressed; a swatch is that theme. A browser tab has no faces row: the
         # face is the window's (window/pages.py set_face), saved per box.

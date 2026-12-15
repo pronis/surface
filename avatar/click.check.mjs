@@ -116,6 +116,21 @@ try {
   assert.equal(await dot("__link.setLink('offline')"), "offline", "down outranks stale");
   console.log("ok dot       stale is dark green under offline; unfinished stays in the tooltip");
 
+  // Do not disturb, then focus mode where the box has it, then off: the cockpit's own button (quiet.js).
+  const quiet = (frame) => value(`__link.feed(${JSON.stringify(frame)}); (() => { const b = document.getElementById("dnd");
+    return [b.className, getComputedStyle(b).backgroundColor, b.title.split(":")[0], getComputedStyle(b).opacity !== "0" || "hidden"]; })()`);
+  await value("document.getElementById('dnd').style.transition = 'none'");
+  const bare = await quiet({ type: "focus", on: false, activity: "vlc" });
+  const dnd = await quiet({ type: "dnd", on: true });
+  const focused = await quiet({ type: "focus", on: true, activity: "vlc" });
+  assert.deepEqual([bare[0], dnd[0], focused[0]], ["", "on", "focus"]);
+  assert.notEqual(dnd[1], focused[1], "focus mode fills the button");
+  assert.deepEqual([dnd[3], focused[3]], [true, true], "a quiet box shows it");
+  assert.equal(focused[2], 'Focus mode is on in the activity "vlc"');
+  await quiet({ type: "focus", on: false, activity: "vlc" });
+  assert.equal((await quiet({ type: "dnd", on: false }))[0], "");
+  console.log("ok quiet     off, do not disturb and focus mode look apart on the orb");
+
   // The wake word's service records with no page of its own (the composition's D.145): the
   // mic lights while it does, as if this page were recording (2026-11-19).
   const lit = (active) => value(`__link.feed({ type: "CUSTOM", name: "sense.listening",

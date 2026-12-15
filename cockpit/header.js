@@ -4,6 +4,7 @@
 
 import { $, el, THEMES } from "./model.js";
 import { sendQuiet } from "./wire.js";
+import { quietButton } from "./quiet.js";
 import { NAME } from "./name.js";
 
 // The system's name in index.html's static text: an element's `data-tpl-text` / `data-tpl-<attribute>`
@@ -285,14 +286,9 @@ export function stackRefreshed(v) {
   setTimeout(() => location.reload(), v.restarting.length ? REFRESH_WAIT_MS : 0);
 }
 
-// Do not disturb (index.html #head-dnd). The gateway keeps it (dnd.py); the page
-// asks for the flip and draws what comes back, so a reload and the orb agree.
-export function renderDnd(on) {
-  el.headDnd.classList.toggle("on", !!on);
-  el.headDnd.setAttribute("aria-pressed", String(!!on));
-  el.headDnd.title = on ? "Do not disturb is on: click to allow popups again"
-    : "Do not disturb: no popups, no orange line";
-}
+// Do not disturb and focus mode (index.html #head-dnd): one button, shared with the orb.
+export const quiet = quietButton(el.headDnd, sendQuiet);
+window.__quiet = quiet; // the browser check turns its box back into one without focus mode
 // The GPU dot (gpu.py): the gateway sends a frame when the reading changes, and the
 // elapsed time is computed here, so it needs no frame of its own.
 let gpuFrame = null;
@@ -328,7 +324,6 @@ export function renderGpu(f = gpuFrame) {
 setInterval(() => renderGpu(), 60000);
 window.__renderGpu = renderGpu; // the browser check drives the dot with a frame of its own
 
-el.headDnd.onclick = () => sendQuiet({ type: "dnd.set", on: !el.headDnd.classList.contains("on") });
 
 // A confirmation in the page's own dialog (index.html #confirm). Confirm runs `ok`, and
 // Cancel, Escape and a click outside do nothing.

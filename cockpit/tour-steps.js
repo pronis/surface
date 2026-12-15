@@ -135,6 +135,12 @@ export const TOURS = {
         text: "Sharing lends your loaded model to friends on your Tailscale network, through a door that only answers chat. "
           + "You pick who may use it, how much each friend may use per day, and who goes first when you both want it. "
           + "It works the other way too: add a friend's box here and their model appears in your menu." },
+      { title: "Quiet when you need it", page: "setup",
+        target: () => [document.getElementById("head-dnd"), document.getElementById("head-more")].find((b) => b.checkVisibility()),
+        text: "This button decides how much may interrupt you, one step per press. The first press is do not disturb: "
+          + "no popups, and every notification still lands in the Activity panel. The second is focus mode, for a film, a call or deep work: "
+          + "no popups either, and a page or picture Claude wants to show you waits until you come back. The third turns both off. "
+          + "On KDE Plasma each activity remembers its own focus mode, so switching to the activity you watch films in can turn it on for you." },
       { title: "Coding", page: "setup", target: mode("coding"), press: true, dim: false,
         text: "Coding is where agents work. Its terminal starts Claude Code, omp and the coding lane, "
           + "each in a tab that survives a reload. While a terminal has the keyboard, Control 1 to 9 switches between its tabs "

@@ -84,18 +84,24 @@ html.mini #dock,html.mini #hush,html.mini #dnd,html.mini #toast{display:none}
 #hush[data-act="stop"] .glyph-stop,#hush[data-act="play"] .glyph-play,
 #hush[data-act="pause"] .glyph-pause{display:inline}
 #hush[data-act="stop"]{color:#f59e0b;border-color:rgba(245,158,11,.5)}
-/* Do not disturb, the cockpit's #head-dnd, in the ring's other empty corner. Seen
+/* Do not disturb and focus mode, the cockpit's #head-dnd, in the ring's other empty corner. Seen
    only while the pointer is on the window, or while it is on: a quiet box has to
    show it is quiet, an ordinary one keeps a bare orb. Still where the window takes
    clicks as "open the cockpit", so link.js reports it as a hole too. */
 #dnd{position:absolute;left:8px;bottom:calc(7.031vw + 4px);z-index:1;
   display:flex;align-items:center;padding:5px 8px;border-radius:6px;font:inherit;color:#d9e1e8;
   border:1px solid rgba(255,255,255,.14);background:#0d1117;opacity:0;transition:opacity .15s}
-body:hover #dnd,#dnd.on{opacity:1}
+body:hover #dnd,#dnd.on,#dnd.focus{opacity:1}
 #dnd.on{color:#94a3b8;border-color:rgba(148,163,184,.5)}
 /* The phones' do-not-disturb sign, as the cockpit's: on, the disc fills and the bar is cut out. */
 #dnd.on .dnd-disc{fill:currentColor}
 #dnd.on .dnd-bar{stroke:#0d1117}
+/* Focus mode, as the cockpit's: the button filled, the sign in a focus frame cut out of it. */
+#dnd .focus-glyph,#dnd.focus .dnd-glyph{display:none}
+#dnd.focus .focus-glyph{display:inline}
+#dnd.focus{color:#0d1117;background:#94a3b8;border-color:#94a3b8}
+#dnd.focus .dnd-disc{fill:currentColor}
+#dnd.focus .dnd-bar{stroke:#94a3b8}
 /* On the orb's own top-right, sat on the ring at 45 degrees: the link is a
    property of the face, not of the compose row it used to sit in. Percentages
    of #face, so they hold at any window size: the orb's radius is 86, and
@@ -142,6 +148,8 @@ html[data-mode="light"] #hush[data-act="stop"]{color:#b45309;border-color:rgba(1
 html[data-mode="light"] #dnd{color:#16324a;border-color:rgba(22,50,74,.18);
   background:#eaf3fb}
 html[data-mode="light"] #dnd.on{color:#475569;border-color:rgba(71,85,105,.4)}
+html[data-mode="light"] #dnd.focus{color:#eaf3fb;background:#475569;border-color:#475569}
+html[data-mode="light"] #dnd.focus .dnd-bar{stroke:#475569}
 html[data-mode="light"] #toast{background:rgba(255,255,255,.96);
   border-color:rgba(22,50,74,.18);color:#16324a;box-shadow:0 6px 20px rgba(22,50,74,.18)}
 html[data-mode="light"] #toast .app{color:#0f766e}
@@ -169,12 +177,14 @@ try {
       <path class="glyph-pause" d="M4.5 3h2.4v10H4.5zM9.1 3h2.4v10H9.1z"/>
     </svg>
   </button>
-  <!-- Do not disturb (link.js showDnd); the gateway keeps the switch (dnd.py). -->
+  <!-- Do not disturb, then focus mode (cockpit/quiet.js); the gateway keeps both (dnd.py, focus.py). -->
   <button type="button" id="dnd" title="Do not disturb: no popups, no orange line"
           aria-label="Do not disturb" aria-pressed="false">
     <svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true" fill="none"
          stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round">
-      <circle class="dnd-disc" cx="8" cy="8" r="6"/><path class="dnd-bar" d="M5 8h6"/>
+      <g class="dnd-glyph"><circle class="dnd-disc" cx="8" cy="8" r="6"/><path class="dnd-bar" d="M5 8h6"/></g>
+      <g class="focus-glyph"><path d="M1.2 4.6V1.2h3.4M11.4 1.2h3.4v3.4M14.8 11.4v3.4h-3.4M4.6 14.8H1.2v-3.4"/>
+        <circle class="dnd-disc" cx="8" cy="8" r="3.6"/><path class="dnd-bar" d="M6.3 8h3.4"/></g>
     </svg>
   </button>
 </div>

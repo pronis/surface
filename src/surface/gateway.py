@@ -18,6 +18,7 @@ from websockets.asyncio.server import ServerConnection, serve
 from websockets.exceptions import ConnectionClosed
 
 from surface import (
+    addon_seam,
     best,
     boxes,
     chats,
@@ -25,6 +26,7 @@ from surface import (
     dbus_daemon,
     dnd,
     favorites,
+    focus,
     gpu,
     inbox,
     models,
@@ -220,6 +222,8 @@ class Gateway:
         self.addon_state: dict[str, object] = {}
         # Do not disturb (`dnd.py`): every notification is marked quiet while it is on.
         self.dnd = dnd.read()
+        # Focus mode (`focus.py`): None until read, and on a box whose agents have no such switch.
+        self.focus: dict | None = None
         # (principal, ref) -> the timestamp of a `notify` that named a `ref`, until its
         # sender says it is done (`notify.done`). In memory: a restart drops the links.
         self._notice_refs: dict[tuple[str, str], float] = {}
@@ -227,6 +231,7 @@ class Gateway:
         # (`question.open`) and is handed the whole set on every connect (`question.snapshot`).
         self._questions: dict[str, str] = {}
         self._lock = asyncio.Lock()
+        self._focus_lock = asyncio.Lock()
         # A streaming process loaded ahead of the press that needs it, when
         # `PRONIS_VOICE_PREWARM` is on. A task rather than the process itself, so a
         # press arriving mid-load waits for that load instead of starting a second.
@@ -356,7 +361,7 @@ class Gateway:
                 # calendar reminder; never fanned out. A kind of notice the owner's
                 # favourites file names (`favorites.passes`, work) gets through too.
                 favorite = ev.pop("favorite", False)
-                if (self.dnd and ev.get("name") == "notification"
+                if (self._silent() and ev.get("name") == "notification"
                         and not favorite and not favorites.passes(ev["value"])):
                     ev["value"]["quiet"] = True
                     if "redacted" in ev:
@@ -538,6 +543,8 @@ class Gateway:
             return
         if self.dnd:  # a page assumes off
             await connection.send(json.dumps(self._dnd_frame()))
+        if self.focus:  # without it a page's button has no focus step
+            await connection.send(json.dumps(self._focus_frame()))
         for frame in chats.badges(self):
             await connection.send(json.dumps(frame))
         if self._gpu_frame:
@@ -638,7 +645,7 @@ class Gateway:
         if not isinstance(on, bool):
             raise ValueError("dnd.set needs on: true or false")
         if on != self.dnd:
-            await asyncio.to_thread(dnd.write, on)
+            dnd.write(on, focus=self._focused())
             self.dnd = on
             for peer in self._clients:
                 if peer.principal == COCKPIT:
@@ -647,6 +654,42 @@ class Gateway:
 
     def _dnd_frame(self) -> dict:
         return {"type": "dnd", "on": self.dnd}
+
+    async def set_focus(self, client: _Client, on: object) -> dict:
+        """Turn focus mode on or off where the owner is now. It includes do not disturb, so either way
+        the box-wide switch goes off: leaving this activity leaves the quiet behind. The cockpit's
+        principal only: an agent must not be able to open its windows over what the owner is doing."""
+        if client.principal != COCKPIT:
+            raise PermissionError(f"principal {client.principal!r} may not set focus mode")
+        if not isinstance(on, bool):
+            raise ValueError("focus.set needs on: true or false")
+        await self.read_focus(on)
+        if self.focus is None:
+            raise RuntimeError("focus mode is not available: update Pronis, then restart it")
+        await self.set_dnd(client, False)
+        return self.focus
+
+    async def read_focus(self, press: bool | None = None) -> None:
+        """Ask the gate, after a press if given, and tell every cockpit page what changed."""
+        async with self._focus_lock:  # a slow answer from before a press must not land after it
+            state = await focus.ask(addon_seam.root_of(self.config.jobs_toml), press)
+            if state and state == self.focus:
+                return
+            self.focus = state
+            dnd.write(self.dnd, focus=self._focused())
+            if state:
+                for peer in self._clients:
+                    if peer.principal == COCKPIT:
+                        peer.offer(self._focus_frame())
+
+    def _focused(self) -> bool:
+        return self.focus is not None and self.focus["on"]
+
+    def _silent(self) -> bool:
+        return self.dnd or self._focused()
+
+    def _focus_frame(self) -> dict:
+        return {"type": "focus", **self.focus}
 
     @staticmethod
     def _saved_pick(key: str = "model") -> str:

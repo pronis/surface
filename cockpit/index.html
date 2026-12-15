@@ -213,14 +213,16 @@ try {
       </button>
       <div id="head-more-menu" class="head-menu" hidden></div>
     </span>
-    <!-- Do not disturb: no popup and no orange line, only the Activity rows.
-         The gateway keeps the switch (src/surface/dnd.py). The phones' do-not-disturb
-         sign, a circle with a bar across: an outline while off, filled amber while on. -->
+    <!-- Do not disturb, then focus mode, then off (quiet.js; the gateway keeps both, src/surface/dnd.py
+         and focus.py). The phones' do-not-disturb sign, a circle with a bar across: an outline while
+         off, filled while on. In focus mode the sign sits in a camera's focus frame on a filled button. -->
     <button type="button" id="head-dnd" class="head-btn dnd" title="Do not disturb: no popups, no orange line"
             aria-label="Do not disturb" aria-pressed="false">
       <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" fill="none"
            stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round">
-        <circle class="dnd-disc" cx="8" cy="8" r="6"/><path class="dnd-bar" d="M5 8h6"/>
+        <g class="dnd-glyph"><circle class="dnd-disc" cx="8" cy="8" r="6"/><path class="dnd-bar" d="M5 8h6"/></g>
+        <g class="focus-glyph"><path d="M1.2 4.6V1.2h3.4M11.4 1.2h3.4v3.4M14.8 11.4v3.4h-3.4M4.6 14.8H1.2v-3.4"/>
+          <circle class="dnd-disc" cx="8" cy="8" r="3.6"/><path class="dnd-bar" d="M6.3 8h3.4"/></g>
       </svg>
     </button>
     <!-- Drawn, not an emoji: this box has no emoji font, so a glyph here is a

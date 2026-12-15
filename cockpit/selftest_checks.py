@@ -317,6 +317,18 @@ def leg(cdp, until, url: str, shot) -> str | None:
         return f"a lost connection or a stopped program is not said in its row: {rows}"
     _shoot(cdp, shot, "cockpit-desktop-senses-offline.png")
     _STATE["view"]["alerts"].remove(down)
+    # A network that drops pings has no delay to show, and is fine; and "no" is only bad where a
+    # rule wants a yes.
+    checks["network"]["values"] = {"online": 1, "router_up": 1}
+    checks["node"]["values"] = {"up": 1}
+    site = next(c for c in _STATE["view"]["checks"] if c["id"] == "site")
+    rules, site["rules"] = site["rules"], []
+    cdp.evaluate("document.dispatchEvent(new CustomEvent('pronis:layout', {detail: {}}))")
+    rows = until(lambda: {r[0]: r[1:] for r in cdp.evaluate(READ)["rows"]}, lambda r: r["network:"][1] == "fine", 5)
+    if [rows[k] for k in ("network:", "node:", "site:")] != [
+            ["connected to your router", "fine"], ["running", "fine"], ["not answering", "fine"]]:
+        return f"a check without its main figure, or a harmless no, is not fine: {rows}"
+    site["rules"] = rules
     for name, values in was.items():
         checks[name]["values"] = values
     cdp.evaluate("document.dispatchEvent(new CustomEvent('pronis:layout', {detail: {}}))")

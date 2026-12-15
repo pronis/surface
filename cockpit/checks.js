@@ -232,7 +232,7 @@ function dayLine(check, metric, line) {
   }
   box.title = `${m.label} over the last 24 hours: between ${figure(Math.min(...values), m.unit)} and ${figure(Math.max(...values), m.unit)}.`
     + (usual ? `\nThe band is what is usual at this hour: ${figure(Math.max(0, usual[0]), m.unit)} to ${figure(usual[1], m.unit)}.`
-      : `\nStill learning what is usual here: day ${line.normal.days} of 14.`)
+      : `\nStill learning what is usual at this hour${line.normal.days < 14 ? `: day ${line.normal.days} of 14` : ""}.`)
     + (warns != null ? `\nIt warns at ${figure(warns, m.unit)} or ${rule.below ? "less" : "more"}.` : "");
   return box;
 }
@@ -244,7 +244,7 @@ function checkRow(view, check, reading, main, subjects) {
   const level = Math.max(0, ...mine.map((a) => a.level));
   const off = reading ? null : missing(check);
   // Not running since a moment ago: no alert yet, and not fine either.
-  const failing = off || (reading && check.metrics[main].unit === FLAG && !reading.values[main]);
+  const failing = off || (reading && wrong(check, main, reading.values[main]));
   const state = ["unavailable", "waiting"].includes(check.state) ? check.state : LEVEL[level] ?? (failing ? "checking" : "ok");
   const row = node("li", `check-row ${state}`);
   row.dataset.check = key;
@@ -299,18 +299,31 @@ function details(check, subject) {
   return list;
 }
 
+/** A yes/no figure that says no where a rule wants a yes. "No" can also be good news ("Restart
+    needed"), and only the rule knows. */
+const wrong = (check, metric, value) => check.metrics[metric].unit === FLAG && !value
+  && check.rules.some((r) => r.metric === metric && r.below);
+
 /** Why a check has no main figure: the first thing it says is not so (no connection, a program
     that stopped). */
 function missing(check) {
   for (const r of check.readings) {
     for (const [metric, value] of Object.entries(r.values)) {
-      if (check.metrics[metric].unit === FLAG && !value) return check.metrics[metric];
+      if (wrong(check, metric, value)) return check.metrics[metric];
     }
   }
   return null;
 }
 
-const mainMetric = (check) => Object.keys(check.metrics).find((m) => check.metrics[m].keep);
+/** The figure a row shows: the first one kept over time, or when this computer does not give
+    that one (a network that drops pings has no delay), the first it does give. Something wrong
+    goes before any of them. */
+function mainMetric(check) {
+  const given = Object.keys(check.metrics).filter((m) => check.readings.some((r) => m in r.values));
+  const kept = Object.keys(check.metrics).find((m) => check.metrics[m].keep);
+  if (given.includes(kept) || missing(check)) return kept;
+  return given.find((m) => check.metrics[m].keep) ?? given[0];
+}
 const mainReadings = (check) => check.readings.filter((r) => mainMetric(check) in r.values);
 
 function checkRows(view) {
@@ -426,7 +439,7 @@ function focusName(b) {
 function flagRule(check, rule) {
   const row = node("li");
   row.append(node("span", "check-name", check.metrics[rule.metric].label),
-    node("span", "check-dim", `alerts after ${Math.max(1, Math.round(rule.hold_s / 60))} min without`));
+    node("span", "check-dim", `alerts ${rule.hold_s ? `after ${Math.max(1, Math.round(rule.hold_s / 60))} min` : "at once"}${rule.below ? " without" : ""}`));
   return row;
 }
 

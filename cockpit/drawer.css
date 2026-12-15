@@ -19,6 +19,8 @@
 /* An open drawer takes its width from the page, so the clock and the greeting re-centre beside it. */
 #dawn { --drawer-w: min(380px, 45%); }
 #dawn.drawer-open > :not(.news-drawer):not(h2) { margin-right: var(--drawer-w); }
+/* Its tabs are the same list as the handles, so the handles step aside until it closes. */
+#dawn.drawer-open .drawer-handles { display: none; }
 .news-head { display: flex; align-items: baseline; gap: 10px; padding-right: 33px; }
 .news-head .reader-tabs { flex: 1; margin: 0; border-bottom: 0; }
 .drawer-pane { display: flex; flex-direction: column; flex: 1; min-height: 0; }

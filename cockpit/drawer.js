@@ -4,8 +4,8 @@
    {days, unreadable, profile}); an addon adds more with `seam.drawer.addTab`, the way the
    prospecting addon adds Events and News. A tab is {id, label, title, handle, pane, show}:
    `pane` the element it shows, `show` called each time it is brought up (to ask for fresh
-   data). A click on a handle opens the drawer there; a second on the tab already showing
-   closes it. The clock's own click (the morning sequence) is not touched. */
+   data). A click on a handle opens the drawer there and the handles hide, its tabs being the
+   same list; × brings them back. The clock's own click (the morning sequence) is not touched. */
 
 import { openEvent, pressable } from "./calendars.js";
 import { seam } from "./seam.js";
@@ -54,10 +54,14 @@ function showTab(id) {
 
 function setOpen(on, id) {
   const drawer = $("news-drawer");
+  // The handles hide while it is open, so keyboard focus crosses to the tab and back.
+  const had = document.activeElement;
+  const moves = on ? $("drawer-handles").contains(had) : drawer.contains(had);
   drawer.hidden = !on;
   $("dawn").classList.toggle("drawer-open", on);
   if (on) showTab(id || current);
   else for (const t of tabs) t.handle.setAttribute("aria-expanded", "false");
+  if (moves) tabs.find((t) => t.id === current)?.[on ? "tab" : "handle"].focus();
 }
 
 function register(spec) {

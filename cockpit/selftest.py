@@ -13672,6 +13672,16 @@ def main() -> int:
                     if on_calendar != ["Calendar", False, False] or closed[1:] != [True, True]:
                         return fail("the Calendar handle did not open and close the drawer:"
                                     f" {on_calendar} {closed}")
+                # The drawer takes the handles' place: opened from a focused handle they hide and its
+                # tab has the focus; × brings them back, the focus on the handle of the tab left.
+                swap_js = ("[document.getElementById('drawer-handles').checkVisibility(),"
+                           " document.activeElement.className.split(' ')[0], document.activeElement.dataset.tab]")
+                cdp.evaluate("(() => { const b = document.getElementById('calendar-open'); b.focus(); b.click(); })()")
+                swapped = cdp.evaluate(swap_js)
+                cdp.evaluate("(() => { const b = document.getElementById('news-close'); b.focus(); b.click(); })()")
+                swapped_back = cdp.evaluate(swap_js)
+                if swapped != [False, "reader-tab", "calendar"] or swapped_back != [True, "news-open", "calendar"]:
+                    return fail(f"the drawer's handles did not give way to its tabs and come back: {swapped} {swapped_back}")
                 print("ok news      drawer opened beside the clock"
                       + (" on today's items by score, inert text, closed again, the clock "
                          "untouched; the Prospects handle opens it on Events (answered, taken "

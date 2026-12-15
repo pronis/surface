@@ -11106,7 +11106,8 @@ def main() -> int:
         if long_fit["scroll"] > 0 or long_fit["box"] < 84 or not long_fit["row"]:
             return fail(f"a long evening reflection makes the Today panel scroll, or the day's numbers left the links' row: {long_fit}")
         # An earlier day's picker (Today shown, a full date) with three handles by it, the
-        # most the prospecting addon makes: at no panel width does one lie over another or the time.
+        # most the prospecting addon makes: at no panel width does one lie over another or the time,
+        # and beside the time the handles are one column, each as wide as the next.
         corner = cdp.evaluate(
             "(() => { const d = document.getElementById('dawn'), size = d.getAttribute('style'),"
             " t = document.getElementById('day-today'), l = document.getElementById('day-label'),"
@@ -11125,7 +11126,10 @@ def main() -> int:
             "  els.forEach(([n, a], i) => { out.seen += a.width > 0;"
             "   if (a.right > st.right + 1 || a.bottom > line.top + 1) out.over.push([w, n, 'outside']);"
             "   for (const [m, b] of els.slice(i + 1)) if (Math.min(a.right, b.right) - Math.max(a.left, b.left) > 1"
-            "    && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 1) out.over.push([w, n, m]); }); }"
+            "    && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 1) out.over.push([w, n, m]); });"
+            "  const rs = [...hs.children].map((e) => e.getBoundingClientRect());"
+            "  if (w >= 600 && rs.some((a, i) => i && (a.top < rs[i - 1].bottom || Math.abs(a.left - rs[0].left) > 1"
+            "   || Math.abs(a.right - rs[0].right) > 1))) out.over.push([w, 'handles', 'not stacked']); }"
             " added.forEach((b) => b.remove()); t.hidden = hidden; l.textContent = said;"
             " d.setAttribute('style', size || ''); return out; })()")
         if corner["seen"] != 9 * 7 or corner["over"]:

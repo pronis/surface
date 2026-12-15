@@ -119,9 +119,9 @@ body[data-phase="dusk"] .phase-moon, body:not([data-phase="dusk"]) .phase-sun { 
   font-size: var(--fs-2); font-variant-numeric: tabular-nums;
 }
 
-/* The picker heads the right column, the drawer's handles in a row under it (drawer.css): an
+/* The picker heads the right column, the drawer's handles stacked under it (drawer.css): an
    addon names its own handles, so no width is sure to fit them beside it. In a narrow panel
-   the picker has a row of its own over the time; narrower still, so do the handles under it. */
+   the picker has a row of its own over the time; narrower still, the handles are one row under the time. */
 .dawn-stage { container: dawn / inline-size; }
 @container dawn (width < 620px) {
   .day-nav { grid-column: 1 / -1; }
@@ -130,7 +130,7 @@ body[data-phase="dusk"] .phase-moon, body:not([data-phase="dusk"]) .phase-sun { 
   .day-line { grid-row: 4; }
 }
 @container dawn (width < 480px) {
-  .dawn-stage .drawer-handles { grid-column: 1 / -1; grid-row: 3; justify-self: center; }
+  .dawn-stage .drawer-handles { grid-column: 1 / -1; grid-row: 3; justify-self: center; flex-flow: row wrap; justify-content: center; }
 }
 
 .dawn-hello {

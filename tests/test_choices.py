@@ -524,6 +524,47 @@ async def _value(v):
     return v
 
 
+async def test_only_the_coder_pickers_name_the_runner_executable(gateway, tmp_path, monkeypatch):
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("MISE_DATA_DIR", str(tmp_path / "mise"))
+    monkeypatch.setenv("PATH", str(tmp_path / "path"))
+    monkeypatch.setattr(coding, "USER_BIN", (tmp_path / ".bun/bin", tmp_path / ".local/bin"))
+    monkeypatch.setattr(coding, "read_env", lambda name: None)
+    gw = gateway()
+
+    async def notes():
+        menu = (await models_area.model_menu(gw))["choices"]
+        return {key: {o["id"]: o.get("meta") for o in picker["options"]}
+                for key, picker in menu.items()}
+
+    missing = await notes()
+    assert missing["coder"]["tier:local"] == "omp not found"
+    assert missing["planner"]["tier:haiku"] == "claude not found"
+    assert not missing["planner"]["tier:ctx-local"]
+    assert not missing["jobs"]["tier:haiku"]
+    assert not missing["header"]["tier:haiku"]
+    for binary in (tmp_path / ".local/bin/omp", tmp_path / "path/claude"):
+        binary.parent.mkdir(parents=True)
+        binary.touch(mode=0o755)
+    found = await notes()
+    assert found["coder"]["tier:local"] == "omp found"
+    assert found["planner"]["tier:haiku"] == "claude found"
+    assert found["coder"].keys() == missing["coder"].keys()
+
+    (tmp_path / ".local/bin/omp").unlink()
+    installed = tmp_path / "mise/installs/github-can1357-oh-my-pi/latest/omp"
+    installed.parent.mkdir(parents=True)
+    installed.touch(mode=0o755)
+    assert coding.runner_notes()["omp"] == "omp found"
+    blocked = tmp_path / ".bun/bin/omp"
+    blocked.parent.mkdir(parents=True)
+    blocked.touch(mode=0o644)
+    assert coding.runner_notes()["omp"] == "omp not found"
+
+    monkeypatch.setattr(coding, "read_env", lambda name: "custom-lane")
+    assert not (await notes())["coder"]["tier:local"]
+
+
 async def test_a_subscription_pick_is_kept_across_a_restart_and_a_local_pick_clears_it(
         gateway, monkeypatch):
     first = gateway()

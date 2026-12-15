@@ -74,20 +74,20 @@ def view() -> dict:
                   [{"subject": "", "values": {"cpu_c": 53, "cpu_pct": 12.5},
                     "lines": {"cpu_c": _line(55, 8, usual, gap=True), "cpu_pct": _line(20, 15, None)}}],
                   [_rule("cpu_c", "The processor is running hot", 90, 95, hold_s=120)]),
-            check("services", "Pronis services", "Whether the Pronis services run, and the errors they log.", "warn",
+            check("services", "Background services", "Services that stopped or keep restarting, and the errors each logged in an hour.", "warn",
                   {"down_min": _m("Down for", "min", False), "errors_h": _m("Errors in an hour", "", False),
                    "down": _m("Services down", "")},
                   [{"subject": "", "values": {"down": 0}, "lines": {"down": _line(0, 0, None)}},
                    {"subject": "pronis-llama-proxy", "values": {"down_min": 0.0, "errors_h": 182}, "lines": {}},
                    *({"subject": name, "values": {"down_min": 0.0, "errors_h": 0}, "lines": {}}
                      for name in ("pronis-senses", "pronis-cockpit", "pronis-bridge@telegram"))],
-                  [_rule("down_min", "A Pronis service is down", 1, 10),
-                   _rule("errors_h", "A Pronis service keeps failing at something", 100, None)]),
+                  [_rule("down_min", "A background service is down", 1, 10),
+                   _rule("errors_h", "A background service keeps failing at something", 100, None)]),
             check("battery", "Battery", "How much its battery has worn.", "unavailable",
                   {"worn_pct": _m("Worn", "%")}, [], [], error="not available on this computer"),
         ],
         "alerts": [
-            alert("services.errors:pronis-llama-proxy", 1, "A Pronis service keeps failing at something",
+            alert("services.errors:pronis-llama-proxy", 1, "A background service keeps failing at something",
                   "<b>pronis-llama-proxy</b> logged 182 errors in an hour", 3),
             alert("disk:/", 1, "Disk nearly full", "55 GB free on / (7%)", 26),
             alert("memory", 2, "Programs were closed to free memory", "4 closed in the last 10 minutes", 30,
@@ -183,7 +183,7 @@ def leg(cdp, until, url: str, shot) -> str | None:
     cdp.call("Page.navigate", url=url)
     seen = until(lambda: cdp.evaluate(READ), lambda v: v and len(v["rows"]) == 5, 10)
     want = [["disk:/", "7.1% free", "warning"], ["memory:", "44% RAM available", "fine"],
-            ["heat:", "53 °C processor", "fine"], ["services:", "A Pronis service keeps failing at something", "warning"],
+            ["heat:", "53 °C processor", "fine"], ["services:", "A background service keeps failing at something", "warning"],
             ["battery:", "not available on this computer", "not available"]]
     if not seen or seen["rows"] != want:
         return f"the checks are not drawn a row each: {seen}"
@@ -319,7 +319,7 @@ def _tab_at_fault(cdp, until, press, sent, shot) -> str | None:
     # The notice's row: its double-click does the same, and opens a new agent once the tab is closed.
     FRAMES.clear()
     cdp.evaluate("""window.__asked = []; import('/stream.js').then((m) => { for (const [at, tab] of [[1, 'claude-3'], [2, 'claude-9']])
-      m.notificationRead({ app: 'Pronis', summary: 'Memory ' + at, body: 'b', key: 'health:memory', tab }, { timestamp: Date.now() / 1000 + at });
+      m.notificationRead({ app: 'x', summary: 'Memory ' + at, body: 'b', key: 'health:memory', tab }, { timestamp: Date.now() / 1000 + at });
       window.__rows = [...document.querySelectorAll('#stream .row.kind-notice')].filter((r) => r._tab); })""")
     if until(lambda: cdp.evaluate("window.__rows?.length ?? 0"), lambda n: n == 2, 5) != 2:
         return "a notice about this computer does not know its tab"

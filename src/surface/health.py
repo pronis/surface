@@ -24,6 +24,7 @@ from pathlib import Path
 import httpx
 
 from surface.config import SURFACE, Config, token_for
+from surface.name import NAME
 from surface.pronis_env import env as read_env
 from surface.terminals import tmux, usage
 from surface.terminals.table import TerminalError
@@ -65,7 +66,7 @@ def ask(config: Config, path: str = "", body: dict | None = None) -> dict:
         raise HealthError("Desktop senses does not answer. Its service is pronis-senses.") from exc
     if answer.status_code == 404:
         raise HealthError("Desktop senses on this computer is older than this panel. "
-                          "Update Pronis, then restart pronis-senses.")
+                          f"Update {NAME}, then restart pronis-senses.")
     try:
         value = answer.json()
     except ValueError:

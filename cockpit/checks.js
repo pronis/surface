@@ -398,7 +398,7 @@ function set(check, change) {
   send({ type: "health.set", check: check.id, ...change });
 }
 
-/** Off by default: Pronis sends the tab at fault its message itself (src/surface/health.py `tell_tabs`). */
+/** Off by default: the gateway sends the tab at fault its message itself (src/surface/health.py `tell_tabs`). */
 function tellSwitch(check) {
   const label = node("label", "check-switch check-tell");
   const on = node("input");

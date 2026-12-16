@@ -11,17 +11,21 @@ import { link, send } from "./wire.js";
 // file (that file is served with no token at all). So the list and the reading
 // both come over this socket, on request, and neither is broadcast or logged.
 
+const view = () => `${model.historyOrder} ${model.historyQuery}`;
+
 export function renderHistory() {
   el.history.replaceChildren();
-  // The old order's rows under the new order's name read as a broken filter (owner, 2026-12-11).
-  if (model.historyShown !== model.historyOrder) {
+  // The old view's rows under the new order's name or words read as a broken filter (owner, 2026-12-11).
+  if (model.historyShown !== view()) {
     el.historyCount.textContent = "…";
-    el.history.append(node("p", "empty", "Reading the sessions…"));
+    el.history.append(node("p", "empty", model.historyQuery ? "Searching the sessions…" : "Reading the sessions…"));
     return;
   }
   el.historyCount.textContent = model.history.length;
   if (!model.history.length) {
-    el.history.append(node("p", "empty", model.historyOrder === "saved"
+    el.history.append(node("p", "empty", model.historyQuery
+      ? `No ${model.historyOrder === "saved" ? "saved " : ""}session has “${model.historyQuery}” in its title or folder.`
+      : model.historyOrder === "saved"
       ? "No saved sessions. The star on a session's row, or the save button left of a terminal tab's stop, keeps one here." :
       "No coding-agent sessions found. Claude Code and oh-my-pi write one log per session; this reads them where they already are."));
     return;
@@ -121,16 +125,29 @@ const expandedSessions = new Set();
 // The list is a scan of the logs on disk, asked for on open: a session opened, resumed or
 // closed in a tab changes it (a new row, a new order), so it is asked again then. A new
 // session's log may appear only with its first turn, so while an open one is missing,
-// each turn a tab begins or ends asks too. The saved view never lists an unsaved new one.
+// each turn a tab begins or ends asks too. The saved view and a search may never list a new one.
 document.addEventListener("pronis:terminal-sessions", () => { renderHistory(); askHistory(); });
 document.addEventListener("pronis:terminal-state", () => {
-  if (model.historyOrder === "saved") return;
+  if (model.historyOrder === "saved" || model.historyQuery) return;
   const listed = new Set(model.history.map((s) => s.id));
   if ((window.terminalSessions?.() || []).some((id) => !listed.has(id))) askHistory();
 });
 
 export const askHistory = () => {
-  link.send({ type: "transcripts", limit: model.historyLimit, order: model.historyOrder });
+  link.send({ type: "transcripts", limit: model.historyLimit, order: model.historyOrder, query: model.historyQuery });
+};
+
+// Asked once the typing pauses: the gateway looks through every session's title and folder.
+let typing;
+el.historySearch.oninput = () => {
+  clearTimeout(typing);
+  typing = setTimeout(() => {
+    const query = el.historySearch.value.trim();
+    if (query === model.historyQuery) return;
+    model.historyQuery = query;
+    renderHistory();
+    askHistory();
+  }, 250);
 };
 
 // The terminal panel's save button (terminal.js) goes through here: one copy
@@ -195,8 +212,9 @@ function openSession(session) {
 
 export function transcriptList(value) {
   // An answer to an earlier click can land after the latest one's. An error names no view.
-  if (value.order && (value.order !== model.historyOrder || value.limit !== model.historyLimit)) return;
-  model.historyShown = model.historyOrder;
+  if (value.order && (value.order !== model.historyOrder || value.limit !== model.historyLimit
+    || (value.query ?? "") !== model.historyQuery)) return;
+  model.historyShown = view();
   model.history = value.sessions || [];
   if (value.saved) setSaved(value.saved);
   renderHistory();

@@ -2437,9 +2437,11 @@ class Handler(BaseHTTPRequestHandler):
                     continue
                 # As the gateway: a deleted session is gone from every list asked for after it.
                 gone = {(a.get("agent"), a.get("id")) for a in TRANSCRIPT_DELETE_ASKS}
+                query = message.get("query") or ""
                 reply = {"type": "CUSTOM", "name": "transcript.list", "value": {
-                    "order": message.get("order"), "limit": message.get("limit"), "sessions": [
-                    s for s in TRANSCRIPT_LIST["sessions"] if (s["agent"], s["id"]) not in gone]}}
+                    "order": message.get("order"), "limit": message.get("limit"), "query": query, "sessions": [
+                    s for s in TRANSCRIPT_LIST["sessions"] if (s["agent"], s["id"]) not in gone
+                    and query.casefold() in s["title"].casefold()]}}
                 send_frame(self.connection, json.dumps(reply).encode(), mask=False)
                 continue
             if message.get("type") == "transcript":
@@ -3269,6 +3271,27 @@ def corner_trouble(panels: list[dict], editing: bool) -> str | None:
                 return f"{p['surface']}'s ? and × are not one row of one size: ? {a}, × {b}"
     return None
 
+
+#: Every two neighbours on one line of a panel's heading, right of its name, that do not stand
+#: one gap apart, as [surface, left one, right one, pixels]; and how many pairs were measured.
+HEADING_GAPS = """(() => {
+  const uneven = [];
+  let pairs = 0;
+  for (const h2 of document.querySelectorAll('section[data-surface] > h2')) {
+    const gap = parseFloat(getComputedStyle(h2).columnGap);
+    const items = [...h2.children].filter((c) => !c.matches('.h2-title'))
+      .map((c) => [c.id || c.className, c.getBoundingClientRect()]).filter(([, r]) => r.width)
+      .sort(([, a], [, b]) => a.left - b.left);
+    items.slice(1).forEach(([name, r], i) => {
+      const [before, b] = items[i];
+      if (r.top >= b.bottom || b.top >= r.bottom) return;
+      pairs += 1;
+      if (Math.abs(r.left - b.right - gap) > 1)
+        uneven.push([h2.parentElement.dataset.surface, before, name, Math.round(r.left - b.right)]);
+    });
+  }
+  return {pairs, uneven};
+})()"""
 
 #: Every panel whose heading runs under its own × or ? in edit mode, as
 #: [surface, right edge of the heading's words and chips, left edge of the
@@ -8761,6 +8784,9 @@ def main() -> int:
         trouble = corner_trouble(cdp.evaluate(CORNER_CONTROLS), editing=False)
         if trouble:
             return fail(trouble)
+        gaps = cdp.evaluate(HEADING_GAPS)
+        if gaps["pairs"] < 3 or gaps["uneven"]:
+            return fail(f"a panel heading's controls do not stand one gap apart: {gaps}")
 
         # Compose box: send a turn, the streamed reply renders as it arrives.
         # The fake gateway piggybacks the broken-page rewrite on this same
@@ -13285,6 +13311,38 @@ def main() -> int:
                              lambda v: v == [[False, "Autostart configuration"]], 5)
                 if rows != [[False, "Autostart configuration"]]:
                     return fail(f"the list did not come back by use after the saved view: {rows}")
+                # The search field: typed words reach the gateway once the typing pauses, no match
+                # says so in the words typed, an earlier answer never replaces it, and emptied the list is back.
+                del TRANSCRIPT_LIST_ASKS[:]
+                field = cdp.evaluate(
+                    "(() => { const b = document.getElementById('history-search');"
+                    " const r = b.getBoundingClientRect(), x = r.x + r.width / 2, y = r.y + r.height / 2;"
+                    " return {x, y, hit: document.elementFromPoint(x, y) === b}; })()")
+                if not field["hit"]:
+                    return fail(f"the past sessions search field is covered: {field}")
+                cdp.click(field["x"], field["y"])
+                cdp.call("Input.insertText", text="no such thing")
+                missed = until(lambda js=history_text: cdp.evaluate(js), lambda v: v.startswith("No session has"), 5)
+                history_answer("used", "Late one")
+                time.sleep(0.3)  # as above: nothing signals a dropped answer
+                if missed != "No session has \u201cno such thing\u201d in its title or folder." \
+                        or cdp.evaluate(history_text) != missed:
+                    return fail(f"a search with no match did not say so and stay: {missed!r}")
+                search_js = ("((v) => { const b = document.getElementById('history-search'); b.value = v;"
+                             " b.dispatchEvent(new Event('input')); })")
+                cdp.evaluate(f"{search_js}('AUTOSTART')")
+                found = until(lambda: cdp.evaluate(HISTORY_ROWS), bool, 5)
+                cdp.evaluate(f"{search_js}('')")
+                queries = until(lambda: [a.get("query") for a in TRANSCRIPT_LIST_ASKS], lambda v: len(v) == 3, 5)
+                rows = until(lambda: cdp.evaluate(HISTORY_ROWS), bool, 5)
+                if queries != ["no such thing", "AUTOSTART", ""] \
+                        or not found == rows == [[False, "Autostart configuration"]]:
+                    return fail(f"the search did not list its match, then everything: {queries} {found} {rows}")
+                gaps = cdp.evaluate(HEADING_GAPS)
+                if gaps["pairs"] < 3 or gaps["uneven"]:
+                    return fail(f"a panel heading's controls do not stand one gap apart: {gaps}")
+                print("ok history   the search field lists what matches, says when nothing does; every heading's"
+                      " controls stand one gap apart", flush=True)
                 del TRANSCRIPT_ASKS[:]
                 cdp.evaluate("document.querySelector('#history .session').click()")
                 until(lambda: list(TRANSCRIPT_ASKS), lambda v: len(v) == 1, 5)

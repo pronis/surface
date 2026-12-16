@@ -33,10 +33,12 @@ async def on_transcripts(
     order = message.get("order")
     only_saved = order == "saved"
     order = "started" if order == "started" else "used"
+    query = message.get("query")
+    query = query.strip()[:200] if isinstance(query, str) else ""
     # The answer names its view: each scan runs in its own thread, so a quick one overtakes a slow one.
     gw._background(gw.private(connection, "transcript.list", lambda: {
-        "order": "saved" if only_saved else order, "limit": limit,
-        "sessions": transcripts.sessions(limit, order, only_saved, _profile_launchers()),
+        "order": "saved" if only_saved else order, "limit": limit, "query": query,
+        "sessions": transcripts.sessions(limit, order, only_saved, _profile_launchers(), query),
         "saved": transcripts.saved()}))
 
 

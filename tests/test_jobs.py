@@ -906,7 +906,7 @@ def test_observer_follows_composition_updates_at_read_and_click_time(observer, t
 
 @pytest.fixture
 def pronis_observer(observer, tmp_path):
-    """Use Pronis's actual job and checks when checked out together."""
+    """Use the composition's actual job and checks when checked out together."""
     files, policy, calls = observer
     surface = Path(__file__).resolve().parents[1]
     source = surface.parent / "background/observe_timer.py"

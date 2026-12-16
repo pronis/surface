@@ -149,7 +149,7 @@ def _observer_policy(path: Path) -> ModuleType | None:
 
 
 def _observer(path: Path, spec: dict) -> dict:
-    """Ask Pronis about the merged job on every panel read and control action."""
+    """Check the merged job against the composition’s policy on every panel read and control action."""
     try:
         policy = _observer_policy(path)
         if policy is None:

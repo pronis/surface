@@ -298,7 +298,8 @@ function details(check, subject) {
     }
   }
   if (quiet) list.append(node("li", "check-dim check-quiet", `${quiet} more with nothing to report`));
-  if (check.error) list.append(node("li", "check-refused", check.error));
+  // Without a figure the row itself already says why.
+  if (check.error && check.readings.length) list.append(node("li", "check-refused", check.error));
   return list;
 }
 
@@ -431,8 +432,8 @@ function renderNow() {
   if (!last) return;
   const box = $("checks-now");
   const focused = box.contains(document.activeElement) ? focusName(document.activeElement) : null;
-  const off = last.checks.filter((c) => !c.on).length;
-  const more = off ? [button("check-more", `${off} check${off === 1 ? " is" : "s are"} switched off`, "Opens Watching, where it is switched back on", () => showTab("watching"))] : [];
+  const off = last.checks.filter((c) => !c.on).map((c) => c.title);
+  const more = off.length ? [button("check-more", `Switched off: ${off.join(", ")}`, "Opens Watching, to switch on again", () => showTab("watching"))] : [];
   box.replaceChildren(alertList(last), ...spacePart(), checkRows(last), ...more, ...settled(last));
   if (focused) [...box.querySelectorAll("button, summary")].find((b) => focusName(b) === focused)?.focus();
 }

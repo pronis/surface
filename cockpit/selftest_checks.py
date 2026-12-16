@@ -313,6 +313,12 @@ def leg(cdp, until, url: str, shot) -> str | None:
 
     # Of a box's many services, only those with something to say are listed.
     press('#checks-now [data-check="services:"] .check-head')
+    press('#checks-now [data-check="battery:"] .check-head')
+    said = cdp.evaluate("""(() => { const row = document.querySelector('[data-check="battery:"]');
+      return [row.querySelector('.check-head').getAttribute('aria-expanded'), row.querySelector('.check-value').textContent, row.querySelector('.check-refused') === null]; })()""")
+    if said[0] != "true" or not said[1] or not said[2]:
+        return f"a check without a figure says why more than once, or not at all: {said}"
+    press('#checks-now [data-check="battery:"] .check-head')
     listed = cdp.evaluate("""[...document.querySelectorAll('[data-check="services:"] .check-figures > li')].map((l) => l.textContent)""")
     if listed != ["Services down0", "Down for pronis-llama-proxy0 min", "Errors in an hour pronis-llama-proxy182", "3 more with nothing to report"]:
         return f"the services' figures are not cut to what has something to say: {listed}"
@@ -385,7 +391,7 @@ def leg(cdp, until, url: str, shot) -> str | None:
     until(lambda: cdp.evaluate("!!document.querySelector('#checks-watching [data-check=\"heat\"].off')"), bool, 5)
     _shoot(cdp, shot, "cockpit-desktop-senses-watching.png")
     press('#checks-tabs [data-tab="now"]')
-    if not cdp.evaluate("!document.querySelector('#checks-now [data-check=\"heat:\"]') && document.querySelector('.check-more')?.textContent === '1 check is switched off'"):
+    if not cdp.evaluate("!document.querySelector('#checks-now [data-check=\"heat:\"]') && document.querySelector('.check-more')?.textContent === 'Switched off: Heat'"):
         return "a check switched off is still a row, or nothing says it is off"
 
     if wrong := _addon_checks(cdp, until, press, sent, shot) or _tab_at_fault(cdp, until, press, sent, shot):

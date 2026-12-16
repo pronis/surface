@@ -126,9 +126,15 @@ const WARN_MS = 8000;
 const PAUSE_MS = 1000;
 function pressedTwice(job, row, control) {
   if (!job.warns) return true;
-  const count = row.querySelector(".job-count")?.value || countWords(job).default;
-  const says = `${job.warns.replace("{count}", count)} Press again to go on.`;
+  const number = row.querySelector(".job-count");
   const shown = row.querySelector(".job-warn");
+  // A number the save refused still stands in its field, and the job would use another.
+  if (number && !number.reportValidity()) {
+    shown?.remove();
+    return false;
+  }
+  const count = number?.value || countWords(job).default;
+  const says = `${job.warns.replace("{count}", count)} Press again to go on.`;
   const now = performance.now();
   if (shown?.control === control && shown.textContent === says) {
     const paused = now - shown.pressed >= PAUSE_MS;
@@ -387,6 +393,7 @@ function runNow(job, row) {
   btn.disabled = Boolean(job.running);
   btn.title = job.running ? "already running"
     : "start this job now, without waiting for its gates or its interval";
+  btn.onkeydown = (e) => { if (e.repeat) e.preventDefault(); };  // a held Enter is one press
   btn.onclick = () => {
     if (row && !pressedTwice(job, row, btn)) return;
     $("jobs-note").textContent = `starting ${job.id}…`;

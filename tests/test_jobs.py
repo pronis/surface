@@ -468,7 +468,10 @@ def test_a_count_carries_the_words_its_manifest_writes_around_it(counted):
     jobs, dream = counted
     assert {j["count_words"] for j in read(jobs, dream)["jobs"]} == {None}
     with open(jobs, "a") as manifest:
-        manifest.write('count_words = { before = "keeps", after = "days", default = 7, other = "x" }\n')
+        manifest.write('count_words = { before = "keeps", after = "days", default = 7, other = "x" }\n'
+                       'warns = "Deletes {count}."\n')
+    assert {j["id"]: j["warns"] for j in read(jobs, dream)["jobs"]} == {
+        "dream-tick": "", "observe": "", "morning-brief": "Deletes {count}."}
     words = {j["id"]: j["count_words"] for j in read(jobs, dream)["jobs"]}
     assert words["morning-brief"] == {"before": "keeps", "after": "days"}, "a value that is no text got through"
 

@@ -2721,6 +2721,7 @@ body[data-edit] .edit-desc:not([hidden]) { display: block; }
 .job-rest { flex: 1; min-width: 0; display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; }
 .job-tail { flex: 1 1 11em; min-width: 0; display: flex; align-items: center; gap: 6px; }
 .job-pair { display: inline-flex; align-items: center; gap: 4px; white-space: nowrap; }
+.job-warn { margin-top: 4px; color: var(--bad); font-size: var(--fs-1); }
 .job-pair-wide { flex: 1 1 18em; min-width: 0; }
 .job-status, .job-ran, .job-floor, .job-knob, .job-running { color: var(--dim); font-size: var(--fs-1); }
 .job-status { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

@@ -254,6 +254,9 @@ def read(jobs_toml: str, dream_toml: str, runs: str | Path | None = None) -> dic
             "count": _env_setting(spec, "count"),
             # What the panel writes around that number; None leaves its words for messages read.
             "count_words": _count_words(spec),
+            # What the job does that cannot be taken back, which a first press shows ("{count}" is
+            # its number); a second press switches it on or runs it.
+            "warns": spec["warns"] if isinstance(spec.get("warns"), str) else "",
             "status": seen.get("status"),
             "at": seen.get("at"),
             "ran_at": seen.get("ran_at"),

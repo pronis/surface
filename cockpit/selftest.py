@@ -879,7 +879,9 @@ JOBS_VIEW = {
          "count": "",
          "min_interval": "7d", "start": "17:00", "priority": 0, "status": "skipped (disabled)",
          "at": None, "ran_at": None, "model": "sonnet",
-         "description": "Weekly, finds events worth your time."},
+         "description": "Weekly, finds events worth your time.",
+         # A job that deletes for good takes two presses (jobs.py's `warns`).
+         "warns": "This deletes mail past {count}."},
     ],
     "tiers": ["ctx-local", "haiku", "sonnet", "opus"],
     # Run by systemd (jobs.py `timers`), the scheduler's own line, and one installed timer
@@ -7369,8 +7371,10 @@ def main() -> int:
             " n.querySelector('button').textContent])")
         if running_rows != [["observe", True, "Stop"]]:
             return fail(f"the jobs panel did not show observe running with a Stop: {running_rows}")
-        # Run now: on every job that is not running, one click, and it leaves
-        # as jobs.start naming that job; the running job's button is off.
+        # Run now: on every job that is not running, and it leaves as jobs.start naming that
+        # job; the running job's button is off. prospect-event deletes for good (`warns`), so
+        # its switch and its Run now each say so on a first press and send nothing until a
+        # second press of the same control.
         run_now = cdp.evaluate(
             "[...document.querySelectorAll('#jobs-list .job')].map(r =>"
             " [r.querySelector('b').textContent,"
@@ -7378,9 +7382,28 @@ def main() -> int:
             ".find(b => b.textContent === 'Run now').disabled])")
         if sorted(run_now) != [["dream-tick", False], ["observe", True], ["prospect-event", False]]:
             return fail(f"Run now is not on every job and off on the running one: {run_now}")
-        cdp.evaluate("""[...document.querySelectorAll('#jobs-list .job')]
-          .find(r => r.querySelector('b').textContent === 'prospect-event')
-          .querySelector('.job-actions button').click()""")
+        press = """(() => { const r = [...document.querySelectorAll('#jobs-list .job')]
+          .find(r => r.querySelector('b').textContent === 'prospect-event');
+          r.querySelector('%s').click();
+          return [r.querySelector('.job-switch input').checked,
+                  [...r.querySelectorAll('.job-warn')].map(n => n.textContent)]; })()"""
+        switch, run_button = press % ".job-switch input", press % ".job-actions button"
+        warned = [False, ["This deletes mail past 30. Press again to go on."]]
+        frames_before = len(jobs_frames)
+        for control in (switch, run_button, switch):
+            if (said := cdp.evaluate(control)) != warned:
+                return fail(f"a job that deletes did not say so on a first press: {said}")
+        time.sleep(0.3)
+        if len(jobs_frames) != frames_before:
+            return fail(f"one press of each control acted: {jobs_frames[frames_before:]}")
+        cdp.evaluate(switch)
+        want_on = {"job": "prospect-event", "enabled": True}
+        until(lambda: jobs_frames[-1].get("change"), lambda c: c == want_on, 5)
+        if jobs_frames[-1].get("change") != want_on:
+            return fail(f"a second press did not switch the job on: {jobs_frames[-1]}")
+        time.sleep(0.3)  # the save's answer redraws the row
+        cdp.evaluate(run_button)
+        cdp.evaluate(run_button)
         started = until(lambda: jobs_frames[-1], lambda f: f.get("type") == "jobs.start", 5)
         if started != {"type": "jobs.start", "job": "prospect-event"}:
             return fail(f"Run now did not send jobs.start for its job: {started}")

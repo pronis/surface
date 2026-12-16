@@ -621,17 +621,18 @@ async def test_past_sessions_list_50_or_100_and_nothing_else(monkeypatch):
             await read_until(ws, AG.MESSAGES_SNAPSHOT)
             for ask in ({}, {"limit": 100}, {"limit": 100_000}, {"limit": "100"},
                         {"order": "started"}, {"order": "mtime"},
-                        {"order": "saved"}, {"saved": True}, {"query": " orb "}, {"query": ["orb"]}):
+                        {"order": "saved"}, {"saved": True}, {"query": " orb "}, {"query": "\x85orb"}, {"query": ["orb"]}):
                 await ws.send(json.dumps({"type": "transcripts", **ask}))
                 reply = json.loads(await asyncio.wait_for(ws.recv(), 5))
                 assert reply["name"] == "transcript.list"
                 answered.append((reply["value"].get("limit"), reply["value"].get("order")))
                 sent = ask.get("query")
                 assert reply["value"]["query"] == (sent if isinstance(sent, str) else "")
-    assert searched == [""] * 8 + ["orb", ""]
+    # U+0085: Python strips it, the page's trim keeps it, so the echo must be the text as sent.
+    assert searched == [""] * 8 + ["orb", "orb", ""]
     assert asked == [(50, "used", False), (100, "used", False), (50, "used", False),
                      (50, "used", False), (50, "started", False), (50, "used", False),
-                     (50, "used", True), *[(50, "used", False)] * 3]
+                     (50, "used", True), *[(50, "used", False)] * 4]
     assert answered == [(limit, "saved" if only else order) for limit, order, only in asked]
 
 

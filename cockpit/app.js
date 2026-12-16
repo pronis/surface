@@ -63,7 +63,7 @@ import { renderSenses, senseMessage } from "./senses.js";
 import { checksCleaned, checksRead, checksSaved, checksSpace, checksTold, initChecks } from "./checks.js";
 import { loadCatalog, a2uiNode, renderPanels, renderPage, a2uiPanel, a2uiPage } from "./a2ui.js";
 import { voiceToggle, voicePartial, voiceTranscript, voiceSpeaking, voiceListening } from "./microphone.js";
-import { renderShutdown, renderPackUp, renderDnd, renderGpu, stackChecked, stackRefreshed } from "./header.js";
+import { renderShutdown, renderPackUp, quiet, renderGpu, stackChecked, stackRefreshed } from "./header.js";
 
 // The face itself reacts to raw AG-UI events (thinking on RUN_STARTED, working
 // while a tool call is open, ...); the mode badge below it mirrors the
@@ -165,7 +165,7 @@ useLink(createLink({
     // The library's index, for the doc buttons on the panels it names.
     link.send({ type: "library" });
     // The gateway sends do not disturb and the unread count on connect only while on / above 0.
-    renderDnd(false);
+    quiet.connected();
     noticesSeen();
   },
 }));
@@ -324,7 +324,10 @@ function handle(ev) {
       renderGpu(ev);
       break;
     case "dnd": // dnd.py: the box's do not disturb switch
-      renderDnd(ev.on);
+      quiet.dnd(ev.on);
+      break;
+    case "focus": // focus.py: focus mode where the person is now
+      quiet.focus(ev);
       break;
     case "inbox.changed": // inbox.py: a message, a draft or a state change; sent on connect only above 0
       inboxChanged(ev);
@@ -455,7 +458,9 @@ function custom(ev) {
   } else if (ev.name === "policy.read") {
     gateRead(value);
   } else if (ev.name === "dnd.read") {
-    if (!value.error) renderDnd(value.on);
+    if (!value.error) quiet.dnd(value.on);
+  } else if (ev.name === "focus.read") {
+    if (value.error) quiet.failed(value.error);
   } else if (ev.name === "shutdown.read") {
     renderShutdown(value);
   } else if (ev.name === "packup.state") {

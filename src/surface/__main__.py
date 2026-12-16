@@ -23,6 +23,7 @@ import time
 from surface import (
     addon_seam,
     away_mail,
+    focus,
     health,
     library,
     mailwatch,
@@ -142,6 +143,9 @@ async def run(config: Config) -> None:
     async def watch_reminders() -> None:
         await reminders.watch(gateway)
 
+    async def watch_focus() -> None:
+        await focus.watch(gateway)
+
     async def watch_away() -> None:
         await away_mail.watch(gateway)
 
@@ -182,7 +186,7 @@ async def run(config: Config) -> None:
         pumps = [pump_bus, pump_reasoning, pump_notifications, pump_budget, pump_terminal, pump_runs,
                  watch_shutdown, watch_inbox, watch_health,
                  gateway.watch_gpu, watch_reminders, watch_mail, watch_away, watch_fresh,
-                 watch_answering, watch_setup]
+                 watch_answering, watch_setup, watch_focus]
         if config.approvals_source == "poll":
             pumps.append(pump_approvals)
         pumps += addon_seam.pumps(gateway)  # the enabled addons' own loops (Messages' feed watchers)

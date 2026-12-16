@@ -16,11 +16,17 @@ from tests.test_models import config
 def test_off_until_set_then_persisted_and_read_back():
     assert dnd.read() is False
     dnd.write(True)
-    assert json.loads(dnd.DND_FILE.read_text()) == {"on": True}
+    assert json.loads(dnd.DND_FILE.read_text()) == {"on": True, "dnd": True}
     assert dnd.read() is True
     assert not dnd.DND_FILE.with_suffix(".tmp").exists()  # renamed, not left behind
     dnd.write(False)
     assert dnd.read() is False
+
+
+def test_a_file_from_before_focus_mode_keeps_its_switch():
+    dnd.DND_FILE.parent.mkdir(parents=True)
+    dnd.DND_FILE.write_text('{"on": true}')
+    assert dnd.read() is True
 
 
 @pytest.mark.parametrize("text", ["{not json", "{}", '{"on": "yes"}'])

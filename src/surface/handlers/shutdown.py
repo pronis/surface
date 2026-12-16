@@ -1,4 +1,4 @@
-"""Shutdown after the last activity, the stack's own stop and do not disturb."""
+"""Shutdown after the last activity, the stack's own stop, do not disturb and focus mode."""
 
 from __future__ import annotations
 
@@ -85,6 +85,14 @@ async def on_dnd_set(
 ) -> None:
     await gw.private_async(connection, "dnd.read",
                              lambda: gw.set_dnd(client, message.get("on")))
+
+
+@handles("focus.set", principal=COCKPIT_ONLY)
+async def on_focus_set(
+    gw, connection: ServerConnection, client: _Client, message: dict
+) -> None:
+    await gw.private_async(connection, "focus.read",
+                             lambda: gw.set_focus(client, message.get("on")))
 
 
 def stack_down(gw, client: _Client) -> dict:

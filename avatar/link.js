@@ -18,6 +18,7 @@
 
 import { createMicrophone } from "./mic.js";
 import { createLink } from "../gateway.js";
+import { quietButton } from "../quiet.js";
 
 const qs = new URLSearchParams(location.search);
 const GATEWAY = qs.get("gw") || "ws://127.0.0.1:18700";
@@ -29,6 +30,7 @@ const MAX_CHAT = 40; // as the cockpit: the last messages a turn carries as cont
 
 // Not a static import: the face must still load where no server answers /name.js.
 let appName = "";
+let quiet = null; // the do not disturb button (quiet.js), where the page has one
 import("../name.js").then(({ NAME }) => { appName = NAME; }, () => {});
 
 /* Nothing is written under the orb (2026-11-19, the owner: "doesn't make it very clean"):
@@ -261,7 +263,10 @@ function handle(ev) {
       chat.splice(0, chat.length, ...(ev.messages || []).slice(-MAX_CHAT).map((m) => ({ role: m.role, content: m.content })));
       break;
     case "dnd":
-      showDnd(ev.on);
+      quiet?.dnd(ev.on);
+      break;
+    case "focus":
+      quiet?.focus(ev);
       break;
     case "CUSTOM":
       // A notification is the system addressing its owner, so it belongs on
@@ -272,7 +277,10 @@ function handle(ev) {
         showLink();
       }
       else if (ev.name === "dnd.read") {
-        if (!(ev.value || {}).error) showDnd(ev.value.on);
+        if (!(ev.value || {}).error) quiet?.dnd(ev.value.on);
+      }
+      else if (ev.name === "focus.read") {
+        if ((ev.value || {}).error) quiet?.failed(ev.value.error);
       }
       // A question waiting on him stays on the card until it is answered —
       // anywhere: the cockpit, the terminal the agent is in, or this card.
@@ -428,17 +436,6 @@ function reportHole() {
   window.webkit?.messageHandlers?.pronis?.postMessage({ hole: rects });
 }
 
-/* Do not disturb, as the cockpit's #head-dnd: the gateway keeps the switch
-   (dnd.py) and says it on connect only while it is on, so a page assumes off. */
-function showDnd(on) {
-  const button = $("dnd");
-  if (!button) return;
-  button.classList.toggle("on", !!on);
-  button.setAttribute("aria-pressed", String(!!on));
-  button.title = on ? "Do not disturb is on: click to allow popups again"
-    : "Do not disturb: no popups, no orange line";
-}
-
 function hush() {
   if (speaking) {
     if (link.isOpen()) {
@@ -469,7 +466,7 @@ const link = createLink({
     else handle(ev);
   },
   onOpen: () => {
-    showDnd(false);
+    quiet?.connected();
     // Whether install.sh ever finished here: the third fact the dot is, and the
     // only one that does not arrive on its own. Asked on every reconnect, and
     // on the timer below.
@@ -592,14 +589,7 @@ export function attachLink() {
     window.pronisMusic = (state) => { music = state; showHush(); };
     window.webkit?.messageHandlers?.pronis?.postMessage({ music: { state: true } });
   }
-  const dndButton = $("dnd");
-  if (dndButton) {
-    dndButton.onclick = () => {
-      if (link.isOpen()) {
-        link.send({ type: "dnd.set", on: !dndButton.classList.contains("on") });
-      }
-    };
-  }
+  if ($("dnd")) quiet = quietButton($("dnd"), (message) => { if (link.isOpen()) link.send(message); });
   showAsk();
   // Only with something to connect *with*: the checks drive this page from
   // `?events=` and there is no gateway behind them, so a page opened without

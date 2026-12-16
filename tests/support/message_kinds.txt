@@ -19,6 +19,7 @@ compact.set
 companions.install
 dial
 dnd.set
+focus.set
 health.act
 health.clean
 health.read

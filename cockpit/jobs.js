@@ -118,6 +118,40 @@ function field(value, attrs, commit) {
   return input;
 }
 
+// A job whose manifest says what it does for good (`warns`) is switched on or run by a second
+// press of the same control: the first writes that under its row, for a few seconds. The
+// second counts only after a pause, so a double click or a held Enter never passes both. The
+// number is read from its field: a save's answer does not redraw a row whose field has focus.
+const WARN_MS = 8000;
+const PAUSE_MS = 1000;
+function pressedTwice(job, row, control) {
+  if (!job.warns) return true;
+  const number = row.querySelector(".job-count");
+  const shown = row.querySelector(".job-warn");
+  // A number the save refused still stands in its field, and the job would use another.
+  if (number && !number.reportValidity()) {
+    shown?.remove();
+    return false;
+  }
+  const count = number?.value || countWords(job).default;
+  const says = `${job.warns.replace("{count}", count)} Press again to go on.`;
+  const now = performance.now();
+  if (shown?.control === control && shown.textContent === says) {
+    const paused = now - shown.pressed >= PAUSE_MS;
+    shown.pressed = now;
+    if (paused) shown.remove();
+    return paused;
+  }
+  shown?.remove();
+  const line = node("div", "job-warn", says);
+  line.setAttribute("role", "status");
+  line.control = control;
+  line.pressed = now;
+  row.append(line);
+  setTimeout(() => line.remove(), WARN_MS);
+  return false;
+}
+
 function jobRow(job, gates, tiers) {
   const row = node("div", "job" + (job.enabled ? "" : " off"));
   row.dataset.job = job.id;
@@ -126,7 +160,13 @@ function jobRow(job, gates, tiers) {
   const box = node("input");
   box.type = "checkbox";
   box.checked = job.enabled;
-  box.onchange = () => save({ job: job.id, enabled: box.checked });
+  box.onchange = () => {
+    if (box.checked && !pressedTwice(job, row, box)) {
+      box.checked = false;
+      return;
+    }
+    save({ job: job.id, enabled: box.checked });
+  };
   label.append(box, node("b", null, job.id));
   if (job.description) label.title = job.description;
   const status = node("span", "job-status");
@@ -178,7 +218,7 @@ function jobRow(job, gates, tiers) {
   if (job.running) state.append(runningNote(job));
   state.append(status);
   const end = node("span", "job-actions");
-  end.append(runNow(job));
+  end.append(runNow(job, row));
   head.classList.add("job-grid");
   head.append(label, cells, timing, state, end);
   row.append(head);
@@ -347,13 +387,15 @@ function dragGrip(id) {
 // Run now: the runner's `--run`, which skips the gates and the floor. The
 // answer carries no `running` until the runner has recorded its child, so the
 // page asks again a moment later, as Stop does.
-function runNow(job) {
+function runNow(job, row) {
   const btn = node("button", "chip", "Run now");
   btn.type = "button";
   btn.disabled = Boolean(job.running);
   btn.title = job.running ? "already running"
     : "start this job now, without waiting for its gates or its interval";
+  btn.onkeydown = (e) => { if (e.repeat) e.preventDefault(); };  // a held Enter is one press
   btn.onclick = () => {
+    if (row && !pressedTwice(job, row, btn)) return;
     $("jobs-note").textContent = `starting ${job.id}…`;
     send({ type: "jobs.start", job: job.id });
     setTimeout(() => send({ type: "jobs" }), 1500);
@@ -413,12 +455,20 @@ function folderPair(job) {
   return box;
 }
 
-// How many messages of each inbox the job reads, for this machine only: raised for
-// one deep Run now, then cleared back to the job's own default.
+// The words around a job's one number, from its manifest (`count_words`); without any, it
+// is how many messages of each inbox the job reads.
+function countWords(job) {
+  return { before: "reads", after: "per inbox", default: "30",
+    help: "how many of the newest unread messages of each inbox it rates; empty is its default, 30",
+    ...job.count_words };
+}
+
+// That number, for this machine only.
 function countPair(job) {
-  return pair("reads", field(job.count, { type: "number", min: 1, max: 2000, className: "job-count",
-      placeholder: "30", title: "how many of the newest unread messages of each inbox it rates; empty is its default, 30" },
-    (v) => save({ job: job.id, count: v === "" ? "" : Number(v) })), "per inbox");
+  const words = countWords(job);
+  return pair(words.before, field(job.count, { type: "number", min: 1, max: 2000, className: "job-count",
+      placeholder: words.default, title: words.help },
+    (v) => save({ job: job.id, count: v === "" ? "" : Number(v) })), words.after);
 }
 
 // What a job's own config file steers it toward, and the way into that file:

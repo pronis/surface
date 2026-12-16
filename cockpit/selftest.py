@@ -870,6 +870,9 @@ JOBS_VIEW = {
          "running": {"run": "observe-1", "since": "2026-10-14T20:05:00+00:00", "pid": 1},
          # A job that names a folder gets the folder line (jobs.py's `folder`).
          "folder": "~/meetings",
+         # A count in its manifest's own words (jobs.py's `count_words`).
+         "count": "14", "count_words": {"before": "keeps", "after": "days of text", "default": "7",
+                                        "help": "how many days the text is kept"},
          "config": {"id": "prospect", "title": "prospect.toml",
                     "focus": ["ransomware this week", "CVE exploit"]}},
         # A job that declares a model gets the tier picker (jobs.py's `model`), and one
@@ -878,7 +881,9 @@ JOBS_VIEW = {
          "count": "",
          "min_interval": "7d", "start": "17:00", "priority": 0, "status": "skipped (disabled)",
          "at": None, "ran_at": None, "model": "sonnet",
-         "description": "Weekly, finds events worth your time."},
+         "description": "Weekly, finds events worth your time.",
+         # A job that deletes for good takes two presses (jobs.py's `warns`).
+         "warns": "This deletes mail past {count}."},
     ],
     "tiers": ["ctx-local", "haiku", "sonnet", "opus"],
     # Run by systemd (jobs.py `timers`), the scheduler's own line, and one installed timer
@@ -6212,11 +6217,13 @@ def main() -> int:
         # The count line likewise: a number leaves as a number, an emptied box as "".
         counts = cdp.evaluate("[...document.querySelectorAll('#jobs-list input.job-count')]"
                               ".map(i => [i.closest('.job').querySelector('b').textContent,"
-                              " i.value, i.placeholder])")
-        if counts != [["prospect-event", "", "30"]]:
-            return fail(f"the count line is not on prospect-event alone, empty: {counts}")
+                              " i.value, i.placeholder, i.title.split(' ').slice(0, 3).join(' '),"
+                              " i.parentElement.textContent])")
+        if counts != [["observe", "14", "7", "how many days", "keepsdays of text"],
+                      ["prospect-event", "", "30", "how many of", "readsper inbox"]]:
+            return fail(f"the count lines do not say what each job counts: {counts}")
         for typed, want in (("400", 400), ("", "")):
-            cdp.evaluate("((v) => { const i = document.querySelector('#jobs-list input.job-count');"
+            cdp.evaluate("((v) => { const i = [...document.querySelectorAll('#jobs-list input.job-count')].at(-1);"
                          " i.value = v; i.dispatchEvent(new Event('change')); })(" + json.dumps(typed) + ")")
             want_count = {"job": "prospect-event", "count": want}
             until(lambda w=want_count: jobs_frames[-1].get("change"), lambda c, w=want_count: c == w, 5)
@@ -7400,8 +7407,10 @@ def main() -> int:
             " n.querySelector('button').textContent])")
         if running_rows != [["observe", True, "Stop"]]:
             return fail(f"the jobs panel did not show observe running with a Stop: {running_rows}")
-        # Run now: on every job that is not running, one click, and it leaves
-        # as jobs.start naming that job; the running job's button is off.
+        # Run now: on every job that is not running, and it leaves as jobs.start naming that
+        # job; the running job's button is off. prospect-event deletes for good (`warns`), so
+        # its switch and its Run now each say so on a first press and send nothing until a
+        # second press of the same control.
         run_now = cdp.evaluate(
             "[...document.querySelectorAll('#jobs-list .job')].map(r =>"
             " [r.querySelector('b').textContent,"
@@ -7409,9 +7418,69 @@ def main() -> int:
             ".find(b => b.textContent === 'Run now').disabled])")
         if sorted(run_now) != [["dream-tick", False], ["observe", True], ["prospect-event", False]]:
             return fail(f"Run now is not on every job and off on the running one: {run_now}")
-        cdp.evaluate("""[...document.querySelectorAll('#jobs-list .job')]
+        press = """(() => { const r = [...document.querySelectorAll('#jobs-list .job')]
+          .find(r => r.querySelector('b').textContent === 'prospect-event');
+          r.querySelector('%s').click();
+          return [r.querySelector('.job-switch input').checked,
+                  [...r.querySelectorAll('.job-warn')].map(n => n.textContent)]; })()"""
+        switch, run_button = press % ".job-switch input", press % ".job-actions button"
+        warned = [False, ["This deletes mail past 30. Press again to go on."]]
+        type_count = """(() => { [...document.querySelectorAll('#jobs-list .job')]
           .find(r => r.querySelector('b').textContent === 'prospect-event')
-          .querySelector('.job-actions button').click()""")
+          .querySelector('.job-count').value = '%s'; })()"""
+        want_on = {"job": "prospect-event", "enabled": True}
+
+        def two_presses():
+            frames_before = len(jobs_frames)
+            for control in (switch, run_button, switch):
+                if (said := cdp.evaluate(control)) != warned:
+                    return f"a job that deletes did not say so on a first press: {said}"
+            # A double click or a held Enter is one press; a number typed since asks again.
+            for _ in range(3):
+                if (said := cdp.evaluate(switch)) != warned:
+                    return f"a press with no pause changed what the row says: {said}"
+            time.sleep(1.1)
+            cdp.evaluate(type_count % 5000)
+            if (said := cdp.evaluate(switch)) != [False, []]:
+                return f"a number the panel refuses was taken for the job's own: {said}"
+            cdp.evaluate(type_count % "")
+            cdp.evaluate(switch)
+            time.sleep(1.1)
+            cdp.evaluate(type_count % 2)
+            if (said := cdp.evaluate(switch)) != [False, ["This deletes mail past 2. Press again to go on."]]:
+                return f"the row did not name the number typed since its first press: {said}"
+            cdp.evaluate(type_count % "")
+            if (said := cdp.evaluate(switch)) != warned:
+                return f"the row did not go back to the job's own number: {said}"
+            time.sleep(1.1)
+            if len(jobs_frames) != frames_before:
+                return f"a job that deletes acted before a second press: {jobs_frames[frames_before:]}"
+            cdp.evaluate(switch)
+            until(lambda: jobs_frames[-1].get("change"), lambda c: c == want_on, 5)
+            if jobs_frames[-1].get("change") != want_on:
+                return f"a second press did not switch the job on: {jobs_frames[-1]}"
+            return None
+
+        # The panel asks for its rows once a minute, and a row that answer redraws is unarmed:
+        # one landing in here starts the presses over, on a row marked to tell.
+        marked = """[...document.querySelectorAll('#jobs-list .job')]
+          .find(r => r.querySelector('b').textContent === 'prospect-event')"""
+        for _ in range(2):
+            cdp.evaluate(f"void ({marked}.pressed = true)")
+            wrong = two_presses()
+            if wrong is None or cdp.evaluate(f"{marked}.pressed === true"):
+                break
+        if wrong:
+            return fail(wrong)
+        time.sleep(0.3)  # the save's answer redraws the row
+        for _ in range(2):
+            cdp.evaluate(f"void ({marked}.pressed = true)")
+            cdp.evaluate(run_button)
+            time.sleep(1.1)
+            kept = cdp.evaluate(f"{marked}.pressed === true")
+            cdp.evaluate(run_button)
+            if kept:
+                break
         started = until(lambda: jobs_frames[-1], lambda f: f.get("type") == "jobs.start", 5)
         if started != {"type": "jobs.start", "job": "prospect-event"}:
             return fail(f"Run now did not send jobs.start for its job: {started}")

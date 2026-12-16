@@ -153,10 +153,11 @@ def stop(job_id: object, runs: str | Path | None = None, jobs_toml: str | None =
     and records the run as failed; its next pass offers the job again by its own
     gates and cadence floor, so a stop is not a disable. A timer job's service is stopped
     through systemd instead, which starts it again at the timer's next fire."""
-    spec = _timer_spec(job_id, jobs_toml)
-    if spec is not None:
-        _systemctl("stop", "--no-block", _service_of(spec["timer"]))
-        return
+    if jobs_toml is not None and isinstance(job_id, str):
+        service = _timer_service(_manifest(Path(jobs_toml).expanduser()), job_id, start=False)
+        if service:
+            _systemctl("stop", "--no-block", service)
+            return
     now = running(runs).get(job_id) if isinstance(job_id, str) else None
     if now is None:
         raise JobsError(f"{job_id} is not running")
@@ -179,18 +180,22 @@ def start(job_id: object, jobs_toml: str, runs: str | Path | None = None) -> Non
     while the job's child is alive, so a double click never starts two.
     `PRONIS_RUNNER_CLI` replaces the whole argv (a test's stand-in), as `PRONIS_CODER_CLI` does."""
     manifest = Path(jobs_toml).expanduser()
-    if not isinstance(job_id, str) or job_id not in _manifest(manifest):
+    table = _manifest(manifest)
+    if not isinstance(job_id, str) or job_id not in table:
         raise JobsError(f"no job {job_id!r} in {manifest.name}")
-    spec = _timer_spec(job_id, jobs_toml)
-    if spec is not None:
+    service = _timer_service(table, job_id, start=True)
+    if service:
         # systemd runs it as it does on the timer; --no-block, or a sync holds the socket's thread.
-        _systemctl("start", "--no-block", _service_of(spec["timer"]))
+        _systemctl("start", "--no-block", service)
         return
     if job_id in running(runs):
         raise JobsError(f"{job_id} is already running")
-    base = manifest.parent.parent
-    argv = shlex.split(read_env("PRONIS_RUNNER_CLI", "")) or [
-        str(base / "EvolveJarvis" / ".venv" / "bin" / "python"), str(manifest.parent / "runner.py")]
+    argv = shlex.split(read_env("PRONIS_RUNNER_CLI") or "")
+    if not argv:
+        base = dreamfile.composition_root(manifest)
+        if base is None:
+            raise JobsError("cannot run a job from an untrusted jobs manifest")
+        argv = [str(base / "EvolveJarvis/.venv/bin/python"), str(base / "background/runner.py")]
     if read_env("PRONIS_RUNNER_CLI") is None and shutil.which("systemd-run"):
         # Its own unit, as pronis-scheduler's runs are: a child of this process would
         # die with pronis-surface.service's cgroup, which git_sync restarts on every commit.
@@ -228,10 +233,12 @@ def read(jobs_toml: str, dream_toml: str, runs: str | Path | None = None) -> dic
     rows, timers = [], []
     live = running(runs)
     tracked = _tracked(jobs_path)
-    named = [spec["timer"] for spec in manifest.values() if isinstance(spec.get("timer"), str)]
+    named = _named_timers(manifest, tracked)
     systemd = _systemd_timers([*named, SCHEDULER_TIMER])
     for job_id, spec in manifest.items():
         if isinstance(spec.get("timer"), str):
+            if job_id != "observe" and _reserved(manifest, spec["timer"], systemd):
+                continue
             timers.append(_timer_row(job_id, spec, systemd, own=job_id not in tracked))
             continue
         seen = status.get(job_id) if isinstance(status.get(job_id), dict) else {}
@@ -278,7 +285,7 @@ def read(jobs_toml: str, dream_toml: str, runs: str | Path | None = None) -> dic
         # The periods a settable timer's picker offers, shortest first.
         "timer_every": list(TIMER_EVERY),
         # Installed timers no job names (None: systemd did not answer, so nothing is known).
-        "unlisted": _unlisted(named, systemd),
+        "unlisted": _unlisted(manifest, named, systemd),
         # This user's crontab lines, which no job can name: each runs outside the panel
         # ([] for no crontab, None when it could not be read).
         "cron": _cron(),
@@ -298,12 +305,13 @@ def save(jobs_toml: str, dream_toml: str, change: object, runs: str | Path | Non
     if not isinstance(change, dict):
         raise JobsError("a change is an object")
     jobs_path = Path(jobs_toml).expanduser()
+    # Even a dream-only change returns the jobs panel. Check it before either write.
+    manifest = _manifest(jobs_path)
     todo: list[tuple[str, str, object]] = []
     knob_edits: list[tuple[str, object]] = []
 
     job = change.get("job")
     if job is not None:
-        manifest = _manifest(jobs_path)
         if not isinstance(job, str) or job not in manifest:
             raise JobsError(f"no job {job!r} in {jobs_path.name}")
         if isinstance(manifest[job].get("timer"), str):
@@ -379,7 +387,7 @@ def save(jobs_toml: str, dream_toml: str, change: object, runs: str | Path | Non
     if "order" in change:
         # The panel's list is the ranking and the numbers behind it stay hidden:
         # the whole order lands in one write, so a reader never sees half of it.
-        ranked = [j for j, spec in _manifest(jobs_path).items() if not isinstance(spec.get("timer"), str)]
+        ranked = [j for j, spec in manifest.items() if not isinstance(spec.get("timer"), str)]
         order = change["order"]
         if (not isinstance(order, list) or sorted(order, key=str) != sorted(ranked)
                 or len(ranked) > PRIORITY_RANGE[1]):
@@ -421,9 +429,14 @@ def _save_timer(jobs_toml: str, dream_toml: str, job: str, change: dict,
     units, switched with `systemctl --user`.
     """
     jobs_path = Path(jobs_toml).expanduser()
+    # An addon may have replaced the shipped row with a settable timer. The
+    # effective owner, not that override, decides whether the panel may edit it.
+    manifest = _manifest(jobs_path)
     shipped = _tracked(jobs_path).get(job) or {}
-    if not isinstance(shipped.get("every"), str):
+    if manifest[job].get("observer_phase") or not isinstance(shipped.get("every"), str):
         raise JobsError(f"{job} runs on its own systemd timer: change it with systemctl --user")
+    if manifest.get("observe", {}).get("observer_phase"):
+        _other_service(manifest, manifest[job]["timer"])
     if set(change) - {"job", "enabled", "every"} or not set(change) - {"job"}:
         raise JobsError(f"{job} runs on its own timer: only on or off and how often are set here")
     todo: list[tuple[str, str, object]] = []
@@ -534,9 +547,12 @@ def _manifest(path: Path) -> dict:
 
 def enabled(jobs_toml: str, job_id: str) -> bool:
     """False only when this box switched the job off; a job no file lists (its addon off)
-    or a file that cannot be read says on, as before the check."""
+    or a file that cannot be read says on, as before the check. A broken observer
+    policy must never read as permission to run observe."""
     try:
-        spec = _manifest(Path(jobs_toml).expanduser()).get(job_id)
+        spec = dreamfile.load_jobs_table(jobs_toml, project_observer=job_id == "observe").get(job_id)
+    except dreamfile.ObserverPolicyError:
+        return False
     except (JobsError, OSError, ValueError):
         return True
     return not isinstance(spec, dict) or spec.get("enabled", True) is not False
@@ -614,8 +630,8 @@ def add(jobs_toml: str, job: object, replace: bool = False) -> None:
         timer = job["timer"]
         if not isinstance(timer, str) or not _TIMER.fullmatch(timer):
             raise JobsError("a timer is a systemd unit name ending in .timer")
-        named = [s["timer"] for s in manifest.values() if isinstance(s.get("timer"), str)]
-        unlisted = _unlisted(named, _systemd_timers([timer]))
+        named = _named_timers(manifest, tracked)
+        unlisted = _unlisted(manifest, named, _systemd_timers([timer]))
         if unlisted is None:
             raise JobsError("systemd did not answer: cannot check the timer")
         found = next((u for u in unlisted if u["timer"] == timer), None)
@@ -699,19 +715,48 @@ def _own_view(spec: dict) -> dict:
     }
 
 
-def _timer_spec(job_id: object, jobs_toml: str | None) -> dict | None:
-    if jobs_toml is None or not isinstance(job_id, str):
-        return None
-    spec = _manifest(Path(jobs_toml).expanduser()).get(job_id)
-    return spec if isinstance(spec, dict) and isinstance(spec.get("timer"), str) else None
+def _observer_unit(name: str, props: dict) -> bool:
+    # A local job may name the timer directly, use a systemd alias or point
+    # another timer at the very same service.
+    return (dreamfile.OBSERVER_TIMER in (name, props.get("Id"))
+            or props.get("Unit") == "pronis-observe.service")
 
 
-def _service_of(timer: str) -> str:
-    """The service a timer drives: its `Unit=`, else the same name (systemd's own default)."""
-    unit = _show([timer], ("Unit",)).get(timer, {}).get("Unit") if _TIMER.fullmatch(timer) else None
-    if not unit:
+def _other_service(manifest: dict, timer: str) -> str:
+    """Resolve once at click time; only observe can control the adopted service."""
+    props = _show([timer], ("Unit",)).get(timer, {}) if _TIMER.fullmatch(timer) else {}
+    if manifest.get("observe", {}).get("observer_phase") and _observer_unit(timer, props):
+        raise JobsError("use the observe job for this timer")
+    if not props.get("Unit"):
         raise JobsError(f"systemd does not know {timer}")
-    return unit
+    return props["Unit"]
+
+
+def _observer_error(timer: dict, service: dict) -> str:
+    if timer.get("LoadState") != "loaded":
+        return f"off: timer {timer.get('LoadState') or 'unavailable'}"
+    if timer.get("Unit") != "pronis-observe.service":
+        return "off: unexpected service"
+    if service.get("LoadState") != "loaded":
+        return f"off: service {service.get('LoadState') or 'unavailable'}"
+    return ""
+
+
+def _timer_service(manifest: dict, job_id: str, *, start: bool) -> str | None:
+    spec = manifest.get(job_id, {})
+    timer = spec.get("timer")
+    if not isinstance(timer, str):
+        return None
+    if job_id == "observe" and spec.get("observer_phase"):
+        if start and spec.get("off"):
+            raise JobsError(spec["off"])
+        # Recheck at click time. A local Unit= edit must not redirect either action.
+        units = _show([timer, "pronis-observe.service"])
+        problem = _observer_error(units.get(timer, {}), units.get("pronis-observe.service", {}))
+        if problem:
+            raise JobsError(problem)
+        return "pronis-observe.service"
+    return _other_service(manifest, timer)
 
 
 def _systemctl(*args: str) -> str:
@@ -770,6 +815,9 @@ def _systemd_timers(also: list[str]) -> dict[str, dict] | None:
             "path": unit.get("FragmentPath") or "",
             # "active" while the timer is armed; "inactive" when stopped or never enabled.
             "armed": unit.get("ActiveState") == "active",
+            "file_state": unit.get("UnitFileState") or "unknown",
+            "observer_unit": _observer_unit(name, unit),
+            "unit_error": _observer_error(unit, service) if name == dreamfile.OBSERVER_TIMER else "",
             "last": _usec(row.get("last")),
             "next": _usec(row.get("next")),
             # How the service's last run ended: "success", "exit-code", "timeout", ...
@@ -799,12 +847,17 @@ def _iso(seconds: float) -> str:
 
 def _timer_row(job_id: str, spec: dict, systemd: dict | None, *, own: bool) -> dict:
     found = (systemd or {}).get(spec["timer"])
+    problem = (found or {}).get("unit_error") if spec.get("observer_phase") else None
+    if problem and found:
+        found = {**found, "running": False}  # no Stop for another service
     return {
         "id": job_id,
         "timer": spec["timer"],
         "description": spec["description"] if isinstance(spec.get("description"), str) else "",
         # None: systemd was not asked or does not know the timer on this box.
         "systemd": found,
+        "off": (spec.get("off") or problem) if spec.get("observer_phase") else None,
+        "observer_phase": spec.get("observer_phase"),
         "known": systemd is not None,
         "own": own,
         # Set only for a timer the panel may switch and re-time (`every` in the shipped
@@ -814,7 +867,23 @@ def _timer_row(job_id: str, spec: dict, systemd: dict | None, *, own: bool) -> d
     }
 
 
-def _unlisted(named: list[str], systemd: dict | None) -> list[dict] | None:
+def _named_timers(manifest: dict, tracked: dict) -> list[str]:
+    named = [s["timer"] for s in manifest.values() if isinstance(s.get("timer"), str)]
+    # The installer links the observer timer before the owner opts in. Do not
+    # offer it as an unrelated job with a second set of controls.
+    if tracked.get("observe", {}).get("independent_timer") == dreamfile.OBSERVER_TIMER:
+        named.append(dreamfile.OBSERVER_TIMER)
+    return named
+
+
+def _reserved(manifest: dict, timer: str, systemd: dict | None) -> bool:
+    """Leave pre-existing aliases on disk, but offer just one row after adoption."""
+    info = (systemd or {}).get(timer, {})
+    return bool(manifest.get("observe", {}).get("observer_phase")
+                and (timer == dreamfile.OBSERVER_TIMER or info.get("observer_unit")))
+
+
+def _unlisted(manifest: dict, named: list[str], systemd: dict | None) -> list[dict] | None:
     """Timers installed for this user (unit file under `~/.config/systemd/user`, a link
     into a checkout included) that no job shows, the scheduler's own excepted."""
     if systemd is None:
@@ -822,7 +891,8 @@ def _unlisted(named: list[str], systemd: dict | None) -> list[dict] | None:
     home = str(USER_UNITS) + "/"
     return [{"timer": name, "description": info["description"], "next": info["next"]}
             for name, info in sorted(systemd.items())
-            if name not in named and name != SCHEDULER_TIMER and info["path"].startswith(home)]
+            if name not in named and name != SCHEDULER_TIMER and info["path"].startswith(home)
+            and not _reserved(manifest, name, systemd)]
 
 
 def _crontab() -> str | None:
@@ -873,7 +943,8 @@ def main(argv: list[str] | None = None) -> int:
 
     parser = argparse.ArgumentParser(prog="python -m surface.jobs",
                                      description="Add, remove or list this machine's background jobs.")
-    parser.add_argument("--jobs-toml", default=read_env("PRONIS_SURFACE_JOBS_TOML", DEFAULT_JOBS_TOML))
+    parser.add_argument("--jobs-toml", default=read_env("PRONIS_SURFACE_JOBS_TOML", DEFAULT_JOBS_TOML),
+                        help="standalone TOML is data only; addons and observer policy require the installed, enclosing or PRONIS_OS_ROOT composition")
     verbs = parser.add_subparsers(dest="verb", required=True)
     for verb in ("add", "edit"):
         one = verbs.add_parser(verb, help=f"{verb} a job that runs on this machine only")

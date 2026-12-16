@@ -18,6 +18,8 @@ It does not. Client only, no plugin, no `[plugins] modules` entry: it reads `/v1
 
 ## Seams
 
+**Background → observe.** On an older composition, or until this box opts in and reboots, the snapshot stays in the runner list. Only a tracked `independent_timer` declaration makes the per-box choice relevant. `--jobs-toml` selects data, not code. Surface loads addons and observer policy only for `background/jobs.toml` under `PRONIS_OS_ROOT`, the installed root (`~/.local/share/pronis/root`, which may be a symlink), or the composition containing this Surface checkout. On each panel read or action, `dreamfile._observer` calls `phase()` and `off_reason()` from that composition’s `background/observe_timer.py` after addon and local overrides. If that file is present but unusable, the panel reports an error and refuses job controls rather than guessing which schedule owns the snapshot. Once adopted, look under **On their own timers**. Enabled/disabled describes future starts; active/stopped describes the timer now. “Awaiting first verified publication” means a timer run has yet to confirm both snapshots. A manual run does not count. **Run now** starts `pronis-observe.service` once; **Stop** ends that run without changing the schedule. An off row gives the reason instead of a stale result. A disabled or incompatible job cannot start here; correct the job override, not the timer period. The panel never changes the ownership choice or enables a unit.
+
 | seam | direction | contract |
 | --- | --- | --- |
 | `/v1/agents/events` | in | OpenJarvis's bus, as an async iterator (`sources.py`). A fake must emit the frame shapes `translate.py` maps. |

@@ -893,7 +893,11 @@ JOBS_VIEW = {
                 "systemd": {"timer": "pronis-git-sync.timer", "service": "pronis-git-sync.service",
                             "armed": True, "last": "2026-11-15T10:00:00+00:00",
                             "next": "2099-01-01T00:00:00+00:00", "result": "exit-code",
-                            "running": False, "since": None, "ended": "2026-11-15T10:00:08+00:00"}}],
+                            "running": False, "since": None, "ended": "2026-11-15T10:00:08+00:00"}},
+               {"id": "snapshot", "timer": "pronis-observe.timer", "observer_phase": "verified",
+                "off": "off: disabled job", "known": True, "own": False, "every": None,
+                "systemd": {"service": "pronis-observe.service", "armed": True, "file_state": "enabled",
+                            "result": "exit-code", "running": False, "next": "2099-01-01T00:00:00+00:00"}}],
     "timer_every": ["5m", "15m", "30m", "1h"],
     "unlisted": [{"timer": "site.timer", "description": "Deploy the site", "next": None}],
     "cron": [{"schedule": "0 3 * * *", "command": "~/bin/backup.sh --quiet"}],
@@ -7527,6 +7531,46 @@ def main() -> int:
         if not timer_rows or timer_rows[0][0] != "git-sync" or "last run failed (exit-code)" not in timer_rows[0][1] \
                 or "next in" not in timer_rows[0][1] or not timer_rows[0][2]:
             return fail(f"the timer section did not show git-sync's failed run: {timer_rows}")
+        disabled = cdp.evaluate(
+            "(() => { const r = document.querySelectorAll('#jobs-timers .job-timer')[1];"
+            " return [r.classList.contains('off'), r.querySelector('.job-status').textContent,"
+            " r.querySelector('button').disabled, !!r.querySelector('input, select')]; })()")
+        if disabled != [True, "off: disabled job", True, False]:
+            return fail(f"disabled observer showed a stale result or allowed a start: {disabled}")
+        # Exercise the handoff on the same panel: no old runner row, no stale result,
+        # one service even when its timer has stopped during a run.
+        jobs_sent = len(jobs_frames)
+        observer = cdp.evaluate("""(async (original) => {
+          const {jobsRead} = await import('./jobs.js');
+          const timer = {...original.timers[1], id: 'observe', off: null, observer_phase: 'trial',
+            systemd: {...original.timers[1].systemd, result: 'success'}};
+          const show = () => jobsRead({jobs: [], timers: [timer]});
+          const row = () => document.querySelector('#jobs-timers .job-timer');
+          const status = () => row().querySelector('.job-status').textContent;
+          const stop = () => row().querySelector('.job-running button');
+          show();
+          const trial = status().includes('awaiting first verified publication');
+          timer.observer_phase = 'verified';
+          show();
+          const verified = !status().includes('awaiting') && status().includes('enabled, active');
+          timer.systemd.armed = false;
+          show();
+          const stopped = status().includes('stopped') && !status().includes('next in');
+          timer.systemd.running = true;
+          timer.systemd.since = new Date().toISOString();
+          show();
+          const running = stop().textContent === 'Stop' && row().querySelector('.job-actions > button').disabled;
+          stop().click();
+          const armed = stop().textContent === 'Click again to stop';
+          stop().click();
+          jobsRead(original);
+          return {trial, verified, stopped, running, armed};
+        })(""" + json.dumps(JOBS_VIEW) + ")")
+        if not observer or not all(observer.values()):
+            return fail(f"the independent observer's status or controls were wrong: {observer}")
+        sent = until(lambda: jobs_frames[jobs_sent:], bool, 5)
+        if sent != [{"type": "jobs.stop", "job": "observe"}]:
+            return fail(f"two clicks on the observer's Stop must send just one jobs.stop: {sent}")
         cdp.evaluate("[...document.querySelectorAll('#jobs-timers .job-timer button')]"
                      ".find(b => b.textContent === 'Run now').click()")
         sent = until(lambda: jobs_frames[-1], lambda f: f.get("job") == "git-sync", 5)

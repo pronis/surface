@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import contextlib
 import json
+import os
 import shutil
 import signal
 import subprocess
@@ -518,7 +519,7 @@ TIMERS = [
 ]
 
 
-def _fake_systemd(monkeypatch, user_units, calls=None):
+def _fake_systemd(monkeypatch, user_units, calls=None, overrides=None):
     """`systemctl --user` as this box answers: list-timers JSON, show blocks, start and stop."""
     units = {
         "pronis-git-sync.timer": {"Description": "Sync the checkouts", "Unit": "pronis-git-sync.service",
@@ -527,11 +528,17 @@ def _fake_systemd(monkeypatch, user_units, calls=None):
                        "FragmentPath": f"{user_units}/site.timer", "ActiveState": "active"},
         "pronis-scheduler.timer": {"Description": "runner", "Unit": "pronis-scheduler.service",
                                 "FragmentPath": f"{user_units}/pronis-scheduler.timer", "ActiveState": "active"},
+        "pronis-observe.timer": {"Unit": "pronis-observe.service", "UnitFileState": "enabled",
+                                 "LoadState": "loaded", "ActiveState": "active"},
+        "pronis-observe.service": {"Result": "success", "ActiveState": "activating", "LoadState": "loaded"},
         "vendor.timer": {"Description": "distribution's", "Unit": "vendor.service",
                          "FragmentPath": "/usr/lib/systemd/user/vendor.timer", "ActiveState": "active"},
         "pronis-git-sync.service": {"Result": "exit-code", "ActiveState": "inactive",
                                  "ExecMainStartTimestamp": "@1794736832", "ExecMainExitTimestamp": "@1794736840"},
     }
+
+    for unit, properties in (overrides or {}).items():
+        units[unit].update(properties)
 
     def systemctl(*args):
         if calls is not None:
@@ -802,3 +809,365 @@ def test_read_carries_what_a_jobs_own_change_check_waits_for(files):
     by_id = {j["id"]: j for j in read(jobs, dream)["jobs"]}
     assert by_id["observe"]["change_help"] == "a new release"
     assert by_id["dream-tick"]["change_help"] == ""
+
+
+@pytest.fixture
+def observer(files, tmp_path, monkeypatch):
+    """Fixed policy answers for routing tests, including on older compositions."""
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("PRONIS_RUNNER_CLI", str(tmp_path / "no-runner"))
+    background = tmp_path / "root/background"
+    background.mkdir(parents=True)
+    installed = tmp_path / ".local/share/pronis/root"
+    installed.parent.mkdir(parents=True)
+    installed.symlink_to(background.parent)
+    manifest = background / "jobs.toml"
+    manifest.write_text(JOBS + 'independent_timer = "pronis-observe.timer"\n')
+    policy = background / "observe_timer.py"
+    policy.write_text('def phase(): return "verified"\ndef off_reason(spec): return ""\n')
+    calls = []
+    _fake_systemd(monkeypatch, tmp_path / "units", calls)
+    return (str(manifest), files[1]), policy, calls
+
+
+def test_jobs_toml_cannot_select_addon_or_observer_code(observer, tmp_path, capsys, monkeypatch):
+    files, policy, calls = observer
+    monkeypatch.setenv("PRONIS_OS_ROOT", str(policy.parents[1]))
+    other = tmp_path / "other"
+    shutil.copytree(policy.parent, other / "background")
+    manifest = str(other / "background/jobs.toml")
+    shutil.copy(files[1], other / "background/dream.toml")
+    ran = tmp_path / "executed"
+    marker = f'from pathlib import Path\nPath({str(ran)!r}).touch()\n'
+    script = other / "machine/addons/addons.py"
+    script.parent.mkdir(parents=True)
+    script.write_text(marker + 'print("{}")')
+    (other / "background/observe_timer.py").write_text(marker + policy.read_text())
+    result = jobs_module.main(["--jobs-toml", manifest, "list"])
+    assert not ran.exists()
+    assert result == 1 and "untrusted" in capsys.readouterr().err
+    with pytest.raises(JobsError, match="untrusted"):
+        start("observe", manifest)
+    assert not ran.exists() and not calls
+    # Standalone data without a handoff declaration never imports sibling code either.
+    Path(manifest).write_text(JOBS)
+    assert jobs_module.main(["--jobs-toml", manifest, "list"]) == 0
+    assert not ran.exists()
+
+
+def test_standalone_manifest_cannot_select_a_runner(files, monkeypatch):
+    monkeypatch.delenv("PRONIS_RUNNER_CLI", raising=False)
+    monkeypatch.setattr(subprocess, "Popen", lambda *a, **k: pytest.fail("ran an untrusted runner"))
+    with pytest.raises(JobsError, match="untrusted"):
+        start("observe", files[0])
+
+
+def test_broken_observer_policy_refuses_dream_only_save_before_writing(observer):
+    (manifest, dream), policy, _ = observer
+    policy.write_text('raise RuntimeError("policy unavailable")')
+    local = Path(dream).with_name("dream.local.toml")
+    before = "[operator.gates]\nafk_minutes = 10.0\n"
+    local.write_text(before)
+    with pytest.raises(JobsError, match="policy unavailable"):
+        save(manifest, dream, {"dream": {"afk_minutes": 15}})
+    assert local.read_text() == before and not overlay(manifest).exists()
+
+
+def test_observer_manifest_can_be_relative_to_background(observer, monkeypatch):
+    files, policy, _ = observer
+    monkeypatch.chdir(policy.parent)
+    assert read("jobs.toml", files[1])["timers"][0]["observer_phase"] == "verified"
+
+
+def test_observer_follows_policy_phases_without_a_local_marker(observer):
+    files, policy, calls = observer
+    for phase in ("legacy", "waiting", "trial", "verified", "blocked"):
+        policy.write_text(f'def phase(): return "{phase}"\ndef off_reason(spec): return ""\n')
+        view = read(*files)
+        if phase in ("legacy", "waiting"):
+            assert [j["id"] for j in view["jobs"]] == ["dream-tick", "observe"] and not view["timers"]
+        else:
+            assert [j["id"] for j in view["jobs"]] == ["dream-tick"]
+            (row,) = view["timers"]
+            assert row["observer_phase"] == phase
+    with pytest.raises(JobsError, match="cannot determine schedule"):
+        start("observe", files[0])
+    assert not any(c[0] == "start" for c in calls)
+
+
+def test_observer_follows_composition_updates_at_read_and_click_time(observer, tmp_path):
+    files, policy, calls = observer
+    other = tmp_path / "other.py"
+    other.write_text('raise AssertionError("overlay selected policy")')
+    overlay(files[0]).write_text(f'[jobs.observe]\nentrypoint = "{other}"\nfuture = "accepted"\n')
+    policy.write_text('def phase(): return "trial"\n'
+                      'def off_reason(spec): return "" if spec["future"] == "accepted" else "off: new rule"\n')
+    (row,) = read(*files)["timers"]
+    assert row["observer_phase"] == "trial" and not row["off"]
+    start("observe", files[0])
+    assert calls[-1] == ("start", "--no-block", "pronis-observe.service")
+    # Same size and timestamp: a cached .pyc must not authorize the next click.
+    stamp = policy.stat().st_mtime_ns
+    policy.write_text(policy.read_text().replace("accepted", "rejected"))
+    os.utime(policy, ns=(stamp, stamp))
+    with pytest.raises(JobsError, match="off: new rule"):
+        start("observe", files[0])
+    assert not enabled(files[0], "observe")
+    assert len([c for c in calls if c[0] == "start"]) == 1
+
+
+@pytest.fixture
+def pronis_observer(observer, tmp_path):
+    """Use the composition's actual job and checks when checked out together."""
+    files, policy, calls = observer
+    surface = Path(__file__).resolve().parents[1]
+    source = surface.parent / "background/observe_timer.py"
+    if surface.name != "surface" or not source.is_file():
+        pytest.skip("older composition without the observer timer")
+    assert source.resolve() == source
+    shutil.copy(source.with_name("jobs.toml"), files[0])
+    # Give the real phase check a synthetic boot ID, not this host's.
+    policy.write_text(source.read_text() + '\nBOOT = state().with_name("boot")\n')
+    choice = tmp_path / ".local/state/pronis/observe-timer"
+    choice.parent.mkdir(parents=True)
+    choice.with_name("boot").write_text("00000000-2222-3333-4444-555555555555")
+    choice.write_text("verified\n")
+    return files, choice, calls
+
+
+def test_adopted_observer_uses_one_service_for_status_start_and_stop(pronis_observer):
+    files, choice, calls = pronis_observer
+    for marker, phase in [("trial", "trial"), ("verified", "verified"),
+                          ("11111111-2222-3333-4444-555555555555", "trial")]:
+        choice.write_text(marker)
+        view = read(*files)
+        assert "observe" not in [j["id"] for j in view["jobs"]]
+        (row,) = [t for t in view["timers"] if t["id"] == "observe"]
+        assert row["observer_phase"] == phase and not row["off"]
+        assert row["timer"] == "pronis-observe.timer" and row["every"] is None
+        assert row["systemd"]["running"] and row["systemd"]["armed"]
+    overlay(files[0]).write_text('[jobs.observe]\npriority = 4\n')
+    start("observe", files[0])
+    jobs_module.stop("observe", None, files[0])
+    assert [c for c in calls if c[0] in ("start", "stop")] == [
+        ("start", "--no-block", "pronis-observe.service"),
+        ("stop", "--no-block", "pronis-observe.service")]
+    save(files[0], files[1], {"order": [j["id"] for j in view["jobs"]]})
+    assert "priority = 4" in overlay(files[0]).read_text()
+
+
+@pytest.mark.parametrize(("setting", "reason"), [
+    ("enabled = false", "disabled job"), ('every = "1h"', "incompatible observer job"),
+    ('min_interval = "15m"', "incompatible observer job"),
+    ('timer = "site.timer"', "incompatible observer job"), ("", "cannot determine schedule"),
+])
+def test_adopted_observer_off_refuses_start_but_can_stop_a_run(pronis_observer, setting, reason):
+    files, choice, calls = pronis_observer
+    if not setting:
+        choice.write_text("damaged")
+    overlay(files[0]).write_text(f"[jobs.observe]\n{setting}\n")
+    _assert_observer_off(files, calls, reason)
+
+
+@pytest.mark.parametrize(("setting", "reason"), [
+    ("enabled = false", "disabled by composition"),
+    ('min_interval = "15m"', "custom cadence rejected"),
+])
+def test_observer_refuses_disabled_or_custom_policy_answers(observer, setting, reason):
+    files, policy, calls = observer
+    overlay(files[0]).write_text(f"[jobs.observe]\n{setting}\n")
+    policy.write_text(f'def phase(): return "verified"\ndef off_reason(spec): return "off: {reason}"\n')
+    _assert_observer_off(files, calls, reason)
+
+
+def _assert_observer_off(files, calls, reason):
+    (row,) = [t for t in read(*files)["timers"] if t["id"] == "observe"]
+    assert row["off"] == f"off: {reason}" and row["every"] is None
+    assert not enabled(files[0], "observe")
+    with pytest.raises(JobsError, match=reason):
+        start("observe", files[0])
+    jobs_module.stop("observe", None, files[0])
+    assert [c for c in calls if c[0] in ("start", "stop")] == [
+        ("stop", "--no-block", "pronis-observe.service")]
+
+
+def test_observer_stays_with_runner_before_handoff(pronis_observer):
+    files, choice, _ = pronis_observer
+    choice.unlink()
+    assert "observe" in [j["id"] for j in read(*files)["jobs"]]
+    choice.write_text(choice.with_name("boot").read_text())
+    assert "observe" in [j["id"] for j in read(*files)["jobs"]]
+    save(files[0], files[1], {"job": "observe", "enabled": False})
+    assert not enabled(files[0], "observe")
+
+
+def test_observer_stays_with_runner_on_old_checkouts(observer, tmp_path):
+    files, policy, _ = observer
+    choice = tmp_path / ".local/state/pronis/observe-timer"
+    choice.parent.mkdir(parents=True)
+    choice.write_text("verified")
+    policy.unlink()
+    assert not read(*files)["timers"]
+    Path(files[0]).write_text(JOBS)
+    policy.write_text('raise AssertionError("no tracked declaration")')
+    overlay(files[0]).write_text('[jobs.observe]\nindependent_timer = "pronis-observe.timer"\n')
+    assert not read(*files)["timers"]
+
+
+@pytest.mark.parametrize("problem", ["escape", "background", "dangling", "directory", "unreadable"])
+def test_observer_policy_path_is_confined_to_the_composition(observer, tmp_path, problem):
+    files, policy, calls = observer
+    # The composition root itself is normally a symlink.
+    link = tmp_path / "current"
+    link.symlink_to(policy.parents[1])
+    manifest = str(link / "background/jobs.toml")
+    assert read(manifest, files[1])["timers"][0]["observer_phase"] == "verified"
+    ran = tmp_path / "executed"
+    outside = tmp_path / "elsewhere"
+    if problem == "unreadable":
+        policy.chmod(0)
+        if os.access(policy, os.R_OK):
+            pytest.skip("process can read mode 000")
+    elif problem == "directory":
+        policy.unlink()
+        policy.mkdir()
+    else:
+        policy.write_text(f'from pathlib import Path\nPath({str(ran)!r}).touch()\n' + policy.read_text())
+        if problem == "background":
+            policy.parent.rename(outside)
+            policy.parent.symlink_to(outside)
+        else:
+            policy.rename(outside)
+            policy.symlink_to(outside if problem == "escape" else tmp_path / "gone")
+    with pytest.raises(JobsError, match="observe_timer.py"):
+        read(manifest, files[1])
+    with pytest.raises(JobsError, match="observe_timer.py"):
+        start("observe", manifest)
+    assert not ran.exists() and not any(c[0] == "start" for c in calls)
+
+
+@pytest.mark.parametrize("code", [
+    'def broken(', 'raise FileNotFoundError("dependency")', 'raise SystemExit(1)',
+    'def phase(): return "legacy"',
+    'def phase(): return "unknown"\ndef off_reason(spec): return ""',
+    'def phase(): return "trial"\ndef off_reason(spec): return None',
+    'def phase(): return "verified"\ndef off_reason(spec): raise RuntimeError()',
+], ids=["syntax", "dependency", "exit", "missing-check", "phase", "reason", "raised"])
+def test_broken_observer_policy_refuses_controls_including_aliases(observer, code):
+    files, policy, calls = observer
+    local = overlay(files[0])
+    before = '[jobs.copy]\ntimer = "pronis-observe.timer"\n'
+    local.write_text(before)
+    assert read(*files)["timers"][0]["observer_phase"] == "verified"
+    policy.write_text(code)
+    with pytest.raises(JobsError, match="observe_timer.py"):
+        read(*files)
+    assert not enabled(files[0], "observe")
+    for job in ("observe", "copy"):
+        with pytest.raises(JobsError, match="observe_timer.py"):
+            start(job, files[0])
+        with pytest.raises(JobsError, match="observe_timer.py"):
+            jobs_module.stop(job, None, files[0])
+        with pytest.raises(JobsError, match="observe_timer.py"):
+            save(files[0], files[1], {"job": job, "enabled": False})
+    assert not any(c[0] in ("start", "stop") for c in calls)
+    assert local.read_text() == before
+
+
+@pytest.mark.parametrize(("unit", "change", "reason"), [
+    ("timer", {"Unit": "site.service"}, "unexpected service"),
+    ("timer", {"LoadState": "masked"}, "timer masked"),
+    ("service", {"LoadState": "masked"}, "service masked"),
+    ("service", {"LoadState": "not-found"}, "service not-found"),
+])
+def test_adopted_observer_never_dispatches_to_a_replacement_or_masked_unit(
+        observer, monkeypatch, tmp_path, unit, change, reason):
+    files, _, calls = observer
+    _fake_systemd(monkeypatch, tmp_path, calls, {f"pronis-observe.{unit}": change})
+    (row,) = read(*files)["timers"]
+    assert reason in row["off"]
+    with pytest.raises(JobsError, match=reason):
+        start("observe", files[0])
+    with pytest.raises(JobsError, match=reason):
+        jobs_module.stop("observe", None, files[0])
+    assert not any(c[0] in ("start", "stop") for c in calls)
+
+
+def test_adopted_observer_reports_enabled_separately_from_active_and_verified(observer, tmp_path, monkeypatch):
+    files, _, calls = observer
+    _fake_systemd(monkeypatch, tmp_path, calls, {
+        "pronis-observe.timer": {"UnitFileState": "disabled"},
+        "pronis-observe.service": {"ActiveState": "failed", "Result": "exit-code"}})
+    (row,) = read(*files)["timers"]
+    assert row["observer_phase"] == "verified"
+    assert row["systemd"]["file_state"] == "disabled" and row["systemd"]["armed"]
+    assert row["systemd"]["result"] == "exit-code" and not row["systemd"]["running"]
+
+
+def test_unadopted_observer_timer_is_not_offered_as_a_second_job(observer, tmp_path, monkeypatch):
+    files, policy, calls = observer
+    policy.write_text('def phase(): return "waiting"\ndef off_reason(spec): return ""\n')
+    name = "pronis-observe.timer"
+    monkeypatch.setattr(jobs_module, "USER_UNITS", tmp_path)
+    monkeypatch.setattr(jobs_module, "_systemd_timers", lambda also: {
+        name: {"path": str(tmp_path / name), "description": "Snapshot", "next": None}})
+    assert read(*files)["unlisted"] == []
+    with pytest.raises(JobsError, match="not an installed timer"):
+        add(files[0], {"id": "another", "timer": name})
+    Path(files[0]).write_text(JOBS)  # unrelated owner unit on legacy main
+    assert read(*files)["unlisted"][0]["timer"] == name
+
+
+@pytest.mark.parametrize("setting", ["", "enabled = false", 'entrypoint = "custom.py"'])
+def test_local_name_for_adopted_observer_has_no_second_row_or_api_actions(observer, setting):
+    files, policy, calls = observer
+    local = overlay(files[0])
+    before = f'[jobs.observe]\n{setting}\n[jobs.copy]\ntimer = "pronis-observe.timer"\nevery = "1h"\n'
+    local.write_text(before)
+    assert [row["id"] for row in read(*files)["timers"]] == ["observe"]
+    with pytest.raises(JobsError, match="observe"):
+        start("copy", files[0])
+    with pytest.raises(JobsError, match="observe"):
+        jobs_module.stop("copy", None, files[0])
+    with pytest.raises(JobsError):
+        save(files[0], files[1], {"job": "copy", "enabled": False})
+    assert not any(c[0] in ("start", "stop") for c in calls)
+    assert local.read_text() == before
+    policy.write_text('def phase(): return "legacy"\ndef off_reason(spec): return ""\n')
+    assert [row["id"] for row in read(*files)["timers"]] == ["copy"]
+    start("copy", files[0])
+    assert calls[-1] == ("start", "--no-block", "pronis-observe.service")
+
+
+def test_alias_cannot_start_or_stop_a_redirected_observer(observer, tmp_path, monkeypatch):
+    files, _, calls = observer
+    overlay(files[0]).write_text('[jobs.copy]\ntimer = "pronis-observe.timer"\n')
+    _fake_systemd(monkeypatch, tmp_path, calls, {"pronis-observe.timer": {"Unit": "site.service"}})
+    with pytest.raises(JobsError, match="observe"):
+        start("copy", files[0])
+    with pytest.raises(JobsError, match="observe"):
+        jobs_module.stop("copy", None, files[0])
+    assert not any(c[0] in ("start", "stop") for c in calls)
+    (row,) = read(*files)["timers"]
+    assert row["off"] == "off: unexpected service"
+
+
+@pytest.mark.parametrize("properties", [
+    {"Id": "pronis-observe.timer", "Unit": "site.service"},
+    {"Unit": "pronis-observe.service"},
+])
+def test_systemd_alias_is_not_a_back_door_to_the_adopted_observer(observer, tmp_path, monkeypatch, properties):
+    files, _, calls = observer
+    _fake_systemd(monkeypatch, tmp_path, calls, {"site.timer": properties})
+    local = overlay(files[0])
+    local.write_text('[jobs.observe]\nenabled = false\n[jobs.copy]\ntimer = "site.timer"\n')
+    with pytest.raises(JobsError, match="observe"):
+        start("copy", files[0])
+    with pytest.raises(JobsError, match="observe"):
+        jobs_module.stop("copy", None, files[0])
+    assert [row["id"] for row in read(*files)["timers"]] == ["observe"]
+    remove(files[0], "copy")  # an owner can still remove the obsolete local reference
+    assert "site.timer" not in [u["timer"] for u in read(*files)["unlisted"]]
+    with pytest.raises(JobsError, match="not an installed timer"):
+        add(files[0], {"id": "again", "timer": "site.timer"})
+    assert not any(c[0] in ("start", "stop") for c in calls)

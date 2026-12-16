@@ -373,13 +373,15 @@ def leg(cdp, until, url: str, shot) -> str | None:
         const box = (e) => e.getBoundingClientRect(), band = box(h2), name = box(h2.querySelector('.h2-title')), q = box(help);
         const tabs = [...h2.querySelectorAll('.reader-tab')].map(box), near = (a, b) => Math.abs(a - b) < 2;
         const inside = tabs.length === 3 && tabs.every((t) => t.width > 20 && t.right <= band.right + 1 && near(t.bottom, band.bottom)) && q.right <= band.right + 1;
-        const said = {inside, width: band.width, name: name.width, beside: tabs.every((t) => near(t.top, band.top) && t.left >= name.right), under: tabs.every((t) => t.top >= name.bottom), help: q.top < name.bottom && q.left >= name.right};
+        const said = {inside, width: band.width, name: name.width, beside: tabs.every((t) => near(t.top, band.top) && t.left >= name.right), whole: h2.querySelector('.h2-title').scrollWidth <= Math.ceil(name.width), under: tabs.every((t) => t.top >= name.bottom), help: q.top < name.bottom && q.left >= name.right};
         if (!own) help.remove();
         p.style.cssText = was;
         return said; })(%d)"""
-    wide, narrow = cdp.evaluate(placed % 600), cdp.evaluate(placed % 260)
+    wide, middle, narrow = (cdp.evaluate(placed % width) for width in (600, 400, 260))
     if not (wide["inside"] and wide["beside"] and wide["help"] and wide["name"] > 60):
         return f"the tabs are not in the panel's heading: {wide}"
+    if not (middle["inside"] and middle["help"] and middle["whole"]):
+        return f"beside the count of alerts, the panel's name is cut: {middle}"
     if not (250 < narrow["width"] < 262 and narrow["inside"] and narrow["under"] and narrow["help"] and narrow["name"] > 60):
         return f"a narrow panel loses its tabs, its name or its ?: {narrow}"
     press('#checks-tabs [data-tab="watching"]')

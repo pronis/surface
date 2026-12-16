@@ -1099,10 +1099,10 @@ button[disabled] { cursor: default; opacity: .5; }
 #checks-tabs { align-self: stretch; gap: 0; margin: -3px 0 -3px 6px; border: 0; }
 #checks-tabs .reader-tab { padding: 0 8px; font-size: var(--fs-1); font-weight: 400; }
 #checks-tabs .reader-tab.on { box-shadow: inset 0 -2px 0 var(--accent); }
-/* Too narrow for the name and the tabs side by side, the tabs take a line of their own and the
+/* Too narrow for the name, the count of alerts and the tabs side by side, the tabs take a line of their own and the
    "?" (order 1) stays up beside the name. */
 [data-surface="senses"] { container: senses / inline-size; }
-@container senses (width < 360px) {
+@container senses (width < 420px) {
   [data-surface="senses"] > h2 { flex-wrap: wrap; row-gap: 0; }
   #checks-tabs { order: 2; flex-basis: 100%; margin: 2px 0 -3px; }
   #checks-tabs .reader-tab { padding-block: 2px 4px; }

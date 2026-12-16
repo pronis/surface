@@ -89,6 +89,7 @@ window src/surface/__init__.py
 window src/surface/addon_seam.py
 window src/surface/agent_spend.py
 window src/surface/caps.py
+window src/surface/ceiling.py
 window src/surface/choices.py
 window src/surface/config.py
 window src/surface/dbus_daemon.py

@@ -7,7 +7,7 @@ Owner, 2026-12-16. Built on the branch `talk-ceiling` in surface, context and pr
 One setting for every Talk conversation, four values, each excluding the others:
 
 | Value | What may answer |
-|---|---|
+| --- | --- |
 | `none` (no limit) | everything, as today |
 | `local` | models on the owner's own computers only |
 | `cloud` | those, and OpenRouter models paid per token |

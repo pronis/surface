@@ -6824,11 +6824,15 @@ def main() -> int:
         until(lambda: cdp.evaluate("!document.querySelector('.model-menu')"), bool, 5)
         cdp.call("Emulation.setDeviceMetricsOverride", width=390, height=844, deviceScaleFactor=2,
                  mobile=False)
+        # The button moves with the narrow layout: measure it only once that layout is in.
+        until(lambda: cdp.evaluate("new Promise(r => requestAnimationFrame(() => r(innerWidth)))"),
+              lambda w: w == 390, 5)
         at = until(lambda: cdp.evaluate(f"(() => {{ const b = {btn_js}.getBoundingClientRect();"
                                         " return b.width ? [b.x + b.width / 2, b.y + b.height / 2]"
                                         " : null; })()"), bool, 5)
         cdp.click(*at)
-        until(lambda: cdp.evaluate(menu_js), bool, 5)
+        if not until(lambda: cdp.evaluate(menu_js), bool, 5):
+            return fail(f"the model picker did not open on a phone (button at {at})")
         gaps.append(until(lambda: cdp.evaluate(flush_js), lambda g: isinstance(g, list), 5))
         if shot:
             shot.with_name("cockpit-picker-limit-phone.png").write_bytes(

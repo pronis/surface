@@ -119,18 +119,28 @@ function field(value, attrs, commit) {
 }
 
 // A job whose manifest says what it does for good (`warns`) is switched on or run by a second
-// press of the same control: the first writes that under its row, for a few seconds.
+// press of the same control: the first writes that under its row, for a few seconds. The
+// second counts only after a pause, so a double click or a held Enter never passes both. The
+// number is read from its field: a save's answer does not redraw a row whose field has focus.
 const WARN_MS = 8000;
+const PAUSE_MS = 1000;
 function pressedTwice(job, row, control) {
   if (!job.warns) return true;
+  const count = row.querySelector(".job-count")?.value || countWords(job).default;
+  const says = `${job.warns.replace("{count}", count)} Press again to go on.`;
   const shown = row.querySelector(".job-warn");
-  const again = shown?.control === control;
+  const now = performance.now();
+  if (shown?.control === control && shown.textContent === says) {
+    const paused = now - shown.pressed >= PAUSE_MS;
+    shown.pressed = now;
+    if (paused) shown.remove();
+    return paused;
+  }
   shown?.remove();
-  if (again) return true;
-  const warns = job.warns.replace("{count}", job.count || countWords(job).default);
-  const line = node("div", "job-warn", `${warns} Press again to go on.`);
+  const line = node("div", "job-warn", says);
   line.setAttribute("role", "status");
   line.control = control;
+  line.pressed = now;
   row.append(line);
   setTimeout(() => line.remove(), WARN_MS);
   return false;

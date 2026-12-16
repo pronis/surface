@@ -7393,9 +7393,23 @@ def main() -> int:
         for control in (switch, run_button, switch):
             if (said := cdp.evaluate(control)) != warned:
                 return fail(f"a job that deletes did not say so on a first press: {said}")
-        time.sleep(0.3)
+        # A double click or a held Enter is one press; a number typed since asks again.
+        for _ in range(3):
+            if (said := cdp.evaluate(switch)) != warned:
+                return fail(f"a press with no pause changed what the row says: {said}")
+        type_count = """(() => { [...document.querySelectorAll('#jobs-list .job')]
+          .find(r => r.querySelector('b').textContent === 'prospect-event')
+          .querySelector('.job-count').value = '%s'; })()"""
+        cdp.evaluate(type_count % 2)
+        time.sleep(1.1)
+        if (said := cdp.evaluate(switch)) != [False, ["This deletes mail past 2. Press again to go on."]]:
+            return fail(f"the row did not name the number typed since its first press: {said}")
+        cdp.evaluate(type_count % "")
+        if (said := cdp.evaluate(switch)) != warned:
+            return fail(f"the row did not go back to the job's own number: {said}")
+        time.sleep(1.1)
         if len(jobs_frames) != frames_before:
-            return fail(f"one press of each control acted: {jobs_frames[frames_before:]}")
+            return fail(f"a job that deletes acted before a second press: {jobs_frames[frames_before:]}")
         cdp.evaluate(switch)
         want_on = {"job": "prospect-event", "enabled": True}
         until(lambda: jobs_frames[-1].get("change"), lambda c: c == want_on, 5)
@@ -7403,6 +7417,7 @@ def main() -> int:
             return fail(f"a second press did not switch the job on: {jobs_frames[-1]}")
         time.sleep(0.3)  # the save's answer redraws the row
         cdp.evaluate(run_button)
+        time.sleep(1.1)
         cdp.evaluate(run_button)
         started = until(lambda: jobs_frames[-1], lambda f: f.get("type") == "jobs.start", 5)
         if started != {"type": "jobs.start", "job": "prospect-event"}:

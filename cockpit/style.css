@@ -1094,7 +1094,19 @@ button[disabled] { cursor: default; opacity: .5; }
 /* Desktop senses (checks.js): the alerts that wait, then a row per check. Colour is a state's
    and nothing else's; a reading that is fine stays in ink. */
 [data-surface="senses"] .panel-body, #checks-now { container: checks / inline-size; }
-#checks-tabs { flex-wrap: wrap; row-gap: 0; margin-bottom: 8px; }
+/* In the heading, as tall as its band (the margins undo the band's padding and cover its rule),
+   so the open tab's underline is the band's own edge. Lighter than the panel's name beside it. */
+#checks-tabs { align-self: stretch; gap: 0; margin: -3px 0 -3px 6px; border: 0; }
+#checks-tabs .reader-tab { padding: 0 8px; font-size: var(--fs-1); font-weight: 400; }
+#checks-tabs .reader-tab.on { box-shadow: inset 0 -2px 0 var(--accent); }
+/* Too narrow for the name, the count of alerts and the tabs side by side, the tabs take a line of their own and the
+   "?" (order 1) stays up beside the name. */
+[data-surface="senses"] { container: senses / inline-size; }
+@container senses (width < 420px) {
+  [data-surface="senses"] > h2 { flex-wrap: wrap; row-gap: 0; }
+  #checks-tabs { order: 2; flex-basis: 100%; margin: 2px 0 -3px; }
+  #checks-tabs .reader-tab { padding-block: 2px 4px; }
+}
 /* Inside its own box: the panel's body clips whatever a first tab draws past its left edge. */
 #checks-tabs .reader-tab:focus-visible { outline: 1px solid var(--accent); outline-offset: -1px; border-radius: var(--r-s); }
 .check-head:focus-visible, .check-more:focus-visible, .check-settled summary:focus-visible {

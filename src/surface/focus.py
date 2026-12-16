@@ -18,6 +18,8 @@ logger = logging.getLogger(__name__)
 
 GATE = Path("memoryfield/claude/hooks/desktop-gate.py")
 TIMEOUT_S = 15  # the gate asks Plasma a few questions, two seconds at most each
+#: How often a box whose gate has no switch yet looks again: the memoryfield can update after surface.
+RECHECK_S = 300
 
 
 async def ask(root: Path, press: bool | None = None) -> dict | None:
@@ -46,9 +48,12 @@ async def ask(root: Path, press: bool | None = None) -> dict | None:
 
 
 async def watch(gateway) -> None:
-    """Read it now and again at every change of activity. Ends at once on a box without the switch."""
+    """Read it now and again at every change of activity. Until the gate has the switch, look again now and then."""
     await gateway.read_focus()
-    if gateway.focus is None or not shutil.which("gdbus"):
+    while gateway.focus is None:
+        await asyncio.sleep(RECHECK_S)
+        await gateway.read_focus()
+    if not shutil.which("gdbus"):
         return
     proc = await asyncio.create_subprocess_exec(
         "gdbus", "monitor", "--session", "--dest", "org.kde.ActivityManager",

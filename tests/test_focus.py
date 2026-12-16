@@ -12,6 +12,7 @@ import pytest
 from surface import dnd, focus
 from surface.config import COCKPIT, SURFACE, Config
 from surface.gateway import Gateway, _Client
+from surface.name import NAME
 
 # Answers as desktop-gate.py does: the state in one JSON line, kept per activity.
 GATE = """#!/usr/bin/env python3
@@ -125,16 +126,22 @@ async def test_only_the_cockpit_sets_it(box):
 
 # Before the switch existed the gate read a hook event from stdin whatever its arguments, and said nothing.
 @pytest.mark.parametrize("gate", [None, "#!/bin/sh\ncat >/dev/null\n"])
-async def test_a_box_without_the_switch_has_no_button_and_no_watch(box, gate, monkeypatch):
+async def test_a_box_without_the_switch_has_no_button_until_its_gate_updates(box, gate, monkeypatch):
     if gate is None:
         (box.root / focus.GATE).unlink()
     else:
         box.install(gate)
     monkeypatch.setattr(focus, "TIMEOUT_S", 5)
-    await asyncio.wait_for(focus.watch(box.gw), 5)
-    assert box.gw.focus is None
-    with pytest.raises(RuntimeError, match="update Pronis"):
+    monkeypatch.setattr(focus, "RECHECK_S", 0.05)
+    monkeypatch.setattr(focus.shutil, "which", lambda name: None)  # no Plasma: the watch ends once it has the switch
+    watching = asyncio.create_task(focus.watch(box.gw))
+    await asyncio.sleep(0.3)
+    assert not watching.done() and box.gw.focus is None
+    with pytest.raises(RuntimeError, match=f"update {NAME}"):
         await box.gw.set_focus(_Client(COCKPIT), True)
+    box.install(GATE)  # the memoryfield's pull lands after surface restarted
+    await asyncio.wait_for(watching, 5)
+    assert box.gw.focus == {"on": False, "activity": "Default"}
 
 
 async def test_a_gate_that_fails_or_hangs_is_an_error_not_off(box, monkeypatch):

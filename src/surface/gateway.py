@@ -658,14 +658,14 @@ class Gateway:
     async def set_focus(self, client: _Client, on: object) -> dict:
         """Turn focus mode on or off where the owner is now. It includes do not disturb, so either way
         the box-wide switch goes off: leaving this activity leaves the quiet behind. The cockpit's
-        principal only: an agent must not be able to open its windows over what the owner is doing."""
+        principal only; the gate's own hook refuses an agent's command that presses it."""
         if client.principal != COCKPIT:
             raise PermissionError(f"principal {client.principal!r} may not set focus mode")
         if not isinstance(on, bool):
             raise ValueError("focus.set needs on: true or false")
         await self.read_focus(on)
         if self.focus is None:
-            raise RuntimeError("focus mode is not available: update Pronis, then restart it")
+            raise RuntimeError(f"focus mode is not available: update {NAME}, then restart it")
         await self.set_dnd(client, False)
         return self.focus
 

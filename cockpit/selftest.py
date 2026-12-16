@@ -830,6 +830,9 @@ _HEADER_OPTS = [
     *({**o, "modes": ["completion"]} for o in _TIER_OPTS[1:]),
 ]
 MODELS_VIEW = {
+    "ceiling": {"value": "none", "choices": [
+        {"id": "none", "label": "No limit"}, {"id": "local", "label": "Own computers"},
+        {"id": "cloud", "label": "Paid cloud"}, {"id": "subscription", "label": "Subscription"}]},
     "local": [{"id": "local:/m/Qwen3-0.6B-Q8_0.gguf", "name": "Qwen3-0.6B-Q8_0.gguf",
                "label": "Qwen3 0.6B", "active": True},
               {"id": "local:/m/Nemotron-4B.gguf", "name": "Nemotron-4B.gguf",
@@ -1880,7 +1883,8 @@ class Handler(BaseHTTPRequestHandler):
                 continue
             if message.get("type") in ("models", "model.select", "brief.model", "coding.run",
                                        "subscription.limit", "chat.mode", "thinking.set",
-                                       "voice.set", "voice.stt", "tools.set", "wake.set"):
+                                       "voice.set", "voice.stt", "tools.set", "wake.set",
+                                       "ceiling.set"):
                 if message["type"] != "models":
                     model_frames.append(message)
                 if message["type"] == "model.select" and message["model"].startswith("local:"):
@@ -1906,6 +1910,15 @@ class Handler(BaseHTTPRequestHandler):
                     MODELS_VIEW["tools"]["off"] = message["off"]
                 if message["type"] == "wake.set" and "phrase" in message:
                     MODELS_VIEW["voice"]["wake_phrase"] = message["phrase"].strip().lower()
+                if message["type"] == "ceiling.set":
+                    # The gateway's rule at "local": the cloud and the subscription are greyed.
+                    MODELS_VIEW["ceiling"]["value"] = message["ceiling"]
+                    for o in _HEADER_OPTS:
+                        if o.get("kind") in ("cloud", "subscription"):
+                            if message["ceiling"] == "local":
+                                o["limited"] = "outside the Talk limit: it leaves your own computers"
+                            else:
+                                o.pop("limited", None)
                 if message["type"] == "voice.stt":
                     MODELS_VIEW["voice"]["stt"] = message["on"]
                     stt_row = next(o for o in _HEADER_OPTS if o["id"] == "stt")
@@ -6748,6 +6761,50 @@ def main() -> int:
                        lambda v: v == [True, True], 5)
         if closed != [True, True] or model_frames:
             return fail(f"Escape did not close the menu onto its button quietly: {closed} {model_frames}")
+        # The Talk limit: four rows of one choice at the foot of the menu, reached by keys, one
+        # press sending `ceiling.set` and leaving the pick alone; the models it rules out stay
+        # listed, greyed, each with its reason on the row.
+        limit_js = ("[...document.querySelectorAll('.model-menu .model-row')]"
+                    ".filter(r => ['No limit', 'Own computers', 'Paid cloud', 'Subscription']"
+                    ".includes(r.textContent) && r.dataset.id.startsWith('limit:'))")
+        cdp.click(*rect)
+        until(lambda: cdp.evaluate(menu_js), bool, 5)
+        rows = cdp.evaluate(f"{limit_js}.map(r => [r.dataset.id, r.getAttribute('aria-selected')])")
+        if rows != [["limit:none", "true"], ["limit:local", "false"], ["limit:cloud", "false"],
+                    ["limit:subscription", "false"]]:
+            return fail(f"the Talk limit is not four rows with 'No limit' chosen: {rows}")
+        note = cdp.evaluate("(document.querySelector('.model-menu .model-note') || {}).textContent")
+        if not note or "web search" not in note:
+            return fail(f"the Talk limit does not say it limits models, not web search: {note!r}")
+        model_frames.clear()
+        cdp.key("End", "End")
+        cdp.key("ArrowUp", "ArrowUp")
+        cdp.key("ArrowUp", "ArrowUp")
+        cdp.key("Enter", "Enter", text="\r")
+        sent = until(lambda: model_frames, bool, 5)
+        if sent != [{"type": "ceiling.set", "ceiling": "local"}]:
+            return fail(f"choosing 'Own computers' by keyboard sent {sent}")
+        until(lambda: cdp.evaluate("!document.querySelector('.model-menu')"), bool, 5)
+        cdp.click(*rect)
+        until(lambda: cdp.evaluate(menu_js), bool, 5)
+        greyed = until(lambda: cdp.evaluate(
+            "[...document.querySelectorAll('.model-menu .model-row.off')]"
+            ".map(r => [r.dataset.id, r.title, r.getAttribute('aria-disabled'),"
+            " (r.querySelector('.model-meta') || {}).textContent])"), bool, 5)
+        if not greyed or {g[0] for g in greyed} != {"tier:ctx-flash", "tier:haiku", "tier:sonnet",
+                                                    "tier:opus"} \
+                or any("Talk limit" not in g[1] or g[2] != "true" or g[3] != "outside the limit"
+                       for g in greyed):
+            return fail(f"the models the limit rules out are not greyed with their reason: {greyed}")
+        now = cdp.evaluate(f"{limit_js}.map(r => r.getAttribute('aria-selected'))")
+        if now != ["false", "true", "false", "false"]:
+            return fail(f"the chosen Talk limit is not the row marked: {now}")
+        model_frames.clear()
+        cdp.key("Escape", "Escape")
+        until(lambda: cdp.evaluate("!document.querySelector('.model-menu')"), bool, 5)
+        MODELS_VIEW["ceiling"]["value"] = "none"
+        for o in _HEADER_OPTS:
+            o.pop("limited", None)
         pick_in("#model-select", "local:/m/Nemotron-4B.gguf")
         until(lambda: cdp.evaluate("[document.querySelector('#model-select').value,"
                                    " document.querySelector('#model-select').disabled]"),

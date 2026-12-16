@@ -19,7 +19,7 @@ import httpx
 import websockets
 
 from surface import agent_spend as spend
-from surface import caps, choices, dreamfile, llm, privacy, subscription
+from surface import caps, ceiling, choices, dreamfile, llm, privacy, subscription
 from surface.agent_spend import run_totals
 from surface.config import COCKPIT, GATEWAY, SURFACE, Config, token_for
 from surface.models import CLOUD_PREFIX
@@ -1018,6 +1018,28 @@ async def sse_frames(response: httpx.Response) -> AsyncIterator[dict]:
         yield {"event": name, "data": payload} if name else payload
 
 
+async def _talk_kind(config: Config, picked: str, transport: httpx.BaseTransport | None) -> str:
+    """Where a turn under this pick is computed, as `ceiling` names it: a friend's model is
+    told from the owner's own boxes by context's listing, a tier by the lane's."""
+    if picked.startswith(CLOUD_PREFIX):
+        return ceiling.METERED
+    if picked == "any-shared" or picked.startswith(choices.SHARED):
+        listed = {m["id"]: m.get("pronis_shared") or {}
+                  for m in await shared_models(config, transport=transport)}
+        if picked not in listed:
+            return ceiling.UNKNOWN
+        return ceiling.OWN if listed[picked].get("own") else ceiling.FRIEND
+    if picked.startswith(choices.TIER):
+        from surface import coding  # coding -> terminal -> sources: a cycle at import time
+        found = next((t for t in await asyncio.to_thread(coding.tiers)
+                      if t.get("name") == picked.removeprefix(choices.TIER)), None)
+        if found is None:
+            return ceiling.UNKNOWN
+        return {"subscription": ceiling.PLAN, "cloud": ceiling.METERED}.get(
+            choices.tier_kind(found), ceiling.OWN)
+    return ceiling.OWN
+
+
 async def chat_frames(
     config: Config, request: dict, *, agent: bool = False,
     transport: httpx.BaseTransport | None = None,
@@ -1031,6 +1053,12 @@ async def chat_frames(
     completion.
     """
     picked = str(request.get("model") or "")
+    # Where every route to a model but the engine's own splits, and the one place a pick
+    # reaches the subscription (`claude_frames`), which context never sees: so the limit is
+    # asked here, on every turn, whoever sent it (the cockpit, the phone page, @jarvis).
+    if (limit := ceiling.read()) != ceiling.NONE and (why := ceiling.outside(
+            limit, await _talk_kind(config, picked, transport))):
+        raise RuntimeError(why + "; the turn was not sent")
     if picked.startswith(CLOUD_PREFIX):
         async for frame in cloud_frames(
             config, request, picked.removeprefix(CLOUD_PREFIX), transport=transport

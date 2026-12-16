@@ -21,6 +21,7 @@ from surface import (
     addon_seam,
     best,
     boxes,
+    ceiling,
     chats,
     choices,
     dbus_daemon,
@@ -211,6 +212,9 @@ class Gateway:
         self.log = log or SessionLog()
         self._clients: set[_Client] = set()
         self._gpu = gpu.Watch()
+        # Picker row id -> where it answers (`ceiling.kind_of_option`), as the last menu built
+        # it: `_effective_pick` is synchronous and cannot ask context which row is a friend's.
+        self._kinds: dict[str, str] = {}
         self._gpu_frame: dict | None = None
         # The dot's box rows (boxes.summary), refreshed off the poll: context asks the box.
         self._box_rows: list[dict] = []
@@ -731,7 +735,15 @@ class Gateway:
                     r["state"] == "running" and model not in r.get("models", [model])))
                    for r in self._box_rows):
                 return ""
-        return self._pick
+        return self._within_limit(self._pick)
+
+    def _within_limit(self, pick: str) -> str:
+        """The pick, or the loaded model ("") when the Talk limit (ceiling.py) puts it out of
+        reach. The saved pick stays, so lifting the limit brings it back; the menu's `away`
+        says so meanwhile."""
+        if not pick or ceiling.read() == ceiling.NONE:
+            return pick
+        return "" if ceiling.outside(ceiling.read(), ceiling.kind_of(pick, self._kinds)) else pick
 
     def _chat_mode(self) -> str:
         """The switch's position, or the one mode the pick has when it cannot chat both ways."""
@@ -1292,6 +1304,8 @@ class Gateway:
             if memo:
                 self._best_last[self._talk_id] = memo
             request = {k: v for k, v in request.items() if k != "model"}
+            # `best` must not choose what the limit rules out: the loaded model answers.
+            pick = self._within_limit(pick)
             if pick or self._chat_mode() == choices.COMPLETION:
                 request["model"] = pick or choices.LOCAL
         # A talk that read the owner's notes stays on this computer: a pick that would carry

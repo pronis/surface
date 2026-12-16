@@ -44,6 +44,15 @@ sys.addaudithook(_no_live_service)
 
 
 @pytest.fixture(autouse=True)
+def talk_ceiling_file(monkeypatch, tmp_path):
+    """The Talk limit (ceiling.py) is read on every turn and written by the cockpit: never the
+    owner's `talk-ceiling.json`. Absent here, which is no limit."""
+    path = tmp_path / "talk-ceiling.json"
+    monkeypatch.setenv("PRONIS_TALK_CEILING_FILE", str(path))
+    return path
+
+
+@pytest.fixture(autouse=True)
 def no_live_context(monkeypatch):
     """context is a closed port in the suite: a test that wants it fakes it."""
     from surface import llm

@@ -365,11 +365,23 @@ def leg(cdp, until, url: str, shot) -> str | None:
     until(lambda: cdp.evaluate(READ)["count"], lambda n: n == "2", 5)
 
     # Watching: a switch, a limit, a refusal drawn on the check it is about, and back.
-    # The tabs take no row of their own: all of them inside the heading's band, after the name.
-    if not cdp.evaluate("""(() => { const box = (s) => document.querySelector('[data-surface="senses"] ' + s).getBoundingClientRect();
-        const band = box('h2'), name = box('.h2-title'), tabs = [...document.querySelectorAll('#checks-tabs .reader-tab')].map((b) => b.getBoundingClientRect());
-        return tabs.length === 3 && tabs.every((t) => t.width > 20 && t.top >= band.top && t.bottom <= band.bottom && t.left >= name.right && t.right <= band.right); })()"""):
-        return "the tabs are not in the panel's heading"
+    # The tabs take no row of their own: they fill the heading's band, right after the whole name.
+    # In a narrow panel they drop under it, and neither they nor the "?" leave the panel.
+    placed = """((width) => { const p = document.querySelector('[data-surface="senses"]'), was = p.style.cssText, h2 = p.querySelector('h2');
+        p.style.setProperty('width', width + 'px', 'important');
+        const own = h2.querySelector('.doc-btn'), help = own || h2.appendChild(Object.assign(document.createElement('button'), {className: 'doc-btn', textContent: '?'}));
+        const box = (e) => e.getBoundingClientRect(), band = box(h2), name = box(h2.querySelector('.h2-title')), q = box(help);
+        const tabs = [...h2.querySelectorAll('.reader-tab')].map(box), near = (a, b) => Math.abs(a - b) < 2;
+        const inside = tabs.length === 3 && tabs.every((t) => t.width > 20 && t.right <= band.right + 1 && near(t.bottom, band.bottom)) && q.right <= band.right + 1;
+        const said = {inside, width: band.width, name: name.width, beside: tabs.every((t) => near(t.top, band.top) && t.left >= name.right), under: tabs.every((t) => t.top >= name.bottom), help: q.top < name.bottom && q.left >= name.right};
+        if (!own) help.remove();
+        p.style.cssText = was;
+        return said; })(%d)"""
+    wide, narrow = cdp.evaluate(placed % 600), cdp.evaluate(placed % 260)
+    if not (wide["inside"] and wide["beside"] and wide["help"] and wide["name"] > 60):
+        return f"the tabs are not in the panel's heading: {wide}"
+    if not (250 < narrow["width"] < 262 and narrow["inside"] and narrow["under"] and narrow["help"] and narrow["name"] > 60):
+        return f"a narrow panel loses its tabs, its name or its ?: {narrow}"
     press('#checks-tabs [data-tab="watching"]')
     limit = """((v) => { const i = document.querySelectorAll('#checks-watching [data-check="disk"] .check-limit input')[0];
       i.value = v; i.dispatchEvent(new Event('change')); })"""

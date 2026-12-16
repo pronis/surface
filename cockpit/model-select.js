@@ -15,7 +15,7 @@
    from sight and from the tab order, as the one source of the value and the `change` event
    every caller already reads, so a pick is `select.value = id` and one `change`. The
    header's switches (`group: "power"`, `on`) are drawn next, as rows with a small switch, and
-   the Talk limit (`opts.limit`, four rows of one choice) last.
+   the Talk limit (`opts.limit`, four rows of one choice) last, kept in view as the list scrolls.
 
      <- CUSTOM models.list  {choices: {header|planner|coder|jobs|morning:
                                          {options:[{id,label,kind,group,hint,mode,modes,
@@ -50,11 +50,11 @@ const node = (tag, text) => {
 const GROUP_NAME = { best: "chosen per turn", local: "this computer", power: "settings", limit: "Talk may use" };
 const LIMIT_HINT = {
   none: "Talk may use any model, local, friends', paid cloud or the subscription.",
-  local: "Talk answers on your own computers only: nothing leaves them.",
+  local: "Only models on your own computers answer.",
   cloud: "Your own computers, friends' and paid cloud models; never the subscription.",
   subscription: "Your own computers, friends' and the subscription; never a model paid per token.",
 };
-const LIMIT_NOTE = "Limits which models Talk may use, not web search.";
+const LIMIT_NOTE = "models only, not web search";
 const MENU_W = 340, MENU_H = 600, GAP = 4, EDGE = 8;
 const TIP_DELAY = 400;  // ms a pointer rests on a row before its card shows
 let serial = 0;
@@ -370,8 +370,14 @@ function renderList(m) {
             + "model waits for the gap before its next task. Resting: the box cools down between requests.";
           head.append(state);
         }
+        if (group === "limit") {
+          const note = node("span", LIMIT_NOTE);
+          note.className = "model-note";
+          head.append(note);
+        }
         head.setAttribute("aria-hidden", "true");
-        box.setAttribute("aria-label", name);
+        box.dataset.group = group;
+        box.setAttribute("aria-label", group === "limit" ? `${name}: ${LIMIT_NOTE}` : name);
         box.append(head);
       }
       list.append(box);
@@ -408,11 +414,6 @@ function renderList(m) {
       row.append(sw);
     }
     box.append(row);
-    if (r.group === "limit" && !shown.slice(n + 1).some((x) => x.group === "limit")) {
-      const note = node("div", LIMIT_NOTE);
-      note.className = "model-note";
-      box.append(note);
-    }
   });
   if (!shown.length) {
     const none = node("div", "no model matches");

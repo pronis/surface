@@ -164,6 +164,14 @@ def test_a_pick_nothing_can_place_is_outside_whenever_a_limit_is_set(talk_ceilin
     assert gateway_with("tier:gone")._effective_pick() == ""
 
 
+def test_a_saved_friends_pick_survives_a_restart_wherever_friends_are_allowed(talk_ceiling_file):
+    """The menu that places `shared/` rows is only built once it opens."""
+    for value, kept in (("cloud", True), ("subscription", True), ("local", False)):
+        set_limit(talk_ceiling_file, value)
+        for pick in ("shared/pal/model-a", "any-shared"):
+            assert gateway_with(pick)._effective_pick() == (pick if kept else ""), (value, pick)
+
+
 def test_best_never_chooses_what_the_limit_rules_out(talk_ceiling_file):
     set_limit(talk_ceiling_file, "local")
     gw = gateway_with("best")

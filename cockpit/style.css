@@ -551,7 +551,15 @@ body[data-edit] #head-win { color: var(--accent); border-color: rgba(var(--teal)
 }
 .model-row[data-on="true"] .model-switch, .time-switch[aria-checked="true"] { background: rgba(var(--teal), .25); border-color: rgba(var(--teal), .5); }
 .model-row[data-on="true"] .model-switch::after, .time-switch[aria-checked="true"]::after { left: 11px; background: var(--accent); }
-.model-note { padding: 2px 10px 6px; color: var(--dim); font-size: var(--fs-1); }
+/* The Talk limit: four choices in two columns, in view at the foot while the list scrolls. */
+.model-list [data-group="limit"] {
+  position: sticky; bottom: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 0 4px;
+  margin-top: 6px; background: var(--panel); border-top: 1px solid var(--line);
+}
+.model-list [data-group="limit"] .model-group { grid-column: 1 / -1; }
+.model-list [data-group="limit"] .model-dot { display: none; }
+.model-list:has([data-group="limit"]) { scroll-padding-bottom: 96px; }
+.model-note { float: right; letter-spacing: normal; text-transform: none; }
 .model-none { padding: 10px; color: var(--dim); }
 .model-tip {
   position: absolute; left: 30px; right: 4px; z-index: 1; padding: 5px 8px; pointer-events: none;

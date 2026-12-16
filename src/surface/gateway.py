@@ -741,8 +741,6 @@ class Gateway:
         """The pick, or the loaded model ("") when the Talk limit (ceiling.py) puts it out of
         reach. The saved pick stays, so lifting the limit brings it back; the menu's `away`
         says so meanwhile."""
-        if not pick or ceiling.read() == ceiling.NONE:
-            return pick
         return "" if ceiling.outside(ceiling.read(), ceiling.kind_of(pick, self._kinds)) else pick
 
     def _chat_mode(self) -> str:

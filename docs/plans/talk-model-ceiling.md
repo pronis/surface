@@ -26,7 +26,7 @@ A box where nobody set it has no limit, so the update changes nothing. A setting
 - A saved pick outside the limit stays saved. The header shows the local model meanwhile, and the pick answers again when the limit allows it.
 - A friend's model leaves the owner's computers but costs nothing, so only `local` blocks it. The owner's other boxes are his, so nothing blocks them.
 - The limit covers models, not the web: `web_search` still searches at `local`, and the control's text says so.
-- The `code` tool refuses a runner when any model it may use is outside the limit, coding lane included, since Talk started it. Jobs Talk did not start are never touched.
+- The `code` tool refuses a runner when any model it may use is outside the limit, and only then: the lane Talk starts and its judge run on `any-local`, so they run at every value. Jobs Talk did not start are never touched.
 
 ## Where it is enforced
 

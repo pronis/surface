@@ -82,7 +82,9 @@ def kind_of(pick: str, known: dict[str, str]) -> str:
         return METERED
     if pick.startswith("box/"):
         return OWN
-    return known.get(pick, UNKNOWN)
+    # A `shared/` row not listed yet (a restart, before the menu opened) is a friend's until
+    # context says it is one of the owner's boxes: no value but `local` tells the two apart.
+    return known.get(pick, FRIEND if pick.startswith("shared/") or pick == "any-shared" else UNKNOWN)
 
 
 def outside(value: str, kind: str) -> str:

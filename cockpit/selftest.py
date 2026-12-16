@@ -6773,6 +6773,13 @@ def main() -> int:
         if rows != [["limit:none", "true"], ["limit:local", "false"], ["limit:cloud", "false"],
                     ["limit:subscription", "false"]]:
             return fail(f"the Talk limit is not four rows with 'No limit' chosen: {rows}")
+        # In view as the menu opens, with no scrolling: the list is longer than the menu.
+        seen = cdp.evaluate(f"{limit_js}.map(r => {{ const b = r.getBoundingClientRect(),"
+                            " v = document.querySelector('.model-list').getBoundingClientRect();"
+                            " return b.top >= v.top && b.bottom <= v.bottom + 1"
+                            " && document.elementFromPoint(b.x + 20, b.y + b.height / 2).closest('.model-row') === r; })")
+        if seen != [True] * 4:
+            return fail(f"the Talk limit is not in view when the menu opens: {seen}")
         note = cdp.evaluate("(document.querySelector('.model-menu .model-note') || {}).textContent")
         if not note or "web search" not in note:
             return fail(f"the Talk limit does not say it limits models, not web search: {note!r}")

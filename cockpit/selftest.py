@@ -13686,6 +13686,8 @@ def main() -> int:
                 if not at or not at["hit"]:
                     return fail(f"the past session's delete button is missing or covered: {at}")
                 cdp.click(at["x"], at["y"])
+                # A refresh between the presses redraws the list: the new bin is still armed.
+                cdp.evaluate("document.dispatchEvent(new Event('pronis:terminal-sessions'))")
                 armed = until(lambda: cdp.evaluate(
                     "document.querySelector('#history .session-del')"
                     ".classList.contains('armed')"), bool, 5)

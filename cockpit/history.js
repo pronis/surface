@@ -12,6 +12,8 @@ import { link, send } from "./wire.js";
 // both come over this socket, on request, and neither is broadcast or logged.
 
 const view = () => `${model.historyOrder} ${model.historyQuery}`;
+// The session whose bin is armed: a refresh redraws the list between the two presses.
+let armed = null;
 
 export function renderHistory() {
   el.history.replaceChildren();
@@ -58,13 +60,24 @@ export function renderHistory() {
     del.type = "button";
     del.title = tab ? "Open in a terminal tab; close it there to delete" : "Move this session to the Trash";
     del.disabled = !!tab;
+    if (!tab && armed === session.id) {
+      del.classList.add("armed");
+      del.title = "Click again to delete";
+    }
     del.onclick = () => {
-      if (!del.classList.contains("armed")) {
+      if (armed !== session.id) {
+        armed = session.id;
         del.classList.add("armed");
         del.title = "Click again to delete";
-        setTimeout(() => { del.classList.remove("armed"); del.title = "Move this session to the Trash"; }, 3000);
+        setTimeout(() => {
+          if (armed !== session.id) return;
+          armed = null;
+          const now = [...el.history.querySelectorAll(".session-del.armed")];
+          for (const b of now) { b.classList.remove("armed"); b.title = "Move this session to the Trash"; }
+        }, 3000);
         return;
       }
+      armed = null;
       link.send({ type: "transcript.delete", agent: session.agent, id: session.id });
     };
     const play = node("button", "session-play", tab ? "\u2197" : "\u25b6");

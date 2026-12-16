@@ -6806,9 +6806,38 @@ def main() -> int:
         now = cdp.evaluate(f"{limit_js}.map(r => r.getAttribute('aria-selected'))")
         if now != ["false", "true", "false", "false"]:
             return fail(f"the chosen Talk limit is not the row marked: {now}")
+        # The limit sits flush on the list's foot, on a desk and on a phone: a row scrolling
+        # under it showed a sliver of itself below it on a phone.
+        flush_js = (
+            "(() => { try {"
+            " const l = document.querySelector('.model-menu .model-list').getBoundingClientRect(),"
+            " b = document.querySelector('.model-list > [data-group=\"limit\"]').getBoundingClientRect(),"
+            " m = document.querySelector('.model-menu').getBoundingClientRect();"
+            " return [Math.round(l.bottom - b.bottom), Math.round(m.bottom - l.bottom),"
+            " Math.round(m.height), innerWidth, document.documentElement.scrollWidth];"
+            " } catch (e) {"
+            " return [String(e), ...[...document.querySelectorAll('.model-menu, .model-list, [data-group]')]"
+            ".map(x => x.className + ':' + (x.dataset.group || ''))].join(' '); } })()")
+        gaps = [until(lambda: cdp.evaluate(flush_js), lambda g: isinstance(g, list), 5)]
         model_frames.clear()
         cdp.key("Escape", "Escape")
         until(lambda: cdp.evaluate("!document.querySelector('.model-menu')"), bool, 5)
+        cdp.call("Emulation.setDeviceMetricsOverride", width=390, height=844, deviceScaleFactor=2,
+                 mobile=False)
+        at = until(lambda: cdp.evaluate(f"(() => {{ const b = {btn_js}.getBoundingClientRect();"
+                                        " return b.width ? [b.x + b.width / 2, b.y + b.height / 2]"
+                                        " : null; })()"), bool, 5)
+        cdp.click(*at)
+        until(lambda: cdp.evaluate(menu_js), bool, 5)
+        gaps.append(until(lambda: cdp.evaluate(flush_js), lambda g: isinstance(g, list), 5))
+        if shot:
+            shot.with_name("cockpit-picker-limit-phone.png").write_bytes(
+                base64.b64decode(cdp.call("Page.captureScreenshot")["data"]))
+        cdp.key("Escape", "Escape")
+        until(lambda: cdp.evaluate("!document.querySelector('.model-menu')"), bool, 5)
+        cdp.call("Emulation.clearDeviceMetricsOverride")
+        if any(not isinstance(g, list) or abs(g[0]) > 1 or g[1] > 8 for g in gaps):
+            return fail(f"the Talk limit is not flush on the list's foot (desk, phone): {gaps}")
         MODELS_VIEW["ceiling"]["value"] = "none"
         for o in _HEADER_OPTS:
             o.pop("limited", None)

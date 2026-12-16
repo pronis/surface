@@ -190,9 +190,12 @@ def start(job_id: object, jobs_toml: str, runs: str | Path | None = None) -> Non
         return
     if job_id in running(runs):
         raise JobsError(f"{job_id} is already running")
-    base = manifest.parent.parent
-    argv = shlex.split(read_env("PRONIS_RUNNER_CLI", "")) or [
-        str(base / "EvolveJarvis" / ".venv" / "bin" / "python"), str(manifest.parent / "runner.py")]
+    argv = shlex.split(read_env("PRONIS_RUNNER_CLI") or "")
+    if not argv:
+        base = dreamfile.composition_root(manifest)
+        if base is None:
+            raise JobsError("cannot run a job from an untrusted jobs manifest")
+        argv = [str(base / "EvolveJarvis/.venv/bin/python"), str(base / "background/runner.py")]
     if read_env("PRONIS_RUNNER_CLI") is None and shutil.which("systemd-run"):
         # Its own unit, as pronis-scheduler's runs are: a child of this process would
         # die with pronis-surface.service's cgroup, which git_sync restarts on every commit.
@@ -297,12 +300,13 @@ def save(jobs_toml: str, dream_toml: str, change: object, runs: str | Path | Non
     if not isinstance(change, dict):
         raise JobsError("a change is an object")
     jobs_path = Path(jobs_toml).expanduser()
+    # Even a dream-only change returns the jobs panel. Check it before either write.
+    manifest = _manifest(jobs_path)
     todo: list[tuple[str, str, object]] = []
     knob_edits: list[tuple[str, object]] = []
 
     job = change.get("job")
     if job is not None:
-        manifest = _manifest(jobs_path)
         if not isinstance(job, str) or job not in manifest:
             raise JobsError(f"no job {job!r} in {jobs_path.name}")
         if isinstance(manifest[job].get("timer"), str):
@@ -378,7 +382,7 @@ def save(jobs_toml: str, dream_toml: str, change: object, runs: str | Path | Non
     if "order" in change:
         # The panel's list is the ranking and the numbers behind it stay hidden:
         # the whole order lands in one write, so a reader never sees half of it.
-        ranked = [j for j, spec in _manifest(jobs_path).items() if not isinstance(spec.get("timer"), str)]
+        ranked = [j for j, spec in manifest.items() if not isinstance(spec.get("timer"), str)]
         order = change["order"]
         if (not isinstance(order, list) or sorted(order, key=str) != sorted(ranked)
                 or len(ranked) > PRIORITY_RANGE[1]):
@@ -538,9 +542,12 @@ def _manifest(path: Path) -> dict:
 
 def enabled(jobs_toml: str, job_id: str) -> bool:
     """False only when this box switched the job off; a job no file lists (its addon off)
-    or a file that cannot be read says on, as before the check."""
+    or a file that cannot be read says on, as before the check. A broken observer
+    policy must never read as permission to run observe."""
     try:
-        spec = _manifest(Path(jobs_toml).expanduser()).get(job_id)
+        spec = dreamfile.load_jobs_table(jobs_toml, project_observer=job_id == "observe").get(job_id)
+    except dreamfile.ObserverPolicyError:
+        return False
     except (JobsError, OSError, ValueError):
         return True
     return not isinstance(spec, dict) or spec.get("enabled", True) is not False
@@ -923,7 +930,8 @@ def main(argv: list[str] | None = None) -> int:
 
     parser = argparse.ArgumentParser(prog="python -m surface.jobs",
                                      description="Add, remove or list this machine's background jobs.")
-    parser.add_argument("--jobs-toml", default=read_env("PRONIS_SURFACE_JOBS_TOML", DEFAULT_JOBS_TOML))
+    parser.add_argument("--jobs-toml", default=read_env("PRONIS_SURFACE_JOBS_TOML", DEFAULT_JOBS_TOML),
+                        help="standalone TOML is data only; addons and observer policy require the installed, enclosing or PRONIS_OS_ROOT composition")
     verbs = parser.add_subparsers(dest="verb", required=True)
     for verb in ("add", "edit"):
         one = verbs.add_parser(verb, help=f"{verb} a job that runs on this machine only")

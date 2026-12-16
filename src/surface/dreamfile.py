@@ -19,12 +19,15 @@ two (`addon_seam.py` reads them through the composition's `addons.py`).
 from __future__ import annotations
 
 import json
+import os
 import re
+import stat
 import tomllib
 from pathlib import Path
-from uuid import UUID
+from types import ModuleType
 
 from surface import addon_seam, statefile
+from surface.pronis_env import env as read_env
 
 #: What a job only this box's overlay names runs; `background/trust.py`'s `OWN_JOB_KEYS`.
 OWN_JOB_KEYS = frozenset({"command", "prompt", "timer"})
@@ -32,6 +35,10 @@ OWN_JOB_KEYS = frozenset({"command", "prompt", "timer"})
 
 class DreamFileError(ValueError):
     """A key the local file could not take in place."""
+
+
+class ObserverPolicyError(DreamFileError):
+    """A present observer policy failed: neither runner nor timer actions are safe."""
 
 
 def local_of(dream_toml: str | Path) -> Path:
@@ -66,6 +73,20 @@ def load(dream_toml: str | Path, base: dict | None = None) -> dict:
     return merge(base, local)
 
 
+def composition_root(jobs_toml: str | Path) -> Path | None:
+    """A manifest chooses data, not code. Trust the installed, configured or enclosing composition."""
+    path = Path(jobs_toml).expanduser().absolute()
+    root = addon_seam.root_of(path)
+    if path.parents[1].resolve() != root or path.resolve() != root / "background/jobs.toml":
+        return None
+    installed = Path.home() / ".local/share/pronis/root"
+    configured = read_env("PRONIS_OS_ROOT")  # explicit composition override, as in library.root()
+    if (root == installed.resolve() or (configured and root == Path(configured).resolve())
+            or Path(__file__).resolve() == root / "surface/src/surface/dreamfile.py"):
+        return root
+    return None
+
+
 def with_addon_jobs(jobs: dict, jobs_toml: str | Path) -> dict:
     """`jobs` plus each enabled addon's jobs file, as `trust._with_addon_jobs` merges them.
 
@@ -73,8 +94,11 @@ def with_addon_jobs(jobs: dict, jobs_toml: str | Path) -> dict:
     a `job` override for it. A seam that fails is an error too: dropping the addon
     jobs quietly would show a Background panel that is missing work.
     """
+    root = composition_root(jobs_toml)
+    if root is None:
+        return dict(jobs)  # standalone TOML has no trusted addon seam
     try:
-        found = addon_seam.contributions(addon_seam.root_of(jobs_toml))
+        found = addon_seam.contributions(root)
     except addon_seam.AddonSeamError as exc:
         raise DreamFileError(str(exc)) from exc
     out = dict(jobs)
@@ -99,41 +123,53 @@ def tracked_jobs(jobs_toml: str | Path) -> dict:
 
 
 OBSERVER_TIMER = "pronis-observe.timer"
-BOOT_ID = Path("/proc/sys/kernel/random/boot_id")
 
 
-def _observer(spec: dict) -> dict:
-    """Mirror background/observe_timer.py's boot barrier; never infer adoption from systemd."""
-    choice = Path.home() / ".local/state/pronis/observe-timer"
+def _observer_policy(path: Path) -> ModuleType | None:
+    """Load only the composition's source, never a job's repo, entrypoint or cached bytecode."""
+    root = composition_root(path)
+    if root is None:
+        raise ValueError("untrusted jobs manifest")
+    source = root / "background/observe_timer.py"
+    directory = os.open(source.parent, os.O_DIRECTORY | os.O_NOFOLLOW)
     try:
-        try:
-            phase = choice.read_text().strip()
-        except FileNotFoundError:
-            if not choice.is_symlink():
-                return spec
-            raise
-        if phase not in ("trial", "verified"):
-            if UUID(phase) == UUID(BOOT_ID.read_text().strip()):
-                return spec
-            phase = "trial"
-    except (OSError, ValueError):
-        phase = "blocked"
-    # Compare after both overlays; reordering a different job can write priority.
-    settings = {k: v for k, v in spec.items() if k not in ("priority", "description")}
-    reason = ""
+        fd = os.open(source.name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=directory)
+    except FileNotFoundError:
+        return None  # older composition; import errors below are not absence
+    finally:
+        os.close(directory)
+    with os.fdopen(fd, "rb") as f:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            raise ValueError("not a regular file")
+        code = f.read()
+    policy = ModuleType("observe_timer")
+    policy.__file__ = str(source)
+    exec(compile(code, source, "exec", dont_inherit=True), vars(policy))
+    return policy
+
+
+def _observer(path: Path, spec: dict) -> dict:
+    """Ask Pronis about the merged job on every panel read and control action."""
+    try:
+        policy = _observer_policy(path)
+        if policy is None:
+            return spec
+        phase = policy.phase()
+        reason = policy.off_reason(spec)
+        if phase not in ("legacy", "waiting", "trial", "verified", "blocked") or not isinstance(reason, str):
+            raise ValueError("unexpected phase or off reason")
+    except (Exception, SystemExit) as exc:
+        raise ObserverPolicyError(f"cannot check background/observe_timer.py: {exc}") from exc
+    if phase in ("legacy", "waiting"):
+        return spec
     if phase == "blocked":
         reason = "off: cannot determine schedule"
-    elif spec.get("enabled") is False:
-        reason = "off: disabled job"
-    elif settings != {"repo": "~/.local/share/pronis/root", "entrypoint": "background/observe.py",
-                      "trigger": "idle", "gates": [], "enabled": True, "independent_timer": OBSERVER_TIMER}:
-        reason = "off: incompatible observer job"
     # Never turn an incompatible overlay's `every` into permission to re-time the unit.
     return {"description": spec.get("description"), "trigger": "timer", "timer": OBSERVER_TIMER,
             "observer_phase": phase, "off": reason, "enabled": not reason}
 
 
-def load_jobs_table(jobs_toml: str | Path) -> dict:
+def load_jobs_table(jobs_toml: str | Path, *, project_observer: bool = True) -> dict:
     """`[jobs]` as `trust.load_jobs_table` reads it: jobs.toml, the addons' files, then jobs.local.toml.
 
     A job only the overlay names is kept when it carries what it runs; one the
@@ -146,8 +182,8 @@ def load_jobs_table(jobs_toml: str | Path) -> dict:
     observer = tracked.get("jobs", {}).get("observe", {})
     tracked["jobs"] = known = with_addon_jobs(tracked.get("jobs") or {}, path)
     merged = load(path, tracked).get("jobs") or {}
-    if isinstance(observer, dict) and observer.get("independent_timer") == OBSERVER_TIMER:
-        merged["observe"] = _observer(merged["observe"])
+    if project_observer and isinstance(observer, dict) and observer.get("independent_timer") == OBSERVER_TIMER:
+        merged["observe"] = _observer(path, merged["observe"])
     return {job_id: spec for job_id, spec in merged.items()
             if job_id in known or (isinstance(spec, dict) and set(spec) & OWN_JOB_KEYS)}
 

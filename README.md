@@ -36,7 +36,8 @@ Configuration is the environment plus a secret store — `~/.config/pronis/token
 | `PRONIS_OMP_SESSIONS` | `~/.omp/agent/sessions` | where oh-my-pi's session logs are read from |
 | `PRONIS_VAULT` | `private = "..."` in `~/.config/pronis/vaults.toml`, else `~/Documents/vault` | the vault a note may be read from, and nowhere outside it |
 | `PRONIS_SURFACE_DREAM_TOML` | `~/.local/share/pronis/root/background/dream.toml` | the tracked defaults; the owner's dial and caps are read from and written to `dream.local.toml` beside it |
-| `PRONIS_SURFACE_JOBS_TOML` | `~/.local/share/pronis/root/background/jobs.toml` | the background runner's manifest the Background panel edits |
+| `PRONIS_SURFACE_JOBS_TOML` | `~/.local/share/pronis/root/background/jobs.toml` | the Background panel's manifest; this path alone does not authorize loading code |
+| `PRONIS_OS_ROOT` | unset | trusted composition root for an alternate checkout; set `PRONIS_SURFACE_JOBS_TOML` to its `background/jobs.toml` to use its addons, observer policy and runner |
 
 **Shut down after last activity.** The power button in the cockpit's header asks once, inline, then arms a watch in the gateway (`shutdown.py`) that runs `systemctl poweroff` once every terminal tab has been quiet for `PRONIS_SHUTDOWN_IDLE_MINUTES` (default 5). Both keys are read from Pronis's `local.env`, not from this process's environment. A tab counts as busy while its agent is working, while it waits on a question or a permission prompt (for at most `PRONIS_SHUTDOWN_WAITING_MINUTES` of the armed watch, default 60, after which the box powers off and the prompt waits for the morning), and while its pane is drawing; any busy tab restarts the clock. A click while armed cancels it, and an armed watch survives a gateway restart.
 

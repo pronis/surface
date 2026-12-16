@@ -32,6 +32,9 @@ def make_box(tmp: Path, monkeypatch) -> Path:
     (root / "background/jobs.toml").write_text(
         '[jobs.core-job]\nrepo = "hai-os"\nentrypoint = "x.py"\ntrigger = "idle"\n')
     (tmp / "home/.config/pronis").mkdir(parents=True)
+    installed = tmp / "home/.local/share/pronis/root"
+    installed.parent.mkdir(parents=True)
+    installed.symlink_to(root)
     (tmp / "repos").mkdir()
     (tmp / "catalogue.toml").write_text("[addons]\n")
     monkeypatch.setenv("HOME", str(tmp / "home"))

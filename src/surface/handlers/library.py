@@ -33,11 +33,13 @@ async def on_transcripts(
     order = message.get("order")
     only_saved = order == "saved"
     order = "started" if order == "started" else "used"
-    query = message.get("query")
-    query = query.strip()[:200] if isinstance(query, str) else ""
+    # The answer echoes the query as sent: the page matches it with its own trim, which Python's strip need not equal.
+    sent = message.get("query")
+    sent = sent[:200] if isinstance(sent, str) else ""
+    query = sent.strip()
     # The answer names its view: each scan runs in its own thread, so a quick one overtakes a slow one.
     gw._background(gw.private(connection, "transcript.list", lambda: {
-        "order": "saved" if only_saved else order, "limit": limit, "query": query,
+        "order": "saved" if only_saved else order, "limit": limit, "query": sent,
         "sessions": transcripts.sessions(limit, order, only_saved, _profile_launchers(), query),
         "saved": transcripts.saved()}))
 

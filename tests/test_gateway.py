@@ -626,7 +626,8 @@ async def test_past_sessions_list_50_or_100_and_nothing_else(monkeypatch):
                 reply = json.loads(await asyncio.wait_for(ws.recv(), 5))
                 assert reply["name"] == "transcript.list"
                 answered.append((reply["value"].get("limit"), reply["value"].get("order")))
-                assert reply["value"]["query"] == searched[-1]
+                sent = ask.get("query")
+                assert reply["value"]["query"] == (sent if isinstance(sent, str) else "")
     assert searched == [""] * 8 + ["orb", ""]
     assert asked == [(50, "used", False), (100, "used", False), (50, "used", False),
                      (50, "used", False), (50, "started", False), (50, "used", False),

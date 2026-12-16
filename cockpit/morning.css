@@ -261,7 +261,7 @@ body[data-phase="dusk"] .dawn {
 
 /* -- mail ------------------------------------------------------------------- */
 
-/* Beside the title, so the "?" (.doc-btn, order 1) stays the heading's last item. */
+/* With the heading's other controls at its right end, before the "?" (.doc-btn), which stays last. */
 .mail h2 .mail-synced {
   letter-spacing: 0; text-transform: none; font-size: var(--fs-0); color: var(--dim);
 }

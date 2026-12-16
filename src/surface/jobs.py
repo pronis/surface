@@ -252,6 +252,8 @@ def read(jobs_toml: str, dream_toml: str, runs: str | Path | None = None) -> dic
             "folder": _folder(spec),
             # The same for a job that reads a count (`count` in the manifest), as typed.
             "count": _env_setting(spec, "count"),
+            # What the panel writes around that number; None leaves its words for messages read.
+            "count_words": _count_words(spec),
             "status": seen.get("status"),
             "at": seen.get("at"),
             "ran_at": seen.get("ran_at"),
@@ -556,6 +558,14 @@ def _env_setting(spec: dict, setting: str) -> str | None:
         return None
     env = spec.get("env") if isinstance(spec.get("env"), dict) else {}
     return env.get(name) if isinstance(env.get(name), str) else ""
+
+
+def _count_words(spec: dict) -> dict[str, str] | None:
+    """The manifest's `count_words`, its text values only."""
+    words = spec.get("count_words")
+    if not isinstance(words, dict):
+        return None
+    return {k: words[k] for k in ("before", "after", "default", "help") if isinstance(words.get(k), str)}
 
 
 def _priority(raw: object) -> int:

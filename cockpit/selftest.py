@@ -868,6 +868,9 @@ JOBS_VIEW = {
          "running": {"run": "observe-1", "since": "2026-10-14T20:05:00+00:00", "pid": 1},
          # A job that names a folder gets the folder line (jobs.py's `folder`).
          "folder": "~/meetings",
+         # A count in its manifest's own words (jobs.py's `count_words`).
+         "count": "14", "count_words": {"before": "keeps", "after": "days of text", "default": "7",
+                                        "help": "how many days the text is kept"},
          "config": {"id": "prospect", "title": "prospect.toml",
                     "focus": ["ransomware this week", "CVE exploit"]}},
         # A job that declares a model gets the tier picker (jobs.py's `model`), and one
@@ -6176,11 +6179,13 @@ def main() -> int:
         # The count line likewise: a number leaves as a number, an emptied box as "".
         counts = cdp.evaluate("[...document.querySelectorAll('#jobs-list input.job-count')]"
                               ".map(i => [i.closest('.job').querySelector('b').textContent,"
-                              " i.value, i.placeholder])")
-        if counts != [["prospect-event", "", "30"]]:
-            return fail(f"the count line is not on prospect-event alone, empty: {counts}")
+                              " i.value, i.placeholder, i.title.split(' ').slice(0, 3).join(' '),"
+                              " i.parentElement.textContent])")
+        if counts != [["observe", "14", "7", "how many days", "keepsdays of text"],
+                      ["prospect-event", "", "30", "how many of", "readsper inbox"]]:
+            return fail(f"the count lines do not say what each job counts: {counts}")
         for typed, want in (("400", 400), ("", "")):
-            cdp.evaluate("((v) => { const i = document.querySelector('#jobs-list input.job-count');"
+            cdp.evaluate("((v) => { const i = [...document.querySelectorAll('#jobs-list input.job-count')].at(-1);"
                          " i.value = v; i.dispatchEvent(new Event('change')); })(" + json.dumps(typed) + ")")
             want_count = {"job": "prospect-event", "count": want}
             until(lambda w=want_count: jobs_frames[-1].get("change"), lambda c, w=want_count: c == w, 5)

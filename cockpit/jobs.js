@@ -413,12 +413,15 @@ function folderPair(job) {
   return box;
 }
 
-// How many messages of each inbox the job reads, for this machine only: raised for
-// one deep Run now, then cleared back to the job's own default.
+// The job's one number, for this machine only, in the words its manifest gives it
+// (`count_words`); without any, how many messages of each inbox it reads.
 function countPair(job) {
-  return pair("reads", field(job.count, { type: "number", min: 1, max: 2000, className: "job-count",
-      placeholder: "30", title: "how many of the newest unread messages of each inbox it rates; empty is its default, 30" },
-    (v) => save({ job: job.id, count: v === "" ? "" : Number(v) })), "per inbox");
+  const words = { before: "reads", after: "per inbox", default: "30",
+    help: "how many of the newest unread messages of each inbox it rates; empty is its default, 30",
+    ...job.count_words };
+  return pair(words.before, field(job.count, { type: "number", min: 1, max: 2000, className: "job-count",
+      placeholder: words.default, title: words.help },
+    (v) => save({ job: job.id, count: v === "" ? "" : Number(v) })), words.after);
 }
 
 // What a job's own config file steers it toward, and the way into that file:

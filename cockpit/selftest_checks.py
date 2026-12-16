@@ -365,6 +365,11 @@ def leg(cdp, until, url: str, shot) -> str | None:
     until(lambda: cdp.evaluate(READ)["count"], lambda n: n == "2", 5)
 
     # Watching: a switch, a limit, a refusal drawn on the check it is about, and back.
+    # The tabs take no row of their own: all of them inside the heading's band, after the name.
+    if not cdp.evaluate("""(() => { const box = (s) => document.querySelector('[data-surface="senses"] ' + s).getBoundingClientRect();
+        const band = box('h2'), name = box('.h2-title'), tabs = [...document.querySelectorAll('#checks-tabs .reader-tab')].map((b) => b.getBoundingClientRect());
+        return tabs.length === 3 && tabs.every((t) => t.width > 20 && t.top >= band.top && t.bottom <= band.bottom && t.left >= name.right && t.right <= band.right); })()"""):
+        return "the tabs are not in the panel's heading"
     press('#checks-tabs [data-tab="watching"]')
     limit = """((v) => { const i = document.querySelectorAll('#checks-watching [data-check="disk"] .check-limit input')[0];
       i.value = v; i.dispatchEvent(new Event('change')); })"""

@@ -716,6 +716,9 @@ try {
     <h2>Past sessions <button type="button" id="history-count" class="count" title="Show the newest 100">0</button> <button type="button" id="history-order" class="count" title="Ordered by when each was last used; click to order by when it started">by use</button> <button type="button" id="history-details" class="count" aria-expanded="false" title="Show how much each agent has kept on this box">details</button></h2>
     <!-- Each agent's store, counted from the snapshot (snapshot.js). -->
     <div id="board-sessions" class="snap-line" hidden></div>
+    <input id="history-search" class="model-filter" type="search" maxlength="200" autocomplete="off" spellcheck="false"
+           placeholder="Search titles and folders" aria-label="Search past sessions"
+           title="Find a session by words in its title or folder, in all of them and not only the ones listed">
     <div id="history" class="history"><p class="empty">Looking for past sessions…</p></div>
   </section>
   <section class="panel" data-surface="ledger" data-category="Trust and spend">

@@ -735,6 +735,25 @@ def test_sessions_order_by_last_use_or_by_start_never_by_mtime(stores):
     assert by_start[1]["at"] == by_start[1]["started"]
 
 
+def test_a_search_looks_through_every_session_not_only_the_newest(stores):
+    claude, omp = stores
+    old = omp_session(omp, "-Documents", "01a00ef7", title="Orb goes GREY on Été wallpaper")
+    for n in range(3):
+        claude_session(claude, "-home-someone-code", f"f8503e9{n}")
+    os.utime(old, (1_000_000, 1_000_000))
+
+    def found(query, **how):
+        return [s["id"] for s in transcripts.sessions(query=query, **how)]
+
+    assert transcripts.sessions(1)[0]["id"] != "01a00ef7"
+    assert found("grey ORB", limit=1) == ["01a00ef7"]  # any order, any case
+    assert found("été") == ["01a00ef7"]
+    assert found("someone/code grey") == ["01a00ef7"]  # its folder and its title together
+    assert len(found("autostart", limit=2)) == 2
+    assert found("orb autostart") == []
+    assert found("grey", only_saved=True) == []
+
+
 def test_a_closed_session_was_last_used_when_it_was_closed(stores):
     claude, _ = stores
     # Claude Code writes an untimestamped cost-state record on exit, so the

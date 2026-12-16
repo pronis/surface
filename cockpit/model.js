@@ -31,7 +31,7 @@ export const el = { strip: $("strip"), setup: $("setup"), stream: $("stream"), s
   replaySession: $("replay-session"), replayLoad: $("replay-load"),
   replayScrubber: $("replay-scrubber"), replayPosition: $("replay-position"),
   replayEvent: $("replay-event"),
-  history: $("history"), historyCount: $("history-count"), historyOrder: $("history-order"), historyDetails: $("history-details"),
+  history: $("history"), historyCount: $("history-count"), historyOrder: $("history-order"), historySearch: $("history-search"), historyDetails: $("history-details"),
   transcript: $("transcript"), composeForm: $("compose-form"), composeInput: $("compose-input"),
   composeSend: $("compose-send"), composeStopResearch: $("compose-stop-research"), researchStop: $("research-stop"),
   composeMic: $("compose-mic"), composeMode: $("compose-mode"), composeThink: $("compose-think"), composeVoice: $("compose-voice"), composeTools: $("compose-tools"), composeToolsMenu: $("compose-tools-menu"), composeToolsList: $("compose-tools-list"), composeWake: $("compose-wake"), composeWakeEdit: $("compose-wake-edit"), composeWakePhrase: $("compose-wake-phrase"), talkFresh: $("talk-fresh"), headMic: $("head-mic"), headEdit: $("head-edit"),
@@ -95,7 +95,8 @@ export const model = {
   history: [],           // past coding-agent sessions, listed by transcripts.py
   historyLimit: 50,      // the gateway lists 50 or, after a click on the count, 100
   historyOrder: "used",  // then "started", then "saved": the button beside the count cycles them
-  historyShown: "",      // the order `history` was listed in; another than historyOrder while an answer is awaited
+  historyQuery: "",      // the words typed in the panel's search field; "" lists every session
+  historyShown: "",      // the view (history.js) `history` was listed for; another than the current one while an answer is awaited
   saved: new Set(),      // session ids saved for later (transcripts.py saved-sessions.json)
   replaySessions: [],    // R8: past sessions the gateway's log can replay
   replayEvents: [],      // the loaded session's full logged sequence

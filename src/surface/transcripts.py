@@ -437,11 +437,13 @@ def save(session_id: str, on: bool) -> dict:
 
 
 def sessions(limit: int = 50, order: str = "used", only_saved: bool = False,
-             profile_launchers: dict[str, str] | None = None) -> list[dict]:
+             profile_launchers: dict[str, str] | None = None, query: str = "") -> list[dict]:
     """The newest sessions across both agents, by when each was last used or,
     with `order="started"`, by when it began; `at` is the time it was ordered by.
     `only_saved` lists the saved ones alone, however old. Each row's `launcher`
-    is the terminals.toml key that resumes it (`roots`).
+    is the terminals.toml key that resumes it (`roots`). `query` keeps the sessions
+    whose title and folder hold every one of its words, looked for in all of them
+    and not only in the newest `limit`.
 
     Deliberately no turn count: that needs a pass over every line of every
     file, and this list exists to be drawn quickly. The reader counts what it
@@ -467,14 +469,21 @@ def sessions(limit: int = 50, order: str = "used", only_saved: bool = False,
                      key=lambda row: row[1][key], reverse=True)
     out = []
     # Every log gives up its two ends for the ordering (16 KB each, 581 logs
-    # here); only the ones that will be drawn are read for a title.
-    for agent, (started, used), path, root in ordered[:limit]:
+    # here); only the ones that will be drawn, or searched, are read for a title.
+    words = query.casefold().split()
+    for agent, (started, used), path, root in ordered if words else ordered[:limit]:
+        if len(out) == limit:
+            break
         try:
             title, cwd = _summary(path)
+            project = _project(agent, path, root.path, cwd)
+            named = f"{title or ''} {project}".casefold()
+            if not all(word in named for word in words):
+                continue
             row = {
                 "agent": agent,
                 "id": path.stem,
-                "project": _project(agent, path, root.path, cwd),
+                "project": project,
                 "title": title,
                 "at": (started, used)[key],
                 "started": started,

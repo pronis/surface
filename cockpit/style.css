@@ -928,6 +928,9 @@ body[data-mode="board"] .hero { max-height: none; }
   background: var(--head); border-bottom: 1px solid var(--line); color: var(--ink);
 }
 .panel > h2::after { background: none; }
+/* The spare width sits after the name alone, so whatever else a heading holds stands
+   together at its right end, one gap apart (owner, 2026-12-16). */
+.panel > h2::before, .panel > h2 > .h2-title, .panel > h2::after { order: -1; }
 /* Everything under a grid panel's heading (layout.js put()), and the panel's
    only scroller: WebKitGTK's overlay scrollbar is a 21px strip over a
    scroller's right edge that takes every click there, so a panel scrolling
@@ -950,7 +953,7 @@ body[data-mode="board"] .hero { max-height: none; }
    rule out to the panel's edge. */
 h2 {
   margin: 0 0 8px; font-size: var(--fs-1); letter-spacing: var(--track-wide); text-transform: uppercase;
-  color: var(--dim); display: flex; gap: 8px; align-items: center;
+  color: var(--dim); display: flex; gap: 6px; align-items: center;
 }
 /* margin-left: the panel's own corner is round (--r), so a tick at the text's
    left edge reads as sitting in the curve rather than beside it; this pushes it
@@ -965,7 +968,7 @@ h2::after { content: ""; flex: 1; height: 1px; background: linear-gradient(90deg
    :where keeps this at zero weight, so a control that is meant to shrink
    (.term-here, #terminal-status) says so with its own rule. */
 :where(h2) > * { flex-shrink: 0; }
-/* Past sessions' details toggle sits past the rule, at the heading's right end;
+/* Past sessions' details toggle is the heading's last control before the "?";
    it opens the per-agent lines and is gone while there are none (snapshot.js). */
 #history-details { order: 1; }
 .panel:not(.details-open) #board-sessions,
@@ -1038,6 +1041,7 @@ h2 > .h2-title { flex: 0 1 auto; min-width: 0; overflow: hidden; white-space: no
   /* row-gap 2px: the rule's empty line sits between two of them. */
   .panel[data-surface="activity"] > h2 { flex-wrap: wrap; gap: 2px 6px; }
   .panel[data-surface="activity"] > h2::after { flex-basis: 100%; height: 0; }
+  #stream-count { order: -1; }
   #stream-read { margin-left: auto; }
 }
 /* A notice's icon stands for its app, and a panel's or page's mark for its kind,
@@ -1096,7 +1100,7 @@ button[disabled] { cursor: default; opacity: .5; }
 [data-surface="senses"] .panel-body, #checks-now { container: checks / inline-size; }
 /* In the heading, as tall as its band (the margins undo the band's padding and cover its rule),
    so the open tab's underline is the band's own edge. Lighter than the panel's name beside it. */
-#checks-tabs { align-self: stretch; gap: 0; margin: -3px 0 -3px 6px; border: 0; }
+#checks-tabs { align-self: stretch; gap: 0; margin: -3px 0; border: 0; }
 #checks-tabs .reader-tab { padding: 0 8px; font-size: var(--fs-1); font-weight: 400; }
 #checks-tabs .reader-tab.on { box-shadow: inset 0 -2px 0 var(--accent); }
 /* Too narrow for the name, the count of alerts and the tabs side by side, the tabs take a line of their own and the
@@ -1358,7 +1362,7 @@ button[disabled] { cursor: default; opacity: .5; }
    in the heading's own size but not its engraved capitals. Pressed (teal) is on; agent is the
    mode with tools. The heading wraps them under the name in a narrow panel. */
 .panel[data-surface="talk"] > h2 { flex-wrap: wrap; row-gap: 4px; }
-.chat-switches { display: flex; flex-wrap: wrap; gap: 4px; text-transform: none; letter-spacing: 0; font-weight: normal;
+.chat-switches { flex-shrink: 1; display: flex; flex-wrap: wrap; gap: 4px 6px; text-transform: none; letter-spacing: 0; font-weight: normal;
   order: 1; /* after the rule, on the right, and before the "?" (also order 1, appended later) */ }
 .chat-mode {
   font: inherit; font-size: var(--fs-1); line-height: 1.5; padding: 0 9px; border-radius: 999px;
@@ -2088,6 +2092,7 @@ html[data-mode="light"] .market { --sel: #0b8576; --sel-rgb: 11, 133, 118; --sel
    title-first — the agent and the project are how you tell two apart, not what
    you are looking for. */
 .history { display: flex; flex-direction: column; gap: 4px; overflow: auto; }
+#history-search:focus { border-bottom-color: var(--accent); }
 .session {
   display: flex; flex-direction: column; gap: 2px; text-align: left; width: 100%;
   font: inherit; color: var(--ink); cursor: pointer; padding: 6px 8px;
@@ -2400,7 +2405,7 @@ body[data-mode="board"] .hero { box-shadow: inset 1px 0 0 var(--accent), inset 0
 /* The status shrinks too, after the path, ending in "…" (its title holds the
    whole line): a long "running …" must never push the controls off the right. */
 #terminal-status { flex: 0 1 auto; min-width: 4ch; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-/* The fold sits beside the status, before the rule (order 0, unlike the ⛶ it borrows its look from). */
+/* The fold sits beside the status, left of the path (order 0, unlike the ⛶ it borrows its look from). */
 #terminal-fold, #terminal-resume { order: 0; padding: 1px 5px; font-size: var(--fs-0); white-space: nowrap;
   color: var(--accent); border-color: rgba(var(--teal), .45); text-transform: none; letter-spacing: 0; }
 #terminal-fold:hover, #terminal-resume:not(:disabled):hover { color: var(--accent); background: rgba(var(--teal), .1); }
@@ -2427,7 +2432,7 @@ body[data-mode="board"] .hero { box-shadow: inset 1px 0 0 var(--accent), inset 0
 }
 .term-ask option { color: initial; }
 /* The self-compact threshold, right of .term-here and left of .term-ask (same order: the DOM keeps it between). */
-.term-compact { order: 1; display: inline-flex; align-items: center; gap: 3px; font-size: var(--fs-0); margin-right: 6px; }
+.term-compact { order: 1; display: inline-flex; align-items: center; gap: 3px; font-size: var(--fs-0); }
 .term-compact[hidden] { display: none; }
 .term-compact > button { cursor: pointer; font: inherit; }
 .term-compact > button[aria-pressed="true"] { color: var(--ink); }

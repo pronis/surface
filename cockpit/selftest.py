@@ -6819,6 +6819,10 @@ def main() -> int:
             " return [String(e), ...[...document.querySelectorAll('.model-menu, .model-list, [data-group]')]"
             ".map(x => x.className + ':' + (x.dataset.group || ''))].join(' '); } })()")
         gaps = [until(lambda: cdp.evaluate(flush_js), lambda g: isinstance(g, list), 5)]
+        if shot:
+            cdp.evaluate("Promise.all(document.getAnimations().map(a => a.finished)).then(() => 1)")
+            shot.with_name("cockpit-picker-limit-desk.png").write_bytes(
+                base64.b64decode(cdp.call("Page.captureScreenshot")["data"]))
         model_frames.clear()
         cdp.key("Escape", "Escape")
         until(lambda: cdp.evaluate("!document.querySelector('.model-menu')"), bool, 5)
@@ -6835,6 +6839,7 @@ def main() -> int:
             return fail(f"the model picker did not open on a phone (button at {at})")
         gaps.append(until(lambda: cdp.evaluate(flush_js), lambda g: isinstance(g, list), 5))
         if shot:
+            cdp.evaluate("Promise.all(document.getAnimations().map(a => a.finished)).then(() => 1)")
             shot.with_name("cockpit-picker-limit-phone.png").write_bytes(
                 base64.b64decode(cdp.call("Page.captureScreenshot")["data"]))
         cdp.key("Escape", "Escape")

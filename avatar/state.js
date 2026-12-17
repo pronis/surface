@@ -143,6 +143,75 @@ export function createAvatarBridge() {
   return { feed };
 }
 
+// Approval data reaches both the cockpit and the orb. Rebuild the review from
+// counts and known labels: never fall back to printing arbitrary arguments.
+const FLAGS = new Map([["user_private", "private material (such as notes or mail)"],
+  ["pii", "possible personal information"], ["secret", "possible secret"]]);
+const SOURCES = new Set(["vault_find", "vault_read", "research_private", "knowledge_search",
+  "chat_messages", "mail", "today", "gmail_search_emails", "gmail_get_thread", "gmail_list_unread",
+  "calendar_get_events_today", "calendar_search_events", "calendar_next_meeting", "contacts_find",
+  "contacts_get_info", "gdrive_search_files", "gdrive_get_document", "gdrive_list_recent"]);
+const count = n => Number.isSafeInteger(n) && n >= 0;
+// Old engines sent unscreened model IDs. Of the engine's generic patterns,
+// these can still fit the ID alphabet (no spaces, @ or =).
+const CREDENTIAL = /(?:^|[./:_-])(?:sk|pk|api|gh[pousr]|github_pat|hf|token|key|password|bearer|secret)[:_-]/i;
+const SECRET = /(?:bearer|token|password|secret|key):.{8}|(?:sk|pk|api)[_-][a-z0-9]{20}|gh[pousr]_[a-z0-9_]{36}/i;
+const PERSONAL = /\b(?:\d{3}-\d{2}-\d{4}|(?:\d{4}-?){3}\d{4}|1?[2-9]\d{2}[.-]?\d{3}[.-]?\d{4})\b/;
+const quantity = (n, kind) => `${n} ${kind}${n === 1 ? "" : "s"}`;
+
+function inventory(review) {
+  const rows = review?.messages;
+  if (!count(review?.total) || !Array.isArray(rows) || !rows.length || rows.length > review.total)
+    return null;
+  const lines = [`Current input: ${rows.length} of ${review.total} messages shown`
+    + (count(review.tools) && review.tools ? ` + ${quantity(review.tools, "tool definition")}` : ""),
+    "Text and tool arguments · possible matches only. Private data may go undetected."];
+  for (const row of rows) {
+    if (!count(row?.position) || !count(row.chars)) return null;
+    const role = ["user", "assistant", "system", "tool"].includes(row.role) ? row.role : "other";
+    const parts = [`#${row.position} ${role}`, role === "tool" && SOURCES.has(row.source) && row.source,
+      quantity(row.chars, "char"), count(row.images) && row.images && quantity(row.images, "image"),
+      count(row.calls) && row.calls && quantity(row.calls, "tool call")];
+    for (const kind of ["ssn", "email", "card", "phone", "pii", "secret"]) {
+      const n = row.matches?.[kind];
+      if (count(n) && n) parts.push(`${kind === "pii" ? "personal information" : kind} ×${n}`);
+    }
+    if (row.partial) parts.push("partial scan");
+    lines.push(parts.filter(Boolean).join(" · "));
+  }
+  return lines.join("\n");
+}
+
+export function modelConsent(value) {
+  const payload = value.payload || {};
+  // The bus carries just the gate's description; the pending API has payload.
+  const prompt = typeof value.description === "string" && value.description.match(
+    /^Allow execution of tool 'send_to_model' with args (.*)\? \[taint: ([^\]]+)\]$/s);
+  const tool = payload.tool || value.tool || payload.action || value.action;
+  if (tool ? tool !== "send_to_model" : !prompt) return null;
+  let args = payload.arguments ?? value.arguments ?? prompt?.[1];
+  if (typeof args === "string") {
+    try { args = JSON.parse(args); }
+    catch { args = { model: args.match(/^\{'model': '([^']+)'\}$/)?.[1] }; }
+  }
+  const id = args?.model;
+  const model = typeof id === "string" && /^[a-zA-Z0-9][a-zA-Z0-9_./:-]{0,159}$/.test(id)
+    && !/\.\.|\/\//.test(id) && !CREDENTIAL.test(id) && !SECRET.test(id) && !PERSONAL.test(id)
+    ? id : "model unavailable — deny if unsure";
+  const taint = payload.taint ?? value.taint ?? prompt?.[2];
+  const flags = typeof taint === "string" ? taint.split(/,\s*/) : Array.isArray(taint) ? taint : [];
+  const why = [...new Set(flags.map(f => FLAGS.get(f) || "other privacy flag"))];
+  const review = inventory(args?.review);
+  return {
+    what: "Send private data?", approve: "Send private data",
+    message: (review ? "Scroll to review ↓\n" : "")
+      + `Outside your devices → ${model}\n`
+      + "This model may receive more private data without asking for the rest of this turn.\n"
+      + `Flagged this turn: ${why.join(", ") || "unspecified privacy risk"}.\n\n`
+      + (review || "Message details unavailable. Deny if unsure."),
+  };
+}
+
 /** What a click on a notice hands back (link.js's clickNotice), for its toast and
     the line under the orb alike: which notice was seen, and the daemon's id when
     its app takes a click; a Messages notice's Cinny route, which the window opens

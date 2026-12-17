@@ -5,7 +5,49 @@ import assert from "node:assert/strict";
 
 const seen = [];
 globalThis.window = { setAvatarState: (m) => seen.push(m) };
-const { createAvatarBridge } = await import("./state.js");
+const { createAvatarBridge, modelConsent } = await import("./state.js");
+
+// The cockpit and orb must agree, even with a pre-inventory engine.
+{
+  const tool = "send_to_model";
+  const args = { model: "shared/ola/model-a", warning: "hidden", review: {
+    total: 4, tools: 1, messages: [
+      { position: 2, role: "user", chars: 30, images: 1, matches: { email: 2, hidden: 1 } },
+      { position: 3, role: "assistant", chars: 8, calls: 1, partial: true },
+      { position: 4, role: "tool", source: "vault_read", chars: 13 },
+    ],
+  } };
+  const taint = "user_private, pii, secret, hidden";
+  const card = modelConsent({ payload: { tool, taint, arguments: JSON.stringify(args), preview: "hidden" } });
+  assert.match(card.what, /private data/i);
+  assert.equal(card.approve, "Send private data");
+  assert.match(card.message, /^Scroll to review[^\n]*\nOutside your devices/);
+  for (const phrase of ["outside your devices", args.model, "this model", "rest of this turn",
+    "private material", "personal information", "possible secret", "other", "3 of 4",
+    "#2 user", "30 chars", "1 image", "email ×2", "#3 assistant", "1 tool call", "partial",
+    "#4 tool", "vault_read", "13 chars", "1 tool definition"]) {
+    assert.ok(card.message.toLowerCase().includes(phrase), phrase);
+  }
+  assert.doesNotMatch(JSON.stringify(card), /hidden/);
+  const legacy = { tool, taint: "pii", arguments: "{'model': 'shared/ola/model-a'}" };
+  assert.match(modelConsent(legacy).message, /shared\/ola\/model-a/);
+  assert.match(modelConsent(legacy).message, /unavailable/);
+  assert.doesNotMatch(modelConsent(legacy).message, /Scroll to review/);
+  assert.match(modelConsent({ tool, arguments: { model: "shared/ola/task-model" } }).message, /task-model/);
+  assert.doesNotMatch(modelConsent({ tool, arguments: { model: "hf_hidden" } }).message, /hidden/);
+  const destination = model => modelConsent({ ...legacy, arguments: `{'model': '${model}'}` }).message;
+  const shared = "shared/example/Qwen4-35B-A3B-Uncensored";
+  assert.ok(destination(shared).includes(shared));
+  for (const id of ["bearer:syntheticsecret", "secret:syntheticsecret", "apiKey:syntheticsecret",
+                    "shared/000-00-0000", "202.555.0100", "0000-0000-0000-0000", "0000000000000000"]) {
+    assert.ok(!destination(id).includes(id));
+  }
+  const description = `Allow execution of tool '${tool}' with args ${legacy.arguments}? [taint: pii]`;
+  assert.deepEqual(modelConsent({ description }), modelConsent(legacy));
+  assert.equal(modelConsent({ tool: "shell_exec", taint, description }), null);
+  assert.doesNotMatch(JSON.stringify(modelConsent({ tool, arguments: { model: "https://hidden" },
+    taint: ["__proto__", "hidden"] })), /hidden|__proto__/);
+}
 
 const delta = (mode) => ({ type: "STATE_DELTA", delta: [{ path: "/avatar/mode", value: mode }] });
 const last = () => seen[seen.length - 1];

@@ -239,6 +239,39 @@ function dayLine(check, metric, line) {
   return box;
 }
 
+/** A total that starts again each day: a bar for each of the last days, today's last. */
+function dayBars(check, metric, line) {
+  const box = node("span", "check-day check-days");
+  const m = check.metrics[metric];
+  if (!line.days.length) {
+    box.append(node("span", "check-dim", "no history yet"));
+    return box;
+  }
+  const DAYS = 31, W = 144, H = 22, step = W / DAYS;
+  const today = new Date(); today.setHours(0, 0, 0, 0);
+  // Counted in calendar days, so a day of 23 or 25 hours keeps its place.
+  const back = (at) => Math.round((today - new Date(at * 1000)) / 86400000);
+  const shown = line.days.filter(([at]) => back(at) < DAYS);
+  const high = Math.max(...shown.map(([, v]) => v), 0.001);
+  const svg = draw("svg", { viewBox: `0 0 ${W} ${H}`, preserveAspectRatio: "none", role: "img" });
+  for (const [at, value] of shown) {
+    const x = W - (back(at) + 1) * step;
+    const h = value > 0 ? Math.max(1, (H - 1) * value / high) : 0;
+    const bar = draw("g", { class: "bar" });
+    const tip = draw("title", {});
+    tip.textContent = `${new Date(at * 1000).toLocaleDateString([], { weekday: "short", day: "numeric", month: "short" })}: ${figure(value, m.unit)}`;
+    // The whole column answers the pointer, not only a bar that may be a pixel tall.
+    bar.append(tip, draw("rect", { class: "hit", x, width: step, y: 0, height: H }),
+      draw("rect", { x: x + step * .15, width: step * .7, y: H - h, height: h }));
+    svg.append(bar);
+  }
+  svg.setAttribute("aria-label", `${m.label}, a bar a day over the last ${DAYS} days`);
+  box.append(svg);
+  const total = shown.reduce((n, [, v]) => n + v, 0);
+  box.title = `${m.label}, a bar a day over the last ${DAYS} days: ${figure(total, m.unit)} in all, at most ${figure(high, m.unit)} in a day.\nPoint at a bar for its day.`;
+  return box;
+}
+
 function checkRow(view, check, reading, main, subjects) {
   const key = `${check.id}:${reading?.subject ?? ""}`;
   const mine = view.alerts.filter((a) => a.check === check.id && a.state !== "resolved"
@@ -293,7 +326,8 @@ function details(check, subject) {
       const name = node("span", "check-name", m.label);
       if (r.subject) name.append(node("span", "check-dim", ` ${r.subject}`));
       item.append(name, node("span", "check-value", figure(value, m.unit)),
-        r.lines[metric] ? dayLine(check, metric, r.lines[metric]) : node("span", "check-day"));
+        r.lines[metric]?.days ? dayBars(check, metric, r.lines[metric])
+          : r.lines[metric] ? dayLine(check, metric, r.lines[metric]) : node("span", "check-day"));
       list.append(item);
     }
   }

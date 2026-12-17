@@ -1168,6 +1168,9 @@ button[disabled] { cursor: default; opacity: .5; }
 .check-day .usual { fill: rgba(var(--slate), .24); }
 .check-day .limit { stroke: rgb(var(--amber)); stroke-width: 1; stroke-dasharray: 3 3; stroke-linecap: butt; opacity: .8; }
 .check-row.ok .check-day .day { stroke: var(--dim); }
+.check-days .bar rect { fill: var(--dim); }
+.check-days .bar .hit { fill: transparent; }
+.check-days .bar:hover rect:not(.hit) { fill: var(--ink); }
 .check-more { margin-top: 8px; padding: 2px 0; border: 0; background: none; color: var(--dim); font: inherit; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
 .check-more:hover { background: none; color: var(--ink); }
 .check-settled { margin-top: 12px; }

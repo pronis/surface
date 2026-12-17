@@ -30,6 +30,20 @@ def _m(label: str, unit: str, keep: bool = True) -> dict:
     return {"label": label, "unit": unit, "keep": keep}
 
 
+def _days(values: list[float | None]) -> dict:
+    """A total that starts again each day, the last value today's; None is a day the computer was
+    off. Days are counted back from today's midnight here, as senses' history gives them."""
+    today = time.mktime(time.localtime()[:3] + (0, 0, 0, 0, 0, -1))
+    days = [[time.mktime(time.localtime(today - 86400 * back + 43200)[:3] + (0, 0, 0, 0, 0, -1)), v]
+            for back, v in zip(range(len(values) - 1, -1, -1), values, strict=True) if v is not None]
+    return {**_line(values[-1], 0, None), "days": days}
+
+
+# Received a day, in GB: a quiet weekend, a few days away, a large download, and today so far.
+RECEIVED = [3.1, 2.8, 4.0, 3.6, 1.2, 0.9, 3.3, 2.9, 3.8, None, None, None, 3.0, 2.7, 14.6, 3.2, 1.1,
+            0.8, 3.5, 3.0, 2.6, 3.9, 3.4, 1.4, 1.0, 3.6, 2.9, 3.1, 4.2, 3.3, 1.7]
+
+
 def view() -> dict:
     now = time.time()
     usual = {"learning": False, "days": 31, "median": 52.0, "spread": 6.0}
@@ -93,6 +107,14 @@ def view() -> dict:
                   [_rule("router_up", "This computer lost its network", None, 0, below=True, hold_s=120),
                    _rule("online", "The internet connection is down", None, 0, below=True, hold_s=120),
                    _rule("delay_x", "The internet connection is slow to answer", 3, None, hold_s=300)]),
+            check("traffic", "Network use", "What this computer receives and sends. What a Mysterium node passes on for others is taken out and shown apart.", "ok",
+                  {"down_mbps": _m("Receiving", "Mbit/s"), "up_mbps": _m("Sending", "Mbit/s"),
+                   "month_down_gb": _m("Received this month", "GB", False), "month_up_gb": _m("Sent this month", "GB", False),
+                   "day_down_gb": {**_m("Received today", "GB"), "daily": True}, "day_up_gb": {**_m("Sent today", "GB"), "daily": True}},
+                  [{"subject": "", "values": {"down_mbps": 25.49, "up_mbps": 0.75, "month_down_gb": 47.3, "month_up_gb": 5.2,
+                                              "day_down_gb": 1.7, "day_up_gb": 0.21},
+                    "lines": {"down_mbps": _line(4, 3, None), "up_mbps": _line(0.5, 0.3, None),
+                              "day_down_gb": _days(RECEIVED), "day_up_gb": _days([None] * 30 + [0.21])}}], []),
             # Two a computer adds for itself under `own` in its senses.json.
             check("node", "Node", "The quality the network gives this node.", "ok",
                   {"quality": _m("Quality", "of 3"), "up": _m("Running", "yes/no", False)},
@@ -221,10 +243,10 @@ def leg(cdp, until, url: str, shot) -> str | None:
     _STATE.clear()
     FRAMES.clear()
     cdp.call("Page.navigate", url=url)
-    seen = until(lambda: cdp.evaluate(READ), lambda v: v and len(v["rows"]) == 10, 10)
+    seen = until(lambda: cdp.evaluate(READ), lambda v: v and len(v["rows"]) == 11, 10)
     want = [["disk:/", "7.1% free", "warning"], ["memory:", "44% RAM available", "fine"],
             ["heat:", "53 °C processor", "fine"], ["services:", "A background service keeps failing at something", "warning"],
-            ["network:", "8.9 ms delay to the internet", "fine"], ["node:", "2.3 of 3 quality", "fine"],
+            ["network:", "8.9 ms delay to the internet", "fine"], ["traffic:", "25 Mbit/s receiving", "fine"], ["node:", "2.3 of 3 quality", "fine"],
             ["site:", "answering", "fine"],
             ["notifications:", "49 notifications today", "fine"], ["startup:", "27 programs and services", "fine"], ["battery:", "not available on this computer", "not available"]]
     if not seen or seen["rows"] != want:
@@ -233,7 +255,7 @@ def leg(cdp, until, url: str, shot) -> str | None:
         return f"the open alerts are not first, newest first, and counted: {seen}"
     if seen["injected"] or not seen["said"].startswith("<b>pronis-llama-proxy</b>"):
         return f"a name the computer chose was read as markup: {seen['said']!r}"
-    if (seen["lines"], seen["usual"], seen["settled"]) != (9, 3, "1 settled in the last 7 days"):
+    if (seen["lines"], seen["usual"], seen["settled"]) != (10, 3, "1 settled in the last 7 days"):
         return f"a day line, a usual band or the settled alerts are missing: {seen}"
 
     def press(sel: str, text: str = "") -> bool:
@@ -331,6 +353,17 @@ def leg(cdp, until, url: str, shot) -> str | None:
                 "Lost packets, internet: 0%", "Delay to the internet: 1.0 × usual"]:
         return f"the network's figures are not told in their own units: {said}"
     press('#checks-now [data-check="network:"] .check-head')
+
+    # A total of the day is a bar a day; each bar says its day, and a day the computer was off has none.
+    press('#checks-now [data-check="traffic:"] .check-head')
+    bars = until(lambda: cdp.evaluate("""[...document.querySelectorAll('[data-check="traffic:"] .check-days')].map((d) =>
+        [d.closest('li').querySelector('.check-name').textContent, d.querySelectorAll('.bar').length,
+         d.querySelector('.bar:last-child title')?.textContent.split(': ')[1] ?? null])"""), lambda v: v and len(v) == 2, 5)
+    want = [["Received today", 28, "1.7 GB"], ["Sent today", 1, "0.2 GB"]]
+    if bars != want:
+        return f"the network's days are not a bar each: {bars}"
+    _shoot(cdp, shot, "cockpit-desktop-senses-days.png")
+    press('#checks-now [data-check="traffic:"] .check-head')
     checks = {c["id"]: c["readings"][0] for c in _STATE["view"]["checks"] if c["readings"]}
     was = {name: dict(checks[name]["values"]) for name in ("network", "node", "site")}
     checks["network"]["values"] = {"online": 0, "router_up": 1}
@@ -423,7 +456,7 @@ def leg(cdp, until, url: str, shot) -> str | None:
         down = until(lambda: cdp.evaluate(READ), lambda v: v["note"], 5)
     finally:
         DOWN["error"] = ""
-    if down["note"] != "Desktop senses does not answer. Its service is pronis-senses." or len(down["rows"]) != 9:
+    if down["note"] != "Desktop senses does not answer. Its service is pronis-senses." or len(down["rows"]) != 10:
         return f"a stopped senses is not said, or took the figures away: {down}"
     cdp.evaluate("window.startTerminal = window.__start")
     return None

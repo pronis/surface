@@ -196,8 +196,10 @@ def _thunderbird(profile: Path, wanted: list[date]) -> dict[date, list[dict]]:
                 pass  # no properties table: the events stand, with no place
             finally:
                 con.close()
-    rows = [r for r in rows if r[7] not in off]
     names = {cal: str(c.get("name") or "") for cal, c in calendars(profile).items()}
+    addresses, uids = kept.current()
+    rows = [r for r in rows if r[7] not in off and r[0] not in uids
+            and names.get(r[7], "").lower() not in addresses]
     # An edited occurrence replaces the series' own on that day.
     moved = {(r[7], r[0], _day(r[5], r[4])) for r in rows if r[5] is not None}
     for today in wanted:

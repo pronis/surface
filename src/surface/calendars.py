@@ -58,6 +58,8 @@ from surface.pronis_env import env as read_env
 
 REFRESH_ENV = "PRONIS_CALENDAR_REFRESH_MINUTES"
 DEFAULT_REFRESH_MINUTES = 30
+# How old a fetched copy may be and still overrule Thunderbird's: a few missed refreshes.
+CURRENT = timedelta(hours=2)
 MAX_BYTES = 5_000_000
 FETCH_TIMEOUT_S = 10.0
 MAX_URL = 2000
@@ -456,6 +458,35 @@ def events_on(wanted: Iterable[date]) -> dict[date, list[dict]]:
         for day, events in parse(text, wanted).items():
             out[day] += events
     return out
+
+
+def current() -> tuple[set[str], set[str]]:
+    """What the copies kept here know better than Thunderbird's, which stops when it is closed:
+    the addresses of the calendars (a Google one is named by its address) and the ids of the
+    events. Only a copy fetched without error within CURRENT counts. An id seen as a single
+    occurrence only is left out: it says nothing about the rest of its series."""
+    addresses: set[str] = set()
+    uids: set[str] = set()
+    try:
+        found = _load()
+    except CalendarError:
+        return addresses, uids
+    for c in found:
+        try:
+            age = datetime.now(UTC) - datetime.fromisoformat(str(c.get("fetched")))
+            if c.get("error") or age > CURRENT:
+                continue
+            text = _body(str(c.get("id"))).read_text(encoding="utf-8", errors="replace")
+        except (OSError, ValueError, TypeError):
+            continue
+        calname = re.search(r"(?m)^X-WR-CALNAME:(.*@.*?)\s*$", text)
+        if calname:
+            addresses.add(calname.group(1).strip().lower())
+        for props in _vevents(text):
+            by = {name: value for name, _, value, _ in props}
+            if by.get("UID") and "RECURRENCE-ID" not in by:
+                uids.add(by["UID"])
+    return addresses, uids
 
 
 def _unfold(text: str) -> list[str]:

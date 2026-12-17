@@ -312,3 +312,54 @@ def test_a_calendar_that_is_not_an_address_has_no_response():
     text = GOOGLE.replace("owner@example.com\r\nBEGIN", "Work\r\nBEGIN")
     (event,) = calendars.parse(text, [date(2026, 10, 8)])[date(2026, 10, 8)]
     assert "response" not in event["details"] and event["details"]["calendar"] == "Work"
+
+
+def _moved_call(tmp_path, *, fetched_ago: timedelta, error=None, calname="me@work.example"):
+    """The work calendar in both places: Thunderbird, closed since before the call moved,
+    and Pronis's own copy, fetched after."""
+    from tests.test_agenda import _calendar, _prefs, _us
+
+    tz, at = "Europe/Brussels", lambda h: (_us(f"2026-10-07T{h}:00"), _us(f"2026-10-07T{h}:30"))  # noqa: E731
+    _calendar(tmp_path, [
+        ("sync", "Weekly sync", None, _us("2026-09-29T15:00"), _us("2026-09-29T16:00"), tz, None),
+        ("sync", "Weekly sync", None, *at("15"), tz, _us("2026-10-06T15:00")),
+        ("deleted", "Deleted since", None, *at("11"), tz, None),
+    ], [("sync", "RRULE:FREQ=WEEKLY;BYDAY=TU")], cal="work")
+    _calendar(tmp_path, [("own", "Own plan", None, *at("12"), tz, None),
+                         ("one", "Invited to one", None, *at("13"), tz, None)], [],
+              db="local.sqlite", cal="home")
+    _prefs(tmp_path, {"work": {"name": "me@work.example", "type": "caldav", "cache.enabled": True},
+                      "home": {"name": "Home", "type": "storage"}})
+    cal_id = keep("\r\n".join([
+        "BEGIN:VCALENDAR", f"X-WR-CALNAME:{calname}",
+        "BEGIN:VEVENT", "UID:sync", "DTSTART:20260929T150000", "DTEND:20260929T160000",
+        "SUMMARY:Weekly sync", "RRULE:FREQ=WEEKLY;BYDAY=TU", "END:VEVENT",
+        "BEGIN:VEVENT", "UID:sync", "RECURRENCE-ID:20261006T150000", "DTSTART:20261008T140000",
+        "DTEND:20261008T150000", "SUMMARY:Weekly sync", "END:VEVENT",
+        # One occurrence of a series says nothing about the rest of it.
+        "BEGIN:VEVENT", "UID:one", "RECURRENCE-ID:20260901T130000", "DTSTART:20260901T130000",
+        "DTEND:20260901T133000", "SUMMARY:Invited to one", "END:VEVENT",
+        "END:VCALENDAR", ""]))
+    when = (datetime.now(UTC) - fetched_ago).isoformat(timespec="seconds")
+    calendars._edit(lambda found: [c.update(fetched=when, error=error)
+                                   for c in found if c["id"] == cal_id])
+    days = [date(2026, 10, 7), date(2026, 10, 8)]
+    return [[e["title"] for e in evs] for evs in agenda.days(tmp_path, days).values()]
+
+
+def test_a_call_moved_while_thunderbird_was_closed_shows_at_its_new_time_only(tmp_path):
+    """Thunderbird's copy stops the moment it is closed; the old time was announced (2026-12-17)."""
+    assert _moved_call(tmp_path, fetched_ago=timedelta(minutes=10)) == [
+        ["Own plan", "Invited to one"], ["Weekly sync"]]
+
+
+def test_a_calendar_thunderbird_names_otherwise_still_takes_the_moved_call(tmp_path):
+    assert _moved_call(tmp_path, fetched_ago=timedelta(minutes=10), calname="Work") == [
+        ["Deleted since", "Own plan", "Invited to one"], ["Weekly sync"]]
+
+
+@pytest.mark.parametrize(("ago", "error"), [(timedelta(hours=5), None),
+                                            (timedelta(minutes=10), "HTTP 500")])
+def test_thunderbird_is_not_overruled_by_a_copy_that_is_itself_behind(tmp_path, ago, error):
+    assert _moved_call(tmp_path, fetched_ago=ago, error=error) == [
+        ["Deleted since", "Own plan", "Invited to one", "Weekly sync"], ["Weekly sync"]]

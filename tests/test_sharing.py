@@ -597,6 +597,23 @@ async def test_a_refused_shared_turn_says_which_way_the_friends_box_failed(
     assert str(raised.value) == f"{said}: {detail}"
 
 
+@pytest.mark.parametrize(("status", "code", "said"), [
+    (403, "privacy_mode", "Privacy mode does not allow this model."),
+    (403, "talk_ceiling", "Your Talk limit does not allow this model."),
+    (503, "owner_priority", "The shared model's owner is using it."),
+])
+async def test_a_shared_turn_held_by_a_setting_names_the_setting(monkeypatch, status, code, said):
+    _routed(monkeypatch, lambda _r: httpx.Response(
+        status, json={"error": {"message": "detail", "code": code}}))
+
+    with pytest.raises(RuntimeError) as raised:
+        async for _ in sources.chat_frames(config(), {"model": ID, "messages": []}):
+            pass
+
+    shown = sources.chat_failure_message(raised.value)
+    assert shown.startswith(said) and "HTTP" not in shown
+
+
 # The owner's own box, plugged in by USB (context boxes.py): its models are a group of
 # their own in the header, picking one loads it there, and sharing lends it as a local model.
 BOX_ID = "box/tiiny/Qwen/Qwen3-8B"

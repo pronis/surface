@@ -87,6 +87,8 @@ class SurfaceState:
         elif type_ == AG.ACTIVITY_DELTA:
             row = self.state["activity"].setdefault(ev.get("messageId"), {})
             apply_patch(row, ev.get("patch") or [])
+        elif type_ == AG.MESSAGES_SNAPSHOT:
+            self.replace_messages(ev.get("messages") or [])
         elif type_ == AG.TEXT_MESSAGE_START:
             self._open[ev.get("messageId")] = {
                 "id": ev.get("messageId"),

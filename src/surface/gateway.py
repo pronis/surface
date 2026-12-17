@@ -1221,8 +1221,8 @@ class Gateway:
         # The sync job holds its restarts while this row is `running` (a restart cut the reply).
         record, status = runs.start(runs.TALK_TURNS, turn=self._turn_id), "failed"
         try:
-            await self.run_chat({**request, "turn": self._turn_id})
-            status = "done"
+            if await self.run_chat({**request, "turn": self._turn_id}):
+                status = "done"
         except Exception:  # noqa: BLE001 - a task's exception is otherwise read by nobody
             logger.exception("chat turn failed")
         finally:
@@ -1291,8 +1291,8 @@ class Gateway:
             return self._chat(request, agent=self._chat_mode() == choices.AGENT)
         return chats.jarvis_frames(self, request)
 
-    async def run_chat(self, request: dict) -> None:
-        """Relay one chat turn: the body asks here, never at the engine directly."""
+    async def run_chat(self, request: dict) -> bool:
+        """Relay one chat turn; only a completed turn may announce an answer."""
         # The owner's pick travels as the request's model, which is what `chat_frames`
         # branches on — a `cloud:` name leaves by context's escalation lane, anything
         # else by the engine; `local` is one context completion on the loaded GGUF, the
@@ -1329,7 +1329,7 @@ class Gateway:
                 # Stop while routing: the question is already shown, so close and save as below.
                 await self._close_stopped()
                 chat_area._save_talk(self)
-                return
+                return False
             # `best` must not choose what the limit rules out: the loaded model answers, and
             # the line under the answer names it rather than the model that never ran.
             if pick and not self._within_limit(pick):
@@ -1368,6 +1368,7 @@ class Gateway:
         self._speak_task = asyncio.create_task(speech_area._speak_turn(self, sentences, hushed))
         try:
             async for chunk in self._reply_frames(request):
+                sources.check_chat_frame(chunk)
                 if not started:
                     await self.emit(
                         self.translator.chat_start(str(chunk.get("id") or "chatcmpl-unknown"))
@@ -1385,28 +1386,29 @@ class Gateway:
                     await self.ingest_chat_chunk(chunk)
                     for sentence in splitter.feed(reply_text(chunk)):
                         sentences.put_nowait(sentence)
+            if finish is None:
+                raise RuntimeError("The connection ended before the model finished its reply.")
         except Exception as exc:  # noqa: BLE001 - a failed turn is a surface event
-            logger.warning("chat relay failed: %s", exc)
-            # Only TEXT_MESSAGE_END closes a message: one left open keeps
-            # `replying()` true and `switch_talk` refusing until a restart.
-            thread = self.translator.session_id
-            await self.emit(
-                [event(AG.TEXT_MESSAGE_END, thread, messageId=mid)
-                 for mid, m in list(self.state._open.items()) if m["role"] == "assistant"]
-                + self.translator.named("agent_tick_error", {"error": str(exc)})
-            )
-            self.translator._messages.clear()
-            # Whatever was already split off and queued still gets said — it
-            # is finished text. What was never confirmed complete is not.
+            reason = sources.chat_failure_message(exc)
+            logger.warning("chat relay failed: %s", reason)
+            hushed.set()
             sentences.put_nowait(None)
-            chat_area._save_talk(self)
-            return
+            # END closes the bubble but folds partial text into the next question.
+            # Restore the pre-END transcript on the page and in the replay alike.
+            thread = self.translator.session_id
+            closing = [event(AG.TEXT_MESSAGE_END, thread, messageId=mid)
+                       for mid, m in self.state._open.items() if m["role"] == "assistant"]
+            if closing:
+                closing.append(event(AG.MESSAGES_SNAPSHOT, thread, messages=list(self.state.messages)))
+            await self.emit(closing + self.translator.chat_failed(reason))
+            await chat_area.note_talk(self, self._talk_id, reason)
+            return False
         except asyncio.CancelledError:
             # Stop comes only from `stop_turn`, or a shutdown that wants the talk saved too.
             sentences.put_nowait(None)
             await self._close_stopped()
             chat_area._save_talk(self)
-            return
+            return False
         tail = splitter.flush()
         if tail:
             sentences.put_nowait(tail)
@@ -1419,6 +1421,7 @@ class Gateway:
         if finish:
             await self.emit(self.translator.meter(*finish))
         chat_area._save_talk(self)
+        return True
 
     def serve(self):
         """Async context manager yielding the running server."""

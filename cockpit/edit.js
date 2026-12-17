@@ -20,7 +20,6 @@
   const TEXT_TITLE = 64;      // layout.py's own ceilings for a text box's words.
   const TEXT_SUBTITLE = 160;
   const DESCRIPTION = 240;    // layout.py's ceiling on a panel's description.
-  const MODE_KEY = "pronis.mode"; // modes.js's own localStorage key, kept in step rather than imported.
 
   // The page showPage() most recently rendered — the same object reference
   // doc.pages holds, so mutating its .items/.rows here mutates the document
@@ -545,18 +544,6 @@
 
   // -- pages ----------------------------------------------------------------
 
-  // Switches the mode shell the same way modes.js's own apply() does, for
-  // pages this file creates or removes after modes.js's boot() has already
-  // run once and stopped listening for a reason to rebuild its own list.
-  function switchTo(id) {
-    body.dataset.mode = id;
-    window.CockpitLayout.showPage(id);
-    for (const b of nav.querySelectorAll("button[data-mode]")) {
-      b.classList.toggle("active", b.dataset.mode === id);
-    }
-    window.pronisStore.set(MODE_KEY, id); // blocked storage: a session-only choice
-  }
-
   function renumberModeStrip() {
     [...nav.querySelectorAll("button[data-mode]")].forEach((b, i) => {
       b.querySelector("kbd").textContent = String(i + 1);
@@ -636,7 +623,7 @@
     const btn = nav.querySelector(`button[data-mode="${id}"]`);
     if (btn) btn.remove();
     renumberModeStrip();
-    if (wasCurrent) switchTo(pages[Math.max(0, i - 1)].id);
+    if (wasCurrent) window.CockpitLayout.switchTo(pages[Math.max(0, i - 1)].id);
     persistNow();
   }
 
@@ -647,13 +634,13 @@
     const id = `page-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
     const page = { id, title: "Untitled", rows: 12, cellHeight: 38, items: [] };
     pages.push(page);
-    const btn = mkEl("button", { onclick: () => switchTo(id) });
+    const btn = mkEl("button", { onclick: () => window.CockpitLayout.switchTo(id) });
     btn.dataset.mode = id;
     btn.append(mkEl("kbd"), page.title);
     decorateModeButton(btn);
     nav.insertBefore(btn, nav.querySelector(".edit-page-add"));
     renumberModeStrip();
-    switchTo(id);
+    window.CockpitLayout.switchTo(id);
     persistNow();
   }
 

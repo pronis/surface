@@ -40,9 +40,11 @@
       if (!pages.some((p) => p.id === mode)) mode = pages[0].id;
       document.body.dataset.mode = mode;
       window.CockpitLayout.showPage(mode);
-      for (const b of buttons) b.classList.toggle("active", b.dataset.mode === mode);
+      // Read live: edit.js adds and removes tabs after this boot.
+      for (const b of nav.querySelectorAll("button[data-mode]")) b.classList.toggle("active", b.dataset.mode === mode);
       window.pronisStore.set(KEY, mode); // blocked storage: a session-only choice
     }
+    window.CockpitLayout.switchTo = apply; // edit.js's way in, for the pages it adds and removes
 
     // Jump to a surface: stay if the current page carries it, else the first
     // page that does, then flash it so the eye lands.
@@ -66,7 +68,6 @@
     const input = $("palette-input");
     const list = $("palette-list");
     const items = [
-      ...buttons.map((b) => ({ kind: "mode", key: b.dataset.mode, label: b.textContent.replace(/^\d/, "").trim() })),
       // Every surface the layout places, band headings included — a band is
       // as much a jump target as a panel is, and this list has no reason to
       // know the difference.
@@ -92,7 +93,8 @@
     }
 
     // The tours (tour.js), read when the list is drawn: that module may load after this boot.
-    const all = () => [...items, ...(window.pronisTours?.list() || []).map((t) => ({
+    // The pages too: edit.js adds, renames and removes them.
+    const all = () => [...pages.map((p) => ({ kind: "mode", key: p.id, label: p.title })), ...items, ...(window.pronisTours?.list() || []).map((t) => ({
       kind: "tour", key: t.key, label: t.key === "welcome" ? "Take the tour" : `Tour: ${t.title}`,
     }))];
 

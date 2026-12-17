@@ -6000,6 +6000,23 @@ def main() -> int:
         if not added or len(added) != len(pages_before) + 1:
             return fail(f"the strip's + added no page: {added}")
         new_page = added[-1]
+        # Leaving an added page through a button built at load kept both tabs lit, and ⌘K
+        # listed only the pages there were at load.
+        lit = cdp.evaluate("""((added, other) => {
+          const tab = (id) => document.querySelector(`#modes button[data-mode="${id}"]`);
+          const lit = () => [...document.querySelectorAll("#modes button.active")].map((b) => b.dataset.mode);
+          const seen = [lit()];
+          tab(other).click(); seen.push(lit());
+          tab(added).click(); seen.push(lit());
+          document.getElementById("palette-open").click();
+          const listed = [...document.querySelectorAll("#palette-list li[data-kind=mode]")].map((li) => li.dataset.key);
+          document.getElementById("palette").close();
+          return { seen, listed };
+        })""" + f"({json.dumps(new_page)}, {json.dumps(pages_before[0])})")
+        if lit["seen"] != [[new_page], [pages_before[0]], [new_page]]:
+            return fail(f"switching from and to an added page does not light exactly one tab: {lit}")
+        if lit["listed"] != added:
+            return fail(f"the palette does not list the pages there are now: {lit}")
         page_x = f'#modes button[data-mode="{new_page}"] .edit-del-page'
         # The new page can tip the header into a fit step a frame later (six pages at 1440 have
         # room for every ×, seven do not), which moves the ×: it is read once it holds still.

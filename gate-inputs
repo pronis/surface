@@ -34,6 +34,9 @@ window ../background/dream.toml
 window ../background/dream.local.toml
 # the Health panel reads doctor's last run through cockpit/data/doctor.json, a link into the root
 window ../machine/doctor/last.json
+# An agent's shell has the desktop gate first on PATH, so the window's systemd-run goes through it.
+window ../memoryfield/claude/hooks/agent-bin
+window ../memoryfield/claude/hooks/desktop-gate.py
 
 # Each of its ~20 Chrome start-ups is slow under ptrace: 43 s plain, 128-154 s traced
 # (even tracing execve alone), while its rows are its whole folder.

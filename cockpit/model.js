@@ -119,6 +119,7 @@ export const THEMES = [
   { id: "cyberpunk", name: "Cyberpunk", swatch: ["#0b1618", "#00f0a0", "#8cff3c"], light: ["#d8ede3", "#00a070", "#16a34a"] },
   { id: "pronis", name: NAME, swatch: ["#121a30", "#d4af5f", "#7fd8c8"], light: ["#dfe3ee", "#a8842f", "#1f3f8f"] },
   { id: "aips", name: "AIPS", swatch: ["#1f160f", "#c48c5a", "#ff5a4a"], light: ["#e9dcc8", "#8a5a2f", "#b42318"] },
+  { id: "glados", name: "GLaDOS", swatch: ["#1a1d20", "#ff9a1f", "#27a7d8"], light: ["#e4e6e8", "#a14a08", "#0f6ea0"] },
 ];
 
 // The face picked on this box names the cockpit (header.js): the wordmark, the page title and the

@@ -84,6 +84,17 @@ html[data-theme="aips"] {
   --accent: #ff5a4a; --glow: rgba(242, 232, 218, .22); --edge: rgba(242, 232, 218, .14);
   --frame: rgba(196, 140, 90, .48); --head: rgba(196, 140, 90, .10); --shade: rgba(0, 0, 0, .65);
 }
+/* GLaDOS: a test chamber with the lights down. Graphite panels with clinical white seams for
+   structure, the eye's orange for links, and the two portals for state: idle (teal) is the blue
+   portal, and a warning moves to a yellow (hue 50) so it reads apart from the orange accent. */
+html[data-theme="glados"] {
+  --bg: #0d0f11; --panel: #1a1d20; --line: #3a3f44; --ink: #eef0f2; --dim: #9aa1a8;
+  --layer-1: rgba(26, 29, 32, .92); --layer-2: rgba(238, 240, 242, .05);
+  --layer-3: rgba(238, 240, 242, .10); --hair: rgba(238, 240, 242, .22);
+  --teal: 39, 167, 216; --amber: 255, 214, 10;
+  --accent: #ff9a1f; --glow: rgba(39, 167, 216, .26); --edge: rgba(39, 167, 216, .14);
+  --frame: rgba(238, 240, 242, .34); --head: rgba(238, 240, 242, .07); --shade: rgba(0, 0, 0, .65);
+}
 /* Light mode (the window menu's Light/Dark switch, header.js): each theme's hues on a bright
    ground. After the theme blocks so it wins at the same specificity. The state hues stay put —
    they're the avatar ring's own vocabulary too (avatar/body.js's RING/CUE_RING) — except where a
@@ -131,6 +142,15 @@ html[data-mode="light"][data-theme="aips"] {
   --teal: 42, 29, 20; --accent: #b42318; --red: 190, 24, 93; --st-absent: #be185d;
   --glow: rgba(42, 29, 20, .18); --edge: rgba(42, 29, 20, .12);
   --frame: rgba(120, 80, 45, .52); --head: rgba(120, 80, 45, .13); --shade: rgba(60, 35, 15, .14);
+}
+/* GLaDOS in light: the lit chamber, white panels on concrete grey with graphite seams; the
+   orange deepened to 5.8:1 for links and the blue portal to 5.4:1. */
+html[data-mode="light"][data-theme="glados"] {
+  --bg: #e4e6e8; --panel: #fbfbfb; --layer-1: rgba(251, 251, 251, .9); --line: #c4c8cc; --ink: #1d2124; --dim: #555c62;
+  --layer-2: rgba(29, 33, 36, .06); --layer-3: rgba(29, 33, 36, .11); --hair: rgba(29, 33, 36, .26);
+  --teal: 15, 110, 160; --accent: #a14a08; --amber: 245, 158, 11;
+  --glow: rgba(15, 110, 160, .18); --edge: rgba(15, 110, 160, .12);
+  --frame: rgba(29, 33, 36, .34); --head: rgba(29, 33, 36, .08); --shade: rgba(29, 33, 36, .16);
 }
 * { box-sizing: border-box; }
 /* Every text box wraps its lines, so it never scrolls sideways: at a fractional zoom (1.2, 1.5)

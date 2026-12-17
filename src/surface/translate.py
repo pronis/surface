@@ -606,6 +606,16 @@ class Translator:
         return [event(AG.STATE_DELTA, thread_id or self.session_id,
                       delta=[{"op": "add", "path": f"/{name}", "value": on}])]
 
+    def chat_failed(self, message: str) -> list[dict]:
+        """Close this chat's unfinished tools and run, not a background agent's."""
+        self._messages.clear()
+        out = []
+        for (thread, tool), pending in list(self._tool_calls.items()):
+            if thread == self.session_id:
+                while pending:
+                    out.extend(self._tool_end(thread, {"tool": tool, "success": False}))
+        return out + self._run_error(self.session_id, {"error": message})
+
     def chat_stopped(self, thread_id: str | None = None) -> list[dict]:
         """The turn was cut: no finish chunk will ever close its run."""
         thread = thread_id or self.session_id

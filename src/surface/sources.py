@@ -816,12 +816,18 @@ async def guest_queue(
         return response.json()
 
 
-#: What a refused shared turn says to the owner, by the status context answers with:
-#: the friend's box is a different machine, so each way it can fail has its own sentence.
+class _SharedRefusal(RuntimeError):
+    """Keep the detail for legacy callers, never for the Talk transcript or log."""
+
+    def __init__(self, detail: str, code: str):
+        super().__init__(detail)
+        self.code = code
+
+
 _SHARED_REFUSALS = {
-    404: "the friend's box no longer shares that model",
-    502: "the friend's box did not answer",
-    503: "the friend has switched sharing off",
+    "model_not_shared": "the friend's box no longer shares that model",
+    "remote_unreachable": "the friend's box did not answer",
+    "sharing_off": "the friend has switched sharing off",
 }
 
 
@@ -844,8 +850,11 @@ async def shared_frames(
     def refused(response: httpx.Response) -> str:
         if str(request.get("model") or "").startswith(choices.BOX):
             return f"your box refused the turn: {_said(response)}"
-        lead = _SHARED_REFUSALS.get(response.status_code, "the shared turn was refused")
-        return f"{lead}: {_said(response)}"
+        error = _http_error(response)
+        code = error.get("code")
+        if isinstance(code, str) and code in _SHARED_REFUSALS:
+            raise _SharedRefusal(f"{_SHARED_REFUSALS[code]}: {_said(response)}", code)
+        return _failure_text(error, response.status_code)
 
     yield await _context_completion(
         config, {"model": str(request.get("model") or "")}, request, refused,
@@ -928,9 +937,12 @@ async def _context_completion(
     async with httpx.AsyncClient(timeout=None, transport=transport) as client:
         response = await client.post(f"{CONTEXT_URL}/v1/chat/completions", json=body,
                                      headers=headers)
-    if response.is_error:
+    if response.status_code in (500, 504):
+        raise RuntimeError(_failure_text(_http_error(response), response.status_code))
+    if not response.is_success:
         raise RuntimeError(refused(response))
     payload = response.json()
+    check_chat_frame(payload)
     first = (payload.get("choices") or [{}])[0]
     return {
         "id": str(payload.get("id") or fallback_id),
@@ -1037,6 +1049,59 @@ async def talk_kind(picked: str) -> str:
         choices.tier_kind(found), ceiling.COMPUTER)
 
 
+_CHAT_FAILURES = {
+    "read_timeout": "The request timed out waiting for the model. Try again later.",
+    "queue_timeout": "The model queue timed out. Try again later.",
+    "owner_busy": "The shared model is busy. Try again later.",
+    "sharing_off": "The owner has switched sharing off.",
+    "model_not_shared": "That model is no longer shared.",
+    "remote_unreachable": "The shared computer could not be reached.",
+    "unreachable": "The model service could not be reached.",
+    "context_length_exceeded": "The input is too long for the model. Try a shorter message.",
+}
+
+
+def _http_error(response: httpx.Response) -> dict:
+    try:
+        error = response.json()["error"]
+    except (ValueError, KeyError, TypeError):
+        return {}
+    return error if isinstance(error, dict) else {}
+
+
+def chat_failure_message(exc: Exception) -> str:
+    if isinstance(exc, _SharedRefusal):
+        return _CHAT_FAILURES[exc.code]
+    if isinstance(exc, httpx.ReadTimeout):
+        return _CHAT_FAILURES["read_timeout"]
+    if isinstance(exc, httpx.ConnectError | httpx.ConnectTimeout):
+        return _CHAT_FAILURES["unreachable"]
+    if isinstance(exc, httpx.HTTPError):
+        return "The connection to the model service was interrupted."
+    return str(exc) or "The model could not finish the reply."
+
+
+def check_chat_frame(frame: dict) -> None:
+    """Stop before a legacy text fallback. Neither server prose nor HTML is an answer."""
+    if frame.get("event") in ("error", "agent_tick_error"):
+        error = frame.get("data")
+    elif "error" in frame:
+        error = frame.get("error")
+    else:
+        return
+    raise RuntimeError(_failure_text(error if isinstance(error, dict) else {}))
+
+
+def _failure_text(error: dict, status: int | None = None) -> str:
+    code = error.get("code") or error.get("type")
+    if isinstance(code, str) and code in _CHAT_FAILURES:
+        return _CHAT_FAILURES[code]
+    status = status or error.get("status")
+    if isinstance(status, int) and 400 <= status <= 599:
+        return f"The model service returned HTTP {status}. Try again later."
+    return "The model could not finish the reply. Try again later."
+
+
 async def chat_frames(
     config: Config, request: dict, *, agent: bool = False,
     transport: httpx.BaseTransport | None = None,
@@ -1112,6 +1177,9 @@ async def chat_frames(
     url = f"{config.openjarvis}/v1/chat/completions"
     async with httpx.AsyncClient(timeout=None, transport=transport) as client:
         async with client.stream("POST", url, json=body, headers=headers) as response:
-            response.raise_for_status()
+            if not response.is_success:
+                await response.aread()
+                raise RuntimeError(_failure_text(_http_error(response), response.status_code))
             async for frame in sse_frames(response):
+                check_chat_frame(frame)
                 yield frame

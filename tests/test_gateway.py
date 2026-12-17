@@ -435,6 +435,79 @@ async def test_a_client_can_list_and_replay_a_past_session():
     assert replay["value"]["events"] == log.replay(gateway.translator.session_id)
 
 
+@pytest.mark.parametrize("kind,expected", [
+    ("http", "HTTP 500"), ("timeout", "timed out"), ("sse", "HTTP 500"), ("named", "busy"),
+    ("transport", "timed out"), ("shared", "HTTP 500"), ("json", "timed out"),
+    ("empty", "finish"), ("partial", "finish"),
+    ("shared_busy", "busy"), ("shared_off", "switched sharing off"),
+    ("shared_200", "busy"), ("shared_unknown", "HTTP 403"),
+])
+async def test_talk_failure_is_one_note_not_an_answer(monkeypatch, kind, expected):
+    from surface import talks
+    from surface.handlers import speech
+
+    config = Config(tokens={"cockpit": TOKEN, "surface": "test"})
+    said, announced = [], []
+
+    async def speak(gw, queue, hushed):
+        while (part := await queue.get()) is not None:
+            said.append(part)
+
+    def reply(request):
+        if kind in ("empty", "partial"):
+            part = json.dumps(chunk("chatcmpl-x", content="partial"))
+            return httpx.Response(200, text=f"data: {part}\n\n" if kind == "partial" else "")
+        if kind == "transport":
+            raise httpx.ReadTimeout("private body")
+        if kind == "json":
+            return httpx.Response(504, json={"error": {"code": "read_timeout"}})
+        if kind.startswith("shared_"):
+            status, code = {"shared_busy": (503, "owner_busy"), "shared_off": (503, "sharing_off"),
+                            "shared_200": (200, "owner_busy"), "shared_unknown": (403, "other")}[kind]
+            return httpx.Response(status, json={"error": {"message": "private body", "code": code}})
+        if kind in ("http", "shared"):
+            return httpx.Response(500, text="private body")
+        error = {"message": "private body", "status": 500}
+        if kind == "timeout":
+            error = {"code": "read_timeout", "message": "private body"}
+        frames = [chunk("chatcmpl-x"), chunk("chatcmpl-x", content="partial"),
+                  {"error": error}, chunk("chatcmpl-x", content="Legacy fallback.", finish="stop")]
+        return httpx.Response(200, text="".join(f"data: {json.dumps(f)}\n\n" for f in frames)
+                              + "data: [DONE]\n\n")
+
+    def chat(request, **_):
+        return sources.chat_frames(config, request, transport=httpx.MockTransport(reply))
+
+    if kind == "named":
+        chat = chat_source([chunk("chatcmpl-x"), {"event": "tool_call_start", "data": {"tool": "x"}},
+                            {"event": "error", "data": {"code": "owner_busy"}},
+                            chunk("chatcmpl-x", content="Legacy fallback.", finish="stop")])
+    gateway = Gateway(config, chat=chat)
+    monkeypatch.setattr(speech, "_speak_turn", speak)
+    monkeypatch.setattr(gateway, "_announce_reply", announced.append)
+    model = "shared/friend/model" if kind.startswith("shared") else "m"
+    await gateway._chat_turn({"model": model, "messages": [{"role": "user", "content": "hi"}]})
+    assert gateway._speak_task is not None
+    await gateway._speak_task
+    events = gateway.log.replay(gateway.translator.session_id)
+    assert [r["status"] for r in runs._lines(runs.TALK_TURNS)] == ["running", "failed"]
+    error, = [e for e in events if e["type"] == AG.RUN_ERROR]
+    assert expected in error["message"]
+    assert not [e for e in events if e["type"] == AG.RUN_FINISHED]
+    assert not announced and not said
+    assert "private body" not in str(events) and "Legacy fallback" not in str(events)
+    assert not gateway.state.replying() and not gateway.translator._messages
+    assert not gateway.translator._runs and not gateway.state._running
+    assert gateway._turn is None and not gateway.state.state["chat_turn"]
+    assert gateway.state.state["avatar"]["mode"] == "idle"
+    saved = talks.load(gateway._talk_id)["messages"]
+    assert [(m["role"], m["content"]) for m in saved] == [("user", "hi"), ("note", error["message"])]
+    replay = SurfaceState()
+    for ev in events:
+        replay.apply(ev)
+    assert replay.messages == gateway.state.messages
+
+
 async def test_a_failing_chat_relay_surfaces_as_a_run_error():
     gateway = Gateway(Config(tokens={"cockpit": TOKEN}, host="127.0.0.1", port=0))
 

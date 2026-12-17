@@ -4081,6 +4081,12 @@ def main() -> int:
           try { localStorage.setItem("pronis.dawn", new Date().toDateString()); } catch {}
           // ...and as the morning, whatever the hour: the evening is graded on its own.
           try { localStorage.setItem("pronis.phase", "dawn"); } catch {}
+          // The page drops that pin while the clock agrees, so a run that crosses 17:00
+          // would turn to the evening halfway: pinned again as the evening starts.
+          const toDusk = new Date().setHours(17, 0, 0, 0) - Date.now();
+          if (toDusk > 0) setTimeout(() => {
+            try { localStorage.getItem("pronis.phase") || localStorage.setItem("pronis.phase", "dawn"); } catch {}
+          }, toDusk);
           // The Messages iframe is about:blank until Cinny loads and inherits this
           // origin: only the top page may wipe the layout copy.
           if (window.top !== window) {

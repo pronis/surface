@@ -780,6 +780,10 @@ export function marketplaceRun(value) {
       // Only a switch-on that finished offers its companions; a turn-off or a failed run withdraws them.
       if (switching?.id === clicked && switching.enabling) offered.add(clicked); else offered.delete(clicked);
     }
+    // The setup card's switch says "turning on…" until its run ends; the re-read below redraws it.
+    if (kind === "addons" && /turning (on|off)…$/.test(model.setupNote)) {
+      model.setupNote = state === "failed" ? `not switched: ${runs.addons.error || "see the Marketplace's log"}` : "";
+    }
     marketplaceAsk();             // the rows and the companion check now say what changed
     sendQuiet({ type: "stack.check" });
     $("market-status").textContent = state === "done" ? "Done." : "";

@@ -224,16 +224,24 @@ $("head-refresh").onclick = () => {
   }
   armedUntil = 0;
   button.classList.remove("armed");
-  button.disabled = true;
-  sendQuiet({ type: "stack.refresh" });
+  refreshStack();
 };
 // The setup card's Restart now (setup.js): the same restart, armed on the card itself, since this
 // button's armed note sits in a closed window menu.
 export const stackCuts = () => cuts;
+let unanswered = false;
 export function refreshStack() {
-  $("head-refresh").disabled = true;
-  sendQuiet({ type: "stack.refresh" });
+  unanswered = sendQuiet({ type: "stack.refresh" });
+  $("head-refresh").disabled = unanswered;
 }
+// A press while the gateway is itself restarting loses its answer with the socket: the button
+// works again on the new one, instead of staying off until the page is reloaded.
+document.addEventListener("pronis:link", (e) => {
+  if (!unanswered || e.detail.status !== "live") return;
+  unanswered = false;
+  $("head-refresh").disabled = false;
+  titleRefresh();
+});
 // Called by the window each minute (window.py tell_stale): this page is older
 // than the checkout, and the button is what loads the new one.
 // The button forces past work a timer's restart would wait for, so it says what it would cut
@@ -276,6 +284,7 @@ const checkStack = () => {
 setInterval(checkStack, CHECK_MS);
 document.addEventListener("visibilitychange", checkStack);
 export function stackRefreshed(v) {
+  unanswered = false;
   const button = $("head-refresh");
   if (v.error) {
     button.disabled = false;

@@ -9115,6 +9115,17 @@ def main() -> int:
         del addons_change_frames[:]
         until(lambda: cdp.evaluate("document.querySelector('#setup .setup-addon input').disabled"),
               lambda v: v is False, 5)
+        # A switch that works says so only while its run goes: the note stayed on "turning on…" for good.
+        notes = "[...document.querySelectorAll('#setup .setup-note')].map(p => p.textContent)"
+        cdp.evaluate("document.querySelector('#setup .setup-addon[data-addon=beta] input').click()")
+        if not until(lambda: cdp.evaluate(notes), lambda v: "turning off…" in (v or []), 5):
+            return fail("the setup card did not say the addon is turning off")
+        left = until(lambda: cdp.evaluate(notes), lambda v: v and "turning off…" not in v, 15)
+        if not left or "turning off…" in left or BETA["polls"] < 3:
+            return fail(f"the setup card still says turning off after the run ended: {left} {BETA}")
+        BETA.update(on=True, polls=0)
+        RUN_ASKS.clear()
+        del addons_change_frames[:]
         cdp.evaluate("document.querySelector('#setup .setup-addons + .setup-save').click()")
         asked = until(lambda: list(addons_change_frames), bool, 5)
         if asked != [{"type": "addons.change", "action": "dismiss", "ids": ["alpha", "beta"]}]:
@@ -14585,6 +14596,13 @@ def main() -> int:
         cdp.evaluate("document.getElementById('head-refresh').click()")
         if until(lambda: stack_frames, lambda v: v, 5) != [{"type": "stack.refresh"}]:
             return fail(f"restart what changed sent {stack_frames}")
+        # Its answer is lost when the gateway restarts under it: the button works again once reconnected.
+        refresh_off = "document.getElementById('head-refresh').disabled"
+        if not cdp.evaluate(refresh_off):
+            return fail("the restart button stayed live while its restart was asked for")
+        PAGE_SOCKET[0].shutdown(socket.SHUT_RDWR)
+        if until(lambda: cdp.evaluate(refresh_off), lambda v: v is False, 10) is not False:
+            return fail("the restart button stayed off after the gateway came back without answering")
 
         # With no gateway at all the page still has to paint: the layout now
         # comes from the socket, and waiting on an answer that will never

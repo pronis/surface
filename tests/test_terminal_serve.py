@@ -114,6 +114,32 @@ async def test_a_launcher_that_exits_non_zero_is_done_and_failed(table):
     assert (await done_frame(table, failed=True))["failed"] is True
 
 
+@pytest.mark.parametrize(("code", "failed"), [(0, False), (3, True)])
+def test_a_setup_tab_goes_from_working_through_waiting_to_done(tmp_path, code, failed):
+    """The setup tab had no dot at all, so a run in progress looked like one that had ended."""
+    table = {"install": {"title": "install.sh", "argv": ["install.sh"]}}
+    go = tmp_path / "go"
+
+    def row() -> dict:
+        return terminal_serve._sessions_frame(table)["sessions"][0]
+
+    terminal_tmux._tmux("new-session", "-d", "-s", "install-1",
+                        f"until [ -e {go} ]; do sleep 0.05; done; exit {code}")
+    # The frame a launched tab runs under (terminal.tmux.conf), so it outlives its program.
+    terminal_tmux._tmux("set-option", "-w", "-t", "install-1", "remain-on-exit", "on")
+    assert row()["state"] == "working"
+    terminal_tmux._tmux("set-option", "-p", "-t", "install-1", terminal_tmux.STATE_OPTION, "waiting")
+    assert row()["state"] == "waiting"
+    terminal_tmux._tmux("set-option", "-p", "-t", "install-1", terminal_tmux.STATE_OPTION, "working")
+    assert row()["state"] == "working"
+    go.touch()
+    deadline = time.monotonic() + 5
+    while (done := row())["state"] != "done" or done["failed"] is not failed:
+        assert time.monotonic() < deadline, done
+        time.sleep(0.05)
+    assert [s for _, s, _ in terminal_tmux._listed_sessions()] == ["done"]
+
+
 async def test_a_launcher_killed_by_a_signal_is_done_and_failed(tmp_path):
     """A crash or the out-of-memory killer leaves a signal and no exit status."""
     path = tmp_path / "terminals.toml"

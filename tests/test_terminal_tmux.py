@@ -531,6 +531,18 @@ def test_a_pane_left_working_by_a_hook_that_never_ran_stops_being_teal():
     assert terminal_tmux.effective_state("working", None, now=1e9) == "working"
 
 
+def test_a_setup_tab_is_working_until_its_script_ends():
+    """install.sh has no hooks and prints nothing through a long download: a quiet
+    minute must not turn its tab green while it still runs."""
+    for state in ("", "working"):
+        assert terminal_tmux.effective_state(state, 1000.0, now=1600.0, name="install-1") == "working"
+    assert terminal_tmux.effective_state("waiting", 1000.0, now=1600.0, name="install-1") == "waiting"
+    assert terminal_tmux.effective_state("done", 1000.0, now=1001.0, name="install-1") == "done"
+    # Only setup: a shell's silence still says nothing, and an agent's still expires.
+    assert terminal_tmux.effective_state("", 1000.0, now=1001.0, name="shell-1") == ""
+    assert terminal_tmux.effective_state("working", 1000.0, now=1600.0, name="claude-1") == "done"
+
+
 def test_a_session_that_reported_done_is_not_working_however_much_it_draws(monkeypatch):
     """What the orb is built on: output alone lit it, so the owner scrolling a
     finished agent's screen read as a coding session still going."""

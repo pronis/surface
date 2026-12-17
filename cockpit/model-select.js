@@ -30,7 +30,8 @@ let store = {};
 // The friends' models and the owner's own boxes' (gateway models.shared), asked only when the
 // header menu opens and kept between lists so a repaint does not drop them.
 let shared = [];
-// The Talk limit (gateway models.list `ceiling`): {value, choices:[{id,label}]}, or null.
+// The Talk limit (gateway models.list `ceiling`): {value, friends, choices:[{id,label}]}, or null;
+// `friends` is false when privacy mode keeps friends' computers out.
 let limit = null;
 const mounted = new Set();
 // One order everywhere, the subscription always last (the owner, 2026-10-21); each box of the
@@ -50,12 +51,15 @@ const node = (tag, text) => {
 const GROUP_NAME = { best: "chosen per turn", local: "this computer", power: "settings", limit: "Talk may use" };
 const LIMIT_HINT = {
   none: "Talk may use any model, local, friends', paid cloud or the subscription.",
-  local: "Only models on your own computers answer.",
+  local: "Models on your own computers and friends' ones; never paid cloud or the subscription.",
   cloud: "Your own computers, friends' and paid cloud models; never the subscription.",
   subscription: "Your own computers, friends' and the subscription; never a model paid per token.",
 };
 const LIMIT_NOTE = "models only, not web search";
-const LIMIT_DAMAGED = "The limit's file could not be read, so Talk keeps to your own computers. Choose a value to write it again.";
+// Said under all four choices, as it holds for each: privacy mode decides on friends, not the limit.
+const friendsNote = () => (limit.friends === false
+  ? "Privacy mode keeps friends' computers out" : "Friends' computers are included");
+const LIMIT_DAMAGED = "The limit's file could not be read, so Talk uses no cloud model. Choose a value to write it again.";
 const MENU_W = 340, MENU_H = 600, GAP = 4, EDGE = 8;
 const TIP_DELAY = 400;  // ms a pointer rests on a row before its card shows
 let serial = 0;
@@ -380,7 +384,7 @@ function renderList(m) {
         }
         head.setAttribute("aria-hidden", "true");
         box.dataset.group = group;
-        box.setAttribute("aria-label", group === "limit" ? `${name}: ${LIMIT_NOTE}` : name);
+        box.setAttribute("aria-label", group === "limit" ? `${name}: ${LIMIT_NOTE}. ${friendsNote()}` : name);
         box.append(head);
       }
       list.append(box);
@@ -418,6 +422,12 @@ function renderList(m) {
     }
     box.append(row);
   });
+  const limits = list.querySelector('[data-group="limit"]');
+  if (limits) {
+    const note = node("div", friendsNote());
+    note.className = "model-friends";
+    limits.append(note);
+  }
   if (!shown.length) {
     const none = node("div", "no model matches");
     none.className = "model-none";

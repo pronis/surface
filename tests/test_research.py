@@ -19,7 +19,7 @@ import pytest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
 
-from surface import ceiling, research  # noqa: E402
+from surface import research, sources  # noqa: E402
 from surface.name import NAME  # noqa: E402
 
 # Echoes back whatever subcommand and arguments it was called with, so a test
@@ -198,6 +198,7 @@ from websockets.asyncio.client import connect  # noqa: E402
 from surface.agui import EventType as AG  # noqa: E402
 from surface.config import Config  # noqa: E402
 from surface.gateway import Gateway  # noqa: E402
+from surface.handlers import sharing  # noqa: E402
 
 TOKEN = "shared-local-token"
 
@@ -573,6 +574,40 @@ async def test_a_research_run_uses_the_model_the_owner_picked(
         assert done["value"] == {"model": model}
 
 
+@pytest.mark.parametrize(("pick", "reach", "where", "model"), [
+    ("shared/friend/qwen", "yours", ["vault"], None),  # the default: notes stay off a friend's
+    ("shared/friend/qwen", "friends", ["vault"], "shared/friend/qwen"),
+    ("shared/friend/qwen", "yours", ["web"], "shared/friend/qwen"),
+    ("shared/hai/local", "yours", ["web", "vault"], "shared/hai/local"),  # his own other box
+    ("shared/any", "friends", ["vault"], None),  # whose it lands on is not known
+])
+async def test_research_in_the_vault_uses_a_friends_model_only_where_sharing_says_so(
+    tmp_path, monkeypatch, pick, reach, where, model
+):
+    async def listed(_config, **_kwargs):
+        return [{"id": "shared/friend/qwen", "pronis_shared": {"own": False}},
+                {"id": "shared/hai/local", "pronis_shared": {"own": True}}]
+
+    monkeypatch.setattr(sources, "shared_models", listed)
+    sharing.change({"private_talks": reach})
+    script = tmp_path / "ask.py"
+    script.write_text(
+        "import json, os\n"
+        "print(json.dumps({'model': os.environ.get('PRONIS_RESEARCH_MODEL')}))\n"
+    )
+    monkeypatch.setenv("PRONIS_RESEARCH_CLI", f"{sys.executable} {script}")
+    monkeypatch.delenv("PRONIS_RESEARCH_MODEL", raising=False)
+    gateway = Gateway(Config(tokens=TOKENS, host="127.0.0.1", port=0))
+    gateway._pick = pick
+    async with gateway.serve() as server:
+        url = f"ws://127.0.0.1:{next(iter(server.sockets)).getsockname()[1]}"
+        async with connect(url, additional_headers={"x-pronis-token": TOKENS["cockpit"]}) as ws:
+            await drain_snapshot(ws)
+            await ws.send(json.dumps({"type": "research.run", "question": "q", "where": where}))
+            done = await next_named(ws, "research.done")
+    assert done["value"]["model"] == model
+
+
 async def test_a_research_run_streams_each_step_to_the_window(running, tmp_path, monkeypatch):
     script = tmp_path / "ask.py"
     script.write_text(
@@ -688,13 +723,11 @@ async def test_a_run_talk_starts_under_the_talk_limit_keeps_off_the_cloud(
 
 
 @pytest.mark.parametrize("value, sent", [
-    ("local", None), ("subscription", "shared/any"), ("cloud", "shared/any"), ("none", "shared/any"),
+    ("local", "shared/any"), ("none", "shared/any"),
 ])
-async def test_research_under_the_menus_any_shared_never_goes_to_a_friend_at_local(
+async def test_research_keeps_the_menus_any_shared_at_every_limit(
     value, sent, tmp_path, monkeypatch, talk_ceiling_file
 ):
-    """Research calls context in its own lane, where context does not keep a friend's model out
-    as it does for a Talk turn: at `local` the run takes this computer's own card instead."""
     talk_ceiling_file.write_text(json.dumps({"ceiling": value}))
     script = tmp_path / "ask.py"
     page = canned_page()
@@ -708,7 +741,7 @@ async def test_research_under_the_menus_any_shared_never_goes_to_a_friend_at_loc
     monkeypatch.delenv("PRONIS_RESEARCH_MODEL", raising=False)
     tokens = {"cockpit": TOKEN, "gateway": "gateway-token"}
     gateway = Gateway(Config(tokens=tokens, host="127.0.0.1", port=0))
-    gateway._pick = ceiling.ANY_LENT
+    gateway._pick = "shared/any"
     async with gateway.serve() as server:
         url = f"ws://127.0.0.1:{next(iter(server.sockets)).getsockname()[1]}"
         async with connect(url, additional_headers={"x-pronis-token": tokens["gateway"]}) as ws:

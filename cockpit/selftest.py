@@ -831,7 +831,7 @@ _HEADER_OPTS = [
 ]
 MODELS_VIEW = {
     "ceiling": {"value": "none", "choices": [
-        {"id": "none", "label": "No limit"}, {"id": "local", "label": "Own computers"},
+        {"id": "none", "label": "No limit"}, {"id": "local", "label": "No cloud"},
         {"id": "cloud", "label": "Paid cloud"}, {"id": "subscription", "label": "Subscription"}]},
     "local": [{"id": "local:/m/Qwen3-0.6B-Q8_0.gguf", "name": "Qwen3-0.6B-Q8_0.gguf",
                "label": "Qwen3 0.6B", "active": True},
@@ -1916,7 +1916,7 @@ class Handler(BaseHTTPRequestHandler):
                     for o in _HEADER_OPTS:
                         if o.get("kind") in ("cloud", "subscription"):
                             if message["ceiling"] == "local":
-                                o["limited"] = "outside the Talk limit: it leaves your own computers"
+                                o["limited"] = "outside the Talk limit: it runs in the cloud"
                             else:
                                 o.pop("limited", None)
                 if message["type"] == "voice.stt":
@@ -6788,7 +6788,7 @@ def main() -> int:
         # press sending `ceiling.set` and leaving the pick alone; the models it rules out stay
         # listed, greyed, each with its reason on the row.
         limit_js = ("[...document.querySelectorAll('.model-menu .model-row')]"
-                    ".filter(r => ['No limit', 'Own computers', 'Paid cloud', 'Subscription']"
+                    ".filter(r => ['No limit', 'No cloud', 'Paid cloud', 'Subscription']"
                     ".includes(r.textContent) && r.dataset.id.startsWith('limit:'))")
         cdp.click(*rect)
         until(lambda: cdp.evaluate(menu_js), bool, 5)
@@ -6806,6 +6806,9 @@ def main() -> int:
         note = cdp.evaluate("(document.querySelector('.model-menu .model-note') || {}).textContent")
         if not note or "web search" not in note:
             return fail(f"the Talk limit does not say it limits models, not web search: {note!r}")
+        friends = cdp.evaluate("(document.querySelector('.model-menu .model-friends') || {}).textContent")
+        if friends != "Friends' computers are included":
+            return fail(f"the Talk limit does not say friends' computers are included: {friends!r}")
         model_frames.clear()
         cdp.key("End", "End")
         cdp.key("ArrowUp", "ArrowUp")
@@ -6813,7 +6816,7 @@ def main() -> int:
         cdp.key("Enter", "Enter", text="\r")
         sent = until(lambda: model_frames, bool, 5)
         if sent != [{"type": "ceiling.set", "ceiling": "local"}]:
-            return fail(f"choosing 'Own computers' by keyboard sent {sent}")
+            return fail(f"choosing 'No cloud' by keyboard sent {sent}")
         until(lambda: cdp.evaluate("!document.querySelector('.model-menu')"), bool, 5)
         cdp.click(*rect)
         until(lambda: cdp.evaluate(menu_js), bool, 5)

@@ -662,6 +662,9 @@ async def cloud_options(
     return {
         "configured": bool(body.get("configured")) and not body.get("local_only"),
         "local_only": bool(body.get("local_only")),
+        # Privacy mode that keeps friends' computers out too; a proxy from before the cloud-only
+        # mode sends no `strict` and was always strict.
+        "strict": bool(body.get("local_only")) and body.get("strict") is not False,
         # A context that enforces the Talk limit says which value it reads (pronis D.207).
         "reads_limit": "talk_limit" in body,
         "routes": [
@@ -1020,39 +1023,18 @@ async def sse_frames(response: httpx.Response) -> AsyncIterator[dict]:
         yield {"event": name, "data": payload} if name else payload
 
 
-async def shared_kind(config: Config, picked: str,
-                      transport: httpx.BaseTransport | None = None) -> str | None:
-    """`own` or `friend` for a `shared/` pick context lists now, None for one it does not."""
-    listed = {m["id"]: m.get("pronis_shared") or {}
-              for m in await shared_models(config, transport=transport)}
-    if picked not in listed:
-        return None
-    return ceiling.OWN if listed[picked].get("own") else ceiling.FRIEND
-
-
-async def talk_kind(config: Config, picked: str,
-                    transport: httpx.BaseTransport | None = None) -> str:
-    """Where a turn under this pick is computed, as `ceiling` names it: a friend's model is
-    told from the owner's own boxes by context's listing, a tier by the lane's."""
-    if picked.startswith(CLOUD_PREFIX):
-        return ceiling.METERED
-    if picked == "any-shared":  # a tier's name for whichever friend lends now
-        return ceiling.FRIEND
-    if picked == ceiling.ANY_LENT:
-        return ceiling.OWN  # context places it per call: an own box, or refused at `local`
-    if picked.startswith(choices.SHARED):
-        # Not listed now (a box asleep, a friend gone): context places it when the turn arrives,
-        # and refuses a friend's model itself; here it would only be a wrong "cannot be placed".
-        return await shared_kind(config, picked, transport) or ceiling.OWN
-    if picked.startswith(choices.TIER):
-        from surface import coding  # coding -> terminal -> sources: a cycle at import time
-        found = next((t for t in await asyncio.to_thread(coding.tiers)
-                      if t.get("name") == picked.removeprefix(choices.TIER)), None)
-        if found is None:
-            return ceiling.UNKNOWN
-        return {"subscription": ceiling.PLAN, "cloud": ceiling.METERED}.get(
-            choices.tier_kind(found), ceiling.OWN)
-    return ceiling.OWN
+async def talk_kind(picked: str) -> str:
+    """Where a turn under this pick is computed, as `ceiling` names it; a tier is told by the
+    lane's list."""
+    if not picked.startswith(choices.TIER):
+        return ceiling.METERED if picked.startswith(CLOUD_PREFIX) else ceiling.COMPUTER
+    from surface import coding  # coding -> terminal -> sources: a cycle at import time
+    found = next((t for t in await asyncio.to_thread(coding.tiers)
+                  if t.get("name") == picked.removeprefix(choices.TIER)), None)
+    if found is None:
+        return ceiling.UNKNOWN
+    return {"subscription": ceiling.PLAN, "cloud": ceiling.METERED}.get(
+        choices.tier_kind(found), ceiling.COMPUTER)
 
 
 async def chat_frames(
@@ -1072,7 +1054,7 @@ async def chat_frames(
     # reaches the subscription (`claude_frames`), which context never sees: so the limit is
     # asked here, on every turn, whoever sent it (the cockpit, the phone page, @jarvis).
     if (limit := ceiling.read()) != ceiling.NONE and (why := ceiling.outside(
-            limit, await talk_kind(config, picked, transport))):
+            limit, await talk_kind(picked))):
         raise RuntimeError(why + "; the turn was not sent")
     if picked.startswith(CLOUD_PREFIX):
         async for frame in cloud_frames(

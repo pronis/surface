@@ -274,10 +274,14 @@ async def _run_research(
         # like the chat does, rather than this computer's own card (2026-11-11).
         await gw._place_pick(gw._pick)
         pick = gw._effective_pick()
-        if pick == ceiling.ANY_LENT and ceiling.outside(ceiling.read(), ceiling.FRIEND):
-            # Research calls context in its own lane, where context does not keep a friend's
-            # model out as it does for Talk: this computer's own card answers instead.
-            pick = ""
+        if private and pick.startswith(choices.SHARED):
+            from surface.gateway import _leaves_box  # gateway -> agents: a cycle at import time
+            # The notes it reads go no further than a talk that read them may (the Sharing panel).
+            if await _leaves_box(pick, gw.config):
+                pick = ""
+                await step("The picked model could send your notes to someone else's computer,"
+                           " so the local model answers.")
+
         async def ask() -> dict:
             return await research.run(
                 question, sources=sources, where=where, selection=selection, depth=depth,

@@ -669,3 +669,21 @@ async def test_the_talk_limit_is_offered_only_with_a_context_that_keeps_it(
     assert (menu["ceiling"] is not None) is offered
     if offered:
         assert menu["ceiling"]["value"] == value and menu["ceiling"]["damaged"] == ""
+
+
+@pytest.mark.parametrize("told, friends", [({"strict": True}, False), ({"strict": False}, True),
+                                           ({}, True)])
+async def test_the_talk_limit_says_whether_privacy_mode_keeps_friends_out(
+    told, friends, models_dir, monkeypatch, talk_ceiling_file
+):
+    async def options(_config, **_kwargs) -> dict:
+        return {**(await _options(_config)), **told}
+
+    monkeypatch.setattr(sources, "engine_model", _engine_model)
+    monkeypatch.setattr(models, "loaded_model", lambda: _loaded(""))
+    monkeypatch.setattr(models, "server_running", lambda: _loaded(False))
+    monkeypatch.setattr(sources, "cloud_options", options)
+
+    menu = await models_area.model_menu(Gateway(config()))
+
+    assert menu["ceiling"]["friends"] is friends

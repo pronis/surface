@@ -2,7 +2,8 @@
    menu and the Morning page's are all this: `mount(select, consumer, {...})` fills a
    <select> from the options the gateway sent for that consumer (src/surface/choices.py),
    and keeps it filled when a fresh list arrives. The options are models; one a picker
-   cannot run is left out by the gateway, never greyed. `keepMode` narrows the list to the
+   cannot run is left out by the gateway; one the owner's Talk limit rules out (`limited`, the
+   reason in words) stays listed, greyed and unpickable. `keepMode` narrows the list to the
    selected option's `mode` (a job keeps the mode its tier has).
 
    The menu is drawn here, not the platform's (which sizes itself to the longest name, cannot
@@ -13,7 +14,8 @@
    (name, word and group) and the keyboard of a combobox. The select stays in the page, hidden
    from sight and from the tab order, as the one source of the value and the `change` event
    every caller already reads, so a pick is `select.value = id` and one `change`. The
-   header's switches (`group: "power"`, `on`) are drawn last, as rows with a small switch.
+   header's switches (`group: "power"`, `on`) are drawn next, as rows with a small switch, and
+   the Talk limit (`opts.limit`, four rows of one choice) last, kept in view as the list scrolls.
 
      <- CUSTOM models.list  {choices: {header|planner|coder|jobs|morning:
                                          {options:[{id,label,kind,group,hint,mode,modes,
@@ -28,6 +30,8 @@ let store = {};
 // The friends' models and the owner's own boxes' (gateway models.shared), asked only when the
 // header menu opens and kept between lists so a repaint does not drop them.
 let shared = [];
+// The Talk limit (gateway models.list `ceiling`): {value, choices:[{id,label}]}, or null.
+let limit = null;
 const mounted = new Set();
 // One order everywhere, the subscription always last (the owner, 2026-10-21); each box of the
 // owner's own (its group is the box's name) sits directly below the local models, then the
@@ -43,7 +47,15 @@ const node = (tag, text) => {
   return el;
 };
 
-const GROUP_NAME = { best: "chosen per turn", local: "this computer", power: "settings" };
+const GROUP_NAME = { best: "chosen per turn", local: "this computer", power: "settings", limit: "Talk may use" };
+const LIMIT_HINT = {
+  none: "Talk may use any model, local, friends', paid cloud or the subscription.",
+  local: "Only models on your own computers answer.",
+  cloud: "Your own computers, friends' and paid cloud models; never the subscription.",
+  subscription: "Your own computers, friends' and the subscription; never a model paid per token.",
+};
+const LIMIT_NOTE = "models only, not web search";
+const LIMIT_DAMAGED = "The limit's file could not be read, so Talk keeps to your own computers. Choose a value to write it again.";
 const MENU_W = 340, MENU_H = 600, GAP = 4, EDGE = 8;
 const TIP_DELAY = 400;  // ms a pointer rests on a row before its card shows
 let serial = 0;
@@ -51,7 +63,8 @@ let serial = 0;
 // What a row says: the option's own fields, as the gateway sent them.
 const rowOf = (o, group) => ({
   id: o.id, label: String(o.label || o.id), group, state: o.state || "", meta: o.meta || "",
-  hint: o.hint || "", on: o.on, disabled: !!o.disabled,
+  hint: o.limited || o.hint || "", on: o.on, disabled: !!o.disabled || !!o.limited,
+  limited: o.limited || "",
   rest_until: o.rest_until || 0, waiting: o.waiting || 0,
   held_until: o.held_until || 0, gap_waiting: o.gap_waiting || 0,
 });
@@ -138,10 +151,17 @@ function paint(m) {
     rows.push({ id: want, label: text, group: "", state: "", meta: "", hint: "", disabled: false });
   }
   select.value = want || "";
-  m.rows = [...rows, ...power];
+  m.rows = [...rows, ...power, ...limitRows(m)];
   adopt(m);
   refresh(m);
 }
+
+/** The Talk limit as rows of one choice: the header's picker only, once the gateway sent it. */
+const limitRows = (m) => (m.opts.limit && limit ? limit.choices.map((c) => ({
+  id: `limit:${c.id}`, label: c.label, group: "limit", state: "", meta: "", hint: LIMIT_HINT[c.id] || "",
+  on: c.id === limit.value, disabled: false, limit: c.id,
+  ...(limit.damaged && c.id === limit.value ? { hint: LIMIT_DAMAGED, meta: "file damaged" } : {}),
+})) : []);
 
 /** The button follows the select (value, disabled, hidden, title); an open list is rebuilt only
  *  when its rows changed, never under the pointer for an equal list. */
@@ -310,6 +330,12 @@ function pick(m, id) {
   if (!row || row.disabled) return;
   const before = select.value;
   close(m, true);
+  // The limit is no model: it never touches the pick, only the gateway's next list does.
+  if (row.group === "limit") {
+    // A damaged file reads as `local`: choosing it again is how it is written back.
+    if ((!row.on || limit.damaged) && m.opts.onlimit) m.opts.onlimit(row.limit);
+    return;
+  }
   if (id === before) return;
   select.value = id;
   select.dispatchEvent(new Event("change", { bubbles: true }));
@@ -347,8 +373,14 @@ function renderList(m) {
             + "model waits for the gap before its next task. Resting: the box cools down between requests.";
           head.append(state);
         }
+        if (group === "limit") {
+          const note = node("span", LIMIT_NOTE);
+          note.className = "model-note";
+          head.append(note);
+        }
         head.setAttribute("aria-hidden", "true");
-        box.setAttribute("aria-label", name);
+        box.dataset.group = group;
+        box.setAttribute("aria-label", group === "limit" ? `${name}: ${LIMIT_NOTE}` : name);
         box.append(head);
       }
       list.append(box);
@@ -358,7 +390,7 @@ function renderList(m) {
     row.id = `model-opt-${m.id}-${n}`;
     row.dataset.id = r.id;
     row.setAttribute("role", "option");
-    const picked = r.group !== "power" && r.id === m.select.value;
+    const picked = r.group === "limit" ? !!r.on : r.group !== "power" && r.id === m.select.value;
     row.setAttribute("aria-selected", String(picked));
     if (picked) row.classList.add("sel");
     if (r.disabled) { row.classList.add("off"); row.setAttribute("aria-disabled", "true"); }
@@ -368,8 +400,11 @@ function renderList(m) {
     const name = node("span", r.label);
     name.className = "model-name";
     row.append(dot, name);
-    if (r.meta) {
-      const meta = node("span", r.meta);
+    // A greyed row says why on the row itself, not only on hover: keys skip it.
+    if (r.limited) row.title = r.limited;
+    const side = r.limited ? "outside the limit" : r.meta;
+    if (side) {
+      const meta = node("span", side);
       meta.className = "model-meta";
       row.append(meta);
     }
@@ -503,8 +538,9 @@ function forget(m) {
   mounted.delete(m);
 }
 
-export function feedModels(choices) {
+export function feedModels(choices, ceiling) {
   store = choices || {};
+  limit = ceiling && Array.isArray(ceiling.choices) ? ceiling : null;
   for (const m of mounted) {
     // A repainted panel (the jobs list) leaves its old selects behind: forget them.
     if (!m.select.isConnected) forget(m);

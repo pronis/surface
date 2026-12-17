@@ -17,7 +17,7 @@ function renderModels() {
   if (!menu) return;
   const value = model.models;
   // Every picker is the same module (model-select.js); the gateway sends each its list.
-  feedModels(value ? value.choices : null);
+  feedModels(value ? value.choices : null, value ? value.ceiling : null);
   if (!value) return;
   menu.disabled = false;
   menu.title = value.error ? value.error : value.away
@@ -277,7 +277,9 @@ if (el.composeVoice) {
 if (el.modelSelect) {
   mountModelSelect(el.modelSelect, "header", {
     shared: true,
+    limit: true,
     onopen: () => sendQuiet({ type: "models.shared" }),
+    onlimit: (ceiling) => link.isOpen() && link.send({ type: "ceiling.set", ceiling }),
     onpick: (id, menu) => {
       if (!link.isOpen()) return;
       // A switch like the compose box's: flips the transcriber, picks no model.

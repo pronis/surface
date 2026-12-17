@@ -264,3 +264,34 @@ def test_the_reason_is_kept_on_the_answer_it_explains():
     state.apply(event(AG.CUSTOM, "t", name="talk.routed",
                       value={"model": "qwen", "text": "human · light: qwen"}))
     assert state.messages[-1]["routed"] == {"model": "qwen", "text": "human · light: qwen"}
+
+
+# ---- the Talk limit (pronis D.207) ------------------------------------------------------------
+
+
+@pytest.mark.parametrize("value, asks_local", [
+    ("none", False), ("local", True), ("cloud", False), ("subscription", True),
+])
+async def test_under_the_talk_limit_best_asks_for_the_owners_own_computers(
+    talk, talk_ceiling_file, value, asks_local
+):
+    """`route` then picks the best box he owns, rather than a cloud model dropped afterwards."""
+    talk_ceiling_file.write_text(json.dumps({"ceiling": value}))
+    gateway, _, router = talk(routed("own-local"))
+    await gateway.run_chat({"messages": ASKED})
+    assert router.bodies[-1].get("local_only") == (best.LIMITED if asks_local else None)
+
+
+async def test_a_cloud_answer_the_limit_rules_out_is_credited_to_the_loaded_model(
+    talk, talk_ceiling_file
+):
+    """A context that still names a cloud model (one from before the limit): the loaded model
+    answers, and the line under the answer says so rather than naming the cloud model."""
+    talk_ceiling_file.write_text(json.dumps({"ceiling": "local"}))
+    gateway, chat, router = talk(routed("deepseek/v4-flash", kind="code", cloud=True))
+    await gateway.run_chat({"messages": ASKED})
+    await gateway.run_chat({"messages": ASKED})
+    assert "model" not in chat.requests[-1]
+    said = reply_routing(gateway)
+    assert said["model"] == best.LOADED and "outside the Talk limit" in said["text"]
+    assert "last" not in router.bodies[1]

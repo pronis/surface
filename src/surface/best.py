@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import httpx
 
-from surface import sources
+from surface import ceiling, sources
 from surface.config import Config
 from surface.models import CLOUD_PREFIX
 
@@ -18,6 +18,10 @@ from surface.models import CLOUD_PREFIX
 CARD = frozenset({"own-local", "hai-local", "local"})
 #: Why a talk that read the owner's notes asks for a local model (the composition's D.129).
 NOTES_READ = "this talk read your notes"
+#: Why a turn under the Talk limit asks for one of the owner's own computers (pronis D.207):
+#: `local` and `subscription` both rule out a model paid per token, which is all `route`'s cloud
+#: offers, and a friend's model is the owner's to pick by name, never `best`'s.
+LIMITED = "the Talk limit keeps Talk on your own computers"
 OLD_CONTEXT = "this computer's context does not know best yet, so the loaded model answers"
 LOADED = "the loaded model"
 
@@ -32,8 +36,8 @@ def asked(message: dict) -> tuple[str, bool]:
     return str(content or ""), False
 
 
-async def resolve(config: Config, message: dict, *, secret: bool,
-                  last: dict | None) -> tuple[str, dict, dict | None]:  # fmt: skip
+async def resolve(config: Config, message: dict, *, secret: bool, last: dict | None,
+                  limit: str = ceiling.NONE) -> tuple[str, dict, dict | None]:  # fmt: skip
     """`(pick, routed, memo)` for one turn. `pick` is the model name the turn is sent under, ""
     for the loaded model; `routed` is `{model, text}`, shown under the answer; `memo` is the
     answer the talk's next turn names as `last`, None when nothing should stick (a cloud
@@ -42,6 +46,8 @@ async def resolve(config: Config, message: dict, *, secret: bool,
     body: dict = {"text": words, "image": image}
     if secret:
         body["local_only"] = NOTES_READ
+    elif limit in (ceiling.LOCAL, ceiling.SUBSCRIPTION):
+        body["local_only"] = LIMITED
     if last:
         body["last"] = last
     try:
@@ -72,4 +78,4 @@ async def resolve(config: Config, message: dict, *, secret: bool,
     return model, {"model": name, "text": reason}, memo
 
 
-__all__ = ["CARD", "LOADED", "NOTES_READ", "OLD_CONTEXT", "asked", "resolve"]
+__all__ = ["CARD", "LIMITED", "LOADED", "NOTES_READ", "OLD_CONTEXT", "asked", "resolve"]

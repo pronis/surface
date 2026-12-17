@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING
 import httpx
 from websockets.asyncio.server import ServerConnection
 
-from surface import boxes, choices, coding, models, sources, thinking
+from surface import boxes, ceiling, choices, coding, models, sources, thinking
 from surface.config import COCKPIT
 from surface.handlers import COCKPIT_ONLY, handles
 from surface.handlers import chat as chat_area
@@ -83,6 +83,41 @@ async def set_thinking(gw, client: _Client, message: dict) -> dict:
     return await model_menu(gw)
 
 
+@handles("ceiling.set", principal=COCKPIT_ONLY)
+async def on_ceiling_set(
+    gw, connection: ServerConnection, client: _Client, message: dict
+) -> None:
+    await gw.private_async(
+        connection, "models.list", lambda: set_ceiling(gw, client, message)
+    )
+
+
+async def set_ceiling(gw, client: _Client, message: dict) -> dict:
+    """Set which models Talk may use (ceiling.py), answered with the menu. A turn already
+    running finishes; the next one follows the new value, in context too, which reads the
+    file on every request."""
+    if client.principal != COCKPIT:
+        raise PermissionError(f"principal {client.principal!r} may not set the Talk limit")
+    await asyncio.to_thread(ceiling.write, message.get("ceiling"))
+    return await model_menu(gw)
+
+
+def mark_limited(gw, options: list[dict]) -> list[dict]:
+    """Each row, with `limited` saying why when the Talk limit rules it out. The rows' kinds
+    are kept on the gateway, which cannot ask context which row is a friend's when it routes."""
+    value = ceiling.read()
+    out = []
+    for option in options:
+        if option.get("kind") == "power":
+            out.append(option)
+            continue
+        kind = ceiling.kind_of_option(option)
+        gw._kinds[str(option["id"])] = kind
+        why = ceiling.outside(value, kind)
+        out.append({**option, "limited": why} if why else option)
+    return out
+
+
 @handles("voice.stt", principal=COCKPIT_ONLY)
 async def on_voice_stt(
     gw, connection: ServerConnection, client: _Client, message: dict
@@ -151,7 +186,7 @@ async def shared_menu(gw) -> dict:
         options = choices.box_rest(options, await sources.guest_queue(gw.config), time.time())
     except httpx.HTTPError as exc:
         logger.debug("no box rest for the menu: %s", exc)
-    return {"options": options, "status": choices.shared_status(listed),
+    return {"options": mark_limited(gw, options), "status": choices.shared_status(listed),
             "load": choices.shared_load(listed),
             "boxes": await asyncio.to_thread(boxes.state)}
 
@@ -170,7 +205,7 @@ async def model_menu(gw) -> dict:
         cloud = await sources.cloud_options(gw.config)
     except Exception as exc:  # noqa: BLE001 - context down is "no cloud", not an error page
         logger.info("cloud routes unreadable (%s); offering local only", exc)
-        cloud = {"configured": False, "local_only": False, "routes": []}
+        cloud = {"configured": False, "local_only": False, "routes": [], "reads_limit": True}
     # What is loaded is the unit's `LLAMA_MODEL`, not `active`: the engine names itself
     # by llama-server's alias, which matches no path on disk and would mark nothing.
     loaded = await models.loaded_model()
@@ -180,6 +215,11 @@ async def model_menu(gw) -> dict:
     gguf = next((m["id"] for m in local if m["active"]), "")
     tiers = await asyncio.to_thread(coding.tiers)
     notes = await asyncio.to_thread(coding.runner_notes) if tiers else {}
+    # Placed before the pick is read: the Talk limit judges a saved tier pick by its kind.
+    for tier in tiers:
+        if isinstance(tier, dict) and tier.get("name"):
+            gw._kinds[choices.TIER + str(tier["name"])] = ceiling.kind_of_option(
+                {"kind": choices.tier_kind(tier)})
     # No pick is the loaded GGUF, which the header lists by name.
     pick = gw._effective_pick()
     if pick:
@@ -208,7 +248,16 @@ async def model_menu(gw) -> dict:
         think = await asyncio.to_thread(thinking.read)
     except thinking.ThinkingError as exc:  # the switch says why; the rest of the menu stands
         think = {"error": str(exc)}
-    return {"local": local, "cloud": cloud, "thinking": think, "selected": selected, "active": active,
+    value, damaged = ceiling.state()
+    return {"local": local, "cloud": cloud, "thinking": think,
+            # The Talk limit: the value, and the four choices the picker's control offers. A
+            # box whose context is still the release before the limit (each repo updates on its
+            # own) is not offered it: context would not keep it. One already set stays shown,
+            # so it can be lifted.
+            "ceiling": {"value": value, "damaged": damaged,
+                        "choices": [{"id": v, "label": ceiling.WORDS[v]} for v in ceiling.VALUES]}
+            if cloud.get("reads_limit", True) or value != ceiling.NONE else None,
+            "selected": selected, "active": active,
             "gguf": gguf, "on_demand": on_demand, "sharing": sharing,
             "chat": {"mode": gw._chat_mode(), "modes": list(choices.chat_modes(pick))},
             # The saved box pick the header is not using while its box is down.
@@ -226,9 +275,10 @@ async def model_menu(gw) -> dict:
             # Every picker's list, from one place (choices.py); the page keeps what each
             # picker holds itself except the two the gateway holds.
             "choices": {
-                name: {"options": choices.model_options(
+                name: {"options": (mark_limited if name == "header" else lambda _gw, o: o)(
+                    gw, choices.model_options(
                     name, local=local, cloud=cloud, tiers=tiers, on_demand=on_demand, runner_notes=notes,
-                    sharing=sharing, stt_box=stt_box, stt=gw._stt == "box"),
+                    sharing=sharing, stt_box=stt_box, stt=gw._stt == "box")),
                     "selected": {"header": selected, "morning": morning_pick}.get(name, "")}
                 for name in choices.CONSUMERS}}
 

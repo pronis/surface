@@ -1610,7 +1610,7 @@ async def test_the_soft_shutdown_round_trips_over_the_socket():
 # What a handler guarded with `principal != COCKPIT` before the table: pinned by name,
 # because a kind demoted to `OWNER` would otherwise just drop out of the enumeration.
 GUARDED = (
-    "addons.change", "addons.run", "brief", "brief.edit", "brief.model", "brief.switch", "cap", "chat.mode", "clearance", "clearance.cancel", "clearance.cost",
+    "addons.change", "addons.run", "brief", "brief.edit", "brief.model", "brief.switch", "cap", "ceiling.set", "chat.mode", "clearance", "clearance.cancel", "clearance.cost",
     "clearance.queue", "clearance.remove", "clearance.reset", "clearance.set", "clearance.estimate.cost", "clearance.estimate.start", "compact.set", "day", "dial", "fresh.set",
     "dnd.set", "focus.set",
     "companions.install", "health.act", "health.clean", "health.read", "health.set", "health.space", "health.tell", "held.answer", "held.read", "inbox", "inbox.about", "inbox.done", "inbox.draft", "inbox.open",

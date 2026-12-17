@@ -99,6 +99,7 @@ talk.list
 talk.new
 talk.open
 terminal.spawn
+ceiling.set
 thinking.set
 transcript
 transcript.delete

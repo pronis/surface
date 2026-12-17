@@ -764,6 +764,8 @@ class Gateway:
             self._unplaced.pop(pick, None)
         elif pick.startswith(choices.SHARED):
             self._unplaced[pick] = time.monotonic()
+        else:  # a tier no longer listed: what a menu once learned of it must not keep it inside
+            self._kinds.pop(pick, None)
 
     def _within_limit(self, pick: str) -> str:
         """The pick, or the loaded model ("") when the Talk limit (ceiling.py) puts it out of

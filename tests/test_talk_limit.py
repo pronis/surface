@@ -255,6 +255,15 @@ async def test_a_tier_edited_to_the_cloud_is_dropped_on_the_next_turn(
     assert gw._effective_pick() == ""
 
 
+async def test_a_tier_deleted_after_a_menu_placed_it_is_dropped(talk_ceiling_file, monkeypatch):
+    set_limit(talk_ceiling_file, "local")
+    from surface import coding
+    monkeypatch.setattr(coding, "tiers", lambda: [])
+    gw = gateway_with("tier:q", **{"tier:q": ceiling.OWN})  # a menu built before the edit
+    await gw._place_pick("tier:q")
+    assert gw._effective_pick() == ""
+
+
 def test_best_never_chooses_what_the_limit_rules_out(talk_ceiling_file):
     set_limit(talk_ceiling_file, "local")
     gw = gateway_with("best")

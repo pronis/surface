@@ -1459,6 +1459,7 @@ select.chat-mode {
 .talk-new-menu:popover-open { display: flex; flex-direction: column; gap: 6px; }
 .talk-new-menu select.chat-mode { width: 100%; line-height: 1.9; }
 .talk-new-menu .reader-note { margin: 0; color: var(--dim); }
+.reader-saved { margin: 0 0 8px; color: var(--dim); }
 /* All research: a quiet line under the list, not a third big button over it. */
 .talk-more {
   align-self: flex-start; display: inline-flex; align-items: center; gap: 5px; margin: 0; padding: 2px 4px; white-space: nowrap;

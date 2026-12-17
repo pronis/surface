@@ -11,6 +11,7 @@ from pathlib import Path
 import pytest
 
 from surface import library
+from surface import proposals as review_proposals
 from surface.library import LibraryError
 
 SOUL = (
@@ -60,6 +61,8 @@ def box(tmp_path, monkeypatch):
     monkeypatch.setenv("PRONIS_SOUL_MD", str(proposals / "SOUL.md"))
     monkeypatch.setenv("PRONIS_VAULT", str(vault))
     monkeypatch.setenv("PRONIS_FACTS_PATH", str(engine / "memory_facts.jsonl"))
+    # The Memory tab lists the composition's memoryfield pages: never this box's.
+    monkeypatch.setattr(review_proposals, "_root", lambda: tmp_path)
     return tmp_path
 
 
@@ -72,10 +75,10 @@ def test_the_root_is_found_from_the_constitution(box):
     assert library.root() == box
 
 
-def test_the_index_is_three_tabs_how_to_first_and_names_only(box):
+def test_the_index_is_four_tabs_how_to_first_memory_last_and_names_only(box):
     index = library.index()
 
-    assert [tab["title"] for tab in index["tabs"]] == ["How-to", "Documentation", "Instructions"]
+    assert [tab["title"] for tab in index["tabs"]] == ["How-to", "Documentation", "Instructions", "Memory"]
     assert set(entries(index, library.HOW_TO)) == {"handbook", "backup"}
     assert set(entries(index, library.INSTRUCTIONS)) == {"soul", "user", "facts", "claude"}
     assert set(entries(index, library.DOCUMENTATION)) == {

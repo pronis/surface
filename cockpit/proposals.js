@@ -134,6 +134,15 @@ function card(p, here) {
     if (p.kind === "skill" && p.state === "pending" && !p.offered) specs.splice(1, 0, SHARE);
     foot.append(...specs.map((spec) => button(p, spec)));
   }
+  // A page card names a live page: the Library opens it as a document (a replaced one answers with why).
+  if (p.change?.page_id) {
+    const open = node("button", "prop-btn prop-open", "Open page");
+    open.type = "button";
+    open.onmousedown = (e) => e.preventDefault();
+    open.onclick = () => document.dispatchEvent(new CustomEvent("pronis:memory-page",
+      { detail: { id: p.change.page_id, title: p.title } }));
+    foot.append(open);
+  }
   if (errors.has(p.id)) foot.append(node("span", "prop-error", errors.get(p.id)));
   li.append(foot);
   return li;

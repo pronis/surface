@@ -84,7 +84,8 @@ def _locked() -> Generator[None, None, None]:
 
 def _records() -> list[dict]:
     try:
-        lines = path().read_text(encoding="utf-8").splitlines()
+        # Not splitlines(): a fact may hold U+2028, which JSON leaves as it is.
+        lines = path().read_text(encoding="utf-8").split("\n")
     except FileNotFoundError:
         return []
     records = []
@@ -336,7 +337,7 @@ def _rewrite(file: Path, records: list[dict]) -> None:
 
 def _archived() -> list[dict]:
     try:
-        lines = archive_path().read_text(encoding="utf-8").splitlines()
+        lines = archive_path().read_text(encoding="utf-8").split("\n")
     except FileNotFoundError:
         return []
     out = []

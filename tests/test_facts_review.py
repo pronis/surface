@@ -265,3 +265,12 @@ def test_a_malformed_decisions_file_is_refused_and_changes_nothing(store, bad):
     with pytest.raises(ValueError):
         facts.merge(bad)
     assert store.read_text() == before and not facts.reviewed_path().exists()
+
+
+def test_an_edit_keeps_a_fact_that_holds_a_unicode_line_break(store):
+    store.write_text(json.dumps(fact("one two"), ensure_ascii=False) + "\n", encoding="utf-8")
+    before = facts.read()
+    assert before == "one two\n"
+    facts.write(before + "Prefers tea\n", before)
+    assert [json.loads(ln)["text"] for ln in store.read_text(encoding="utf-8").split("\n") if ln] == [
+        "one two", "Prefers tea"]

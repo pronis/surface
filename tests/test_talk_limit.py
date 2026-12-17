@@ -215,6 +215,46 @@ async def test_a_pick_context_cannot_place_now_keeps_the_closed_default(
     assert gw._effective_pick() == "" and gw._kinds == {}
 
 
+async def test_a_shared_pick_context_does_not_list_is_asked_again_only_after_a_minute(
+    talk_ceiling_file, monkeypatch
+):
+    """Context's listing asks every box (up to 15 s): a friend away or a box asleep must not
+    cost every turn that wait."""
+    set_limit(talk_ceiling_file, "local")
+    asked = []
+
+    async def shared(_cfg, **_k):
+        asked.append(1)
+        return [{"id": "shared/pal/model-a", "pronis_shared": {"available": True}}]
+
+    clock = [1000.0]
+    monkeypatch.setattr(sources, "shared_models", shared)
+    monkeypatch.setattr("surface.gateway.time.monotonic", lambda: clock[0])
+    gw = gateway_with("shared/mine/asleep")
+    for _ in range(3):
+        await gw._place_pick("shared/mine/asleep")
+    assert len(asked) == 1 and gw._effective_pick() == ""
+    clock[0] += 61
+    await gw._place_pick("shared/mine/asleep")
+    assert len(asked) == 2
+
+
+async def test_a_tier_edited_to_the_cloud_is_dropped_on_the_next_turn(
+    talk_ceiling_file, monkeypatch
+):
+    set_limit(talk_ceiling_file, "local")
+    from surface import coding
+    kind = ["local"]
+    monkeypatch.setattr(coding, "tiers", lambda: [{"name": "q", "runner": "omp", "model": "m"}])
+    monkeypatch.setattr(choices, "tier_kind", lambda tier: kind[0])
+    gw = gateway_with("tier:q")
+    await gw._place_pick("tier:q")
+    assert gw._effective_pick() == "tier:q"
+    kind[0] = "cloud"
+    await gw._place_pick("tier:q")
+    assert gw._effective_pick() == ""
+
+
 def test_best_never_chooses_what_the_limit_rules_out(talk_ceiling_file):
     set_limit(talk_ceiling_file, "local")
     gw = gateway_with("best")
@@ -285,6 +325,23 @@ def test_the_picker_rows_say_why_they_are_greyed(talk_ceiling_file):
     # Power switches (share, load when needed) are not models: never greyed.
     assert all("limited" not in o for o in marked.values() if o["kind"] == "power")
     assert len(marked) == len(options) and len(marked) > 4
+
+
+def test_the_menus_any_shared_is_not_greyed_at_local_and_a_friends_row_is(talk_ceiling_file):
+    """Context places "any shared" per call and keeps a Talk turn on an own box at `local`, so
+    its row stays pickable there, as a turn under it still answers."""
+    set_limit(talk_ceiling_file, "local")
+    listed = [
+        {"id": ceiling.ANY_LENT, "pronis_shared": {"available": True, "any": True,
+                                                   "remote": "pal", "label": "model-a"}},
+        {"id": "shared/pal/model-a", "pronis_shared": {"available": True, "remote": "pal"}},
+    ]
+    gw = gateway_with("")
+    marked = {o["id"]: o for o in models_area.mark_limited(gw, choices.shared_options(listed))}
+    assert set(marked) == {ceiling.ANY_LENT, "shared/pal/model-a"}
+    assert "limited" not in marked[ceiling.ANY_LENT]
+    assert "a friend's computer" in marked["shared/pal/model-a"]["limited"]
+    assert gw._within_limit(ceiling.ANY_LENT) == ceiling.ANY_LENT
 
 
 async def test_the_ledger_tells_a_context_that_keeps_the_limit_from_an_older_one(tmp_path):

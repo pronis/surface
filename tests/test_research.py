@@ -19,7 +19,7 @@ import pytest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
 
-from surface import research  # noqa: E402
+from surface import ceiling, research  # noqa: E402
 from surface.name import NAME  # noqa: E402
 
 # Echoes back whatever subcommand and arguments it was called with, so a test
@@ -685,3 +685,35 @@ async def test_a_run_talk_starts_under_the_talk_limit_keeps_off_the_cloud(
 
     assert ("--no-critic" in done["argv"]) is local
     assert done["escalate"] == ("" if local else "reason")
+
+
+@pytest.mark.parametrize("value, sent", [
+    ("local", None), ("subscription", "shared/any"), ("cloud", "shared/any"), ("none", "shared/any"),
+])
+async def test_research_under_the_menus_any_shared_never_goes_to_a_friend_at_local(
+    value, sent, tmp_path, monkeypatch, talk_ceiling_file
+):
+    """Research calls context in its own lane, where context does not keep a friend's model out
+    as it does for a Talk turn: at `local` the run takes this computer's own card instead."""
+    talk_ceiling_file.write_text(json.dumps({"ceiling": value}))
+    script = tmp_path / "ask.py"
+    page = canned_page()
+    script.write_text(
+        "import json, os\n"
+        f"page = {page!r}\n"
+        "page['model'] = os.environ.get('PRONIS_RESEARCH_MODEL')\n"
+        "print(json.dumps(page))\n"
+    )
+    monkeypatch.setenv("PRONIS_RESEARCH_CLI", f"{sys.executable} {script}")
+    monkeypatch.delenv("PRONIS_RESEARCH_MODEL", raising=False)
+    tokens = {"cockpit": TOKEN, "gateway": "gateway-token"}
+    gateway = Gateway(Config(tokens=tokens, host="127.0.0.1", port=0))
+    gateway._pick = ceiling.ANY_LENT
+    async with gateway.serve() as server:
+        url = f"ws://127.0.0.1:{next(iter(server.sockets)).getsockname()[1]}"
+        async with connect(url, additional_headers={"x-pronis-token": tokens["gateway"]}) as ws:
+            await drain_snapshot(ws)
+            await ws.send(json.dumps({"type": "research.run", "question": "why is the sky blue?"}))
+            done = (await next_named(ws, "research.done"))["value"]
+
+    assert done["model"] == sent

@@ -86,6 +86,8 @@ def write(value: object, path: Path | None = None) -> str:
 
 
 def kind_of_option(option: dict) -> str:
+    if option.get("id") == ANY_LENT:  # its row says `shared`, but `kind_of` keeps it inside
+        return OWN
     return _BY_OPTION_KIND.get(str(option.get("kind")), UNKNOWN)
 
 

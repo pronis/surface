@@ -737,6 +737,23 @@ class Gateway:
                 return ""
         return self._within_limit(self._pick)
 
+    async def _place_pick(self, pick: str) -> None:
+        """Learn where a pick answers before a turn reads it under the Talk limit: `_kinds` fills
+        when a menu is built, so after a restart a saved pick of the owner's other box, or a tier,
+        would read as a friend's or as unplaced until he opened the menu. Only what context or
+        the tier list places is kept; a pick nothing places stays to `kind_of`'s default."""
+        if (not pick or pick in self._kinds or ceiling.read() == ceiling.NONE
+                or not pick.startswith((choices.SHARED, choices.TIER))):
+            return
+        try:
+            kind = (await sources.shared_kind(self.config, pick) if pick.startswith(choices.SHARED)
+                    else await sources.talk_kind(self.config, pick))
+        except (httpx.HTTPError, OSError, ValueError) as exc:  # unplaced: the default holds
+            logger.debug("the Talk limit could not place %s: %s", pick, exc)
+            return
+        if kind and kind != ceiling.UNKNOWN:
+            self._kinds[pick] = kind
+
     def _within_limit(self, pick: str) -> str:
         """The pick, or the loaded model ("") when the Talk limit (ceiling.py) puts it out of
         reach. The saved pick stays, so lifting the limit brings it back; the menu's `away`
@@ -1268,6 +1285,7 @@ class Gateway:
         # else by the engine; `local` is one context completion on the loaded GGUF, the
         # switch's other position. A caller naming its own model still wins.
         if not request.get("model"):
+            await self._place_pick(self._pick)
             if pick := self._effective_pick():
                 request = {**request, "model": pick}
             elif self._chat_mode() == choices.COMPLETION:
@@ -1292,18 +1310,24 @@ class Gateway:
                 pick, routed, memo = await best.resolve(
                     self.config, messages[-1] if messages else {},
                     secret=bool(self._talk_meta.get("secret")),
-                    last=self._best_last.get(self._talk_id))
+                    last=self._best_last.get(self._talk_id), limit=ceiling.read())
+                await self._place_pick(pick)
             except asyncio.CancelledError:
                 # Stop while routing: the question is already shown, so close and save as below.
                 await self._close_stopped()
                 chat_area._save_talk(self)
                 return
+            # `best` must not choose what the limit rules out: the loaded model answers, and
+            # the line under the answer names it rather than the model that never ran.
+            if pick and not self._within_limit(pick):
+                routed = {"model": best.LOADED,
+                          "text": f"{routed.get('model') or pick} is outside the Talk limit, so"
+                                  " the loaded model answers"}
+                pick, memo = "", None
             self._best_last.pop(self._talk_id, None)
             if memo:
                 self._best_last[self._talk_id] = memo
             request = {k: v for k, v in request.items() if k != "model"}
-            # `best` must not choose what the limit rules out: the loaded model answers.
-            pick = self._within_limit(pick)
             if pick or self._chat_mode() == choices.COMPLETION:
                 request["model"] = pick or choices.LOCAL
         # A talk that read the owner's notes stays on this computer: a pick that would carry

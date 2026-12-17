@@ -55,6 +55,7 @@ const LIMIT_HINT = {
   subscription: "Your own computers, friends' and the subscription; never a model paid per token.",
 };
 const LIMIT_NOTE = "models only, not web search";
+const LIMIT_DAMAGED = "The limit's file could not be read, so Talk keeps to your own computers. Choose a value to write it again.";
 const MENU_W = 340, MENU_H = 600, GAP = 4, EDGE = 8;
 const TIP_DELAY = 400;  // ms a pointer rests on a row before its card shows
 let serial = 0;
@@ -159,6 +160,7 @@ function paint(m) {
 const limitRows = (m) => (m.opts.limit && limit ? limit.choices.map((c) => ({
   id: `limit:${c.id}`, label: c.label, group: "limit", state: "", meta: "", hint: LIMIT_HINT[c.id] || "",
   on: c.id === limit.value, disabled: false, limit: c.id,
+  ...(limit.damaged && c.id === limit.value ? { hint: LIMIT_DAMAGED, meta: "file damaged" } : {}),
 })) : []);
 
 /** The button follows the select (value, disabled, hidden, title); an open list is rebuilt only
@@ -330,7 +332,8 @@ function pick(m, id) {
   close(m, true);
   // The limit is no model: it never touches the pick, only the gateway's next list does.
   if (row.group === "limit") {
-    if (!row.on && m.opts.onlimit) m.opts.onlimit(row.limit);
+    // A damaged file reads as `local`: choosing it again is how it is written back.
+    if ((!row.on || limit.damaged) && m.opts.onlimit) m.opts.onlimit(row.limit);
     return;
   }
   if (id === before) return;

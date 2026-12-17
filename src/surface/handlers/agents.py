@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING
 from websockets.asyncio.server import ServerConnection
 from websockets.exceptions import ConnectionClosed
 
-from surface import choices, coding, research
+from surface import ceiling, choices, coding, research
 from surface.agui import EventType as AG
 from surface.agui import event
 from surface.config import COCKPIT, GATEWAY, OMP
@@ -222,7 +222,8 @@ async def research_run(
     talk = gw._talk_id if gw._research_turn is not None else None
     gw._research_task = asyncio.create_task(
         _run_research(gw, question, sources, where, selection, depth, talk,
-                      asked_by="owner" if client.principal == COCKPIT else "")
+                      asked_by="owner" if client.principal == COCKPIT else "",
+                      from_talk=client.principal != COCKPIT)
     )
     await gw.emit(
         gw.translator.research(True)
@@ -243,6 +244,7 @@ async def on_research_stop(
 async def _run_research(
     gw, question: str, sources: int, where: list[str] | None, selection: str | None = None,
     depth: str | None = None, talk: str | None = None, asked_by: str = "",
+    from_talk: bool = False,
 ) -> None:
     """The run itself, off the message handler so the socket stays live for it.
 
@@ -251,6 +253,10 @@ async def _run_research(
     either way, which a raised exception here would not do.
     """
     private = "vault" in (where or ())
+    # A run Talk started (the engine's `research` tool) is Talk's work: under a limit that rules
+    # out models paid per token, research's cloud critic stays off. A run the owner starts from
+    # the Research panel is his own and not limited.
+    local_models = from_talk and ceiling.read() in (ceiling.LOCAL, ceiling.SUBSCRIPTION)
 
     async def note(text: str) -> None:
         if talk is not None:
@@ -266,12 +272,13 @@ async def _run_research(
     try:
         # The header's pick when it is a box's or a friend's model: research then uses it
         # like the chat does, rather than this computer's own card (2026-11-11).
+        await gw._place_pick(gw._pick)
         pick = gw._effective_pick()
         async def ask() -> dict:
             return await research.run(
                 question, sources=sources, where=where, selection=selection, depth=depth,
                 model=pick if pick.startswith((choices.BOX, choices.SHARED)) else None,
-                on_progress=step, asked_by=asked_by,
+                on_progress=step, asked_by=asked_by, local_models=local_models,
             )
 
         try:

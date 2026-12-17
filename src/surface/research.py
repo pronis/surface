@@ -57,6 +57,8 @@ PER_SOURCE_S = 240.0
 MODEL_TIMEOUT_ENV = "PRONIS_RESEARCH_MODEL_TIMEOUT_S"
 #: research's `synth.MODEL_ENV`: the model its calls name; unset, this box's own card.
 MODEL_ENV = "PRONIS_RESEARCH_MODEL"
+#: research's opt-in that sends every call of a run to a cloud model (its `synth.ESCALATE_ENV`).
+ESCALATE_ENV = "PRONIS_RESEARCH_ESCALATE"
 #: Asks the CLI to print each step on stderr, prefixed, as it happens.
 PROGRESS_ENV = "PRONIS_RESEARCH_PROGRESS"
 PROGRESS_PREFIX = "progress: "
@@ -200,6 +202,7 @@ async def run(
     model: str | None = None,
     on_progress: Callable[[str], Awaitable[None]] | None = None,
     asked_by: str = "",
+    local_models: bool = False,
 ) -> dict:
     """Ask a new question and write its answer into the wiki — `research ask`.
 
@@ -208,6 +211,9 @@ async def run(
     starts, not here) — this function's job is only to run the CLI and hand
     back what it says. ``model``, when given, is the one every model call names;
     ``on_progress``, when given, gets each step of the run as it happens.
+    ``local_models`` keeps every call on the owner's own computers: no critic, which ranks
+    the search results on a cloud model, and no `PRONIS_RESEARCH_ESCALATE` (a run Talk starts
+    under the Talk limit, pronis D.207).
     """
     # One pass per place, plus one model call for the presentation step; an
     # extended run reads the web once per angle, and one more call splits them.
@@ -230,9 +236,13 @@ async def run(
         tail += ["--depth", depth]
     if asked_by:  # "owner": the page goes in his Talk list
         tail += ["--asked-by", asked_by]
+    if local_models:
+        tail += ["--no-critic"]
     # `--` ends the options, so a question that starts with a dash is still the question.
     tail += ["--", question]
     extra = {MODEL_ENV: model} if model else {}
+    if local_models:
+        extra[ESCALATE_ENV] = ""  # research reads an empty value as off
     if on_progress is not None:
         extra[PROGRESS_ENV] = "1"
     env = {**os.environ, **extra} if extra else None

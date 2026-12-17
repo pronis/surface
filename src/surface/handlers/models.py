@@ -205,7 +205,7 @@ async def model_menu(gw) -> dict:
         cloud = await sources.cloud_options(gw.config)
     except Exception as exc:  # noqa: BLE001 - context down is "no cloud", not an error page
         logger.info("cloud routes unreadable (%s); offering local only", exc)
-        cloud = {"configured": False, "local_only": False, "routes": []}
+        cloud = {"configured": False, "local_only": False, "routes": [], "reads_limit": True}
     # What is loaded is the unit's `LLAMA_MODEL`, not `active`: the engine names itself
     # by llama-server's alias, which matches no path on disk and would mark nothing.
     loaded = await models.loaded_model()
@@ -248,11 +248,15 @@ async def model_menu(gw) -> dict:
         think = await asyncio.to_thread(thinking.read)
     except thinking.ThinkingError as exc:  # the switch says why; the rest of the menu stands
         think = {"error": str(exc)}
-    value = ceiling.read()
+    value, damaged = ceiling.state()
     return {"local": local, "cloud": cloud, "thinking": think,
-            # The Talk limit: the value, and the four choices the picker's control offers.
-            "ceiling": {"value": value, "choices": [{"id": v, "label": ceiling.WORDS[v]}
-                                                    for v in ceiling.VALUES]},
+            # The Talk limit: the value, and the four choices the picker's control offers. A
+            # box whose context is still the release before the limit (each repo updates on its
+            # own) is not offered it: context would not keep it. One already set stays shown,
+            # so it can be lifted.
+            "ceiling": {"value": value, "damaged": damaged,
+                        "choices": [{"id": v, "label": ceiling.WORDS[v]} for v in ceiling.VALUES]}
+            if cloud.get("reads_limit", True) or value != ceiling.NONE else None,
             "selected": selected, "active": active,
             "gguf": gguf, "on_demand": on_demand, "sharing": sharing,
             "chat": {"mode": gw._chat_mode(), "modes": list(choices.chat_modes(pick))},

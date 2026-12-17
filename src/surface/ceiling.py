@@ -16,10 +16,13 @@ The limit covers models, not web search.
 from __future__ import annotations
 
 import json
+import logging
 from pathlib import Path
 
 from surface import statefile
 from surface.pronis_env import env as read_env
+
+logger = logging.getLogger(__name__)
 
 NONE, LOCAL, CLOUD, SUBSCRIPTION = "none", "local", "cloud", "subscription"
 VALUES = (NONE, LOCAL, CLOUD, SUBSCRIPTION)
@@ -37,6 +40,8 @@ WORDS = {NONE: "No limit", LOCAL: "Own computers", CLOUD: "Paid cloud",
          SUBSCRIPTION: "Subscription"}
 #: The picker's option `kind` to where it is computed; `shared` is a friend's, an own box's
 #: row says `box`.
+#: context's name for the menu's "any shared" (its `remotes.ANY_LENT`).
+ANY_LENT = "shared/any"
 _BY_OPTION_KIND = {"local": OWN, "box": OWN, "shared": FRIEND, "cloud": METERED,
                    "subscription": PLAN, "best": OWN}
 
@@ -46,17 +51,28 @@ def settings_file() -> Path:
                 or Path.home() / ".config/pronis/talk-ceiling.json")
 
 
-def read(path: Path | None = None) -> str:
-    """The limit now. As context reads it: missing is no limit, a file that cannot be read or
-    names no known value is `local`, so a broken file never lifts a limit the owner set."""
+def state(path: Path | None = None) -> tuple[str, str]:
+    """The limit now, and why its file is damaged ("" when it is not). As context reads it:
+    missing is no limit, a file that cannot be read or names no known value is `local`, so a
+    broken file never lifts a limit the owner set; the picker says so and lets him write it
+    again."""
+    path = path or settings_file()
     try:
-        raw = json.loads((path or settings_file()).read_text())
+        raw = json.loads(path.read_text())
     except FileNotFoundError:
-        return NONE
-    except (OSError, ValueError):
-        return LOCAL
+        return NONE, ""
+    except (OSError, ValueError) as exc:
+        logger.warning("the Talk limit file %s cannot be read (%s); treating it as local", path, exc)
+        return LOCAL, "cannot be read"
     value = raw.get("ceiling") if isinstance(raw, dict) else None
-    return value if value in VALUES else LOCAL
+    if value in VALUES:
+        return value, ""
+    logger.warning("the Talk limit file %s holds %r; treating it as local", path, value)
+    return LOCAL, "holds no known value"
+
+
+def read(path: Path | None = None) -> str:
+    return state(path)[0]
 
 
 def write(value: object, path: Path | None = None) -> str:
@@ -82,8 +98,12 @@ def kind_of(pick: str, known: dict[str, str]) -> str:
         return METERED
     if pick.startswith("box/"):
         return OWN
-    # A `shared/` row not listed yet (a restart, before the menu opened) is a friend's until
-    # context says it is one of the owner's boxes: no value but `local` tells the two apart.
+    # The menu's "any shared" is placed per call by context, which at `local` takes only an own
+    # box free now and otherwise refuses: it is never this side's to drop.
+    if pick == ANY_LENT:
+        return OWN
+    # A `shared/` row not placed yet (`Gateway._place_pick` asks context before a turn) is a
+    # friend's until context says it is one of the owner's boxes.
     return known.get(pick, FRIEND if pick.startswith("shared/") or pick == "any-shared" else UNKNOWN)
 
 

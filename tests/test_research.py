@@ -650,3 +650,38 @@ async def test_a_retry_that_fails_too_ends_failed_and_starts_no_third_run(
     names, calls = await _retry_run(running, tmp_path, monkeypatch, [PROXY_DOWN])
     assert calls == 2
     assert names[-1] == "research.error"
+
+
+@pytest.mark.parametrize("value, who, local", [
+    ("local", "gateway", True), ("subscription", "gateway", True),
+    ("cloud", "gateway", False), ("none", "gateway", False),
+    ("local", "cockpit", False),  # the Research panel's own run is not Talk's
+])
+async def test_a_run_talk_starts_under_the_talk_limit_keeps_off_the_cloud(
+    value, who, local, tmp_path, monkeypatch, talk_ceiling_file
+):
+    """The engine's `research` tool is Talk's work (pronis D.207): under a limit that rules out
+    models paid per token, research's critic and its opt-in escalation stay off."""
+    talk_ceiling_file.write_text(json.dumps({"ceiling": value}))
+    script = tmp_path / "ask.py"
+    page = canned_page()
+    script.write_text(
+        "import json, os, sys\n"
+        f"page = {page!r}\n"
+        "page['argv'] = sys.argv[1:]\n"
+        "page['escalate'] = os.environ.get('PRONIS_RESEARCH_ESCALATE')\n"
+        "print(json.dumps(page))\n"
+    )
+    monkeypatch.setenv("PRONIS_RESEARCH_CLI", f"{sys.executable} {script}")
+    monkeypatch.setenv("PRONIS_RESEARCH_ESCALATE", "reason")
+    tokens = {"cockpit": TOKEN, "gateway": "gateway-token"}
+    gateway = Gateway(Config(tokens=tokens, host="127.0.0.1", port=0))
+    async with gateway.serve() as server:
+        url = f"ws://127.0.0.1:{next(iter(server.sockets)).getsockname()[1]}"
+        async with connect(url, additional_headers={"x-pronis-token": tokens[who]}) as ws:
+            await drain_snapshot(ws)
+            await ws.send(json.dumps({"type": "research.run", "question": "why is the sky blue?"}))
+            done = (await next_named(ws, "research.done"))["value"]
+
+    assert ("--no-critic" in done["argv"]) is local
+    assert done["escalate"] == ("" if local else "reason")

@@ -109,8 +109,12 @@ async def test_a_friends_model_is_refused_only_at_local_and_the_owners_own_box_n
 
     assert await asked("shared/mine/local") is True
     assert await asked("shared/pal/model-a") is (value != ceiling.LOCAL)
-    # A model nobody lists cannot be placed: outside whenever a limit is set.
-    assert await asked("shared/unlisted/x") is (value == ceiling.NONE)
+    # Not listed now, or the menu's "any shared": context places it when the turn arrives and
+    # refuses a friend's model itself (context's test_talk_ceiling), so it is sent on.
+    assert await asked("shared/unlisted/x") is True
+    assert await asked(ceiling.ANY_LENT) is True
+    # A tier's `any-shared` is whichever friend lends now.
+    assert await asked("any-shared") is (value != ceiling.LOCAL)
     assert answered.count("shared/mine/local") == 1
 
 
@@ -170,6 +174,45 @@ def test_a_saved_friends_pick_survives_a_restart_wherever_friends_are_allowed(ta
         set_limit(talk_ceiling_file, value)
         for pick in ("shared/pal/model-a", "any-shared"):
             assert gateway_with(pick)._effective_pick() == (pick if kept else ""), (value, pick)
+        # The menu's "any shared" is context's to place, at every value.
+        assert gateway_with(ceiling.ANY_LENT)._effective_pick() == ceiling.ANY_LENT
+
+
+async def test_after_a_restart_the_saved_pick_of_an_own_box_or_a_tier_answers_at_local(
+    talk_ceiling_file, monkeypatch
+):
+    """`_kinds` is empty until a menu is built: a turn places the pick by asking context (a
+    `shared/` row) or the tier list before it reads it."""
+    set_limit(talk_ceiling_file, "local")
+
+    async def shared(_cfg, **_k):
+        return [{"id": "shared/mine/local", "pronis_shared": {"available": True, "own": True}},
+                {"id": "shared/pal/model-a", "pronis_shared": {"available": True}}]
+
+    from surface import coding
+    monkeypatch.setattr(sources, "shared_models", shared)
+    monkeypatch.setattr(coding, "tiers", lambda: [{"name": "q", "runner": "omp", "model": "hai/local"}])
+    monkeypatch.setattr(choices, "tier_kind", lambda tier: "local")
+    for pick, kept in (("shared/mine/local", True), ("tier:q", True),
+                       ("shared/pal/model-a", False), ("tier:gone", False)):
+        gw = gateway_with(pick)
+        assert gw._effective_pick() == "", pick  # nothing placed yet: the closed default
+        await gw._place_pick(pick)
+        assert gw._effective_pick() == (pick if kept else ""), pick
+
+
+async def test_a_pick_context_cannot_place_now_keeps_the_closed_default(
+    talk_ceiling_file, monkeypatch
+):
+    set_limit(talk_ceiling_file, "local")
+
+    async def down(_cfg, **_k):
+        raise httpx.ConnectError("refused")
+
+    monkeypatch.setattr(sources, "shared_models", down)
+    gw = gateway_with("shared/mine/local")
+    await gw._place_pick("shared/mine/local")
+    assert gw._effective_pick() == "" and gw._kinds == {}
 
 
 def test_best_never_chooses_what_the_limit_rules_out(talk_ceiling_file):
@@ -182,11 +225,14 @@ def test_best_never_chooses_what_the_limit_rules_out(talk_ceiling_file):
 # --- the file, and who may write it -------------------------------------------------------
 
 
-def test_missing_is_no_limit_and_a_broken_file_is_local(talk_ceiling_file):
-    assert ceiling.read() == "none"
+def test_missing_is_no_limit_and_a_broken_file_is_local(talk_ceiling_file, caplog):
+    assert ceiling.state() == ("none", "")
     for text in ("", "{", "[]", '{"ceiling": "friends"}', '{"ceiling": 3}'):
         talk_ceiling_file.write_text(text)
-        assert ceiling.read() == "local", text
+        caplog.clear()
+        value, damaged = ceiling.state()
+        assert (value, bool(damaged)) == ("local", True), text
+        assert "treating it as local" in caplog.text, text
     talk_ceiling_file.unlink()
     talk_ceiling_file.mkdir()
     assert ceiling.read() == "local"
@@ -239,3 +285,10 @@ def test_the_picker_rows_say_why_they_are_greyed(talk_ceiling_file):
     # Power switches (share, load when needed) are not models: never greyed.
     assert all("limited" not in o for o in marked.values() if o["kind"] == "power")
     assert len(marked) == len(options) and len(marked) > 4
+
+
+async def test_the_ledger_tells_a_context_that_keeps_the_limit_from_an_older_one(tmp_path):
+    for body, reads in (({"routes": []}, False), ({"routes": [], "talk_limit": "none"}, True)):
+        transport = httpx.MockTransport(lambda _r, body=body: httpx.Response(200, json=body))
+        assert (await sources.cloud_options(config(tmp_path), transport=transport))[
+            "reads_limit"] is reads

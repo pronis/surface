@@ -642,3 +642,30 @@ async def test_one_slow_context_answer_does_not_take_the_box_off_the_header(mode
     await gateway._fetch_box()
     assert [r["state"] for r in gateway._box_rows] == ["running"]
     assert len(calls) == 2
+
+
+@pytest.mark.parametrize("reads, value, offered", [
+    (True, "none", True), (False, "none", False),
+    # One already set stays shown on a box whose context is older, so it can be lifted.
+    (False, "local", True),
+])
+async def test_the_talk_limit_is_offered_only_with_a_context_that_keeps_it(
+    reads, value, offered, models_dir, monkeypatch, talk_ceiling_file
+):
+    """Each repo updates on its own: a context from before the limit would not keep it."""
+    if value != "none":
+        talk_ceiling_file.write_text(json.dumps({"ceiling": value}))
+
+    async def options(_config, **_kwargs) -> dict:
+        return {**(await _options(_config)), "reads_limit": reads}
+
+    monkeypatch.setattr(sources, "engine_model", _engine_model)
+    monkeypatch.setattr(models, "loaded_model", lambda: _loaded(""))
+    monkeypatch.setattr(models, "server_running", lambda: _loaded(False))
+    monkeypatch.setattr(sources, "cloud_options", options)
+
+    menu = await models_area.model_menu(Gateway(config()))
+
+    assert (menu["ceiling"] is not None) is offered
+    if offered:
+        assert menu["ceiling"]["value"] == value and menu["ceiling"]["damaged"] == ""

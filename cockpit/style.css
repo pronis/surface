@@ -558,7 +558,9 @@ body[data-edit] #head-win { color: var(--accent); border-color: rgba(var(--teal)
 }
 .model-list [data-group="limit"] .model-group { grid-column: 1 / -1; }
 .model-list [data-group="limit"] .model-dot { display: none; }
-.model-list:has([data-group="limit"]) { scroll-padding-bottom: 96px; }
+.model-list:has([data-group="limit"]) { scroll-padding-bottom: 120px; }
+/* The friends line ends the group. */
+.model-friends { grid-column: 1 / -1; padding: 2px 10px 6px; color: var(--dim); font-size: var(--fs-1); }
 .model-note { float: right; letter-spacing: normal; text-transform: none; }
 .model-none { padding: 10px; color: var(--dim); }
 .model-tip {

@@ -21,7 +21,7 @@ NOTES_READ = "this talk read your notes"
 #: Why a turn under the Talk limit asks for one of the owner's own computers (pronis D.207):
 #: `local` and `subscription` both rule out a model paid per token, which is all `route`'s cloud
 #: offers, and a friend's model is the owner's to pick by name, never `best`'s.
-LIMITED = "the Talk limit keeps Talk on your own computers"
+LIMITED = "the Talk limit keeps Talk off models paid per token"
 OLD_CONTEXT = "this computer's context does not know best yet, so the loaded model answers"
 LOADED = "the loaded model"
 

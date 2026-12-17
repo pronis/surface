@@ -80,17 +80,11 @@ async def test_a_cloud_turn_leaves_only_where_the_limit_allows(value, talk_ceili
 
 
 @pytest.mark.parametrize("value", VALUES)
-async def test_a_friends_model_is_refused_only_at_local_and_the_owners_own_box_never(
+async def test_a_friends_model_is_sent_on_at_every_value(
     value, talk_ceiling_file, monkeypatch, tmp_path
 ):
+    """Whether a friend's computer may answer is the privacy setting, which context keeps."""
     set_limit(talk_ceiling_file, value)
-    listed = [{"id": "shared/pal/model-a", "pronis_shared": {"available": True}},
-              {"id": "shared/mine/local", "pronis_shared": {"available": True, "own": True}}]
-
-    async def shared(_cfg, **_k):
-        return listed
-
-    monkeypatch.setattr(sources, "shared_models", shared)
     answered: list[str] = []
 
     async def shared_frames(_cfg, request, **_k):
@@ -98,24 +92,10 @@ async def test_a_friends_model_is_refused_only_at_local_and_the_owners_own_box_n
         yield {"id": "c", "choices": [{"delta": {"content": "ok"}}]}
 
     monkeypatch.setattr(sources, "shared_frames", shared_frames)
-    cfg = config(tmp_path)
-
-    async def asked(model: str) -> bool:
-        try:
-            await turn(cfg, model, ledger())
-        except RuntimeError:
-            return False
-        return True
-
-    assert await asked("shared/mine/local") is True
-    assert await asked("shared/pal/model-a") is (value != ceiling.LOCAL)
-    # Not listed now, or the menu's "any shared": context places it when the turn arrives and
-    # refuses a friend's model itself (context's test_talk_ceiling), so it is sent on.
-    assert await asked("shared/unlisted/x") is True
-    assert await asked(ceiling.ANY_LENT) is True
-    # A tier's `any-shared` is whichever friend lends now.
-    assert await asked("any-shared") is (value != ceiling.LOCAL)
-    assert answered.count("shared/mine/local") == 1
+    picks = ["shared/mine/local", "shared/pal/model-a", "shared/any"]
+    for pick in picks:
+        await turn(config(tmp_path), pick, ledger())
+    assert answered == picks
 
 
 async def test_a_limit_set_between_two_turns_applies_to_the_next(talk_ceiling_file, tmp_path):
@@ -151,8 +131,8 @@ def test_a_saved_pick_outside_the_limit_shows_the_loaded_model_and_stays_saved(
 
 def test_the_picks_that_stay_at_local(talk_ceiling_file):
     set_limit(talk_ceiling_file, "local")
-    gw = gateway_with("shared/mine/local", **{"shared/mine/local": ceiling.OWN,
-                                               "tier:q": ceiling.OWN})
+    gw = gateway_with("shared/mine/local", **{"shared/mine/local": ceiling.COMPUTER,
+                                               "tier:q": ceiling.COMPUTER})
 
     assert gw._effective_pick() == "shared/mine/local"
     assert gateway_with("box/tiiny/x")._effective_pick() == "box/tiiny/x"
@@ -168,75 +148,24 @@ def test_a_pick_nothing_can_place_is_outside_whenever_a_limit_is_set(talk_ceilin
     assert gateway_with("tier:gone")._effective_pick() == ""
 
 
-def test_a_saved_friends_pick_survives_a_restart_wherever_friends_are_allowed(talk_ceiling_file):
-    """The menu that places `shared/` rows is only built once it opens."""
-    for value, kept in (("cloud", True), ("subscription", True), ("local", False)):
-        set_limit(talk_ceiling_file, value)
-        for pick in ("shared/pal/model-a", "any-shared"):
-            assert gateway_with(pick)._effective_pick() == (pick if kept else ""), (value, pick)
-        # The menu's "any shared" is context's to place, at every value.
-        assert gateway_with(ceiling.ANY_LENT)._effective_pick() == ceiling.ANY_LENT
+@pytest.mark.parametrize("value", VALUES)
+def test_a_saved_friends_pick_stays_at_every_value(value, talk_ceiling_file):
+    set_limit(talk_ceiling_file, value)
+    for pick in ("shared/pal/model-a", "any-shared", "shared/any"):
+        assert gateway_with(pick)._effective_pick() == pick
 
 
-async def test_after_a_restart_the_saved_pick_of_an_own_box_or_a_tier_answers_at_local(
-    talk_ceiling_file, monkeypatch
-):
-    """`_kinds` is empty until a menu is built: a turn places the pick by asking context (a
-    `shared/` row) or the tier list before it reads it."""
+async def test_after_a_restart_a_saved_tier_answers_at_local(talk_ceiling_file, monkeypatch):
+    """`_kinds` is empty until a menu is built: a turn places the tier before it reads it."""
     set_limit(talk_ceiling_file, "local")
-
-    async def shared(_cfg, **_k):
-        return [{"id": "shared/mine/local", "pronis_shared": {"available": True, "own": True}},
-                {"id": "shared/pal/model-a", "pronis_shared": {"available": True}}]
-
     from surface import coding
-    monkeypatch.setattr(sources, "shared_models", shared)
     monkeypatch.setattr(coding, "tiers", lambda: [{"name": "q", "runner": "omp", "model": "hai/local"}])
     monkeypatch.setattr(choices, "tier_kind", lambda tier: "local")
-    for pick, kept in (("shared/mine/local", True), ("tier:q", True),
-                       ("shared/pal/model-a", False), ("tier:gone", False)):
+    for pick, kept in (("tier:q", True), ("tier:gone", False)):
         gw = gateway_with(pick)
         assert gw._effective_pick() == "", pick  # nothing placed yet: the closed default
         await gw._place_pick(pick)
         assert gw._effective_pick() == (pick if kept else ""), pick
-
-
-async def test_a_pick_context_cannot_place_now_keeps_the_closed_default(
-    talk_ceiling_file, monkeypatch
-):
-    set_limit(talk_ceiling_file, "local")
-
-    async def down(_cfg, **_k):
-        raise httpx.ConnectError("refused")
-
-    monkeypatch.setattr(sources, "shared_models", down)
-    gw = gateway_with("shared/mine/local")
-    await gw._place_pick("shared/mine/local")
-    assert gw._effective_pick() == "" and gw._kinds == {}
-
-
-async def test_a_shared_pick_context_does_not_list_is_asked_again_only_after_a_minute(
-    talk_ceiling_file, monkeypatch
-):
-    """Context's listing asks every box (up to 15 s): a friend away or a box asleep must not
-    cost every turn that wait."""
-    set_limit(talk_ceiling_file, "local")
-    asked = []
-
-    async def shared(_cfg, **_k):
-        asked.append(1)
-        return [{"id": "shared/pal/model-a", "pronis_shared": {"available": True}}]
-
-    clock = [1000.0]
-    monkeypatch.setattr(sources, "shared_models", shared)
-    monkeypatch.setattr("surface.gateway.time.monotonic", lambda: clock[0])
-    gw = gateway_with("shared/mine/asleep")
-    for _ in range(3):
-        await gw._place_pick("shared/mine/asleep")
-    assert len(asked) == 1 and gw._effective_pick() == ""
-    clock[0] += 61
-    await gw._place_pick("shared/mine/asleep")
-    assert len(asked) == 2
 
 
 async def test_a_tier_edited_to_the_cloud_is_dropped_on_the_next_turn(
@@ -259,7 +188,7 @@ async def test_a_tier_deleted_after_a_menu_placed_it_is_dropped(talk_ceiling_fil
     set_limit(talk_ceiling_file, "local")
     from surface import coding
     monkeypatch.setattr(coding, "tiers", lambda: [])
-    gw = gateway_with("tier:q", **{"tier:q": ceiling.OWN})  # a menu built before the edit
+    gw = gateway_with("tier:q", **{"tier:q": ceiling.COMPUTER})  # a menu built before the edit
     await gw._place_pick("tier:q")
     assert gw._effective_pick() == ""
 
@@ -268,7 +197,6 @@ def test_best_never_chooses_what_the_limit_rules_out(talk_ceiling_file):
     set_limit(talk_ceiling_file, "local")
     gw = gateway_with("best")
     assert gw._within_limit("cloud:cheap") == ""
-    assert gw._within_limit("shared/pal/m") == ""
 
 
 # --- the file, and who may write it -------------------------------------------------------
@@ -336,21 +264,25 @@ def test_the_picker_rows_say_why_they_are_greyed(talk_ceiling_file):
     assert len(marked) == len(options) and len(marked) > 4
 
 
-def test_the_menus_any_shared_is_not_greyed_at_local_and_a_friends_row_is(talk_ceiling_file):
-    """Context places "any shared" per call and keeps a Talk turn on an own box at `local`, so
-    its row stays pickable there, as a turn under it still answers."""
+def test_a_friends_row_is_never_greyed_by_the_limit(talk_ceiling_file):
     set_limit(talk_ceiling_file, "local")
     listed = [
-        {"id": ceiling.ANY_LENT, "pronis_shared": {"available": True, "any": True,
-                                                   "remote": "pal", "label": "model-a"}},
+        {"id": "shared/any", "pronis_shared": {"available": True, "any": True,
+                                               "remote": "pal", "label": "model-a"}},
         {"id": "shared/pal/model-a", "pronis_shared": {"available": True, "remote": "pal"}},
     ]
-    gw = gateway_with("")
-    marked = {o["id"]: o for o in models_area.mark_limited(gw, choices.shared_options(listed))}
-    assert set(marked) == {ceiling.ANY_LENT, "shared/pal/model-a"}
-    assert "limited" not in marked[ceiling.ANY_LENT]
-    assert "a friend's computer" in marked["shared/pal/model-a"]["limited"]
-    assert gw._within_limit(ceiling.ANY_LENT) == ceiling.ANY_LENT
+    marked = models_area.mark_limited(gateway_with(""), choices.shared_options(listed))
+    assert {o["id"] for o in marked} == {"shared/any", "shared/pal/model-a"}
+    assert all("limited" not in o for o in marked)
+
+
+@pytest.mark.parametrize("body, strict", [
+    ({}, False), ({"local_only": True}, True), ({"local_only": True, "strict": True}, True),
+    ({"local_only": True, "strict": False}, False),
+])
+async def test_the_picker_learns_whether_privacy_mode_keeps_friends_out(body, strict, tmp_path):
+    transport = httpx.MockTransport(lambda _r: httpx.Response(200, json=body))
+    assert (await sources.cloud_options(config(tmp_path), transport=transport))["strict"] is strict
 
 
 async def test_the_ledger_tells_a_context_that_keeps_the_limit_from_an_older_one(tmp_path):

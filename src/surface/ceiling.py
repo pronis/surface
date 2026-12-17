@@ -6,11 +6,12 @@ see: a subscription pick never crosses context, so the limit on it is enforced h
 the dropped pick and the greyed row.
 
     none          no limit; also what a missing file means
-    local         models on the owner's own computers only
+    local         no cloud: the owner's own computers, and friends' where privacy mode lets them
     cloud         those, and OpenRouter models paid per token
     subscription  those, and the flat-rate plan, never a model paid per token
 
-The limit covers models, not web search.
+Whether a friend's computer may answer is the owner's privacy setting, which context keeps at
+every value, so it is never this limit's to refuse. The limit covers models, not web search.
 """
 
 from __future__ import annotations
@@ -28,22 +29,20 @@ NONE, LOCAL, CLOUD, SUBSCRIPTION = "none", "local", "cloud", "subscription"
 VALUES = (NONE, LOCAL, CLOUD, SUBSCRIPTION)
 #: Where a pick's answer is computed. `unknown` is a pick nothing here can place (a tier no
 #: longer listed, a model not yet listed): whenever a limit is set it counts as outside.
-OWN, FRIEND, METERED, PLAN, UNKNOWN = "own", "friend", "cloud", "subscription", "unknown"
+#: `computer` is the owner's or a friend's.
+COMPUTER, METERED, PLAN, UNKNOWN = "computer", "cloud", "subscription", "unknown"
 _ALLOWED = {
     NONE: None,
-    LOCAL: {OWN},
-    CLOUD: {OWN, FRIEND, METERED},
-    SUBSCRIPTION: {OWN, FRIEND, PLAN},
+    LOCAL: {COMPUTER},
+    CLOUD: {COMPUTER, METERED},
+    SUBSCRIPTION: {COMPUTER, PLAN},
 }
 #: What each value reads as in the picker.
-WORDS = {NONE: "No limit", LOCAL: "Own computers", CLOUD: "Paid cloud",
+WORDS = {NONE: "No limit", LOCAL: "No cloud", CLOUD: "Paid cloud",
          SUBSCRIPTION: "Subscription"}
-#: The picker's option `kind` to where it is computed; `shared` is a friend's, an own box's
-#: row says `box`.
-#: context's name for the menu's "any shared" (its `remotes.ANY_LENT`).
-ANY_LENT = "shared/any"
-_BY_OPTION_KIND = {"local": OWN, "box": OWN, "shared": FRIEND, "cloud": METERED,
-                   "subscription": PLAN, "best": OWN}
+#: The picker's option `kind` to where it is computed.
+_BY_OPTION_KIND = {"local": COMPUTER, "box": COMPUTER, "shared": COMPUTER, "cloud": METERED,
+                   "subscription": PLAN, "best": COMPUTER}
 
 
 def settings_file() -> Path:
@@ -86,27 +85,17 @@ def write(value: object, path: Path | None = None) -> str:
 
 
 def kind_of_option(option: dict) -> str:
-    if option.get("id") == ANY_LENT:  # its row says `shared`, but `kind_of` keeps it inside
-        return OWN
     return _BY_OPTION_KIND.get(str(option.get("kind")), UNKNOWN)
 
 
 def kind_of(pick: str, known: dict[str, str]) -> str:
     """Where a pick's answer is computed. `known` maps a picker row's id to its kind (the last
-    menu built); `cloud:` and `box/` need no row, and a pick not in it is `unknown`."""
-    if pick in ("", "local", "best"):
-        return OWN
+    menu built), which a tier needs; a pick nothing places is `unknown`."""
+    if pick in ("", "local", "best", "any-shared") or pick.startswith(("box/", "shared/")):
+        return COMPUTER
     if pick.startswith("cloud:"):
         return METERED
-    if pick.startswith("box/"):
-        return OWN
-    # The menu's "any shared" is placed per call by context, which at `local` takes only an own
-    # box free now and otherwise refuses: it is never this side's to drop.
-    if pick == ANY_LENT:
-        return OWN
-    # A `shared/` row not placed yet (`Gateway._place_pick` asks context before a turn) is a
-    # friend's until context says it is one of the owner's boxes.
-    return known.get(pick, FRIEND if pick.startswith("shared/") or pick == "any-shared" else UNKNOWN)
+    return known.get(pick, UNKNOWN)
 
 
 def outside(value: str, kind: str) -> str:
@@ -115,7 +104,6 @@ def outside(value: str, kind: str) -> str:
     if allowed is None or kind in allowed:
         return ""
     if kind == UNKNOWN:
-        return f"Talk is limited to {WORDS[value].lower()} and this model cannot be placed"
-    where = {FRIEND: "a friend's computer", METERED: "a cloud model paid per token",
-             PLAN: "the subscription", OWN: "your computers"}[kind]
+        return f"Talk is limited ({WORDS[value].lower()}) and this model cannot be placed"
+    where = {METERED: "a cloud model paid per token", PLAN: "the subscription"}[kind]
     return f"Talk is limited ({WORDS[value].lower()}); this one answers on {where}"

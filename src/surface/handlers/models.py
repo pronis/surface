@@ -254,7 +254,7 @@ async def model_menu(gw) -> dict:
             # box whose context is still the release before the limit (each repo updates on its
             # own) is not offered it: context would not keep it. One already set stays shown,
             # so it can be lifted.
-            "ceiling": {"value": value, "damaged": damaged,
+            "ceiling": {"value": value, "damaged": damaged, "friends": not cloud.get("strict"),
                         "choices": [{"id": v, "label": ceiling.WORDS[v]} for v in ceiling.VALUES]}
             if cloud.get("reads_limit", True) or value != ceiling.NONE else None,
             "selected": selected, "active": active,

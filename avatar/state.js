@@ -150,36 +150,62 @@ const FLAGS = new Map([["user_private", "private material (such as notes or mail
 const SOURCES = new Set(["vault_find", "vault_read", "research_private", "knowledge_search",
   "chat_messages", "mail", "today", "gmail_search_emails", "gmail_get_thread", "gmail_list_unread",
   "calendar_get_events_today", "calendar_search_events", "calendar_next_meeting", "contacts_find",
-  "contacts_get_info", "gdrive_search_files", "gdrive_get_document", "gdrive_list_recent"]);
+  "contacts_get_info", "gdrive_search_files", "gdrive_get_document", "gdrive_list_recent",
+  "setup_log", "system_status"]);
+const SHIFTING_MODELS = new Set(["any-shared", "shared", "any", "shared/any"]);
 const count = n => Number.isSafeInteger(n) && n >= 0;
 // Old engines sent unscreened model IDs. Of the engine's generic patterns,
 // these can still fit the ID alphabet (no spaces, @ or =).
-const CREDENTIAL = /(?:^|[./:_-])(?:sk|pk|api|gh[pousr]|github_pat|hf|token|key|password|bearer|secret)[:_-]/i;
+const CREDENTIAL = /(?:^|[./:_-])(?:sk|pk|api|gh[pousr]|github_pat|hf|token|key|password|bearer|secret|xox[a-z]|xapp)[:_-]|(?:^|[/_-])(?:AKIA|ASIA)[A-Z0-9]{16}\b/i;
 const SECRET = /(?:bearer|token|password|secret|key):.{8}|(?:sk|pk|api)[_-][a-z0-9]{20}|gh[pousr]_[a-z0-9_]{36}/i;
 const PERSONAL = /\b(?:\d{3}-\d{2}-\d{4}|(?:\d{4}-?){3}\d{4}|1?[2-9]\d{2}[.-]?\d{3}[.-]?\d{4})\b/;
+// Match only the known shared box/model format, as in the Engine's card.
+const SHARED_ID = /^shared\/(?=[a-z0-9-]{1,32}\/)[a-z][a-z0-9]*(?:-[a-z0-9]+)*\/(?=[a-zA-Z0-9._-]{1,64}$)[a-zA-Z0-9]+(?:[-_][a-zA-Z0-9]+|\.[0-9]+)*(?![\s\S])/;
 const quantity = (n, kind) => `${n} ${kind}${n === 1 ? "" : "s"}`;
 
 function inventory(review) {
   const rows = review?.messages;
-  if (!count(review?.total) || !Array.isArray(rows) || !rows.length || rows.length > review.total)
+  if (!count(review?.total) || !Array.isArray(rows) || !rows.length
+    || rows.length > Math.min(review.total, 40))
     return null;
-  const lines = [`Current input: ${rows.length} of ${review.total} messages shown`
+  const lines = [`What this request sends: ${rows.length} of ${review.total} messages shown`
     + (count(review.tools) && review.tools ? ` + ${quantity(review.tools, "tool definition")}` : ""),
-    "Text and tool arguments · possible matches only. Private data may go undetected."];
+    "The model receives the actual messages, including any images, tool arguments and results."
+      + " This review shows no message text or values.",
+    "Possible matches in text and tool arguments only. Private data may go undetected."];
+  let example = [];
+  let best = 0;
+  let hasImages = false;
   for (const row of rows) {
     if (!count(row?.position) || !count(row.chars)) return null;
     const role = ["user", "assistant", "system", "tool"].includes(row.role) ? row.role : "other";
-    const parts = [`#${row.position} ${role}`, role === "tool" && SOURCES.has(row.source) && row.source,
-      quantity(row.chars, "char"), count(row.images) && row.images && quantity(row.images, "image"),
+    const source = role === "tool" && SOURCES.has(row.source) && row.source;
+    const images = count(row.images) ? row.images : 0;
+    hasImages ||= images > 0;
+    const parts = [`#${row.position} ${role}`, source,
+      quantity(row.chars, "char"), images && quantity(images, "image"),
       count(row.calls) && row.calls && quantity(row.calls, "tool call")];
+    const matches = [];
     for (const kind of ["ssn", "email", "card", "phone", "pii", "secret"]) {
       const n = row.matches?.[kind];
-      if (count(n) && n) parts.push(`${kind === "pii" ? "personal information" : kind} ×${n}`);
+      if (count(n) && n) matches.push(`possible ${kind === "pii" ? "personal information" : kind} ×${n}`);
     }
+    parts.push(...matches);
     if (row.partial) parts.push("partial scan");
     lines.push(parts.filter(Boolean).join(" · "));
+    // Feature at most one row; a source and match must refer to the same input.
+    const rank = (source ? 2 : 0) + (matches.length ? 1 : 0);
+    if (rank > best) {
+      example = [source, matches[0]].filter(Boolean);
+      best = rank;
+    }
   }
-  return lines.join("\n");
+  let summary = quantity(rows.length, "message");
+  if (rows.length < review.total) summary += ` shown of ${review.total}`;
+  else for (const part of example) {
+    if (summary.length + part.length + 3 <= 64) summary += ` · ${part}`;
+  }
+  return { summary, details: lines.join("\n"), hasImages, complete: rows.length === review.total };
 }
 
 export function modelConsent(value) {
@@ -195,20 +221,43 @@ export function modelConsent(value) {
     catch { args = { model: args.match(/^\{'model': '([^']+)'\}$/)?.[1] }; }
   }
   const id = args?.model;
-  const model = typeof id === "string" && /^[a-zA-Z0-9][a-zA-Z0-9_./:-]{0,159}$/.test(id)
-    && !/\.\.|\/\//.test(id) && !CREDENTIAL.test(id) && !SECRET.test(id) && !PERSONAL.test(id)
-    ? id : "model unavailable — deny if unsure";
+  const review = inventory(args?.review);
+  const hasImages = args?.has_images === true || review?.hasImages;
+  const knownTextOnly = !hasImages && (args?.has_images === false || review?.complete);
+  const safeId = typeof id === "string" && SHARED_ID.test(id)
+    && !SHIFTING_MODELS.has(id.split("/").at(-1).toLowerCase())
+    && !CREDENTIAL.test(id) && !SECRET.test(id) && !PERSONAL.test(id);
+  const pinned = safeId && knownTextOnly;
+  const destination = hasImages ? "Outside your devices → recipient not pinned"
+    : pinned ? `Outside your devices → ${id}`
+    : safeId ? `Outside your devices · requested model: ${id} (recipient not verified)`
+    : "Outside your devices → recipient unavailable — deny if unsure";
+  let scope = "Approval duration unavailable. Deny if unsure.";
+  let renewal = "";
+  if (args?.scope === "turn" && pinned) {
+    scope = "Same model and privacy flags for the rest of this turn.";
+    renewal = "We’ll ask again for a new recipient, a new set of privacy flags, or a new turn.";
+  } else if (args?.scope === "request") {
+    scope = "This request only." + (hasImages ? " Images may go to a different model."
+      : pinned ? "" : " Recipient not pinned or shown.");
+    renewal = "Another private request needs a new approval.";
+  } else if (hasImages) {
+    renewal = "Images may go to a different model.";
+  }
   const taint = payload.taint ?? value.taint ?? prompt?.[2];
   const flags = typeof taint === "string" ? taint.split(/,\s*/) : Array.isArray(taint) ? taint : [];
   const why = [...new Set(flags.map(f => FLAGS.get(f) || "other privacy flag"))];
-  const review = inventory(args?.review);
   return {
     what: "Send private data?", approve: "Send private data",
-    message: (review ? "Scroll to review ↓\n" : "")
-      + `Outside your devices → ${model}\n`
-      + "This model may receive more private data without asking for the rest of this turn.\n"
-      + `Flagged this turn: ${why.join(", ") || "unspecified privacy risk"}.\n\n`
-      + (review || "Message details unavailable. Deny if unsure."),
+    message: [
+      destination,
+      review?.summary ?? "Message details unavailable. Deny if unsure.",
+      scope,
+      review && "Scroll to review ↓",
+      renewal,
+      `Flagged this turn: ${why.join(", ") || "unspecified privacy risk"}.`,
+      review && `\n${review.details}`,
+    ].filter(Boolean).join("\n"),
   };
 }
 

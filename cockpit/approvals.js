@@ -49,7 +49,7 @@ function approvalCard(id, value) {
   card.classList.toggle("answered", answered);
   for (const decision of ["approve", "deny"]) {
     const b = node("button", decision, decision === "approve" ? consent?.approve || "Approve" : "Deny");
-    if (consent) b.title = decision === "approve" ? "Allow this model for the rest of this turn" : "Do not send";
+    if (consent) b.title = decision === "approve" ? "Approve private data sharing" : "Do not send";
     b.dataset.decision = decision;
     b.disabled = answered;
     // Clicked, never focused: the card goes the moment it is answered, and the

@@ -1,0 +1,161 @@
+"""The guest assistant in a browser (D.209): the Sharing panel's "Open in a browser" row.
+
+`~/.config/pronis/web.json` (`PRONIS_WEB_FILE`) is `{"on", "domain", "google_client_id"}` and the
+Google client's secret is the file `web/google-client-secret` beside it, mode 600 in a 700 dir.
+`machine/install/web.sh` (the setup card's "Run setup") reads both and is the only thing that
+installs or starts anything: this module writes the two files and reads what setup left
+(`web.env`, the two user units), so a save never changes a running box by itself. The domain
+and client id patterns are web.sh's, character for character.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import os
+import re
+from pathlib import Path
+
+from surface import statefile
+from surface.pronis_env import env as read_env
+
+DEFAULT_FILE = "~/.config/pronis/web.json"
+UNITS = ("pronis-web.service", "pronis-web-auth.service")
+DOMAIN = re.compile(r"[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+")
+CLIENT_ID = re.compile(r"[A-Za-z0-9._-]+\.apps\.googleusercontent\.com")
+#: A Google client secret is one printable token; this only keeps a pasted line break or
+#: space out of the file oauth2-proxy reads, and a whole page out of the config dir.
+_SECRET = re.compile(r"[\x21-\x7e]{1,512}")
+
+
+def path() -> Path:
+    # Read when called, so a test aims it with PRONIS_WEB_FILE.
+    return Path(read_env("PRONIS_WEB_FILE", DEFAULT_FILE)).expanduser()
+
+
+def secret_path() -> Path:
+    return path().parent / "web" / "google-client-secret"
+
+
+def env_path() -> Path:
+    return path().parent / "web.env"
+
+
+def read() -> dict:
+    """web.json as it is, `{}` when there is none; one that is there and broken raises, since
+    saving over it would drop what it held (web.sh reads the same file as off)."""
+    try:
+        raw = statefile.read_json(path(), {})
+    except ValueError as exc:
+        raise ValueError(f"{path().name} is not valid JSON; fix or delete it ({exc})") from exc
+    if not isinstance(raw, dict):
+        raise ValueError(f"{path().name} is not a settings object; fix or delete it")
+    return raw
+
+
+def _valid(value, pattern: re.Pattern) -> str:
+    return value if isinstance(value, str) and pattern.fullmatch(value) else ""
+
+
+def secret_saved() -> bool:
+    try:
+        return secret_path().stat().st_size > 0
+    except OSError:
+        return False
+
+
+def normalized(raw: dict) -> dict:
+    """What web.sh would read from `raw`: a value it would not take reads as empty."""
+    return {"on": raw.get("on") is True, "domain": _valid(raw.get("domain"), DOMAIN),
+            "google_client_id": _valid(raw.get("google_client_id"), CLIENT_ID)}
+
+
+def missing(state: dict, saved: bool) -> list[str]:
+    return [name for name, have in (("a domain", state["domain"]),
+                                    ("a Google client ID", state["google_client_id"]),
+                                    ("the Google client secret", saved)) if not have]
+
+
+def _applied() -> dict[str, str] | None:
+    """The `KEY=value` lines setup wrote to web.env; None when setup has not applied it."""
+    try:
+        lines = env_path().read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return None
+    return dict(line.split("=", 1) for line in lines if "=" in line)
+
+
+def change(message: dict) -> None:
+    """Apply `on`, `domain`, `google_client_id` and `google_client_secret` from `message`; a
+    key not sent stays. Everything is checked before anything is written, so a refusal leaves
+    both files as they were."""
+    out = dict(read())
+    if "on" in message:
+        if not isinstance(message["on"], bool):
+            raise ValueError("on is true or false")
+        out["on"] = message["on"]
+    if "domain" in message:
+        domain = str(message["domain"] or "").strip().lower()
+        if domain and not DOMAIN.fullmatch(domain):
+            raise ValueError("the domain is a hostname such as assistant.example.org: "
+                             "lowercase letters, digits and dashes, at least one dot")
+        out["domain"] = domain
+    if "google_client_id" in message:
+        client = str(message["google_client_id"] or "").strip()
+        if client and not CLIENT_ID.fullmatch(client):
+            raise ValueError("the Google client ID ends in .apps.googleusercontent.com")
+        out["google_client_id"] = client
+    secret = message.get("google_client_secret")
+    if secret is not None and secret != "":
+        if not isinstance(secret, str) or not _SECRET.fullmatch(secret.strip()):
+            raise ValueError("the Google client secret is one word with no spaces or line breaks")
+        secret = secret.strip()
+    else:
+        secret = None
+    if out.get("on") is True:
+        gaps = missing(normalized(out), secret is not None or secret_saved())
+        if gaps:
+            raise ValueError(f"turning it on needs {', '.join(gaps)}")
+    with statefile.locked(path()):
+        if secret is not None:
+            folder = secret_path().parent
+            folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+            os.chmod(folder, 0o700)
+            # mkstemp creates the temp file 0600, so the secret is never readable by others.
+            statefile.write_text(secret_path(), secret)
+        statefile.write_json(path(), out, indent=2)
+
+
+async def _active() -> bool:
+    """Both units are active; a systemctl that is missing, slow or failing counts as no."""
+    try:
+        process = await asyncio.create_subprocess_exec(
+            "systemctl", "--user", "is-active", *UNITS,
+            stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL)
+        out, _ = await asyncio.wait_for(process.communicate(), timeout=3)
+    except (OSError, TimeoutError):
+        return False
+    return out.split() == [b"active"] * len(UNITS)
+
+
+async def view() -> dict:
+    """The row's state. `status`: `off`; `incomplete` (switched on, something missing: setup
+    leaves it off); `pending` (what is saved differs from what setup applied); `on`;
+    `stopped` (applied, but a unit is not active). The secret is never part of it."""
+    try:
+        state = normalized(await asyncio.to_thread(read))
+    except ValueError as exc:
+        return {"status": "error", "error": str(exc), "on": False, "domain": "",
+                "google_client_id": "", "secret_saved": False, "missing": []}
+    saved = await asyncio.to_thread(secret_saved)
+    gaps = missing(state, saved)
+    applied = await asyncio.to_thread(_applied)
+    if not state["on"]:
+        status = "off" if applied is None else "pending"
+    elif gaps:
+        status = "incomplete"
+    elif applied is None or applied.get("WEB_DOMAIN") != state["domain"] \
+            or applied.get("WEB_GOOGLE_CLIENT_ID") != state["google_client_id"]:
+        status = "pending"
+    else:
+        status = "on" if await _active() else "stopped"
+    return {"status": status, **state, "secret_saved": saved, "missing": gaps}

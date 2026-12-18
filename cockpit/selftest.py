@@ -510,6 +510,8 @@ SHARING_VIEW = {
     "remotes": {"ada-box": "https://ada-box.tail0.ts.net:18710",
                 "bo-box": "https://bo-box.tail0.ts.net:18710"}, "remotes_error": "",
     "tailnet_error": "",
+    "web": {"status": "off", "on": False, "domain": "", "google_client_id": "",
+            "secret_saved": False, "missing": []},
     "guests": {"ada@example.test": {"daily_tokens": 5000, "today": _USED, "tailnet": "admitted",
                                     "last_30_days": {**_USED, "requests": 40}},
                "bo@example.test": {"daily_tokens": 800, "tailnet": "blocked",
@@ -2201,6 +2203,18 @@ class Handler(BaseHTTPRequestHandler):
                         if "pick_models" in message:
                             SHARING_VIEW["guests"][message["guest"]]["pick_models"] = message["pick_models"]
                         SHARING_VIEW["guests"].pop(message.get("remove_guest"), None)
+                        if "web" in message:
+                            # web_door.change's refusal and the status it would read back
+                            web = SHARING_VIEW["web"]
+                            asked = message["web"]
+                            SHARING_VIEW.pop("web_error", None)
+                            if " " in asked.get("domain", ""):
+                                SHARING_VIEW["web_error"] = "the domain is a hostname"
+                            else:
+                                web.update({k: asked[k] for k in ("on", "domain", "google_client_id")
+                                            if k in asked})
+                                web["secret_saved"] |= bool(asked.get("google_client_secret"))
+                                web["status"] = "pending" if web["on"] else "off"
                         if "add_remote" in message:
                             SHARING_VIEW["remotes"][message["add_remote"]] = message["url"]
                         SHARING_VIEW["remotes"].pop(message.get("remove_remote"), None)
@@ -7416,6 +7430,40 @@ def main() -> int:
         until(lambda: sharing_frames, bool, 5)
         if sharing_frames != [{"type": "models.shared"}]:
             return fail(f"the check button sent {sharing_frames}")
+        # The browser row: a refused save says why on its own row and keeps what was typed; an
+        # accepted one reads back as "not applied yet" and the secret is never shown again.
+        web_js = ("(() => ({status: document.getElementById('sharing-web-status').textContent,"
+                  " note: document.getElementById('sharing-web-note').textContent,"
+                  " domain: document.getElementById('sharing-web-domain').value,"
+                  " secret: document.getElementById('sharing-web-secret').value,"
+                  " hold: document.getElementById('sharing-web-secret').placeholder,"
+                  " type: document.getElementById('sharing-web-secret').type,"
+                  " on: document.getElementById('sharing-web-on').checked}))()")
+        fill_web = """(() => { document.getElementById('sharing-web-domain').value = '%s';
+          document.getElementById('sharing-web-client').value = 'selftest.apps.googleusercontent.com';
+          document.getElementById('sharing-web-secret').value = 'made-up-secret';
+          document.getElementById('sharing-web-form').requestSubmit(); })()"""
+        seen = until(lambda: cdp.evaluate(web_js), lambda v: v["status"].startswith("Off"), 5)
+        if not seen or seen["type"] != "password" or seen["hold"] != "not saved yet":
+            return fail(f"the browser row did not start off with no secret saved: {seen}")
+        sharing_frames.clear()
+        cdp.evaluate(fill_web % "bad domain")
+        refused = until(lambda: cdp.evaluate(web_js), lambda v: v["note"], 5)
+        if refused["note"] != "the domain is a hostname" or refused["domain"] != "bad domain" \
+                or refused["secret"] != "made-up-secret":
+            return fail(f"a refused browser save did not say why and keep the typing: {refused}")
+        sharing_frames.clear()
+        cdp.evaluate(fill_web % "assistant.example.test")
+        cdp.evaluate("document.getElementById('sharing-web-on').click()")
+        saved = until(lambda: cdp.evaluate(web_js),
+                      lambda v: v["status"].startswith("Saved, not applied") and v["on"], 5)
+        if not saved or saved["note"] or saved["secret"] or not saved["hold"].startswith("saved") \
+                or sharing_frames[0] != {"type": "sharing.set", "web": {
+                    "domain": "assistant.example.test",
+                    "google_client_id": "selftest.apps.googleusercontent.com",
+                    "google_client_secret": "made-up-secret"}} \
+                or sharing_frames[1] != {"type": "sharing.set", "web": {"on": True}}:
+            return fail(f"the browser row sent {sharing_frames}, then reads {saved}")
         sharing_frames.clear()
         cdp.evaluate("document.getElementById('sharing-on').click()")
         until(lambda: sharing_frames, bool, 5)
@@ -7433,9 +7481,14 @@ def main() -> int:
         # Trust lives on Coding, the Sharing panel on Setup; the panel goes last, so the overlap
         # check below still reads it on screen.
         for name, query, mode in (("trust", "[data-surface=trust]", "coding"),
-                                  ("panel", "[data-surface=sharing]", "setup")):
+                                  ("panel", "[data-surface=sharing]", "setup"),
+                                  ("web", "[data-surface=sharing]", "setup")):
             cdp.evaluate(f"document.querySelector('#modes button[data-mode={mode}]').click()")
             cdp.evaluate(f"document.querySelector('{query}').scrollIntoView()")
+            if name == "web":  # the browser row sits low in the panel's own scroll
+                cdp.evaluate("document.getElementById('sharing-web-on').scrollIntoView("
+                             "{block: 'start'})")
+                cdp.evaluate(f"document.querySelector('{query}').scrollIntoView()")
             region = cdp.evaluate(
                 "(() => { const r = document.querySelector('" + query
                 + "').getBoundingClientRect();"
@@ -7453,6 +7506,10 @@ def main() -> int:
             "#sharing-limits input, #sharing-limits button"))
         if not overlapped or overlapped["seen"] != 6 or overlapped["out"]:
             return fail(f"the Sharing limits' controls overlap: {overlapped}")
+        overlapped = cdp.evaluate(OVERLAPPING % json.dumps(
+            "#sharing-web-form input, #sharing-web-form button"))
+        if not overlapped or overlapped["seen"] != 4 or overlapped["out"]:
+            return fail(f"the Sharing browser row's controls overlap: {overlapped}")
         cdp.evaluate("document.querySelector('#modes button[data-mode=board]').click()")
         # Placement is graded by eye: a picker beside its neighbour is not a text assertion.
         def grab(name, query):

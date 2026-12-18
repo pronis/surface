@@ -16,7 +16,7 @@ import sys
 
 import hypr
 import kwin
-from gi.repository import Gdk, GLib, Gtk
+from gi.repository import Gdk, GLib, Gtk, Pango
 from shared import (
     ASK_TITLE,
     TOAST_CSS,
@@ -315,13 +315,28 @@ class Cards:
         card = self.new_card("ask")
         what = self.add_line(card, "what", 1)
         what.set_text(str(asked.get("what") or "a tool call"))
-        # A chat send: who gets what, which its arguments (a text file's path) never say.
-        preview = self.add_line(card, "message", MESSAGE_LINES)
+        # A model review must fit beside the orb, including a long unbroken
+        # model id. Scroll the inventory, never the buttons, and omit no lines.
+        approve = asked.get("approve") or "Approve"
+        if asked.get("approve"):
+            scroll = Gtk.ScrolledWindow()
+            scroll.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+            scroll.set_min_content_height(round(180 * self.card_metrics["k"]))
+            preview = Gtk.Label(xalign=0, yalign=0)
+            preview.get_style_context().add_class("message")
+            preview.set_line_wrap(True)
+            preview.set_line_wrap_mode(Pango.WrapMode.WORD_CHAR)
+            preview.set_max_width_chars(1)
+            scroll.add(preview)
+            card.pack_start(scroll, False, False, 0)
+        else:
+            # A chat send: who gets what, which its arguments (a text file's path) never say.
+            preview = self.add_line(card, "message", MESSAGE_LINES)
         preview.set_text(str(asked.get("message") or ""))
         detail = self.add_line(card, "detail", 2)
         detail.set_text(str(asked.get("detail") or ""))
         buttons = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=6, homogeneous=True)
-        for decision, label in (("approve", "Approve"), ("deny", "Deny")):
+        for decision, label in (("approve", approve), ("deny", "Deny")):
             button = Gtk.Button(label=label)
             button.get_style_context().add_class(decision)
             button.connect("clicked", lambda _b, d=decision: self.answer_ask(d))

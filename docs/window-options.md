@@ -2,6 +2,14 @@
 
 The always-on window draws an orb in the corner of the screen. Two controls make it less present, and a third fills the screen with the cockpit. They live in the cockpit's header, in the window menu, and only appear when the cockpit is open inside that window; in a plain browser tab they are hidden, because there is no window to change.
 
+## When a model asks for private data
+
+**Send private data?** on the orb, in Approvals or on a floating card asks before sending the reviewed input to a model outside your devices. **Send private data** (green) allows that send. If the card says approval lasts for the rest of this turn, it covers only the same recipient and the same set of privacy flags. Otherwise, check the scope on the card; an unpinned or unrecognized destination cannot get a reusable approval. **Deny** (red) blocks this send. If the destination or message details are unavailable, deny if unsure.
+
+Scroll the card before deciding. **Flagged this turn** explains the warning, not which individual messages contain private data. **What this request sends** lists the messages in order by position and role, including recognised tool results. The counts cover text and tool arguments; images and tool definitions are counted, not scanned. Pattern matches can overlap, be wrong or miss something. The card shows at most the last 40 messages; a partial scan covers only the first 8,192 text characters of that message. No message text or matched values appear in this list.
+
+If the request includes pictures, a different model may receive it. Approval is for that request only, even when the picture is in an older message outside the list.
+
 ## The header icons
 
 The icons right of the model picker run from the computer out to the window, the way most applications order a toolbar: first the computer (power with its daily times, the "…" menu when the window is narrow), then notices (do not disturb), then the microphone, and last the window menu beside the face, which also holds the look: the theme and the orb's face. A small gap separates each group. The music's play button is not in this row: it starts the line under it, left of the playlist menu, the track's name and its volume, as a music player keeps them together.

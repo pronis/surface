@@ -312,12 +312,37 @@ def test_a_rolled_sibling_modified_today_counts_and_an_old_one_does_not(refused)
     assert web_door.refused_today() == {"total": 3, "country": 1, "blocklist": 1, "rate": 1}
 
 
-def test_only_the_last_megabytes_are_read_and_a_cut_first_line_is_dropped(refused, monkeypatch):
+def test_a_busy_day_is_counted_whole_in_the_log_and_at_the_end_of_a_gzipped_roll(refused):
+    """A scanner storm is what the line is for: past 5 MB nothing is cut, and a roll holding
+    yesterday then today counts today's lines at its end."""
+    import gzip
     noon = _today_noon()
-    monkeypatch.setattr(web_door, "REFUSED_READ_CAP", 2000)
-    (refused / "refused.log").write_text("\n".join([_line(noon, "rate", 429)] * 50) + "\n")
-    counted = web_door.refused_today()["total"]
-    assert 0 < counted < 50
+    many = 15000  # about 6 MB of real-shaped lines
+    (refused / "refused.log").write_text((_line(noon, "rate", 429) + "\n") * many)
+    with gzip.open(refused / "refused-2026-12-19T09-00-00.000.log.gz", "wt") as out:
+        out.write((_line(noon - 86400, "rate", 429) + "\n") * many)
+        out.write(_line(noon, "country", 0) + "\n")
+    assert web_door.refused_today() == {"total": many + 1, "country": 1, "blocklist": 0, "rate": many}
+
+
+def test_a_roll_being_compressed_is_counted_once(refused):
+    import gzip
+    noon = _today_noon()
+    (refused / "refused.log").write_text("")
+    (refused / "refused-2026-12-19T09-00-00.000.log").write_text(_line(noon, "rate", 429) + "\n")
+    with gzip.open(refused / "refused-2026-12-19T09-00-00.000.log.gz", "wt") as out:
+        out.write(_line(noon, "rate", 429) + "\n")
+    assert web_door.refused_today()["total"] == 1
+
+
+def test_a_corrupt_or_vanished_roll_costs_only_itself_and_the_panel_still_answers(refused):
+    import gzip
+    noon = _today_noon()
+    (refused / "refused.log").write_text(_line(noon, "rate", 429) + "\n")
+    good = gzip.compress((_line(noon, "country", 0) + "\n").encode())
+    (refused / "refused-2026-12-19T08-00-00.000.log.gz").write_bytes(good[:12] + bytes([good[12] ^ 0xFF]) + good[13:])
+    (refused / "refused-2026-12-19T07-00-00.000.log").symlink_to(refused / "pruned-by-caddy")
+    assert web_door.refused_today()["total"] == 1
 
 
 def test_the_figures_carry_no_address_path_or_email(refused):

@@ -17,6 +17,7 @@ import json
 import os
 import re
 import time
+import zlib
 from pathlib import Path
 
 from surface import statefile
@@ -28,8 +29,6 @@ DOMAIN = re.compile(r"[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9
 CLIENT_ID = re.compile(r"[A-Za-z0-9._-]+\.apps\.googleusercontent\.com")
 #: Caddy's refusal reasons (machine/install/web/Caddyfile), the only ones shown by name.
 REFUSED_REASONS = ("country", "blocklist", "rate")
-#: Bytes read from the end of each log file; a day's refusals are far under it.
-REFUSED_READ_CAP = 5 * 1024 * 1024
 #: A Google client secret is one printable token; this only keeps a pasted line break or
 #: space out of the file oauth2-proxy reads, and a whole page out of the config dir.
 _SECRET = re.compile(r"[\x21-\x7e]{1,512}")
@@ -174,27 +173,42 @@ def refused_log() -> Path:
     return Path(base).expanduser() / "pronis" / "web" / "refused.log"
 
 
-def _tail_lines(file: Path) -> list[str]:
-    """The last REFUSED_READ_CAP bytes of `file` as lines (a gzipped roll, its first bytes
-    once unpacked); the first line is dropped when the cap cut into it."""
+#: Each file's count, kept while its size and time stay the same: a roll never changes again,
+#: so a busy day's 60 MB of rolls is parsed once, and only the live log is read again.
+_COUNTED: dict[tuple, dict[str, int]] = {}
+
+
+def _count(file: Path, start: float, end: float) -> dict[str, int]:
+    """The refusals in `file` whose time falls in [start, end), per reason; a cut-off or broken
+    line costs only itself. Raises OSError, EOFError or zlib.error when the file cannot be read."""
+    info = file.stat()
+    key = (str(file), info.st_mtime_ns, info.st_size, start)
+    if key in _COUNTED:
+        return _COUNTED[key]
+    out = dict.fromkeys(REFUSED_REASONS, 0)
     opener = gzip.open if file.suffix == ".gz" else open
-    with opener(file, "rb") as handle:
-        if opener is open:
-            size = handle.seek(0, os.SEEK_END)
-            handle.seek(max(0, size - REFUSED_READ_CAP))
-            cut = size > REFUSED_READ_CAP
-        else:  # shortcut: a roll is capped at its start, not its end; Caddy rolls at 10 MiB
-            cut = False
-        data = handle.read(REFUSED_READ_CAP)
-    lines = data.decode("utf-8", "replace").splitlines()
-    return lines[1:] if cut else lines
+    with opener(file, "rt", encoding="utf-8", errors="replace") as handle:
+        for line in handle:
+            try:
+                entry = json.loads(line)
+                ts, reason = entry["ts"], entry.get("reason")
+            except (ValueError, KeyError, TypeError, AttributeError, RecursionError):
+                continue
+            if isinstance(ts, bool) or not isinstance(ts, int | float) or not start <= ts < end:
+                continue
+            if reason in REFUSED_REASONS:
+                out[reason] += 1
+    if len(_COUNTED) > 64:
+        _COUNTED.clear()
+    _COUNTED[key] = out
+    return out
 
 
 def refused_today(now: float | None = None) -> dict | None:
     """How many requests Caddy turned away today (local day), per reason and in all, from its
     `refused.log` and the rolled files next to it that were written today. Only numbers leave:
     never an address, a path or an email. None while the site is off; `{"unavailable": True}`
-    when the log cannot be read. A line that is cut off or not a refusal costs only itself."""
+    when the log cannot be read. A rolled file that vanishes or is broken costs only itself."""
     try:
         if not normalized(read())["on"]:
             return None
@@ -205,28 +219,26 @@ def refused_today(now: float | None = None) -> dict | None:
     start = time.mktime((tm.tm_year, tm.tm_mon, tm.tm_mday, 0, 0, 0, 0, 0, -1))
     end = time.mktime((tm.tm_year, tm.tm_mon, tm.tm_mday + 1, 0, 0, 0, 0, 0, -1))
     current = refused_log()
-    out = {"total": 0, **dict.fromkeys(REFUSED_REASONS, 0)}
     try:
-        rolled = sorted(p for p in current.parent.glob("refused-*") if p.stat().st_mtime >= start)
-        found = [_tail_lines(current)]
-    except OSError:
+        counts = [_count(current, start, end)]
+    except (OSError, EOFError, zlib.error):
         return {"unavailable": True}
-    for file in rolled:
+    rolled = current.parent.glob("refused-*")
+    for file in sorted(rolled):
+        # while Caddy compresses a roll, its plain copy and the .gz both exist: count the .gz
+        if file.suffix != ".gz" and file.with_name(file.name + ".gz").exists():
+            continue
         try:
-            found.append(_tail_lines(file))
-        except (OSError, EOFError):  # a roll that cannot be read costs only itself
+            if file.stat().st_mtime < start:
+                continue
+            counts.append(_count(file, start, end))
+        except (OSError, EOFError, zlib.error):  # pruned between the listing and the read, or broken
             continue
-    for line in (line for lines in found for line in lines):
-        try:
-            entry = json.loads(line)
-            ts = entry["ts"]
-        except (ValueError, KeyError, TypeError):
-            continue
-        if isinstance(ts, bool) or not isinstance(ts, int | float) or not start <= ts < end:
-            continue
-        if entry.get("reason") in REFUSED_REASONS:
-            out["total"] += 1
-            out[entry["reason"]] += 1
+    out = {"total": 0, **dict.fromkeys(REFUSED_REASONS, 0)}
+    for counted in counts:
+        for reason, n in counted.items():
+            out[reason] += n
+            out["total"] += n
     return out
 
 

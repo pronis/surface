@@ -1,7 +1,8 @@
 """The guest assistant in a browser (D.209): the Sharing panel's "Open in a browser" row.
 
 `~/.config/pronis/web.json` (`PRONIS_WEB_FILE`) is `{"on", "domain", "google_client_id"}` and the
-Google client's secret is the file `web/google-client-secret` beside it, mode 600 in a 700 dir.
+Google client's secret is the file `web/google-client-secret` beside it, mode 600 in a 700 dir;
+Google's downloaded `web/google-client.json`, which web.sh also reads, stands in for both.
 `machine/install/web.sh` (the setup card's "Run setup") reads both and is the only thing that
 installs or starts anything: this module writes the two files and reads what setup left
 (`web.env`, the two user units), so a save never changes a running box by itself. The domain
@@ -11,6 +12,7 @@ and client id patterns are web.sh's, character for character.
 from __future__ import annotations
 
 import asyncio
+import json
 import os
 import re
 from pathlib import Path
@@ -63,6 +65,25 @@ def secret_saved() -> bool:
         return False
 
 
+def client_file() -> tuple[str, bool]:
+    """The client id and whether a secret is there in Google's downloaded `google-client.json`,
+    read as web.sh reads it: only a Web application client with both counts."""
+    try:
+        web = json.loads((secret_path().parent / "google-client.json").read_text("utf-8"))["web"]
+        client, secret = web.get("client_id"), web.get("client_secret")
+    except (OSError, ValueError, TypeError, KeyError, AttributeError):
+        return "", False
+    if not (_valid(client, CLIENT_ID) and isinstance(secret, str) and secret.strip()):
+        return "", False
+    return client, True
+
+
+def effective(state: dict, saved: bool) -> tuple[str, bool]:
+    """The client id and secret setup will use: web.json's first, the downloaded file's after."""
+    client, file_secret = client_file()
+    return state["google_client_id"] or client, saved or file_secret
+
+
 def normalized(raw: dict) -> dict:
     """What web.sh would read from `raw`: a value it would not take reads as empty."""
     return {"on": raw.get("on") is True, "domain": _valid(raw.get("domain"), DOMAIN),
@@ -70,8 +91,9 @@ def normalized(raw: dict) -> dict:
 
 
 def missing(state: dict, saved: bool) -> list[str]:
+    client, saved = effective(state, saved)
     return [name for name, have in (("a domain", state["domain"]),
-                                    ("a Google client ID", state["google_client_id"]),
+                                    ("a Google client ID", client),
                                     ("the Google client secret", saved)) if not have]
 
 
@@ -88,6 +110,12 @@ def change(message: dict) -> None:
     """Apply `on`, `domain`, `google_client_id` and `google_client_secret` from `message`; a
     key not sent stays. Everything is checked before anything is written, so a refusal leaves
     both files as they were."""
+    with statefile.locked(path()):
+        _change(message)
+
+
+def _change(message: dict) -> None:
+    # Read under the lock, so two saves at once never drop each other's keys.
     out = dict(read())
     if "on" in message:
         if not isinstance(message["on"], bool):
@@ -115,14 +143,13 @@ def change(message: dict) -> None:
         gaps = missing(normalized(out), secret is not None or secret_saved())
         if gaps:
             raise ValueError(f"turning it on needs {', '.join(gaps)}")
-    with statefile.locked(path()):
-        if secret is not None:
-            folder = secret_path().parent
-            folder.mkdir(mode=0o700, parents=True, exist_ok=True)
-            os.chmod(folder, 0o700)
-            # mkstemp creates the temp file 0600, so the secret is never readable by others.
-            statefile.write_text(secret_path(), secret)
-        statefile.write_json(path(), out, indent=2)
+    if secret is not None:
+        folder = secret_path().parent
+        folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+        os.chmod(folder, 0o700)
+        # mkstemp creates the temp file 0600, so the secret is never readable by others.
+        statefile.write_text(secret_path(), secret)
+    statefile.write_json(path(), out, indent=2)
 
 
 async def _active() -> bool:
@@ -131,8 +158,13 @@ async def _active() -> bool:
         process = await asyncio.create_subprocess_exec(
             "systemctl", "--user", "is-active", *UNITS,
             stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL)
+    except OSError:
+        return False
+    try:
         out, _ = await asyncio.wait_for(process.communicate(), timeout=3)
-    except (OSError, TimeoutError):
+    except TimeoutError:
+        process.kill()
+        await process.wait()
         return False
     return out.split() == [b"active"] * len(UNITS)
 
@@ -154,7 +186,7 @@ async def view() -> dict:
     elif gaps:
         status = "incomplete"
     elif applied is None or applied.get("WEB_DOMAIN") != state["domain"] \
-            or applied.get("WEB_GOOGLE_CLIENT_ID") != state["google_client_id"]:
+            or applied.get("WEB_GOOGLE_CLIENT_ID") != effective(state, saved)[0]:
         status = "pending"
     else:
         status = "on" if await _active() else "stopped"

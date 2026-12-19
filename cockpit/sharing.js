@@ -317,11 +317,14 @@ export function sharingState(value) {
   }
   model.sharing = value;
   say([value.usage_error, value.remotes_error, value.tailnet_error].filter(Boolean).join(" "));
-  // context refuses every friend while their programs cannot be sandboxed: the box's own reason
-  const refused = value.queue?.guest_sandbox_problem;
-  $("sharing-refused").hidden = !refused;
-  $("sharing-refused").textContent = refused
-    ? `Friends are refused right now: this computer cannot run their assistants in a sandbox (${refused}).` : "";
+  // context refuses every friend while their programs cannot be sandboxed: the box's own reason.
+  // A queue that did not answer this time says nothing new, so the line stays as it was.
+  if (value.queue) {
+    const refused = value.queue.guest_sandbox_problem;
+    $("sharing-refused").hidden = !refused;
+    $("sharing-refused").textContent = refused
+      ? `Friends are refused right now: this computer cannot run their assistants in a sandbox (${refused}).` : "";
+  }
   renderRemotes(value);
   renderWeb(value);
   $("sharing-on").checked = !!value.on;

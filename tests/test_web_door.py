@@ -191,3 +191,31 @@ async def test_the_panel_answers_a_web_save_and_says_a_refusal_on_its_row(monkey
     await handler(gw, Connection(), None, {"web": good()})
     assert "web_error" not in sent[-1] and sent[-1]["web"]["status"] == "pending"
     assert SECRET not in json.dumps(sent[-1])
+
+
+def google_file(client=CLIENT, secret=SECRET) -> Path:
+    """Google's "Download JSON" for a Web application client, where web.sh reads it."""
+    file = web_door.path().parent / "web" / "google-client.json"
+    file.parent.mkdir(parents=True, exist_ok=True)
+    file.write_text(json.dumps({"web": {"client_id": client, "client_secret": secret,
+                                        "redirect_uris": []}}))
+    return file
+
+
+async def test_a_downloaded_google_file_stands_in_for_the_id_and_secret_as_web_sh_reads_it(monkeypatch):
+    google_file()
+    web_door.change({"on": True, "domain": "assistant.example.org"})
+    seen = await status(monkeypatch)
+    assert seen["status"] == "pending" and seen["missing"] == []
+    web_door.env_path().write_text(
+        f"WEB_DOMAIN=assistant.example.org\nWEB_GOOGLE_CLIENT_ID={CLIENT}\n")
+    assert (await status(monkeypatch))["status"] == "on"
+
+
+@pytest.mark.parametrize("file", [{"installed": {"client_id": CLIENT, "client_secret": SECRET}},
+                                  {"web": {"client_id": "not-a-client", "client_secret": SECRET}},
+                                  {"web": {"client_id": CLIENT, "client_secret": " "}}, [1]])
+def test_a_google_file_web_sh_would_refuse_stands_in_for_nothing(file):
+    google_file().write_text(json.dumps(file))
+    with pytest.raises(ValueError, match="a Google client ID, the Google client secret"):
+        web_door.change({"on": True, "domain": "assistant.example.org"})

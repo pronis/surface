@@ -12,11 +12,13 @@ Run, with xvfb installed and the cockpit up on :18704:
     GDK_BACKEND=x11 WEBKIT_DISABLE_DMABUF_RENDERER=1 xvfb-run -a \
       -s "-screen 0 1600x1000x24 -extension GLX" python3 scripts/webkit_scroll_probe.py now
 
-"now" opens a row of the Now tab and waits for a redraw; "watching" waits on the Watching tab.
-It prints the panel's scrollTop and the row's top before, after the click and 31 s later: the
-numbers stay the same when the place is kept. WebKit caches the page's scripts in the two
-folders named after this script, so delete them first or an older checks.js runs. Only reads
-are sent to the cockpit: any other message the page tries to send is dropped.
+"now" opens a row of the Now tab and waits for a redraw; "watching" only waits on the Watching
+tab. It prints, before, after the click (Now only) and 31 s later, the panel's scrollTop (body),
+the row's top on screen (head) and the panel's scrollHeight (sh): body and head stay the same
+when the place is kept. WebKit caches the page's scripts in the two
+folders named after this script, so delete them first or an older checks.js runs. Of what the
+page sends over its sockets only the token frame and health.read go out; everything else is
+dropped.
 """
 
 import json
@@ -37,10 +39,11 @@ PRELUDE = (
     + json.dumps(read_token(default_token_file()))
     + """;
 const realSend = WebSocket.prototype.send;
-const READS = new Set(["resync", "health.read"]);
 WebSocket.prototype.send = function (data) {
-  try { const type = JSON.parse(data).type; if (type !== undefined && !READS.has(type)) return; } catch (e) {}
-  return realSend.call(this, data);
+  let frame;
+  try { frame = JSON.parse(data); } catch (e) { return; }
+  const keys = Object.keys(frame || {}).join();
+  if (keys === "token" || frame.type === "health.read") return realSend.call(this, data);
 };"""
 )
 SETUP = """(async () => { const wait=(ms)=>new Promise(r=>setTimeout(r,ms));

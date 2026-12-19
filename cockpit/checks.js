@@ -234,7 +234,7 @@ function dayLine(check, metric, line) {
   }
   box.title = `${m.label} over the last 24 hours: between ${figure(Math.min(...values), m.unit)} and ${figure(Math.max(...values), m.unit)}.`
     + (usual ? `\nThe band is what is usual at this hour: ${figure(Math.max(0, usual[0]), m.unit)} to ${figure(usual[1], m.unit)}.`
-      : `\nStill learning what is usual at this hour${line.normal.days < 14 ? `: day ${line.normal.days} of 14` : ""}.`)
+      : "\nStill learning what is usual at this hour: it is known once this hour has passed on one day.")
     + (warns != null ? `\nIt warns at ${figure(warns, m.unit)} or ${rule.below ? "less" : "more"}.` : "");
   return box;
 }
@@ -528,8 +528,7 @@ function ruleSays(check, rule) {
   const amount = (rate) => (m.unit === "Mbit/s" ? `${figure(rate * 0.45, "GB")} an hour (${figure(rate, m.unit)})` : figure(rate, m.unit));
   const values = check.readings.find((r) => r.values[rule.usual] != null)?.values;
   if (!values) {
-    const days = check.readings.map((r) => r.lines?.[rule.also?.[0]]?.normal?.days).find((d) => d != null);
-    const learning = `Learning what is usual at this hour${days != null ? `, day ${days} of 14` : ""}; until then it does not warn.`;
+    const learning = "Learning what is usual at this hour, known once it has passed on one day; until then it does not warn.";
     return floor ? `${learning} Then it warns past ${rule.warn} × usual and at least ${amount(floor)}${lasts ? `, ${lasts}` : ""}.` : learning;
   }
   return `At this hour it warns past ${amount(Math.max(rule.warn * values[rule.usual], floor))}, ${lasts || "at once"}.`;

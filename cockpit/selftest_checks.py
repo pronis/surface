@@ -455,6 +455,16 @@ def leg(cdp, until, url: str, shot) -> str | None:
     # Its answer first: one arriving after the next press would take that press's refusal for its own.
     if not until(lambda: cdp.evaluate("""[...document.querySelectorAll('#checks-watching [data-check="traffic"] .check-says')].some((s) => s.textContent.startsWith('Off'))"""), bool, 5):
         return "a cleared daily limit does not say it is off again"
+    # A warning moved below the shipped one alerts without the floor, and the row says so.
+    cdp.evaluate("""((i) => { i.value = 1; i.dispatchEvent(new Event('change')); })(
+      document.querySelector('#checks-watching [data-check="traffic"] input[name="up_x warn"]'))""")
+    lower = until(lambda: cdp.evaluate("""document.querySelector('#checks-watching [data-check="traffic"] .check-says').textContent"""),
+                  lambda t: t.startswith("At this hour that is 0.8 Mbit/s"), 5)
+    if not (lower or "").startswith("At this hour that is 0.8 Mbit/s"):
+        return f"a lowered warning still says the floor: {lower!r}"
+    press('#checks-watching [data-check="traffic"] button', "Reset")
+    if not until(lambda: cdp.evaluate("""document.querySelector('#checks-watching [data-check="traffic"] .check-says').textContent.startsWith('At this hour that is 3 Mbit/s')"""), bool, 5):
+        return "Reset did not put the floor back in the row"
     cdp.evaluate(f"{limit}(3)")
     refusal = until(lambda: cdp.evaluate("""document.querySelector('#checks-watching [data-check="disk"] .check-refused')?.textContent ?? null"""),
                     bool, 5)

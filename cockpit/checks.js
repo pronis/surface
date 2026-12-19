@@ -523,8 +523,10 @@ function ruleSays(check, rule) {
   const values = check.readings.find((r) => r.values[rule.usual] != null)?.values;
   if (!values) return `It first learns what is usual at this hour${lasts ? `, then warns ${lasts}` : ""}.`;
   const m = check.metrics[rule.usual];
-  // It warns only once the rate also passes its floor, so the line is whichever is higher.
-  const rate = Math.max(rule.warn * values[rule.usual], rule.also?.[1] ?? 0);
+  // It warns only once the rate also passes its floor, so the line is whichever is higher;
+  // a warning moved below the shipped one drops the floor (senses' Latch).
+  const floor = rule.warn >= (rule.default.warn ?? Infinity) ? rule.also?.[1] ?? 0 : 0;
+  const rate = Math.max(rule.warn * values[rule.usual], floor);
   const perHour = m.unit === "Mbit/s" ? `, about ${figure(rate * 0.45, "GB")} an hour` : "";
   return `At this hour that is ${figure(rate, m.unit)}${perHour}; it warns ${lasts || "at once"}.`;
 }

@@ -5,14 +5,16 @@
      -> {"type":"sharing"}                                   re-asked every minute
      -> {"type":"sharing.set", on | policy | models | boxes | add_guest + daily_tokens (null: no cap) | guest + pick_models | remove_guest
                                | priority | background_yield | background_wait | private_talks | owner_first | owner_swap | max_tokens, max_body_bytes, requests_per_login, guest_turn_after, queue_wait_s
-                               | add_remote + url | remove_remote}
+                               | add_remote + url | remove_remote
+                               | web: {on | domain, google_client_id, google_client_secret}}
      -> {"type":"models.shared"}                             the "check" button, as the menu does
      <- CUSTOM sharing.state {on, policy, priority, background_yield, background_wait, private_talks, owner_first, owner_swap, models, boxes, own_boxes, guests:{login:{daily_tokens, today, last_30_days,
                               tailnet: "admitted"|"blocked"|"unseen" (absent when unreadable)}},
                               max_tokens, max_body_bytes, requests_per_login,
-                              guest_turn_after, queue_wait_s, queue:{card, boxes:{name: {owner_requests, running, waiting}}}|null,
+                              guest_turn_after, queue_wait_s, queue:{card, boxes:{name: {owner_requests, running, waiting}}, guest_sandbox_problem}|null,
                               queue_error, usage_error, tailnet_error, remotes:{name:url}, remotes_error, loaded,
-                              reach:{name, port}} or {error}
+                              reach:{name, port}, web:{status: off|incomplete|pending|on|stopped|error, on, domain,
+                              google_client_id, secret_saved, missing, error?}, web_error?} or {error}
      <- CUSTOM models.shared {options, status:{name: "" | reason}, load:{name: {models, waiting?, busy_until?}}, boxes:[{name, url, keyed}]}
                               or {error}
 
@@ -81,6 +83,14 @@ const TAILNET_LINE = {
   unseen: "tailnet: no device of this login seen",
 };
 
+const WEB_STATUS = {
+  off: "Off. Nothing is open on the web.",
+  incomplete: "Switched on, but it needs {missing}. It stays off until you save them and press Run setup.",
+  pending: "Saved, not applied yet. Press Run setup on the setup card to apply it.",
+  on: "On. Friends open https://{domain} and sign in with Google.",
+  stopped: "Applied, but the web site is not running. Press Run setup on the setup card, or see the System panel.",
+};
+
 const tokens = (n) => Number(n || 0).toLocaleString();
 const counts = (c) => `${tokens((c?.prompt_tokens || 0) + (c?.completion_tokens || 0))} tokens, `
   + `${tokens(c?.requests)} requests, ${tokens(c?.searches)} searches`;
@@ -104,6 +114,25 @@ function renderQueue(state) {
   const lines = [["This computer", state.queue.card || {}],
     ...Object.entries(state.queue.boxes || {})];
   for (const [name, q] of lines) box.append(node("span", "trust-line sharing-queue-line", queueLine(name, q)));
+}
+
+/** The browser row: switch, the three fields as saved (the secret only as "saved"), and its status. */
+function renderWeb(value) {
+  const web = value.web || {};
+  $("sharing-web-on").checked = !!web.on;
+  $("sharing-web-status").textContent = web.status === "error" ? web.error
+    : (WEB_STATUS[web.status] || "").replace("{missing}", (web.missing || []).join(", "))
+      .replace("{domain}", web.domain || "");
+  // The minute's re-ask must not overwrite a field the owner is typing in.
+  const typing = document.activeElement?.closest?.("#sharing-web-form");
+  if (!typing && !value.web_error) {
+    $("sharing-web-domain").value = web.domain || "";
+    $("sharing-web-client").value = web.google_client_id || "";
+  }
+  // A refused save keeps what was typed, the secret included; an accepted one empties it.
+  if (!value.web_error) $("sharing-web-secret").value = "";
+  $("sharing-web-secret").placeholder = web.secret_saved ? "saved; type a new one to replace it" : "not saved yet";
+  $("sharing-web-note").textContent = value.web_error || "";
 }
 
 function say(text) {
@@ -171,7 +200,7 @@ function renderGuests(state) {
   box.replaceChildren();
   const logins = Object.keys(state.guests || {});
   if (!logins.length) {
-    box.append(node("p", "empty", "Nobody can use your model yet. Add a friend's Tailscale login below."));
+    box.append(node("p", "empty", "Nobody can use your model yet. Add a friend's Tailscale login, or the Google email they sign in with in a browser, below."));
     return;
   }
   for (const login of logins) {
@@ -288,7 +317,16 @@ export function sharingState(value) {
   }
   model.sharing = value;
   say([value.usage_error, value.remotes_error, value.tailnet_error].filter(Boolean).join(" "));
+  // context refuses every friend while their programs cannot be sandboxed: the box's own reason.
+  // A queue that did not answer this time says nothing new, so the line stays as it was.
+  if (value.queue) {
+    const refused = value.queue.guest_sandbox_problem;
+    $("sharing-refused").hidden = !refused;
+    $("sharing-refused").textContent = refused
+      ? `Friends are refused right now: this computer cannot run their assistants in a sandbox (${refused}).` : "";
+  }
   renderRemotes(value);
+  renderWeb(value);
   $("sharing-on").checked = !!value.on;
   $("sharing-count").textContent = value.on ? "on" : "off";
   for (const s of $("sharing-policy").children) s.classList.toggle("lit", s.dataset.policy === value.policy);
@@ -380,6 +418,18 @@ export function initSharing() {
     set({ add_remote: name, url });
     $("sharing-remote-name").value = "";
     $("sharing-remote-url").value = "";
+  };
+  $("sharing-web-on").onchange = (e) => {
+    $("sharing-web-note").textContent = "";
+    set({ web: { on: e.target.checked } });
+  };
+  $("sharing-web-form").onsubmit = (e) => {
+    e.preventDefault();
+    const web = { domain: $("sharing-web-domain").value.trim(), google_client_id: $("sharing-web-client").value.trim() };
+    const secret = $("sharing-web-secret").value.trim();
+    if (secret) web.google_client_secret = secret;
+    $("sharing-web-note").textContent = "";
+    set({ web });
   };
   $("sharing-remote-check").onclick = () => {
     $("sharing-remote-note").textContent = "asking…";

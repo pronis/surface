@@ -1579,6 +1579,7 @@ h2 > .dial span { flex: none; padding: 1px 6px; }
 .bar b { position: absolute; top: 0; bottom: 0; width: 2px; background: var(--ink); opacity: .5; }
 .trust-line { color: var(--dim); }
 .trust-line em { color: var(--ink); font-style: normal; }
+.trust-line.sharing-refused { color: var(--warn); }
 /* The line above each bar names what it draws: the period, its money against the cap, and
    for the day its tokens, pushed right. A dial or cap note wraps under them. */
 .bar-head { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 6px; }

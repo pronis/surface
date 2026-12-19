@@ -437,10 +437,22 @@ def leg(cdp, until, url: str, shot) -> str | None:
         return f"a state offers a limit to move, or a figure has none: {states}"
     traffic = cdp.evaluate("""[...document.querySelectorAll('#checks-watching [data-check="traffic"] .check-rules li')].map((l) =>
       [l.querySelector('.check-says')?.textContent ?? null, l.querySelector('input')?.value, l.querySelector('input')?.placeholder])""")
-    if traffic != [["At this hour that is 3 Mbit/s, about 1.4 GB an hour; it warns once it has lasted 30 min.", "2", ""],
-                   ["At this hour that is 32 Mbit/s, about 14 GB an hour; it warns once it has lasted 30 min.", "2", ""],
+    if traffic != [["At this hour it warns past 1.4 GB an hour (3 Mbit/s), once it has lasted 30 min.", "2", ""],
+                   ["At this hour it warns past 14 GB an hour (32 Mbit/s), once it has lasted 30 min.", "2", ""],
                    ["Off until you type a limit.", "", "no limit"]]:
-        return f"a line against the usual does not say its rate, or the daily limit is not empty: {traffic}"
+        return f"a line against the usual does not say its amount, or the daily limit is not empty: {traffic}"
+    # Still learning the usual (the readings carry none): the row says so, and the least it will warn at.
+    says = """[...document.querySelectorAll('#checks-watching [data-check="traffic"] .check-says')].map((s) => s.textContent)"""
+    values = next(c for c in _STATE["view"]["checks"] if c["id"] == "traffic")["readings"][0]["values"]
+    usual = {k: values.pop(k) for k in ("up_usual_mbps", "down_usual_mbps")}
+    cdp.evaluate("document.dispatchEvent(new CustomEvent('pronis:layout', {detail: {}}))")
+    learning = until(lambda: cdp.evaluate(says), lambda t: t[0].startswith("Learning"), 5)
+    if learning[:2] != ["Learning what is usual at this hour, day 3 of 14; until then it does not warn. Then it warns past 2 × usual and at least 1.4 GB an hour (3 Mbit/s), once it has lasted 30 min.",
+                        "Learning what is usual at this hour, day 3 of 14; until then it does not warn. Then it warns past 2 × usual and at least 9 GB an hour (20 Mbit/s), once it has lasted 30 min."]:
+        return f"a line still learning the usual does not say so, or its least amount: {learning}"
+    values.update(usual)
+    cdp.evaluate("document.dispatchEvent(new CustomEvent('pronis:layout', {detail: {}}))")
+    until(lambda: cdp.evaluate(says), lambda t: t[0].startswith("At this hour"), 5)
     day = """((v) => { const i = document.querySelector('#checks-watching [data-check="traffic"] input[name="day_line_gb warn"]');
       i.value = v; i.dispatchEvent(new Event('change')); })"""
     cdp.evaluate(f"{day}(30)")
@@ -459,11 +471,11 @@ def leg(cdp, until, url: str, shot) -> str | None:
     cdp.evaluate("""((i) => { i.value = 1; i.dispatchEvent(new Event('change')); })(
       document.querySelector('#checks-watching [data-check="traffic"] input[name="up_x warn"]'))""")
     lower = until(lambda: cdp.evaluate("""document.querySelector('#checks-watching [data-check="traffic"] .check-says').textContent"""),
-                  lambda t: t.startswith("At this hour that is 0.8 Mbit/s"), 5)
-    if not (lower or "").startswith("At this hour that is 0.8 Mbit/s"):
+                  lambda t: t.startswith("At this hour it warns past 0.4 GB an hour (0.8 Mbit/s)"), 5)
+    if not (lower or "").startswith("At this hour it warns past 0.4 GB an hour (0.8 Mbit/s)"):
         return f"a lowered warning still says the floor: {lower!r}"
     press('#checks-watching [data-check="traffic"] button', "Reset")
-    if not until(lambda: cdp.evaluate("""document.querySelector('#checks-watching [data-check="traffic"] .check-says').textContent.startsWith('At this hour that is 3 Mbit/s')"""), bool, 5):
+    if not until(lambda: cdp.evaluate("""document.querySelector('#checks-watching [data-check="traffic"] .check-says').textContent.startsWith('At this hour it warns past 1.4 GB an hour (3 Mbit/s)')"""), bool, 5):
         return "Reset did not put the floor back in the row"
     cdp.evaluate(f"{limit}(3)")
     refusal = until(lambda: cdp.evaluate("""document.querySelector('#checks-watching [data-check="disk"] .check-refused')?.textContent ?? null"""),

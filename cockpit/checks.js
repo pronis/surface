@@ -520,15 +520,19 @@ function ruleSays(check, rule) {
   const lasts = rule.hold_s >= 60 ? `once it has lasted ${Math.round(rule.hold_s / 60)} min` : "";
   if (rule.person_sets && rule.warn == null) return "Off until you type a limit.";
   if (!rule.usual) return lasts ? `${lasts[0].toUpperCase()}${lasts.slice(1)}.` : "";
-  const values = check.readings.find((r) => r.values[rule.usual] != null)?.values;
-  if (!values) return `It first learns what is usual at this hour${lasts ? `, then warns ${lasts}` : ""}.`;
   const m = check.metrics[rule.usual];
   // It warns only once the rate also passes its floor, so the line is whichever is higher;
   // a warning moved below the shipped one drops the floor (senses' Latch).
   const floor = rule.warn >= (rule.default.warn ?? Infinity) ? rule.also?.[1] ?? 0 : 0;
-  const rate = Math.max(rule.warn * values[rule.usual], floor);
-  const perHour = m.unit === "Mbit/s" ? `, about ${figure(rate * 0.45, "GB")} an hour` : "";
-  return `At this hour that is ${figure(rate, m.unit)}${perHour}; it warns ${lasts || "at once"}.`;
+  // An amount first: a person reads GB, and 1 Mbit/s held for an hour is 0.45 GB.
+  const amount = (rate) => (m.unit === "Mbit/s" ? `${figure(rate * 0.45, "GB")} an hour (${figure(rate, m.unit)})` : figure(rate, m.unit));
+  const values = check.readings.find((r) => r.values[rule.usual] != null)?.values;
+  if (!values) {
+    const days = check.readings.map((r) => r.lines?.[rule.also?.[0]]?.normal?.days).find((d) => d != null);
+    const learning = `Learning what is usual at this hour${days != null ? `, day ${days} of 14` : ""}; until then it does not warn.`;
+    return floor ? `${learning} Then it warns past ${rule.warn} × usual and at least ${amount(floor)}${lasts ? `, ${lasts}` : ""}.` : learning;
+  }
+  return `At this hour it warns past ${amount(Math.max(rule.warn * values[rule.usual], floor))}, ${lasts || "at once"}.`;
 }
 
 function set(check, change) {

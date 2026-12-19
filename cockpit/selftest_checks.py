@@ -122,9 +122,9 @@ def view() -> dict:
                     "lines": {"down_mbps": _line(4, 3, None), "up_mbps": _line(0.5, 0.3, None),
                               "day_down_gb": _days(RECEIVED), "day_up_gb": _days([None] * 30 + [0.21])}}],
                   [_rule("up_x", "This computer is sending much more than usual", 2, None, hold_s=1800,
-                         also=["up_mbps", 3], usual="up_usual_mbps"),
+                         also=["up_mbps", 3], usual="up_usual_mbps", usual_of="up_mbps", usual_set=None),
                    _rule("down_x", "This computer is receiving much more than usual", 2, None, hold_s=1800,
-                         also=["down_mbps", 20], usual="down_usual_mbps"),
+                         also=["down_mbps", 20], usual="down_usual_mbps", usual_of="down_mbps", usual_set=None),
                    _rule("day_line_gb", "This connection carried more than your daily share", None, None, person_sets=True)]),
             # Two a computer adds for itself under `own` in its senses.json.
             check("node", "Node", "The quality the network gives this node.", "ok",
@@ -218,6 +218,8 @@ def answer(message: dict) -> tuple[str, dict]:
         check["on"] = message["on"]
     if "tell" in message:
         check["tell"] = message["tell"]
+    for metric, value in (message.get("usual") or {}).items():
+        next(r for r in check["rules"] if r.get("usual_of") == metric)["usual_set"] = value
     for metric, lines in (message.get("limits") or {}).items():
         rule = next(r for r in check["rules"] if r["metric"] == metric)
         both = {**rule, **(lines or rule["default"])}
@@ -441,15 +443,40 @@ def leg(cdp, until, url: str, shot) -> str | None:
                    ["At this hour it warns past 14 GB an hour (32 Mbit/s), once it has lasted 30 min.", "2", ""],
                    ["Off until you type a limit.", "", "no limit"]]:
         return f"a line against the usual does not say its amount, or the daily limit is not empty: {traffic}"
+    says = """[...document.querySelectorAll('#checks-watching [data-check="traffic"] .check-says')].map((s) => s.textContent)"""
+    field = """document.querySelector('#checks-watching [data-check="traffic"] input[name="down_mbps usual"]')"""
+    if cdp.evaluate(f"[{field}.value, {field}.placeholder]") != ["", "16"]:
+        return f"the usual field is not empty with the learned figure behind it: {cdp.evaluate(f'[{field}.value, {field}.placeholder]')}"
+    cdp.evaluate(f"((i) => {{ i.value = 5; i.dispatchEvent(new Event('change')); }})({field})")
+    if not sent({"type": "health.set", "check": "traffic", "usual": {"down_mbps": 5}}):
+        return f"a usual typed by hand was not sent: {FRAMES}"
+    mine = until(lambda: cdp.evaluate(says), lambda t: t[1].startswith("With the usual you set"), 5)
+    if mine[1] != "With the usual you set (5 Mbit/s), it warns past 9 GB an hour (20 Mbit/s), once it has lasted 30 min.":
+        return f"a usual set by hand is not what the row says: {mine}"
+    # A half-typed figure reads as "" in a number field: it must not count as emptied.
+    cdp.evaluate(f"({field}).focus()")
+    cdp.call("Input.insertText", text="-")
+    if not cdp.evaluate(f"{field}.validity.badInput"):
+        return f"typing '-' after the figure did not leave the usual field half-typed: {cdp.evaluate(f'{field}.value')!r}"
+    cdp.evaluate(f"((i) => {{ i.dispatchEvent(new Event('change')); i.blur(); }})({field})")
+    half = cdp.evaluate(f"[{field}.validity.badInput, {field}.value]")
+    if half != [False, "5"] or {"type": "health.set", "check": "traffic", "usual": {"down_mbps": None}} in FRAMES:
+        return f"a half-typed usual was taken as emptied: {half} {FRAMES}"
+    cdp.evaluate(f"((i) => {{ i.value = ''; i.dispatchEvent(new Event('change')); }})({field})")
+    if not sent({"type": "health.set", "check": "traffic", "usual": {"down_mbps": None}}):
+        return f"emptying the usual did not have it learned again: {FRAMES}"
+    until(lambda: cdp.evaluate(says), lambda t: t[1].startswith("At this hour"), 5)
     # Still learning the usual (the readings carry none): the row says so, and the least it will warn at.
     says = """[...document.querySelectorAll('#checks-watching [data-check="traffic"] .check-says')].map((s) => s.textContent)"""
     values = next(c for c in _STATE["view"]["checks"] if c["id"] == "traffic")["readings"][0]["values"]
     usual = {k: values.pop(k) for k in ("up_usual_mbps", "down_usual_mbps")}
     cdp.evaluate("document.dispatchEvent(new CustomEvent('pronis:layout', {detail: {}}))")
-    learning = until(lambda: cdp.evaluate(says), lambda t: t[0].startswith("Learning"), 5)
-    if learning[:2] != ["Learning what is usual at this hour, known once it has passed on one day; until then it does not warn. Then it warns past 2 × usual and at least 1.4 GB an hour (3 Mbit/s), once it has lasted 30 min.",
-                        "Learning what is usual at this hour, known once it has passed on one day; until then it does not warn. Then it warns past 2 × usual and at least 9 GB an hour (20 Mbit/s), once it has lasted 30 min."]:
+    learning = until(lambda: cdp.evaluate(says), lambda t: t[0].startswith("What is usual is not known"), 5)
+    if learning[:2] != ["What is usual is not known yet: it is learned once a full day has passed and this hour has been seen; until then it does not warn. Then it warns past 2 × usual and at least 1.4 GB an hour (3 Mbit/s), once it has lasted 30 min.",
+                        "What is usual is not known yet: it is learned once a full day has passed and this hour has been seen; until then it does not warn. Then it warns past 2 × usual and at least 9 GB an hour (20 Mbit/s), once it has lasted 30 min."]:
         return f"a line still learning the usual does not say so, or its least amount: {learning}"
+    if cdp.evaluate(f"{field}.placeholder") != "not yet":
+        return f"the usual field shows a figure before one is learned: {cdp.evaluate(f'{field}.placeholder')!r}"
     values.update(usual)
     cdp.evaluate("document.dispatchEvent(new CustomEvent('pronis:layout', {detail: {}}))")
     until(lambda: cdp.evaluate(says), lambda t: t[0].startswith("At this hour"), 5)

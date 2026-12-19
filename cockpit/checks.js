@@ -234,7 +234,7 @@ function dayLine(check, metric, line) {
   }
   box.title = `${m.label} over the last 24 hours: between ${figure(Math.min(...values), m.unit)} and ${figure(Math.max(...values), m.unit)}.`
     + (usual ? `\nThe band is what is usual at this hour: ${figure(Math.max(0, usual[0]), m.unit)} to ${figure(usual[1], m.unit)}.`
-      : "\nStill learning what is usual at this hour: it is known once this hour has passed on one day.")
+      : "\nWhat is usual is not known yet: it is learned once a full day has passed and this hour has been seen.")
     + (warns != null ? `\nIt warns at ${figure(warns, m.unit)} or ${rule.below ? "less" : "more"}.` : "");
   return box;
 }
@@ -501,11 +501,13 @@ function limitField(check, rule, level) {
   const label = node("label", "check-limit");
   const input = node("input");
   Object.assign(input, { name: `${rule.metric} ${level}`, type: "number", min: 0, step: "any", value: rule[level] ?? "" });
-  if (rule.default[level] == null) input.placeholder = "no limit";
+  if (rule.default[level] == null) Object.assign(input, { placeholder: "no limit", className: "check-open" });
   input.title = `${m.label}: ${level === "warn" ? "warns" : "critical"} at this or ${rule.below ? "less" : "more"}`
     + (rule.hold_s ? `, once it has lasted ${Math.round(rule.hold_s / 60)} min` : "")
     + (rule.default[level] == null ? ". Empty, it never warns." : `. It ships as ${rule.default[level]}.`);
   input.onchange = () => {
+    // A half-typed figure ("5e", "-") reads as "" too: put the field back rather than switch the limit off.
+    if (input.validity.badInput) { input.value = rule[level] ?? ""; return; }
     if (input.value === "" && rule.default[level] == null) { set(check, { limits: { [rule.metric]: null } }); return; }
     if (input.value === "") { input.value = rule[level]; return; }
     set(check, { limits: { [rule.metric]: { [level]: Number(input.value) } } });
@@ -526,12 +528,36 @@ function ruleSays(check, rule) {
   const floor = rule.warn >= (rule.default.warn ?? Infinity) ? rule.also?.[1] ?? 0 : 0;
   // An amount first: a person reads GB, and 1 Mbit/s held for an hour is 0.45 GB.
   const amount = (rate) => (m.unit === "Mbit/s" ? `${figure(rate * 0.45, "GB")} an hour (${figure(rate, m.unit)})` : figure(rate, m.unit));
+  if (rule.usual_set != null) return `With the usual you set (${figure(rule.usual_set, m.unit)}), it warns past ${amount(Math.max(rule.warn * rule.usual_set, floor))}, ${lasts || "at once"}.`;
   const values = check.readings.find((r) => r.values[rule.usual] != null)?.values;
   if (!values) {
-    const learning = "Learning what is usual at this hour, known once it has passed on one day; until then it does not warn.";
+    const learning = "What is usual is not known yet: it is learned once a full day has passed and this hour has been seen; until then it does not warn.";
     return floor ? `${learning} Then it warns past ${rule.warn} × usual and at least ${amount(floor)}${lasts ? `, ${lasts}` : ""}.` : learning;
   }
   return `At this hour it warns past ${amount(Math.max(rule.warn * values[rule.usual], floor))}, ${lasts || "at once"}.`;
+}
+
+/** What is usual for a rule against it, typed by hand: it then stays, whatever is learned. */
+function usualField(check, rule) {
+  const m = check.metrics[rule.usual];
+  const learned = rule.usual_set == null ? check.readings.find((r) => r.values[rule.usual] != null)?.values[rule.usual] : null;
+  const label = node("label", "check-limit");
+  const input = node("input");
+  Object.assign(input, { name: `${rule.usual_of} usual`, type: "number", min: 0, step: "any", value: rule.usual_set ?? "",
+    placeholder: learned != null ? figure(learned, "") : "not yet" });
+  label.title = rule.usual_set == null && learned == null
+    ? "What is usual is not known yet: it is learned once a full day has passed. Type a figure to set it yourself: learning then never changes it."
+    : rule.usual_set == null
+    ? "What is usual at this hour, learned from the last weeks. Type a figure to set it yourself: learning then never changes it."
+    : "What is usual, as you set it: learning never changes it. Empty the field to have it learned again.";
+  input.onchange = () => {
+    if (input.validity.badInput) { input.value = rule.usual_set ?? ""; return; }  // half-typed, not emptied
+    const value = input.value === "" ? null : Number(input.value);
+    if (value !== null && !(value > 0)) { input.value = rule.usual_set ?? ""; return; }
+    set(check, { usual: { [rule.usual_of]: value } });
+  };
+  label.append(node("span", null, "usual"), input, node("span", "check-dim", m.unit));
+  return label;
 }
 
 function set(check, change) {
@@ -607,6 +633,7 @@ function renderWatching() {
           const back = ["warn", "critical"].filter((l) => rule.default[l] != null).map((l) => `${l} ${rule.default[l]}`).join(", ");
           fields.append(button("chip", "Reset", back ? `Back to ${back}` : "Back to no limit", () => set(check, { limits: { [rule.metric]: null } })));
         }
+        if (rule.usual_of) fields.append(usualField(check, rule));
         row.append(fields);
         const says = ruleSays(check, rule);
         if (says) row.append(node("span", "check-dim check-says", says));

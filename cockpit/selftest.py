@@ -13182,6 +13182,28 @@ def main() -> int:
                 if not until(lambda: cdp.evaluate("document.getElementById('setup').hidden"), bool, 5):
                     return fail("quiet updates and restarts kept the setup card open on a box that updates itself")
                 print("ok setup     quiet updates and restarts never open the card", flush=True)
+                # A dismissed card stays dismissed: the × is kept across reloads, and a quiet step
+                # coming or going does not reopen it (owner, 2026-12-19: "if I cross it I cross it").
+                backup = {"id": "backup", "label": "Backup & Recovery", "ok": False, "missing": ["private review"],
+                          "detail": "Open Backup & Recovery privately", "blocking": False, "fix": None}
+                backup_view = {**SETUP_VIEW, "steps": [SETUP_VIEW["steps"][0], backup]}
+                send_frame(PAGE_SOCKET[0], json.dumps({"type": "CUSTOM", "name": "setup.read",
+                           "value": backup_view}).encode(), mask=False)
+                if until(lambda: cdp.evaluate("document.getElementById('setup').hidden"), lambda v: v is False, 5):
+                    return fail("a short backup step did not open the card")
+                if not dismiss_setup(cdp):
+                    return fail("the backup card could not be dismissed")
+                kept = cdp.evaluate("localStorage.getItem('pronis.setup.dismissed')")
+                if kept != "Backup & Recovery:false":
+                    return fail(f"the dismiss was not kept for the next load: {kept!r}")
+                send_frame(PAGE_SOCKET[0], json.dumps({"type": "CUSTOM", "name": "setup.read", "value": {
+                    **backup_view, "steps": [*backup_view["steps"], {**upd_view["steps"][1], "quiet": True}]},
+                }).encode(), mask=False)
+                time.sleep(0.3)  # a reopen would draw on this frame; nothing to poll for when it must not
+                if not cdp.evaluate("document.getElementById('setup').hidden"):
+                    return fail("a quiet updates step reopened a dismissed card")
+                cdp.evaluate("localStorage.removeItem('pronis.setup.dismissed')")
+                print("ok setup     a dismissed card is kept across loads, quiet steps never reopen it", flush=True)
                 # "Save and install" on the card runs in the background: no terminal tab opens, the card's
                 # note follows the gateway's run, and the box is re-checked when it ends.
                 picker_view = {**SETUP_VIEW, "steps": [*SETUP_VIEW["steps"], {

@@ -10,6 +10,7 @@ import { refreshStack, stackCuts } from "./header.js";
 // The card moves by its head (see "moving the card out of the way" below).
 const MOVE_HINT = "Drag to move · double-click to put it back";
 const PLACE_KEY = "pronis.setup.place";
+const DISMISS_KEY = "pronis.setup.dismissed"; // model.js reads it at load
 
 // -- the setup notice --------------------------------------------------------
 /* The strip above says what is impaired right now; this says whether the box
@@ -24,7 +25,15 @@ const PLACE_KEY = "pronis.setup.place";
     genuine change: the label and blocking-ness of every short step, in
     order. Two states with the same short steps are the same notice. */
 function setupSignature(short, unkeyed) {
-  return [...short.map((s) => `${s.label}:${s.blocking}`), ...unkeyed.map((b) => `box:${b.name}`)].join("|");
+  // A quiet step never opens the card, so its coming and going must not reopen a dismissed one.
+  return [...short.filter((s) => !s.quiet).map((s) => `${s.label}:${s.blocking}`), ...unkeyed.map((b) => `box:${b.name}`)].join("|");
+}
+
+/** A dismiss outlives the page: the always-on window reloads the cockpit on every orb swap. */
+function rememberDismiss(signature) {
+  model.setupDismissed = signature;
+  if (signature === null) window.pronisStore.remove(DISMISS_KEY);
+  else window.pronisStore.set(DISMISS_KEY, signature);
 }
 
 export function renderSetup() {
@@ -92,14 +101,14 @@ export function renderSetup() {
     // A run that left steps short still answers the owner who started it,
     // dismissed card or not.
     model.setupNote = done;
-    model.setupDismissed = null;
+    rememberDismiss(null);
     model.setupDone = null;
   }
   // A finished box draws nothing either — the light beside the title is where
   // "installed" is said, and its tooltip is where it is said in words. The
   // card exists for the box that is short, which is the box that needs it —
   // and stays gone for a short box the owner already dismissed, until the
-  // steps that are short actually change (see model.setupDismissed above).
+  // steps that are short actually change (see model.setupDismissed), across reloads too.
   // A run still going keeps it up, its note saying so, even once the steps it fixed check out.
   // A quiet step (updates and restarts on a box that updates itself) is listed, never a reason to open the card:
   // "Update automatically means no card on my face" (owner, 2026-12-09).
@@ -114,7 +123,7 @@ export function renderSetup() {
   const dismiss = node("button", "setup-dismiss", "×");
   dismiss.type = "button";
   dismiss.title = "Dismiss until the setup steps that are short change";
-  dismiss.onclick = () => { model.setupDismissed = signature; renderSetup(); };
+  dismiss.onclick = () => { rememberDismiss(signature); renderSetup(); };
   head.append(dismiss);
   el.setup.append(head);
   const chips = node("div", "setup-chips");
@@ -328,7 +337,7 @@ export function renderSetup() {
     const later = node("button", "setup-again", "Later");
     later.type = "button";
     later.title = "Closes this card; the sync restarts them by itself";
-    later.onclick = () => { model.setupNote = ""; model.setupDismissed = signature; renderSetup(); };
+    later.onclick = () => { model.setupNote = ""; rememberDismiss(signature); renderSetup(); };
     row.append(now, later);
     el.setup.append(row);
     renderLight();

@@ -65,22 +65,31 @@ def secret_saved() -> bool:
         return False
 
 
-def client_file() -> tuple[str, bool]:
-    """The client id and whether a secret is there in Google's downloaded `google-client.json`,
-    read as web.sh reads it: only a Web application client with both counts."""
+def client_file() -> tuple[str, bool, str | None]:
+    """The client id, whether a secret is there, and what is wrong, in Google's downloaded
+    `google-client.json`, read as web.sh reads it: a file there that it cannot use keeps the
+    site off whatever web.json holds, so it is a gap of its own."""
+    file = secret_path().parent / "google-client.json"
+    if not file.exists():
+        return "", False, None
     try:
-        web = json.loads((secret_path().parent / "google-client.json").read_text("utf-8"))["web"]
-        client, secret = web.get("client_id"), web.get("client_secret")
-    except (OSError, ValueError, TypeError, KeyError, AttributeError):
-        return "", False
+        data = json.loads(file.read_text("utf-8"))
+    except (OSError, ValueError):
+        data = None
+    if not isinstance(data, dict) or not isinstance(data.get("web") or data.get("installed"), dict):
+        return "", False, f"a {file.name} that is the JSON Google lets you download"
+    if not isinstance(data.get("web"), dict):
+        return "", False, (f"a Web application client: {file.name} is a Desktop client,"
+                           " which cannot be used")
+    client, secret = data["web"].get("client_id"), data["web"].get("client_secret")
     if not (_valid(client, CLIENT_ID) and isinstance(secret, str) and secret.strip()):
-        return "", False
-    return client, True
+        return "", False, f"a {file.name} with a usable client_id and client_secret"
+    return client, True, None
 
 
 def effective(state: dict, saved: bool) -> tuple[str, bool]:
     """The client id and secret setup will use: web.json's first, the downloaded file's after."""
-    client, file_secret = client_file()
+    client, file_secret, _ = client_file()
     return state["google_client_id"] or client, saved or file_secret
 
 
@@ -92,9 +101,11 @@ def normalized(raw: dict) -> dict:
 
 def missing(state: dict, saved: bool) -> list[str]:
     client, saved = effective(state, saved)
+    problem = client_file()[2]
     return [name for name, have in (("a domain", state["domain"]),
                                     ("a Google client ID", client),
-                                    ("the Google client secret", saved)) if not have]
+                                    ("the Google client secret", saved)) if not have] \
+        + ([problem] if problem else [])
 
 
 def _applied() -> dict[str, str] | None:

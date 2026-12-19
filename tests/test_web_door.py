@@ -219,3 +219,11 @@ def test_a_google_file_web_sh_would_refuse_stands_in_for_nothing(file):
     google_file().write_text(json.dumps(file))
     with pytest.raises(ValueError, match="a Google client ID, the Google client secret"):
         web_door.change({"on": True, "domain": "assistant.example.org"})
+
+
+def test_a_google_file_setup_cannot_use_keeps_it_off_even_with_everything_else_saved():
+    """web.sh stops at a file it cannot use, whatever web.json holds: the panel says so too."""
+    web_door.change(good(on=False))
+    google_file().write_text(json.dumps({"installed": {"client_id": CLIENT, "client_secret": SECRET}}))
+    with pytest.raises(ValueError, match="google-client.json is a Desktop client"):
+        web_door.change({"on": True})

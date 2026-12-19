@@ -456,6 +456,8 @@ def leg(cdp, until, url: str, shot) -> str | None:
     # A half-typed figure reads as "" in a number field: it must not count as emptied.
     cdp.evaluate(f"({field}).focus()")
     cdp.call("Input.insertText", text="-")
+    if not cdp.evaluate(f"{field}.validity.badInput"):
+        return f"typing '-' after the figure did not leave the usual field half-typed: {cdp.evaluate(f'{field}.value')!r}"
     cdp.evaluate(f"((i) => {{ i.dispatchEvent(new Event('change')); i.blur(); }})({field})")
     half = cdp.evaluate(f"[{field}.validity.badInput, {field}.value]")
     if half != [False, "5"] or {"type": "health.set", "check": "traffic", "usual": {"down_mbps": None}} in FRAMES:

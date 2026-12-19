@@ -501,7 +501,7 @@ function limitField(check, rule, level) {
   const label = node("label", "check-limit");
   const input = node("input");
   Object.assign(input, { name: `${rule.metric} ${level}`, type: "number", min: 0, step: "any", value: rule[level] ?? "" });
-  if (rule.default[level] == null) input.placeholder = "no limit";
+  if (rule.default[level] == null) Object.assign(input, { placeholder: "no limit", className: "check-open" });
   input.title = `${m.label}: ${level === "warn" ? "warns" : "critical"} at this or ${rule.below ? "less" : "more"}`
     + (rule.hold_s ? `, once it has lasted ${Math.round(rule.hold_s / 60)} min` : "")
     + (rule.default[level] == null ? ". Empty, it never warns." : `. It ships as ${rule.default[level]}.`);

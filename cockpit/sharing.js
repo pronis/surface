@@ -14,7 +14,7 @@
                               guest_turn_after, queue_wait_s, queue:{card, boxes:{name: {owner_requests, running, waiting}}, guest_sandbox_problem}|null,
                               queue_error, usage_error, tailnet_error, remotes:{name:url}, remotes_error, loaded,
                               reach:{name, port}, web:{status: off|incomplete|pending|on|stopped|error, on, domain,
-                              google_client_id, secret_saved, missing, error?}, web_error?} or {error}
+                              google_client_id, secret_saved, missing, refused: null | {total, country, blocklist, rate} | {unavailable}, error?}, web_error?} or {error}
      <- CUSTOM models.shared {options, status:{name: "" | reason}, load:{name: {models, waiting?, busy_until?}}, boxes:[{name, url, keyed}]}
                               or {error}
 
@@ -116,6 +116,14 @@ function renderQueue(state) {
   for (const [name, q] of lines) box.append(node("span", "trust-line sharing-queue-line", queueLine(name, q)));
 }
 
+/** Today's refusals as one line of counts; nothing while the site is off. */
+export function refusedLine(refused) {
+  if (!refused) return "";
+  if (refused.unavailable) return "Turned away today: not available";
+  return `Turned away today: ${tokens(refused.total)} (other country ${tokens(refused.country)}, `
+    + `known-bad network ${tokens(refused.blocklist)}, too many requests ${tokens(refused.rate)})`;
+}
+
 /** The browser row: switch, the three fields as saved (the secret only as "saved"), and its status. */
 function renderWeb(value) {
   const web = value.web || {};
@@ -123,6 +131,9 @@ function renderWeb(value) {
   $("sharing-web-status").textContent = web.status === "error" ? web.error
     : (WEB_STATUS[web.status] || "").replace("{missing}", (web.missing || []).join(", "))
       .replace("{domain}", web.domain || "");
+  const refused = refusedLine(web.refused);
+  $("sharing-web-refused").textContent = refused;
+  $("sharing-web-refused").hidden = !refused;
   // The minute's re-ask must not overwrite a field the owner is typing in.
   const typing = document.activeElement?.closest?.("#sharing-web-form");
   if (!typing && !value.web_error) {

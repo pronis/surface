@@ -842,6 +842,7 @@ try {
       <div class="trust-line">open in a browser</div>
       <label class="trust-line"><input id="sharing-web-on" type="checkbox" title="Friends open your assistant at your domain and sign in with Google. Nothing starts until you press Run setup on the setup card."> let friends open my assistant in a browser</label>
       <div id="sharing-web-status" class="trust-line"></div>
+      <div id="sharing-web-refused" class="trust-line" title="Requests the browser site turned away today, by the reason it gave: from a country you did not allow, from a known-bad network, or over the rate limit. Only counts are kept in view, never who or what they asked for." hidden></div>
       <form id="sharing-web-form" class="gate-form sharing-limits">
         <label class="trust-line">domain <input id="sharing-web-domain" type="text" placeholder="assistant.example.org" autocomplete="off" spellcheck="false" title="The address friends type, pointing at this box. Lowercase letters, digits and dashes, with at least one dot."></label>
         <label class="trust-line">Google client ID <input id="sharing-web-client" type="text" placeholder="….apps.googleusercontent.com" autocomplete="off" spellcheck="false" title="From your Google Cloud project's OAuth client; it ends in .apps.googleusercontent.com."></label>

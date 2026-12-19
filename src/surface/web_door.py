@@ -12,9 +12,11 @@ and client id patterns are web.sh's, character for character.
 from __future__ import annotations
 
 import asyncio
+import gzip
 import json
 import os
 import re
+import time
 from pathlib import Path
 
 from surface import statefile
@@ -24,6 +26,10 @@ DEFAULT_FILE = "~/.config/pronis/web.json"
 UNITS = ("pronis-web.service", "pronis-web-auth.service")
 DOMAIN = re.compile(r"[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+")
 CLIENT_ID = re.compile(r"[A-Za-z0-9._-]+\.apps\.googleusercontent\.com")
+#: Caddy's refusal reasons (machine/install/web/Caddyfile), the only ones shown by name.
+REFUSED_REASONS = ("country", "blocklist", "rate")
+#: Bytes read from the end of each log file; a day's refusals are far under it.
+REFUSED_READ_CAP = 5 * 1024 * 1024
 #: A Google client secret is one printable token; this only keeps a pasted line break or
 #: space out of the file oauth2-proxy reads, and a whole page out of the config dir.
 _SECRET = re.compile(r"[\x21-\x7e]{1,512}")
@@ -163,6 +169,67 @@ def _change(message: dict) -> None:
     statefile.write_json(path(), out, indent=2)
 
 
+def refused_log() -> Path:
+    base = os.environ.get("XDG_STATE_HOME") or "~/.local/state"
+    return Path(base).expanduser() / "pronis" / "web" / "refused.log"
+
+
+def _tail_lines(file: Path) -> list[str]:
+    """The last REFUSED_READ_CAP bytes of `file` as lines (a gzipped roll, its first bytes
+    once unpacked); the first line is dropped when the cap cut into it."""
+    opener = gzip.open if file.suffix == ".gz" else open
+    with opener(file, "rb") as handle:
+        if opener is open:
+            size = handle.seek(0, os.SEEK_END)
+            handle.seek(max(0, size - REFUSED_READ_CAP))
+            cut = size > REFUSED_READ_CAP
+        else:  # shortcut: a roll is capped at its start, not its end; Caddy rolls at 10 MiB
+            cut = False
+        data = handle.read(REFUSED_READ_CAP)
+    lines = data.decode("utf-8", "replace").splitlines()
+    return lines[1:] if cut else lines
+
+
+def refused_today(now: float | None = None) -> dict | None:
+    """How many requests Caddy turned away today (local day), per reason and in all, from its
+    `refused.log` and the rolled files next to it that were written today. Only numbers leave:
+    never an address, a path or an email. None while the site is off; `{"unavailable": True}`
+    when the log cannot be read. A line that is cut off or not a refusal costs only itself."""
+    try:
+        if not normalized(read())["on"]:
+            return None
+    except ValueError:
+        return None
+    now = time.time() if now is None else now
+    tm = time.localtime(now)
+    start = time.mktime((tm.tm_year, tm.tm_mon, tm.tm_mday, 0, 0, 0, 0, 0, -1))
+    end = time.mktime((tm.tm_year, tm.tm_mon, tm.tm_mday + 1, 0, 0, 0, 0, 0, -1))
+    current = refused_log()
+    out = {"total": 0, **dict.fromkeys(REFUSED_REASONS, 0)}
+    try:
+        rolled = sorted(p for p in current.parent.glob("refused-*") if p.stat().st_mtime >= start)
+        found = [_tail_lines(current)]
+    except OSError:
+        return {"unavailable": True}
+    for file in rolled:
+        try:
+            found.append(_tail_lines(file))
+        except (OSError, EOFError):  # a roll that cannot be read costs only itself
+            continue
+    for line in (line for lines in found for line in lines):
+        try:
+            entry = json.loads(line)
+            ts = entry["ts"]
+        except (ValueError, KeyError, TypeError):
+            continue
+        if isinstance(ts, bool) or not isinstance(ts, int | float) or not start <= ts < end:
+            continue
+        out["total"] += 1
+        if entry.get("reason") in REFUSED_REASONS:
+            out[entry["reason"]] += 1
+    return out
+
+
 async def _active() -> bool:
     """Both units are active; a systemctl that is missing, slow or failing counts as no."""
     try:
@@ -188,7 +255,7 @@ async def view() -> dict:
         state = normalized(await asyncio.to_thread(read))
     except ValueError as exc:
         return {"status": "error", "error": str(exc), "on": False, "domain": "",
-                "google_client_id": "", "secret_saved": False, "missing": []}
+                "google_client_id": "", "secret_saved": False, "missing": [], "refused": None}
     saved = await asyncio.to_thread(secret_saved)
     gaps = missing(state, saved)
     applied = await asyncio.to_thread(_applied)
@@ -201,4 +268,5 @@ async def view() -> dict:
         status = "pending"
     else:
         status = "on" if await _active() else "stopped"
-    return {"status": status, **state, "secret_saved": saved, "missing": gaps}
+    return {"status": status, **state, "secret_saved": saved, "missing": gaps,
+            "refused": await asyncio.to_thread(refused_today)}

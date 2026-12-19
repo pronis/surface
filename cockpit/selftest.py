@@ -512,7 +512,7 @@ SHARING_VIEW = {
                 "bo-box": "https://bo-box.tail0.ts.net:18710"}, "remotes_error": "",
     "tailnet_error": "",
     "web": {"status": "off", "on": False, "domain": "", "google_client_id": "",
-            "secret_saved": False, "missing": []},
+            "secret_saved": False, "missing": [], "refused": None},
     "guests": {"ada@example.test": {"daily_tokens": 5000, "today": _USED, "tailnet": "admitted",
                                     "last_30_days": {**_USED, "requests": 40}},
                "bo@example.test": {"daily_tokens": 800, "tailnet": "blocked",
@@ -2216,6 +2216,8 @@ class Handler(BaseHTTPRequestHandler):
                                             if k in asked})
                                 web["secret_saved"] |= bool(asked.get("google_client_secret"))
                                 web["status"] = "pending" if web["on"] else "off"
+                                web["refused"] = {"total": 12, "country": 3, "blocklist": 2,
+                                                  "rate": 7} if web["on"] else None
                         if "add_remote" in message:
                             SHARING_VIEW["remotes"][message["add_remote"]] = message["url"]
                         SHARING_VIEW["remotes"].pop(message.get("remove_remote"), None)
@@ -7451,13 +7453,16 @@ def main() -> int:
                   " secret: document.getElementById('sharing-web-secret').value,"
                   " hold: document.getElementById('sharing-web-secret').placeholder,"
                   " type: document.getElementById('sharing-web-secret').type,"
+                  " refused: document.getElementById('sharing-web-refused').hidden ? null"
+                  " : document.getElementById('sharing-web-refused').textContent,"
                   " on: document.getElementById('sharing-web-on').checked}))()")
         fill_web = """(() => { document.getElementById('sharing-web-domain').value = '%s';
           document.getElementById('sharing-web-client').value = 'selftest.apps.googleusercontent.com';
           document.getElementById('sharing-web-secret').value = 'made-up-secret';
           document.getElementById('sharing-web-form').requestSubmit(); })()"""
         seen = until(lambda: cdp.evaluate(web_js), lambda v: v["status"].startswith("Off"), 5)
-        if not seen or seen["type"] != "password" or seen["hold"] != "not saved yet":
+        if not seen or seen["type"] != "password" or seen["hold"] != "not saved yet" \
+                or seen["refused"] is not None:
             return fail(f"the browser row did not start off with no secret saved: {seen}")
         sharing_frames.clear()
         cdp.evaluate(fill_web % "bad domain")
@@ -7470,7 +7475,8 @@ def main() -> int:
         cdp.evaluate("document.getElementById('sharing-web-on').click()")
         saved = until(lambda: cdp.evaluate(web_js),
                       lambda v: v["status"].startswith("Saved, not applied") and v["on"], 5)
-        if not saved or saved["note"] or saved["secret"] or not saved["hold"].startswith("saved") \
+        if not saved or saved["refused"] != "Turned away today: 12 (other country 3, known-bad "\
+                "network 2, too many requests 7)" or saved["note"] or saved["secret"] or not saved["hold"].startswith("saved") \
                 or sharing_frames[0] != {"type": "sharing.set", "web": {
                     "domain": "assistant.example.test",
                     "google_client_id": "selftest.apps.googleusercontent.com",

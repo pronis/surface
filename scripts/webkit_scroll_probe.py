@@ -43,7 +43,7 @@ WebSocket.prototype.send = function (data) {
   let frame;
   try { frame = JSON.parse(data); } catch (e) { return; }
   const keys = Object.keys(frame || {}).join();
-  if (keys === "token" || frame.type === "health.read") return realSend.call(this, data);
+  if (keys === "token" || frame?.type === "health.read") return realSend.call(this, data);
 };"""
 )
 SETUP = """(async () => { const wait=(ms)=>new Promise(r=>setTimeout(r,ms));

@@ -471,10 +471,12 @@ def leg(cdp, until, url: str, shot) -> str | None:
     values = next(c for c in _STATE["view"]["checks"] if c["id"] == "traffic")["readings"][0]["values"]
     usual = {k: values.pop(k) for k in ("up_usual_mbps", "down_usual_mbps")}
     cdp.evaluate("document.dispatchEvent(new CustomEvent('pronis:layout', {detail: {}}))")
-    learning = until(lambda: cdp.evaluate(says), lambda t: t[0].startswith("Learning"), 5)
-    if learning[:2] != ["Learning what is usual at this hour, known once it has passed on one day; until then it does not warn. Then it warns past 2 × usual and at least 1.4 GB an hour (3 Mbit/s), once it has lasted 30 min.",
-                        "Learning what is usual at this hour, known once it has passed on one day; until then it does not warn. Then it warns past 2 × usual and at least 9 GB an hour (20 Mbit/s), once it has lasted 30 min."]:
+    learning = until(lambda: cdp.evaluate(says), lambda t: t[0].startswith("What is usual is not known"), 5)
+    if learning[:2] != ["What is usual is not known yet: it is learned once a full day has passed and this hour has been seen; until then it does not warn. Then it warns past 2 × usual and at least 1.4 GB an hour (3 Mbit/s), once it has lasted 30 min.",
+                        "What is usual is not known yet: it is learned once a full day has passed and this hour has been seen; until then it does not warn. Then it warns past 2 × usual and at least 9 GB an hour (20 Mbit/s), once it has lasted 30 min."]:
         return f"a line still learning the usual does not say so, or its least amount: {learning}"
+    if cdp.evaluate(f"{field}.placeholder") != "not yet":
+        return f"the usual field shows a figure before one is learned: {cdp.evaluate(f'{field}.placeholder')!r}"
     values.update(usual)
     cdp.evaluate("document.dispatchEvent(new CustomEvent('pronis:layout', {detail: {}}))")
     until(lambda: cdp.evaluate(says), lambda t: t[0].startswith("At this hour"), 5)

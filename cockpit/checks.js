@@ -500,15 +500,35 @@ function limitField(check, rule, level) {
   const m = check.metrics[rule.metric];
   const label = node("label", "check-limit");
   const input = node("input");
-  Object.assign(input, { name: `${rule.metric} ${level}`, type: "number", min: 0, step: "any", value: rule[level] });
+  Object.assign(input, { name: `${rule.metric} ${level}`, type: "number", min: 0, step: "any", value: rule[level] ?? "" });
+  if (rule.default[level] == null) input.placeholder = "no limit";
   input.title = `${m.label}: ${level === "warn" ? "warns" : "critical"} at this or ${rule.below ? "less" : "more"}`
-    + (rule.hold_s ? `, once it has lasted ${Math.round(rule.hold_s / 60)} min` : "") + `. It ships as ${rule.default[level]}.`;
+    + (rule.hold_s ? `, once it has lasted ${Math.round(rule.hold_s / 60)} min` : "")
+    + (rule.default[level] == null ? ". Empty, it never warns." : `. It ships as ${rule.default[level]}.`);
   input.onchange = () => {
+    if (input.value === "" && rule.default[level] == null) { set(check, { limits: { [rule.metric]: null } }); return; }
     if (input.value === "") { input.value = rule[level]; return; }
     set(check, { limits: { [rule.metric]: { [level]: Number(input.value) } } });
   };
   label.append(node("span", null, level === "warn" ? "warn" : "critical"), input, node("span", "check-dim", m.unit));
   return label;
+}
+
+/** What a line means in plain figures: how long it has to last, and for a line against the
+ *  usual, the rate it stands for at this hour (`rule.usual` names the figure holding the usual). */
+function ruleSays(check, rule) {
+  const lasts = rule.hold_s >= 60 ? `once it has lasted ${Math.round(rule.hold_s / 60)} min` : "";
+  if (rule.person_sets && rule.warn == null) return "Off until you type a limit.";
+  if (!rule.usual) return lasts ? `${lasts[0].toUpperCase()}${lasts.slice(1)}.` : "";
+  const values = check.readings.find((r) => r.values[rule.usual] != null)?.values;
+  if (!values) return `It first learns what is usual at this hour${lasts ? `, then warns ${lasts}` : ""}.`;
+  const m = check.metrics[rule.usual];
+  // It warns only once the rate also passes its floor, so the line is whichever is higher;
+  // a warning moved below the shipped one drops the floor (senses' Latch).
+  const floor = rule.warn >= (rule.default.warn ?? Infinity) ? rule.also?.[1] ?? 0 : 0;
+  const rate = Math.max(rule.warn * values[rule.usual], floor);
+  const perHour = m.unit === "Mbit/s" ? `, about ${figure(rate * 0.45, "GB")} an hour` : "";
+  return `At this hour that is ${figure(rate, m.unit)}${perHour}; it warns ${lasts || "at once"}.`;
 }
 
 function set(check, change) {
@@ -577,12 +597,16 @@ function renderWatching() {
         const row = node("li");
         row.append(node("span", "check-name", `${check.metrics[rule.metric].label}, ${rule.below ? "at most" : "at least"}`));
         const fields = node("span", "check-limits");
-        for (const level of ["warn", "critical"]) if (rule.default[level] != null) fields.append(limitField(check, rule, level));
+        for (const level of ["warn", "critical"]) {
+          if (rule.default[level] != null || (level === "warn" && rule.person_sets)) fields.append(limitField(check, rule, level));
+        }
         if (["warn", "critical"].some((l) => rule[l] !== rule.default[l])) {
-          fields.append(button("chip", "Reset", `Back to ${["warn", "critical"].filter((l) => rule.default[l] != null)
-            .map((l) => `${l} ${rule.default[l]}`).join(", ")}`, () => set(check, { limits: { [rule.metric]: null } })));
+          const back = ["warn", "critical"].filter((l) => rule.default[l] != null).map((l) => `${l} ${rule.default[l]}`).join(", ");
+          fields.append(button("chip", "Reset", back ? `Back to ${back}` : "Back to no limit", () => set(check, { limits: { [rule.metric]: null } })));
         }
         row.append(fields);
+        const says = ruleSays(check, rule);
+        if (says) row.append(node("span", "check-dim check-says", says));
         rules.append(row);
       }
       part.append(rules);

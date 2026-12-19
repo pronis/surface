@@ -7199,6 +7199,13 @@ def main() -> int:
         if refused != [False, "Friends are refused right now: this computer cannot run their"
                               " assistants in a sandbox (pasta is missing)."]:
             return fail(f"the Sharing panel does not say why friends are refused: {refused}")
+        # The refused line's colour and place are graded by eye.
+        box = cdp.evaluate("(() => { const r = document.querySelector("
+                           "'section[data-surface=\"sharing\"]').getBoundingClientRect();"
+                           " return {x: r.x, y: Math.max(r.y, 0), width: r.width,"
+                           " height: Math.min(r.height, 360), scale: 1}; })()")
+        (Path(tempfile.gettempdir()) / "cockpit-sharing.png").write_bytes(base64.b64decode(
+            cdp.call("Page.captureScreenshot", format="png", clip=box)["data"]))
         trust_line = cdp.evaluate("document.getElementById('trust-sharing').textContent")
         if trust_line != "Sharing with 2 people; finish policy; Tiny-Model-1B":
             return fail(f"the Trust panel's sharing line reads {trust_line!r}")

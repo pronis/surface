@@ -280,6 +280,15 @@ def test_it_counts_today_per_reason_and_leaves_yesterday_out(refused):
     assert web_door.refused_today() == {"total": 6, "country": 3, "blocklist": 2, "rate": 1}
 
 
+def test_the_total_is_the_sum_of_the_reasons_shown(refused):
+    """A logged line with no reason (a 421 to a wrong host name) is not one of the three shown."""
+    noon = _today_noon()
+    other = json.loads(_line(noon, "rate", 429))
+    del other["reason"]
+    (refused / "refused.log").write_text("\n".join([_line(noon, "country", 0), json.dumps(other)]) + "\n")
+    assert web_door.refused_today() == {"total": 1, "country": 1, "blocklist": 0, "rate": 0}
+
+
 def test_a_cut_off_last_line_and_garbage_cost_only_themselves(refused):
     noon = _today_noon()
     whole = _line(noon, "rate", 429)

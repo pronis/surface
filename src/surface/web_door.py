@@ -224,8 +224,8 @@ def refused_today(now: float | None = None) -> dict | None:
             continue
         if isinstance(ts, bool) or not isinstance(ts, int | float) or not start <= ts < end:
             continue
-        out["total"] += 1
         if entry.get("reason") in REFUSED_REASONS:
+            out["total"] += 1
             out[entry["reason"]] += 1
     return out
 

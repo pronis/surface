@@ -506,6 +506,8 @@ function limitField(check, rule, level) {
     + (rule.hold_s ? `, once it has lasted ${Math.round(rule.hold_s / 60)} min` : "")
     + (rule.default[level] == null ? ". Empty, it never warns." : `. It ships as ${rule.default[level]}.`);
   input.onchange = () => {
+    // A half-typed figure ("5e", "-") reads as "" too: put the field back rather than switch the limit off.
+    if (input.validity.badInput) { input.value = rule[level] ?? ""; return; }
     if (input.value === "" && rule.default[level] == null) { set(check, { limits: { [rule.metric]: null } }); return; }
     if (input.value === "") { input.value = rule[level]; return; }
     set(check, { limits: { [rule.metric]: { [level]: Number(input.value) } } });
@@ -547,6 +549,7 @@ function usualField(check, rule) {
     ? "What is usual at this hour, learned from the last weeks. Type a figure to set it yourself: learning then never changes it."
     : "What is usual, as you set it: learning never changes it. Empty the field to have it learned again.";
   input.onchange = () => {
+    if (input.validity.badInput) { input.value = rule.usual_set ?? ""; return; }  // half-typed, not emptied
     const value = input.value === "" ? null : Number(input.value);
     if (value !== null && !(value > 0)) { input.value = rule.usual_set ?? ""; return; }
     set(check, { usual: { [rule.usual_of]: value } });

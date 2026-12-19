@@ -453,6 +453,13 @@ def leg(cdp, until, url: str, shot) -> str | None:
     mine = until(lambda: cdp.evaluate(says), lambda t: t[1].startswith("With the usual you set"), 5)
     if mine[1] != "With the usual you set (5 Mbit/s), it warns past 9 GB an hour (20 Mbit/s), once it has lasted 30 min.":
         return f"a usual set by hand is not what the row says: {mine}"
+    # A half-typed figure reads as "" in a number field: it must not count as emptied.
+    cdp.evaluate(f"({field}).focus()")
+    cdp.call("Input.insertText", text="-")
+    cdp.evaluate(f"((i) => {{ i.dispatchEvent(new Event('change')); i.blur(); }})({field})")
+    half = cdp.evaluate(f"[{field}.validity.badInput, {field}.value]")
+    if half != [False, "5"] or {"type": "health.set", "check": "traffic", "usual": {"down_mbps": None}} in FRAMES:
+        return f"a half-typed usual was taken as emptied: {half} {FRAMES}"
     cdp.evaluate(f"((i) => {{ i.value = ''; i.dispatchEvent(new Event('change')); }})({field})")
     if not sent({"type": "health.set", "check": "traffic", "usual": {"down_mbps": None}}):
         return f"emptying the usual did not have it learned again: {FRAMES}"

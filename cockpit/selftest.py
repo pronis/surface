@@ -504,7 +504,8 @@ SHARING_VIEW = {
     "queue_wait_s": 600, "queue_error": "",
     "queue": {"card": {"owner_requests": 1, "running": "ada@example.test",
                        "waiting": ["bo@example.test"]},
-              "boxes": {"tiiny": {"owner_requests": 0, "running": None, "waiting": []}}},
+              "boxes": {"tiiny": {"owner_requests": 0, "running": None, "waiting": []}},
+              "guest_sandbox_problem": "pasta is missing"},
     "loaded": "Tiny-Model-1B", "reach": {"name": "box.tailnet.test", "port": 18710},
     "boxes": ["tiiny"], "own_boxes": ["tiiny"],
     "remotes": {"ada-box": "https://ada-box.tail0.ts.net:18710",
@@ -7193,6 +7194,11 @@ def main() -> int:
                 or "tailnet: not admitted on 18710 — add a grant in the Tailscale admin console" \
                 not in rows[1][1]:
             return fail(f"the Sharing panel did not list each guest with their use: {rows}")
+        refused = cdp.evaluate("[document.getElementById('sharing-refused').hidden,"
+                               " document.getElementById('sharing-refused').textContent]")
+        if refused != [False, "Friends are refused right now: this computer cannot run their"
+                              " assistants in a sandbox (pasta is missing)."]:
+            return fail(f"the Sharing panel does not say why friends are refused: {refused}")
         trust_line = cdp.evaluate("document.getElementById('trust-sharing').textContent")
         if trust_line != "Sharing with 2 people; finish policy; Tiny-Model-1B":
             return fail(f"the Trust panel's sharing line reads {trust_line!r}")

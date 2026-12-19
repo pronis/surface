@@ -11,7 +11,7 @@
      <- CUSTOM sharing.state {on, policy, priority, background_yield, background_wait, private_talks, owner_first, owner_swap, models, boxes, own_boxes, guests:{login:{daily_tokens, today, last_30_days,
                               tailnet: "admitted"|"blocked"|"unseen" (absent when unreadable)}},
                               max_tokens, max_body_bytes, requests_per_login,
-                              guest_turn_after, queue_wait_s, queue:{card, boxes:{name: {owner_requests, running, waiting}}}|null,
+                              guest_turn_after, queue_wait_s, queue:{card, boxes:{name: {owner_requests, running, waiting}}, guest_sandbox_problem}|null,
                               queue_error, usage_error, tailnet_error, remotes:{name:url}, remotes_error, loaded,
                               reach:{name, port}, web:{status: off|incomplete|pending|on|stopped|error, on, domain,
                               google_client_id, secret_saved, missing, error?}, web_error?} or {error}
@@ -317,6 +317,11 @@ export function sharingState(value) {
   }
   model.sharing = value;
   say([value.usage_error, value.remotes_error, value.tailnet_error].filter(Boolean).join(" "));
+  // context refuses every friend while their programs cannot be sandboxed: the box's own reason
+  const refused = value.queue?.guest_sandbox_problem;
+  $("sharing-refused").hidden = !refused;
+  $("sharing-refused").textContent = refused
+    ? `Friends are refused right now: this computer cannot run their assistants in a sandbox (${refused}).` : "";
   renderRemotes(value);
   renderWeb(value);
   $("sharing-on").checked = !!value.on;

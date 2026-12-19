@@ -1197,6 +1197,7 @@ button[disabled] { cursor: default; opacity: .5; }
 .check-rules .check-name { white-space: normal; }
 .check-limits { display: flex; flex-wrap: wrap; gap: 4px 14px; align-items: center; }
 .check-limit { display: inline-flex; align-items: center; gap: 6px; }
+.check-rules .check-says { grid-column: 2; max-width: 60ch; }
 .check-limit input {
   width: 5em; padding: 2px 6px; font: inherit; color: var(--ink);
   background: var(--layer-2); border: 1px solid var(--line); border-radius: var(--r-s);
@@ -1215,6 +1216,7 @@ button[disabled] { cursor: default; opacity: .5; }
   .check-folders li { grid-template-columns: 4.5em minmax(0, 1fr); }
   .check-folders .check-what, .check-folders .check-clean:not(.armed) { grid-column: 2; justify-self: start; }
   .check-rules li { grid-template-columns: minmax(0, 1fr); }
+  .check-rules .check-says { grid-column: 1; }
 }
 
 /* Tables: the header engraved small, the figures right-aligned and tabular. */

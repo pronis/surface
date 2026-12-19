@@ -316,7 +316,7 @@ def test_a_calendar_that_is_not_an_address_has_no_response():
 
 def _moved_call(tmp_path, *, fetched_ago: timedelta, error=None, calname="me@work.example"):
     """The work calendar in both places: Thunderbird, closed since before the call moved,
-    and Pronis's own copy, fetched after."""
+    and the box's own copy, fetched after."""
     from tests.test_agenda import _calendar, _prefs, _us
 
     tz, at = "Europe/Brussels", lambda h: (_us(f"2026-10-07T{h}:00"), _us(f"2026-10-07T{h}:30"))  # noqa: E731

@@ -462,14 +462,23 @@ function spacePart() {
 
 // -- the panel --------------------------------------------------------------------------------
 
+/** Redraws without moving the panel: WebKitGTK (the cockpit window) puts the panel's scroll
+ *  back at the top when its content is swapped, so each reading and each opened row did. */
+function keepScroll(box, draw) {
+  const pane = box.closest(".panel-body");
+  const top = pane?.scrollTop;
+  draw();
+  if (pane) pane.scrollTop = top;
+}
+
 function renderNow() {
   if (!last) return;
   const box = $("checks-now");
   const focused = box.contains(document.activeElement) ? focusName(document.activeElement) : null;
   const off = last.checks.filter((c) => !c.on).map((c) => c.title);
   const more = off.length ? [button("check-more", `Switched off: ${off.join(", ")}`, "Opens Watching, to switch on again", () => showTab("watching"))] : [];
-  box.replaceChildren(alertList(last), ...spacePart(), checkRows(last), ...more, ...settled(last));
-  if (focused) [...box.querySelectorAll("button, summary")].find((b) => focusName(b) === focused)?.focus();
+  keepScroll(box, () => box.replaceChildren(alertList(last), ...spacePart(), checkRows(last), ...more, ...settled(last)));
+  if (focused) [...box.querySelectorAll("button, summary")].find((b) => focusName(b) === focused)?.focus({ preventScroll: true });
 }
 
 /** A button as the same one in the next drawing: a reading every 30 s must not take the
@@ -550,7 +559,7 @@ function renderWatching() {
   if (box.contains(document.activeElement) && document.activeElement.matches('input[type="number"]') && !refused) return;
   const at = box.contains(document.activeElement) && document.activeElement.name
     ? [document.activeElement.closest("[data-check]").dataset.check, document.activeElement.name] : null;
-  box.replaceChildren(...last.checks.map((check) => {
+  keepScroll(box, () => box.replaceChildren(...last.checks.map((check) => {
     const part = node("section", `check-watch${check.on ? "" : " off"}`);
     part.dataset.check = check.id;
     const label = node("label", "check-switch");
@@ -582,7 +591,7 @@ function renderWatching() {
     }
     if (refused?.check === check.id) part.append(node("p", "check-refused", refused.why));
     return part;
-  }));
+  })));
   // As in Now: a reading must not take the keyboard's place away.
   if (at) [...box.querySelectorAll(`[data-check="${CSS.escape(at[0])}"] input`)].find((i) => i.name === at[1])?.focus({ preventScroll: true });
 }

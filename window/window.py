@@ -501,6 +501,9 @@ def main(argv=None):
             print(f"window: could not bind {args.summon_key}: {exc}", file=sys.stderr)
             return
         pages.summon = args.summon_key
+        # The timer is the way back for a desktop with no key: with one, a hidden
+        # window stays hidden until the person brings it back.
+        args.minimise_minutes = 0
 
     # Plasma 6 has no khotkeys to run a hand-made entry, so the window binds there too.
     on_kde = not on_hyprland and kde.active()

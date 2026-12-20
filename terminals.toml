@@ -72,6 +72,9 @@ argv = [
   "--setting-sources", "project",
   "--strict-mcp-config",
   "--mcp-config", "~/.local/share/pronis/root/.mcp.json",
+  # context7 on its plain URL, no login: --strict-mcp-config drops the plugin's
+  # copy, whose `?client=claude-code-plugin` URL asks for OAuth anyway (omp tabs share the file).
+  "--mcp-config", "~/.local/share/pronis/root/surface/omp-mcp.json",
 ]
 cwd = "~/.local/share/pronis/root"
 

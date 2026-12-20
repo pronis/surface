@@ -227,3 +227,142 @@ def test_a_google_file_setup_cannot_use_keeps_it_off_even_with_everything_else_s
     google_file().write_text(json.dumps({"installed": {"client_id": CLIENT, "client_secret": SECRET}}))
     with pytest.raises(ValueError, match="google-client.json is a Desktop client"):
         web_door.change({"on": True})
+
+
+# --- today's refused requests (D.209 chunk 5d): a count per reason, read from Caddy's log ---
+
+def _line(ts, reason, status=403, ip="203.0.113.9", uri="/secret/path?e=friend@example.org"):
+    """A refused.log line as the Caddyfile's `log` block writes it (json, headers cut)."""
+    return json.dumps({
+        "level": "info", "ts": ts, "logger": "http.log.access.log0",
+        "msg": "handled request", "request": {
+            "remote_ip": ip, "remote_port": "51234", "client_ip": ip, "proto": "HTTP/2.0",
+            "method": "GET", "host": "assistant.example.org", "uri": uri},
+        "bytes_read": 0, "user_id": "", "duration": 0.0001, "size": 0, "status": status,
+        "reason": reason})
+
+
+@pytest.fixture
+def refused(monkeypatch, tmp_path):
+    state = tmp_path / "state"
+    monkeypatch.setenv("XDG_STATE_HOME", str(state))
+    folder = state / "pronis" / "web"
+    folder.mkdir(parents=True)
+    web_door.change(good())
+    return folder
+
+
+def _today_noon():
+    import time
+    now = time.localtime()
+    return time.mktime((now.tm_year, now.tm_mon, now.tm_mday, 12, 0, 0, 0, 0, -1))
+
+
+def test_the_count_is_nothing_while_the_site_is_off(refused):
+    (refused / "refused.log").write_text(_line(_today_noon(), "rate", 429) + "\n")
+    web_door.change({"on": False})
+    assert web_door.refused_today() is None
+
+
+def test_an_empty_log_counts_zero_and_a_missing_one_is_not_available(refused):
+    (refused / "refused.log").write_text("")
+    assert web_door.refused_today() == {"total": 0, "country": 0, "blocklist": 0, "rate": 0}
+    (refused / "refused.log").unlink()
+    assert web_door.refused_today() == {"unavailable": True}
+
+
+def test_it_counts_today_per_reason_and_leaves_yesterday_out(refused):
+    noon = _today_noon()
+    lines = ([_line(noon, "country", 0)] * 3 + [_line(noon + 60, "blocklist")] * 2
+             + [_line(noon + 120, "rate", 429), _line(noon - 86400, "rate", 429),
+                _line(noon - 90000, "country", 0), _line(noon + 86400, "country", 0)])
+    (refused / "refused.log").write_text("\n".join(lines) + "\n")
+    assert web_door.refused_today() == {"total": 6, "country": 3, "blocklist": 2, "rate": 1}
+
+
+def test_the_total_is_the_sum_of_the_reasons_shown(refused):
+    """A logged line with no reason (a 421 to a wrong host name) is not one of the three shown."""
+    noon = _today_noon()
+    other = json.loads(_line(noon, "rate", 429))
+    del other["reason"]
+    (refused / "refused.log").write_text("\n".join([_line(noon, "country", 0), json.dumps(other)]) + "\n")
+    assert web_door.refused_today() == {"total": 1, "country": 1, "blocklist": 0, "rate": 0}
+
+
+def test_a_cut_off_last_line_and_garbage_cost_only_themselves(refused):
+    noon = _today_noon()
+    whole = _line(noon, "rate", 429)
+    (refused / "refused.log").write_text(
+        "\n".join([whole, "not json at all", '{"ts": "x", "reason": "rate"}', "[1, 2]",
+                   _line(noon, "country", 0)[:40]]))
+    assert web_door.refused_today() == {"total": 1, "country": 0, "blocklist": 0, "rate": 1}
+
+
+def test_a_rolled_sibling_modified_today_counts_and_an_old_one_does_not(refused):
+    import gzip
+    import os
+    noon = _today_noon()
+    (refused / "refused.log").write_text(_line(noon, "rate", 429) + "\n")
+    (refused / "refused-2026-12-19T10-00-00.000.log").write_text(_line(noon, "country", 0) + "\n")
+    with gzip.open(refused / "refused-2026-12-19T09-00-00.000.log.gz", "wt") as out:
+        out.write(_line(noon, "blocklist") + "\n")
+    old = refused / "refused-2026-12-01T09-00-00.000.log"
+    old.write_text(_line(noon, "country", 0) + "\n")
+    os.utime(old, (noon - 10 * 86400,) * 2)
+    assert web_door.refused_today() == {"total": 3, "country": 1, "blocklist": 1, "rate": 1}
+
+
+def test_a_busy_day_is_counted_whole_in_the_log_and_at_the_end_of_a_gzipped_roll(refused):
+    """A scanner storm is what the line is for: past 5 MB nothing is cut, and a roll holding
+    yesterday then today counts today's lines at its end."""
+    import gzip
+    noon = _today_noon()
+    many = 15000  # about 6 MB of real-shaped lines
+    (refused / "refused.log").write_text((_line(noon, "rate", 429) + "\n") * many)
+    with gzip.open(refused / "refused-2026-12-19T09-00-00.000.log.gz", "wt") as out:
+        out.write((_line(noon - 86400, "rate", 429) + "\n") * many)
+        out.write(_line(noon, "country", 0) + "\n")
+    assert web_door.refused_today() == {"total": many + 1, "country": 1, "blocklist": 0, "rate": many}
+
+
+def test_a_roll_being_compressed_is_counted_once(refused):
+    import gzip
+    noon = _today_noon()
+    (refused / "refused.log").write_text("")
+    (refused / "refused-2026-12-19T09-00-00.000.log").write_text(_line(noon, "rate", 429) + "\n")
+    with gzip.open(refused / "refused-2026-12-19T09-00-00.000.log.gz", "wt") as out:
+        out.write(_line(noon, "rate", 429) + "\n")
+    assert web_door.refused_today()["total"] == 1
+
+
+def test_a_corrupt_or_vanished_roll_costs_only_itself_and_the_panel_still_answers(refused):
+    import gzip
+    noon = _today_noon()
+    (refused / "refused.log").write_text(_line(noon, "rate", 429) + "\n")
+    good = gzip.compress((_line(noon, "country", 0) + "\n").encode())
+    (refused / "refused-2026-12-19T08-00-00.000.log.gz").write_bytes(good[:12] + bytes([good[12] ^ 0xFF]) + good[13:])
+    (refused / "refused-2026-12-19T07-00-00.000.log").symlink_to(refused / "pruned-by-caddy")
+    assert web_door.refused_today()["total"] == 1
+
+
+def test_the_figures_carry_no_address_path_or_email(refused):
+    (refused / "refused.log").write_text(_line(_today_noon(), "rate", 429) + "\n")
+    text = json.dumps(web_door.refused_today())
+    assert "203.0.113" not in text and "secret" not in text and "@" not in text
+
+
+async def test_the_panel_view_carries_it_only_when_the_site_is_on(refused):
+    (refused / "refused.log").write_text(_line(_today_noon(), "rate", 429) + "\n")
+    assert (await web_door.view())["refused"]["total"] == 1
+    web_door.change({"on": False})
+    assert (await web_door.view())["refused"] is None
+
+
+def test_a_broken_roll_costs_only_itself_and_the_log_itself_unreadable_is_not_available(refused):
+    noon = _today_noon()
+    (refused / "refused.log").write_text(_line(noon, "rate", 429) + "\n")
+    (refused / "refused-2026-12-19T09-00-00.000.log.gz").write_bytes(b"\x1f\x8bnot gzip")
+    assert web_door.refused_today()["total"] == 1
+    (refused / "refused.log").unlink()
+    (refused / "refused.log").mkdir()  # exists but cannot be read as a file
+    assert web_door.refused_today() == {"unavailable": True}

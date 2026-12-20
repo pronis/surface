@@ -12,9 +12,12 @@ and client id patterns are web.sh's, character for character.
 from __future__ import annotations
 
 import asyncio
+import gzip
 import json
 import os
 import re
+import time
+import zlib
 from pathlib import Path
 
 from surface import statefile
@@ -24,6 +27,8 @@ DEFAULT_FILE = "~/.config/pronis/web.json"
 UNITS = ("pronis-web.service", "pronis-web-auth.service")
 DOMAIN = re.compile(r"[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+")
 CLIENT_ID = re.compile(r"[A-Za-z0-9._-]+\.apps\.googleusercontent\.com")
+#: Caddy's refusal reasons (machine/install/web/Caddyfile), the only ones shown by name.
+REFUSED_REASONS = ("country", "blocklist", "rate")
 #: A Google client secret is one printable token; this only keeps a pasted line break or
 #: space out of the file oauth2-proxy reads, and a whole page out of the config dir.
 _SECRET = re.compile(r"[\x21-\x7e]{1,512}")
@@ -163,6 +168,80 @@ def _change(message: dict) -> None:
     statefile.write_json(path(), out, indent=2)
 
 
+def refused_log() -> Path:
+    base = os.environ.get("XDG_STATE_HOME") or "~/.local/state"
+    return Path(base).expanduser() / "pronis" / "web" / "refused.log"
+
+
+#: Each file's count, kept while its size and time stay the same: a roll never changes again,
+#: so a busy day's 60 MB of rolls is parsed once, and only the live log is read again.
+_COUNTED: dict[tuple, dict[str, int]] = {}
+
+
+def _count(file: Path, start: float, end: float) -> dict[str, int]:
+    """The refusals in `file` whose time falls in [start, end), per reason; a cut-off or broken
+    line costs only itself. Raises OSError, EOFError or zlib.error when the file cannot be read."""
+    info = file.stat()
+    key = (str(file), info.st_mtime_ns, info.st_size, start)
+    if key in _COUNTED:
+        return _COUNTED[key]
+    out = dict.fromkeys(REFUSED_REASONS, 0)
+    opener = gzip.open if file.suffix == ".gz" else open
+    with opener(file, "rt", encoding="utf-8", errors="replace") as handle:
+        for line in handle:
+            try:
+                entry = json.loads(line)
+                ts, reason = entry["ts"], entry.get("reason")
+            except (ValueError, KeyError, TypeError, AttributeError, RecursionError):
+                continue
+            if isinstance(ts, bool) or not isinstance(ts, int | float) or not start <= ts < end:
+                continue
+            if reason in REFUSED_REASONS:
+                out[reason] += 1
+    if len(_COUNTED) > 64:
+        _COUNTED.clear()
+    _COUNTED[key] = out
+    return out
+
+
+def refused_today(now: float | None = None) -> dict | None:
+    """How many requests Caddy turned away today (local day), per reason and in all, from its
+    `refused.log` and the rolled files next to it that were written today. Only numbers leave:
+    never an address, a path or an email. None while the site is off; `{"unavailable": True}`
+    when the log cannot be read. A rolled file that vanishes or is broken costs only itself."""
+    try:
+        if not normalized(read())["on"]:
+            return None
+    except ValueError:
+        return None
+    now = time.time() if now is None else now
+    tm = time.localtime(now)
+    start = time.mktime((tm.tm_year, tm.tm_mon, tm.tm_mday, 0, 0, 0, 0, 0, -1))
+    end = time.mktime((tm.tm_year, tm.tm_mon, tm.tm_mday + 1, 0, 0, 0, 0, 0, -1))
+    current = refused_log()
+    try:
+        counts = [_count(current, start, end)]
+    except (OSError, EOFError, zlib.error):
+        return {"unavailable": True}
+    rolled = current.parent.glob("refused-*")
+    for file in sorted(rolled):
+        # while Caddy compresses a roll, its plain copy and the .gz both exist: count the .gz
+        if file.suffix != ".gz" and file.with_name(file.name + ".gz").exists():
+            continue
+        try:
+            if file.stat().st_mtime < start:
+                continue
+            counts.append(_count(file, start, end))
+        except (OSError, EOFError, zlib.error):  # pruned between the listing and the read, or broken
+            continue
+    out = {"total": 0, **dict.fromkeys(REFUSED_REASONS, 0)}
+    for counted in counts:
+        for reason, n in counted.items():
+            out[reason] += n
+            out["total"] += n
+    return out
+
+
 async def _active() -> bool:
     """Both units are active; a systemctl that is missing, slow or failing counts as no."""
     try:
@@ -188,7 +267,7 @@ async def view() -> dict:
         state = normalized(await asyncio.to_thread(read))
     except ValueError as exc:
         return {"status": "error", "error": str(exc), "on": False, "domain": "",
-                "google_client_id": "", "secret_saved": False, "missing": []}
+                "google_client_id": "", "secret_saved": False, "missing": [], "refused": None}
     saved = await asyncio.to_thread(secret_saved)
     gaps = missing(state, saved)
     applied = await asyncio.to_thread(_applied)
@@ -201,4 +280,5 @@ async def view() -> dict:
         status = "pending"
     else:
         status = "on" if await _active() else "stopped"
-    return {"status": status, **state, "secret_saved": saved, "missing": gaps}
+    return {"status": status, **state, "secret_saved": saved, "missing": gaps,
+            "refused": await asyncio.to_thread(refused_today)}

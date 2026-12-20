@@ -41,13 +41,16 @@ export function renderHistory() {
       title.title = "Saved for later";
     }
     row.append(title);
+    // One line per session, so more fit: the folder's own name and a bare age; the rest is in the tooltip.
     const meta = node("span", "session-meta");
+    if (session.agent !== "claude-code") meta.append(node("span", "chip", session.launcher || session.agent));
     meta.append(
-      node("span", "chip", session.agent === "claude-code" ? session.agent : session.launcher || session.agent),
-      node("span", null, shortProject(session.project)),
-      node("span", "session-when", session.at ? sinceEpoch(session.at) : ""),
+      node("span", "session-where", folderName(session.project)),
+      node("span", "session-when", session.at ? shortSince(session.at) : ""),
     );
     row.append(meta);
+    row.title = `${session.title || session.id}\n${session.launcher || session.agent} · ${session.project || "—"}`
+      + (session.at ? ` · ${sinceEpoch(session.at)}` : "");
     row.onclick = () => openSession(session);
     // An open session's log is still being written: its bin is off, and play
     // jumps to the tab it runs in rather than resuming it a second time.
@@ -125,9 +128,10 @@ export function renderHistory() {
       const subMeta = node("span", "session-meta");
       subMeta.append(
         node("span", "chip", child.kind || "subagent"),
-        node("span", "session-when", child.at ? sinceEpoch(child.at) : ""),
+        node("span", "session-when", child.at ? shortSince(child.at) : ""),
       );
       sub.append(subMeta);
+      sub.title = child.title || child.id;
       sub.onclick = () => openSession({ ...child, agent: session.agent, project: session.project });
       el.history.append(sub);
     }
@@ -211,6 +215,10 @@ export const sinceEpoch = (seconds) => {
   if (mins < 1440) return `${Math.round(mins / 60)}h ago`;
   return `${Math.round(mins / 1440)}d ago`;
 };
+
+// "2m", "8h", "3d": the age at a glance, where "2m ago" lost its end to the ellipsis.
+const shortSince = (seconds) => sinceEpoch(seconds).replace(/ ago$/, "");
+const folderName = (path) => String(path || "").split("/").filter(Boolean).pop() || "—";
 
 const shortProject = (path) => {
   const parts = String(path || "").split("/").filter(Boolean);

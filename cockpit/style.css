@@ -2121,6 +2121,15 @@ html[data-mode="light"] .market { --sel: #0b8576; --sel-rgb: 11, 133, 118; --sel
 .session-meta { display: flex; gap: 8px; align-items: center; color: var(--dim); font-size: var(--fs-1); }
 .session-meta span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .session-when { margin-left: auto; }
+/* Coding sessions: one line each, so more fit; the folder's name and a bare age sit right of the title. */
+#history { container-type: inline-size; }
+#history .session { flex-direction: row; align-items: baseline; gap: 10px; padding: 4px 8px; }
+#history .session-title { flex: 1 1 0; min-width: 0; }
+#history .session-meta { flex: none; gap: 6px; align-items: baseline; }
+#history .session-when { margin-left: 0; font-variant-numeric: tabular-nums; }
+#history .session-where { max-width: 10ch; }
+/* Too narrow for the folder beside a readable title: it stays in the row's tooltip. */
+@container (max-width: 420px) { #history .session-where { display: none; } }
 /* Saved for later (the terminal row's save button): a small star before the title. */
 .session-saved { color: var(--accent); margin-right: 5px; font-size: var(--fs-1); }
 /* A subagent row hangs under the session that spawned it, past its fold, ruled. */

@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING
 
 from websockets.asyncio.server import ServerConnection
 
-from surface import boxes, marketplace, setup
+from surface import boxes, marketplace, setup, web_door
 from surface.handlers import COCKPIT_ONLY, handles
 
 if TYPE_CHECKING:
@@ -90,6 +90,20 @@ async def with_boxes(state: dict) -> dict:
     await boxes.refresh()
     if "error" not in state:
         state["boxes"] = await asyncio.to_thread(boxes.state)
+    return await with_web(state)
+
+
+async def with_web(state: dict) -> dict:
+    """A browser site saved but not applied is a short step, so the card offers Run setup: only
+    install.sh starts it, and a web.json written by hand or in the Sharing panel changes no commit
+    the check would see."""
+    if "steps" not in state or (await web_door.view())["status"] != "pending":
+        return state
+    state["steps"] = [*state["steps"], {
+        "id": "web", "label": "browser site", "ok": False, "missing": ["the saved settings"],
+        "detail": "its settings changed since setup last ran: Run setup to apply them",
+        "blocking": True, "fix": "machine/install/install.sh"}]
+    state["done"] = False
     return state
 
 

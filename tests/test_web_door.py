@@ -366,3 +366,23 @@ def test_a_broken_roll_costs_only_itself_and_the_log_itself_unreadable_is_not_av
     (refused / "refused.log").unlink()
     (refused / "refused.log").mkdir()  # exists but cannot be read as a file
     assert web_door.refused_today() == {"unavailable": True}
+
+
+def test_a_saved_but_unapplied_site_puts_run_setup_on_the_card(tmp_path):
+    import asyncio
+
+    from surface.handlers import setup as setup_handler
+    cfg = tmp_path / "cfg"
+    (cfg / "web").mkdir(parents=True)
+    (cfg / "web.json").write_text(json.dumps(
+        {"on": True, "domain": "ai.example.org", "google_client_id": "1-a.apps.googleusercontent.com"}))
+    (cfg / "web" / "google-client-secret").write_text("s3cret")
+    state = {"done": True, "steps": [{"id": "setup", "ok": True}]}
+
+    pending = asyncio.run(setup_handler.with_web(dict(state)))
+    assert pending["done"] is False
+    assert [s["id"] for s in pending["steps"]] == ["setup", "web"]
+
+    (cfg / "web.env").write_text("WEB_DOMAIN=ai.example.org\nWEB_GOOGLE_CLIENT_ID=1-a.apps.googleusercontent.com\n")
+    applied = asyncio.run(setup_handler.with_web(dict(state)))
+    assert applied == state

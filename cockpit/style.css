@@ -152,9 +152,9 @@ header {
 /* The page's own header (not a reader's) is tall enough for what hangs off the face (.dock,
    absolute, so it never sizes the header): the tailnet dots and an addon's button beside them
    (Messages' chat button, 35px down and 24px tall in texting's messages.css) end 61px down;
-   they hung over the line under it. Its rows stay packed at the top, where the buttons line up
+   they hung over the line under it. Exactly that tall: more is an empty band under the music line. Its rows stay packed at the top, where the buttons line up
    with the mode strip; the extra height is under them. */
-body > header { min-height: 64px; align-content: flex-start; }
+body > header { min-height: 61px; align-content: flex-start; }
 header::after {
   content: ""; position: absolute; left: 0; right: 0; bottom: -1px; height: 1px;
   background: linear-gradient(90deg, rgba(var(--teal), .55), var(--hair) 30%, var(--hair) 85%, rgba(var(--teal), .25));

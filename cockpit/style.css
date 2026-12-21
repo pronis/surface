@@ -325,9 +325,9 @@ header[data-tight="7"] .modes .palette-open { margin-left: 0; border-left: 0; bo
    40px in from the strip's edge: the chat button hangs 38px left of the face at
    this height (32px past the strip's end), and less put the slider over it. */
 .head-deck { position: absolute; top: calc(100% + 3px); right: 40px; display: flex; align-items: center; gap: 6px; }
-/* The play button leads its line, at the line's own height rather than the row's 28px. */
-.head-deck .head-btn.music { width: 20px; height: 20px; }
-.head-deck .head-btn.music svg { width: 11px; height: 11px; }
+/* The play button leads its line at the genre chip's 18px, not the row's 28px. */
+.head-deck .head-btn.music { width: 18px; height: 18px; }
+.head-deck .head-btn.music svg { width: 10px; height: 10px; }
 .deck-track { max-width: 140px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: var(--fs-1); }
 .deck-track b { font-weight: 500; color: var(--ink); }
 .deck-track span { color: var(--dim); }

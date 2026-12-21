@@ -27,7 +27,7 @@
 .dawn > .panel-body:has(> .journal:not([hidden])) > .dawn-hello { margin-top: auto; }
 .dawn-stage {
   display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center;
-  column-gap: 40px; row-gap: 8px; align-self: stretch; padding: 10px 12px 0;
+  column-gap: 40px; row-gap: 8px; align-self: stretch; padding: 0 12px;
 }
 .dawn-core { grid-column: 2; grid-row: 1; display: flex; flex-direction: column; align-items: center; gap: 2px; }
 .day-line { grid-column: 1 / -1; grid-row: 2; display: block; width: 100%; height: 56px; }

@@ -78,6 +78,17 @@ def no_outside_root(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def no_live_setup(monkeypatch):
+    """Saved browser-site settings start install.sh through the composition's check (setup.web_setup): never
+    this box's. A card read in a test started a real run once (2026-12-21); a test that wants it fakes it."""
+    from surface import setup
+
+    async def refused(key, argv=None):
+        raise setup.SetupError("the suite starts no setup run")
+    monkeypatch.setattr(setup, "web_setup", refused)
+
+
+@pytest.fixture(autouse=True)
 def talks_in_tmp(monkeypatch, tmp_path):
     """Every chat turn saves the talk (talks.py): never into the owner's state."""
     monkeypatch.setattr(talks, "talks_dir", lambda: tmp_path / "talks")

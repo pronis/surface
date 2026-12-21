@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
+import json
 from typing import TYPE_CHECKING
 
 from websockets.asyncio.server import ServerConnection
@@ -94,17 +96,39 @@ async def with_boxes(state: dict) -> dict:
 
 
 async def with_web(state: dict) -> dict:
-    """A browser site saved but not applied is a short step, so the card offers Run setup: only
-    install.sh starts it, and a web.json written by hand or in the Sharing panel changes no commit
-    the check would see."""
-    if "steps" not in state or (await web_door.view())["status"] != "pending":
+    """A browser site saved but not applied is a short step: only install.sh starts it, and a web.json
+    written by hand or in the Sharing panel changes no commit the check would see. Saving it is the ask,
+    so setup starts by itself (`apply_web`); the card opens only when that cannot run or did not finish."""
+    if "steps" not in state:
         return state
+    web = await web_door.view()
+    if web["status"] != "pending":
+        return state
+    started = (await apply_web(web)).get("setup")
+    head = "its settings changed since setup last ran: "
+    detail = {"running": head + "setup is applying them by itself",
+              "failed": head + "the setup run it started by itself did not finish; Run setup to apply them",
+              }.get(started, head + "Run setup to apply them")
     state["steps"] = [*state["steps"], {
         "id": "web", "label": "browser site", "ok": False, "missing": ["the saved settings"],
-        "detail": "its settings changed since setup last ran: Run setup to apply them",
-        "blocking": True, "fix": "machine/install/install.sh"}]
+        "detail": detail, "blocking": True, "fix": "machine/install/install.sh",
+        "quiet": started == "running"}]
     state["done"] = False
     return state
+
+
+async def apply_web(web: dict) -> dict:
+    """Start install.sh for saved browser-site settings that setup has not applied (owner, 2026-12-21: switching
+    the site on is the whole ask), once per settings: the key is a hash of what setup would apply. `{}` when
+    nothing waits; a check that fails reads as not started."""
+    if web.get("status") != "pending":
+        return {}
+    client = (await asyncio.to_thread(web_door.effective, web, web.get("secret_saved", False)))[0]
+    key = hashlib.sha256(json.dumps([web["on"], web["domain"], client]).encode()).hexdigest()[:16]
+    try:
+        return await setup.web_setup(key)
+    except setup.SetupError as exc:
+        return {"setup": "", "note": str(exc)}
 
 
 async def save_box_key(name: object, key: object) -> dict:

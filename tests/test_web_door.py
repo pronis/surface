@@ -386,3 +386,53 @@ def test_a_saved_but_unapplied_site_puts_run_setup_on_the_card(tmp_path):
     (cfg / "web.env").write_text("WEB_DOMAIN=ai.example.org\nWEB_GOOGLE_CLIENT_ID=1-a.apps.googleusercontent.com\n")
     applied = asyncio.run(setup_handler.with_web(dict(state)))
     assert applied == state
+
+
+def test_saved_site_settings_start_setup_by_themselves_once_per_settings(tmp_path, monkeypatch):
+    """Switching the site on waited for a Run setup press nothing asked for (owner, 2026-12-21): the card's read
+    and the Sharing panel both ask the composition to start install.sh, keyed by the settings saved."""
+    import asyncio
+
+    from surface import setup
+    from surface.handlers import setup as setup_handler
+    asked = []
+
+    async def web_setup(key, argv=None):
+        asked.append(key)
+        return {"setup": "running"}
+    monkeypatch.setattr(setup, "web_setup", web_setup)
+    cfg = tmp_path / "cfg"
+    (cfg / "web").mkdir(parents=True)
+    (cfg / "web.json").write_text(json.dumps(
+        {"on": True, "domain": "ai.example.org", "google_client_id": "1-a.apps.googleusercontent.com"}))
+    (cfg / "web" / "google-client-secret").write_text("s3cret")
+    state = {"done": True, "steps": [{"id": "setup", "ok": True}]}
+
+    step = asyncio.run(setup_handler.with_web(dict(state)))["steps"][-1]
+    assert step["detail"] == "its settings changed since setup last ran: setup is applying them by itself"
+    assert step["quiet"] is True and len(asked) == 1 and re.fullmatch(r"[0-9a-f]{16}", asked[0])
+    asyncio.run(setup_handler.with_web(dict(state)))
+    assert asked[1] == asked[0], "the same settings ask with the same key, so setup_state starts one run"
+    (cfg / "web.json").write_text(json.dumps(
+        {"on": True, "domain": "chat.example.org", "google_client_id": "1-a.apps.googleusercontent.com"}))
+    asyncio.run(setup_handler.with_web(dict(state)))
+    assert asked[2] != asked[0], "a new domain is a new run"
+
+    async def ended(key, argv=None):
+        return {"setup": "failed"}
+    monkeypatch.setattr(setup, "web_setup", ended)
+    step = asyncio.run(setup_handler.with_web(dict(state)))["steps"][-1]
+    assert step["detail"] == ("its settings changed since setup last ran: the setup run it started by itself"
+                              " did not finish; Run setup to apply them")
+    assert step["quiet"] is False
+
+    async def broken(key, argv=None):
+        raise setup.SetupError("no setup check")
+    monkeypatch.setattr(setup, "web_setup", broken)
+    step = asyncio.run(setup_handler.with_web(dict(state)))["steps"][-1]
+    assert step["detail"] == "its settings changed since setup last ran: Run setup to apply them"
+
+    (cfg / "web.env").write_text("WEB_DOMAIN=chat.example.org\nWEB_GOOGLE_CLIENT_ID=1-a.apps.googleusercontent.com\n")
+    monkeypatch.setattr(setup, "web_setup", web_setup)
+    before = len(asked)
+    assert asyncio.run(setup_handler.with_web(dict(state))) == state and len(asked) == before, "applied: nothing starts"

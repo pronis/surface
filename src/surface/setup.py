@@ -153,6 +153,13 @@ async def auto_update(value: object, argv: list[str] | None = None) -> dict:
     return await _json([*(argv or command()), "auto-update", "on" if value else "off"])
 
 
+async def web_setup(key: str, argv: list[str] | None = None) -> dict:
+    """`setup_state.py web-setup KEY`: start install.sh for the browser site's saved settings, once per KEY.
+    `setup` is `running`, `failed` (that run ended unapplied) or empty with a `note`; a composition from
+    before the command prints the check instead, which has no `setup` and reads as not started."""
+    return await _json([*(argv or command()), "web-setup", key])
+
+
 async def _json(argv: list[str], *, timeout: float | None = None, what: str = "setup check",
                 array: bool = False) -> dict | list:
     """One subprocess, one JSON object (with `array`, one JSON array) on its stdout.

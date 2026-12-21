@@ -23,6 +23,7 @@ from websockets.asyncio.server import ServerConnection
 
 from surface import boxes, models, sources, statefile, web_door
 from surface.handlers import COCKPIT_ONLY, handles
+from surface.handlers import setup as setup_handler
 from surface.pronis_env import env as read_env
 
 if TYPE_CHECKING:
@@ -406,7 +407,13 @@ async def view(gw) -> dict:
             "tailnet_error": tailnet_error,
             "remotes": used, "remotes_error": remotes_error,
             "loaded": await loaded_stem(), "own_boxes": await asyncio.to_thread(boxes.names),
-            "reach": reach(status), "web": await web_door.view()}
+            "reach": reach(status), "web": await _web()}
+
+
+async def _web() -> dict:
+    """The browser-site row, with `setup` saying whether install.sh applies a saved change by itself."""
+    web = await web_door.view()
+    return {**web, "setup": (await setup_handler.apply_web(web)).get("setup", "")}
 
 
 @handles("sharing")

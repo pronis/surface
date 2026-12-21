@@ -87,6 +87,8 @@ const WEB_STATUS = {
   off: "Off. Nothing is open on the web.",
   incomplete: "Switched on, but it needs {missing}. It stays off until you save them and press Run setup.",
   pending: "Saved, not applied yet. Press Run setup on the setup card to apply it.",
+  applying: "Saved. Setup is applying it by itself; the first time takes a few minutes.",
+  unapplied: "Saved, but the setup run it started did not finish. Press Run setup on the setup card.",
   on: "On. Friends open https://{domain} and sign in with Google.",
   stopped: "Applied, but the web site is not running. Press Run setup on the setup card, or see the System panel.",
 };
@@ -124,12 +126,18 @@ export function refusedLine(refused) {
     + `known-bad network ${tokens(refused.blocklist)}, too many requests ${tokens(refused.rate)})`;
 }
 
+/** A pending change says whether setup is applying it by itself (`web.setup`, handlers/sharing.py). */
+export function webStatus(web) {
+  if (web.status !== "pending") return web.status;
+  return { running: "applying", failed: "unapplied" }[web.setup] || "pending";
+}
+
 /** The browser row: switch, the three fields as saved (the secret only as "saved"), and its status. */
 function renderWeb(value) {
   const web = value.web || {};
   $("sharing-web-on").checked = !!web.on;
   $("sharing-web-status").textContent = web.status === "error" ? web.error
-    : (WEB_STATUS[web.status] || "").replace("{missing}", (web.missing || []).join(", "))
+    : (WEB_STATUS[webStatus(web)] || "").replace("{missing}", (web.missing || []).join(", "))
       .replace("{domain}", web.domain || "");
   const refused = refusedLine(web.refused);
   $("sharing-web-refused").textContent = refused;

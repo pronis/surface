@@ -8287,7 +8287,7 @@ def main() -> int:
         # Re-measured on 2026-11-27 when the system's name got three letters wider:
         # normal mode at 800 and edit mode at 840 take one step more, edit mode at 760 folds as at 680.
         FIT = {(False, 1440): "", (False, 1100): "1", (False, 1000): "1", (False, 880): "1",
-               (False, 840): "1", (False, 800): "2", (False, 760): "2", (False, 680): "3",
+               (False, 840): "1", (False, 800): "1", (False, 760): "2", (False, 680): "3",
                (False, 600): "6", (False, 540): "6", (False, 450): "6", (False, 400): "6",
                (False, 320): "7",
                (True, 1440): "1", (True, 1100): "1", (True, 1000): "1", (True, 880): "2",

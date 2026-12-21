@@ -256,22 +256,19 @@ header[data-tight="7"] .modes .palette-open { margin-left: 0; border-left: 0; bo
 /* Edit and voice, pinned the same way as the face they sit beside — absolute,
    not a flex sibling, so they never fight the title/modes/strip row for width.
    right's math: the dock's own right offset (16px) plus its face canvas
-   (51px) plus a 10px gap, so this strip's right edge lands exactly at the
+   (51px) plus a 6px gap, so this strip's right edge lands exactly at the
    face's left edge whatever the viewport. No height of its own: a 28px button
    at the header's own 9px top padding is exactly the mode strip's band, so
    these read as one row with Board/Morning/Coding rather than sitting low
    against the middle of the face beside them — the face is taller than the
    header's row and overhangs it, which is its business, not theirs. */
-.head-controls { position: absolute; top: 9px; right: calc(16px + 51px + 10px);
+.head-controls { position: absolute; top: 9px; right: calc(16px + 51px + 6px);
   display: flex; align-items: center; gap: 4px; }
 .head-btn {
   display: flex; align-items: center; justify-content: center; width: 28px; height: 28px; padding: 0;
   border: 1px solid var(--hair); border-radius: var(--r-s); background: var(--layer-1); color: var(--dim);
 }
 .head-btn:hover { color: var(--ink); }
-/* Groups, left to right from this page to the whole box (index.html #head-controls):
-   view, system, notices, voice, then the window's menu beside the face. */
-.head-controls > :is(.power-wrap, #head-mic, #head-dnd, #head-win-wrap) { margin-left: 5px; }
 /* The refresh button while this page is older than the checkout (header.js pronisStale). */
 /* The menu button carries both looks too: the refresh button is out of sight in its menu. */
 :is(#head-refresh, #head-win).stale { color: #15803d; border-color: rgba(21,128,61,.6); }
@@ -325,9 +322,9 @@ header[data-tight="7"] .modes .palette-open { margin-left: 0; border-left: 0; bo
 .head-btn.music.speaking { color: rgb(var(--amber)); border-color: rgba(var(--amber), .6); }
 /* The track and its volume, one line under the strip's buttons, right-aligned
    to the strip: absolute, so the strip keeps its width and the header its height.
-   36px in from the strip's edge: the chat button hangs 38px left of the face at
-   this height (28px past the strip's end), and 8px in put the slider over it. */
-.head-deck { position: absolute; top: calc(100% + 6px); right: 36px; display: flex; align-items: center; gap: 8px; }
+   40px in from the strip's edge: the chat button hangs 38px left of the face at
+   this height (32px past the strip's end), and less put the slider over it. */
+.head-deck { position: absolute; top: calc(100% + 6px); right: 40px; display: flex; align-items: center; gap: 6px; }
 /* The play button leads its line, at the line's own height rather than the row's 28px. */
 .head-deck .head-btn.music { width: 20px; height: 20px; }
 .head-deck .head-btn.music svg { width: 11px; height: 11px; }
@@ -608,16 +605,16 @@ body[data-edit] :is(#head-edit, #edit-leave) { color: var(--accent); border-colo
   position: relative; top: 4.6px; pointer-events: none;
   /* The music deck hangs over this row's right end (absolute, under the head
      controls): the lines stop short of its widest — head-controls' offset, the
-     deck's 36px inset, the notice's 16px × and gap, its 200px track, gap and
+     deck's 40px inset, the notice's 16px × and gap, its 200px track, gap and
      56px slider, plus 12px air, less the header's own 16px padding — so the
      ellipsis cuts before it. Capped at 60% of the row: past a phone's width the padding itself
      pushed the page sideways (the Marketplace's phone check). */
-  padding-right: min(calc(77px + 36px + 16px + 8px + 200px + 8px + 56px + 12px - 16px), 60%);
+  padding-right: min(calc(73px + 40px + 16px + 6px + 200px + 6px + 56px + 12px - 16px), 60%);
 }
 /* The impaired strip rides the deck's line too (left of the track): the lines
    stop short of its widest as well while it shows. */
 header:has(.strip:not(:empty)) .dock-lines {
-  padding-right: min(calc(77px + 36px + 360px + 8px + 16px + 8px + 200px + 8px + 56px + 12px - 16px), 60%);
+  padding-right: min(calc(73px + 40px + 360px + 6px + 16px + 6px + 200px + 6px + 56px + 12px - 16px), 60%);
 }
 /* The face's own width: a wider column moved the face left, and the tailnet dots
    with it onto the volume slider's knob. */

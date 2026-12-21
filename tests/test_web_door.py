@@ -430,7 +430,39 @@ def test_saved_site_settings_start_setup_by_themselves_once_per_settings(tmp_pat
         raise setup.SetupError("no setup check")
     monkeypatch.setattr(setup, "web_setup", broken)
     step = asyncio.run(setup_handler.with_web(dict(state)))["steps"][-1]
-    assert step["detail"] == "its settings changed since setup last ran: Run setup to apply them"
+    assert step["detail"] == "its settings changed since setup last ran: Run setup to apply them (no setup check)"
+
+    async def elsewhere(key, argv=None):
+        return {"setup": "", "note": "pronis: setup starts by itself only from the box's own checkout"}
+    monkeypatch.setattr(setup, "web_setup", elsewhere)
+    step = asyncio.run(setup_handler.with_web(dict(state)))["steps"][-1]
+    assert step["detail"].endswith("Run setup to apply them (pronis: setup starts by itself only from the box's own checkout)")
+
+    def unreadable():
+        raise PermissionError("google-client.json")
+    readable = web_door.client_file
+    monkeypatch.setattr(web_door, "client_file", unreadable)
+    view = asyncio.run(setup_handler.apply_web({"status": "pending", "on": True, "domain": "chat.example.org",
+                                                "google_client_id": "", "secret_saved": True}))
+    assert view["setup"] == "" and "google-client.json" in view["note"], "a file it cannot read never breaks the panel"
+    monkeypatch.setattr(web_door, "client_file", readable)
+
+    # The cockpit's card read and the Sharing view arrive together: one asks at a time, so the second sees the
+    # first's record instead of starting a second run beside it.
+    inside, most = [0], [0]
+
+    async def slow(key, argv=None):
+        inside[0] += 1
+        most[0] = max(most[0], inside[0])
+        await asyncio.sleep(0.05)  # as long as both reads take to arrive; the subprocess takes longer
+        inside[0] -= 1
+        return {"setup": "running"}
+    monkeypatch.setattr(setup, "web_setup", slow)
+
+    async def together():
+        await asyncio.gather(setup_handler.with_web(dict(state)), setup_handler.with_web(dict(state)))
+    asyncio.run(together())
+    assert most[0] == 1
 
     (cfg / "web.env").write_text("WEB_DOMAIN=chat.example.org\nWEB_GOOGLE_CLIENT_ID=1-a.apps.googleusercontent.com\n")
     monkeypatch.setattr(setup, "web_setup", web_setup)

@@ -151,10 +151,10 @@ header {
 }
 /* The page's own header (not a reader's) is tall enough for what hangs off the face (.dock,
    absolute, so it never sizes the header): the tailnet dots and an addon's button beside them
-   (Messages' chat button, 38px down and 24px tall in texting's messages.css) end 64px down;
+   (Messages' chat button, 35px down and 24px tall in texting's messages.css) end 61px down;
    they hung over the line under it. Its rows stay packed at the top, where the buttons line up
    with the mode strip; the extra height is under them. */
-body > header { min-height: 68px; align-content: flex-start; }
+body > header { min-height: 64px; align-content: flex-start; }
 header::after {
   content: ""; position: absolute; left: 0; right: 0; bottom: -1px; height: 1px;
   background: linear-gradient(90deg, rgba(var(--teal), .55), var(--hair) 30%, var(--hair) 85%, rgba(var(--teal), .25));
@@ -324,7 +324,7 @@ header[data-tight="7"] .modes .palette-open { margin-left: 0; border-left: 0; bo
    to the strip: absolute, so the strip keeps its width and the header its height.
    40px in from the strip's edge: the chat button hangs 38px left of the face at
    this height (32px past the strip's end), and less put the slider over it. */
-.head-deck { position: absolute; top: calc(100% + 6px); right: 40px; display: flex; align-items: center; gap: 6px; }
+.head-deck { position: absolute; top: calc(100% + 3px); right: 40px; display: flex; align-items: center; gap: 6px; }
 /* The play button leads its line, at the line's own height rather than the row's 28px. */
 .head-deck .head-btn.music { width: 20px; height: 20px; }
 .head-deck .head-btn.music svg { width: 11px; height: 11px; }
@@ -602,7 +602,7 @@ body[data-edit] :is(#head-edit, #edit-leave) { color: var(--accent); border-colo
   /* Lowered onto the music deck's centreline, where its × sits (2026-11-25), without
      moving the header's height: relative, so the panels below stay put. Positioned, it
      lies over the deck and the chat button: it has nothing to press, so clicks pass. */
-  position: relative; top: 4.6px; pointer-events: none;
+  position: relative; top: 1.6px; pointer-events: none;
   /* The music deck hangs over this row's right end (absolute, under the head
      controls): the lines stop short of its widest — head-controls' offset, the
      deck's 40px inset, the notice's 16px × and gap, its 200px track, gap and

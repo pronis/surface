@@ -75,11 +75,11 @@ def client_file() -> tuple[str, bool, str | None]:
     `google-client.json`, read as web.sh reads it: a file there that it cannot use keeps the
     site off whatever web.json holds, so it is a gap of its own."""
     file = secret_path().parent / "google-client.json"
-    if not file.exists():
-        return "", False, None
     try:
         data = json.loads(file.read_text("utf-8"))
-    except (OSError, ValueError):
+    except FileNotFoundError:
+        return "", False, None
+    except (OSError, ValueError):  # a folder it may not read too: `exists()` would raise there
         data = None
     if not isinstance(data, dict) or not isinstance(data.get("web") or data.get("installed"), dict):
         return "", False, f"a {file.name} that is the JSON Google lets you download"

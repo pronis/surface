@@ -438,14 +438,14 @@ def test_saved_site_settings_start_setup_by_themselves_once_per_settings(tmp_pat
     step = asyncio.run(setup_handler.with_web(dict(state)))["steps"][-1]
     assert step["detail"].endswith("Run setup to apply them (pronis: setup starts by itself only from the box's own checkout)")
 
-    def unreadable():
-        raise PermissionError("google-client.json")
-    readable = web_door.client_file
-    monkeypatch.setattr(web_door, "client_file", unreadable)
-    view = asyncio.run(setup_handler.apply_web({"status": "pending", "on": True, "domain": "chat.example.org",
-                                                "google_client_id": "", "secret_saved": True}))
-    assert view["setup"] == "" and "google-client.json" in view["note"], "a file it cannot read never breaks the panel"
-    monkeypatch.setattr(web_door, "client_file", readable)
+    # A folder it may not read (a root-owned web/, as a sudo run leaves it) never breaks the panel or the card.
+    (cfg / "web").chmod(0)
+    try:
+        view = asyncio.run(web_door.view())
+        assert view["status"] == "incomplete" and any("google-client.json" in m for m in view["missing"]), view
+        assert asyncio.run(setup_handler.with_web(dict(state))) == state, "nothing to apply: setup starts nothing"
+    finally:
+        (cfg / "web").chmod(0o700)
 
     # The cockpit's card read and the Sharing view arrive together: one asks at a time, so the second sees the
     # first's record instead of starting a second run beside it.

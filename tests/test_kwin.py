@@ -118,6 +118,10 @@ def test_the_watcher_reports_to_the_window_alone():
     assert "workspace.activeWindow = before;" in script
     # Born on another KDE activity, the orb stayed there, out of sight (2026-12-11).
     assert "w.activities = [];" in script
+    # A panel appearing on a new screen changes the work area with no screen signal.
+    assert "function dock(w) { if (w && w.dock) { w.frameGeometryChanged.connect(areas); areas(); } }" in script
+    assert "workspace.windowAdded.connect(w => { adopt(w, true); dock(w); });" in script
+    assert "if (now !== said) { said = now; send({kind: 'areas', screens: screens}); }" in script
 
 
 def test_no_value_escapes_into_the_scripts():

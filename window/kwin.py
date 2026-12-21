@@ -178,10 +178,16 @@ def watch_js(pid: int, bus_name: str, titles) -> str:
         "  const t = suffix(w);\n"
         "  if (t !== null) send({kind: 'frame', title: t, frame: rect(w.frameGeometry)});\n"
         "}\n"
+        "let said = '';\n"
         "function areas() {\n"
-        "  send({kind: 'areas', screens: workspace.screens.map(s => ({geometry: rect(s.geometry),\n"
-        "    area: rect(workspace.clientArea(KWin.MaximizeArea, s, workspace.currentDesktop))}))});\n"
+        "  const screens = workspace.screens.map(s => ({geometry: rect(s.geometry),\n"
+        "    area: rect(workspace.clientArea(KWin.MaximizeArea, s, workspace.currentDesktop))}));\n"
+        "  const now = JSON.stringify(screens);\n"
+        "  if (now !== said) { said = now; send({kind: 'areas', screens: screens}); }\n"
         "}\n"
+        # KWin has no work-area signal: a panel (a dock window) appearing on a new
+        # screen after it, or moving, changes the area with no screen signal at all.
+        "function dock(w) { if (w && w.dock) { w.frameGeometryChanged.connect(areas); areas(); } }\n"
         # KWin activates a native window as it maps, whatever the client asked:
         # an activated keep-above window drops a fullscreen video under it, and a
         # card would take the next sentence typed elsewhere. `before` is the window
@@ -205,14 +211,15 @@ def watch_js(pid: int, bus_name: str, titles) -> str:
         "  w.captionChanged.connect(() => { own(); report(w); });\n"
         "  report(w);\n"
         "}\n"
-        "workspace.windowAdded.connect(w => adopt(w, true));\n"
+        "workspace.windowAdded.connect(w => { adopt(w, true); dock(w); });\n"
         "workspace.windowRemoved.connect(w => {\n"
+        "  if (w.dock) areas();\n"
         "  const t = suffix(w);\n"
         "  if (t !== null) send({kind: 'frame', title: t, frame: null});\n"
         "});\n"
         "workspace.screensChanged.connect(areas);\n"
         "workspace.virtualScreenGeometryChanged.connect(areas);\n"
-        "for (const w of workspace.windowList()) adopt(w, false);\n"
+        "for (const w of workspace.windowList()) { adopt(w, false); dock(w); }\n"
         "areas();\n"
     )
 

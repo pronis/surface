@@ -77,9 +77,11 @@ def client_file() -> tuple[str, bool, str | None]:
     file = secret_path().parent / "google-client.json"
     try:
         data = json.loads(file.read_text("utf-8"))
-    except FileNotFoundError:
-        return "", False, None
-    except (OSError, ValueError):  # a folder it may not read too: `exists()` would raise there
+    except OSError:
+        if not os.path.exists(file):  # as web.sh's `[ -e ]`: a folder it may not read hides the file
+            return "", False, None
+        data = None
+    except ValueError:
         data = None
     if not isinstance(data, dict) or not isinstance(data.get("web") or data.get("installed"), dict):
         return "", False, f"a {file.name} that is the JSON Google lets you download"

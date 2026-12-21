@@ -442,7 +442,8 @@ def test_saved_site_settings_start_setup_by_themselves_once_per_settings(tmp_pat
     (cfg / "web").chmod(0)
     try:
         view = asyncio.run(web_door.view())
-        assert view["status"] == "incomplete" and any("google-client.json" in m for m in view["missing"]), view
+        # web.sh's `[ -e ]` sees no file there, so the panel names only the secret it lacks, as web.sh does.
+        assert view["status"] == "incomplete" and not any("google-client.json" in m for m in view["missing"]), view
         assert asyncio.run(setup_handler.with_web(dict(state))) == state, "nothing to apply: setup starts nothing"
     finally:
         (cfg / "web").chmod(0o700)

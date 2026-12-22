@@ -1059,6 +1059,10 @@ _CHAT_FAILURES = {
         "Approval expired, so we blocked this send. "
         "Start a new turn and answer the new card if you still want to share it."
     ),
+    "model_consent_no_approver": (
+        "We blocked this send because no approver is configured. "
+        "Use a model on your devices or check security.always_ask_approvers in the engine settings."
+    ),
     "model_consent_unavailable": (
         "We could not confirm sharing, so we blocked this send. "
         "Use a model on your devices or try again to request approval."

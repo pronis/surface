@@ -234,6 +234,7 @@ async def test_a_failed_budget_poll_yields_nothing_and_retries(tmp_path):
 @pytest.mark.parametrize("code, phrase", [
     ("model_consent_denied", "denied"),
     ("model_consent_expired", "expired"),
+    ("model_consent_no_approver", "no approver is configured"),
     ("model_consent_unavailable", "could not confirm"),
 ])
 async def test_chat_consent_failure_uses_safe_actionable_text(stream, code, phrase):

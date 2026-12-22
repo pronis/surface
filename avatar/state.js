@@ -156,11 +156,21 @@ const SHIFTING_MODELS = new Set(["any-shared", "shared", "any", "shared/any"]);
 const count = n => Number.isSafeInteger(n) && n >= 0;
 // Old engines sent unscreened model IDs. Of the engine's generic patterns,
 // these can still fit the ID alphabet (no spaces, @ or =).
-const CREDENTIAL = /(?:^|[./:_-])(?:sk|pk|api|gh[pousr]|github_pat|hf|token|key|password|bearer|secret|xox[a-z]|xapp)[:_-]|(?:^|[/_-])(?:AKIA|ASIA)[A-Z0-9]{16}\b/i;
+const CREDENTIAL = /(?:^|[./:_-])(?:sk|pk|api|gh[pousr]|github_pat|hf|token|key|password|bearer|secret|xox[a-z]|xapp)[:_-]|(?:^|[./:_-])(?:AKIA|ASIA)[A-Z0-9]{16}(?=$|[./:_-])/i;
 const SECRET = /(?:bearer|token|password|secret|key):.{8}|(?:sk|pk|api)[_-][a-z0-9]{20}|gh[pousr]_[a-z0-9_]{36}/i;
 const PERSONAL = /\b(?:\d{3}-\d{2}-\d{4}|(?:\d{4}-?){3}\d{4}|1?[2-9]\d{2}[.-]?\d{3}[.-]?\d{4})\b/;
 // Match only the known shared box/model format, as in the Engine's card.
-const SHARED_ID = /^shared\/(?=[a-z0-9-]{1,32}\/)[a-z][a-z0-9]*(?:-[a-z0-9]+)*\/(?=[a-zA-Z0-9._-]{1,64}$)[a-zA-Z0-9]+(?:[-_][a-zA-Z0-9]+|\.[0-9]+)*(?![\s\S])/;
+const SHARED_ID = /^shared\/(?=[a-z0-9-]{1,32}\/)[a-z][a-z0-9]*(?:-[a-z0-9]+)*\/([a-zA-Z0-9._:-]{1,64})(?![\s\S])/;
+const MODEL_PART = /^[a-zA-Z0-9]+(?:[-_][a-zA-Z0-9]+|\.[0-9]+)*$/;
+
+function safeSharedId(id) {
+  const label = typeof id === "string" && SHARED_ID.exec(id)?.[1];
+  if (!label || CREDENTIAL.test(id) || SECRET.test(id) || PERSONAL.test(id)) return false;
+  const parts = label.split(":");
+  return parts.length <= 2 && parts.every(part => MODEL_PART.test(part))
+    && !SHIFTING_MODELS.has(parts[0].toLowerCase());
+}
+
 const quantity = (n, kind) => `${n} ${kind}${n === 1 ? "" : "s"}`;
 
 function inventory(review) {
@@ -224,9 +234,7 @@ export function modelConsent(value) {
   const review = inventory(args?.review);
   const hasImages = args?.has_images === true || review?.hasImages;
   const knownTextOnly = !hasImages && (args?.has_images === false || review?.complete);
-  const safeId = typeof id === "string" && SHARED_ID.test(id)
-    && !SHIFTING_MODELS.has(id.split("/").at(-1).toLowerCase())
-    && !CREDENTIAL.test(id) && !SECRET.test(id) && !PERSONAL.test(id);
+  const safeId = safeSharedId(id);
   const pinned = safeId && knownTextOnly;
   const destination = hasImages ? "Outside your devices → recipient not pinned"
     : pinned ? `Outside your devices → ${id}`

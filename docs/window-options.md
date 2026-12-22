@@ -10,6 +10,10 @@ Scroll the card before deciding. **Flagged this turn** explains the warning, not
 
 If the request includes pictures, a different model may receive it. Approval is for that request only, even when the picture is in an older message outside the list.
 
+A turn can include several requests. A later one may send new tool results without another question if the card covers the rest of the turn and the destination and flags stay the same. Changing a model tag counts as changing the destination.
+
+Turning off tool confirmation blocks private sends that need approval. If no approver is configured, the send is blocked immediately. See [Trust, approvals and spending](../../docs/trust.md#sending-private-data-to-a-model) for the setup setting.
+
 ## The header icons
 
 The icons right of the model picker run from the computer out to the window, the way most applications order a toolbar: first the computer (power with its daily times, the "…" menu when the window is narrow), then notices (do not disturb), then the microphone, and last the window menu beside the face, which also holds the look: the theme and the orb's face. A small gap separates each group. The music's play button is not in this row: it starts the line under it, left of the playlist menu, the track's name and its volume, as a music player keeps them together.

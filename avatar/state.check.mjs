@@ -85,6 +85,22 @@ const { createAvatarBridge, modelConsent } = await import("./state.js");
   }
   assert.doesNotMatch(modelConsent({ tool, arguments: { ...args, scope: "turn", model: "any" } })
     .message, /rest of this turn/);
+  for (const model of ["shared/box/model:latest", "shared/box/qwen2.5:7b-instruct-q4_K_M"]) {
+    const tagged = modelConsent({ tool, arguments: { ...args, model } });
+    assert.ok(tagged.message.includes(model));
+    assert.match(tagged.message, /rest of this turn/);
+    const image = modelConsent({ tool, arguments: { ...args, model, has_images: true, scope: "request" } });
+    assert.match(image.message, /This request only/);
+    assert.doesNotMatch(image.message, /rest of this turn/);
+  }
+  for (const suffix of ["model:", ":latest", "model:a:b", "any:latest", "model:private.host",
+    "model:token-hidden", `model:AKIA${"0".repeat(16)}`, `model:ASIA${"0".repeat(16)}_test`,
+    `model:${"a".repeat(59)}`, "model:1\n"]) {
+    const model = `shared/box/${suffix}`;
+    const hidden = modelConsent({ tool, arguments: { ...args, model } });
+    assert.ok(!hidden.message.includes(model));
+    assert.doesNotMatch(hidden.message, /rest of this turn/);
+  }
   const legacy = { tool, taint: "pii", arguments: "{'model': 'shared/ola/model-a'}" };
   assert.match(modelConsent(legacy).message, /shared\/ola\/model-a/);
   assert.match(modelConsent(legacy).message, /unavailable/);

@@ -234,7 +234,7 @@ function dayLine(check, metric, line) {
   }
   box.title = `${m.label} over the last 24 hours: between ${figure(Math.min(...values), m.unit)} and ${figure(Math.max(...values), m.unit)}.`
     + (usual ? `\nThe band is what is usual at this hour: ${figure(Math.max(0, usual[0]), m.unit)} to ${figure(usual[1], m.unit)}.`
-      : `\nStill learning what is usual at this hour${line.normal.days < 14 ? `: day ${line.normal.days} of 14` : ""}.`)
+      : "\nWhat is usual is not known yet: it is learned once a full day has passed and this hour has been seen.")
     + (warns != null ? `\nIt warns at ${figure(warns, m.unit)} or ${rule.below ? "less" : "more"}.` : "");
   return box;
 }
@@ -462,14 +462,23 @@ function spacePart() {
 
 // -- the panel --------------------------------------------------------------------------------
 
+/** Redraws without moving the panel: WebKitGTK (the cockpit window) puts the panel's scroll
+ *  back at the top when its content is swapped, so each reading and each opened row did. */
+function keepScroll(box, draw) {
+  const pane = box.closest(".panel-body");
+  const top = pane?.scrollTop;
+  draw();
+  if (pane) pane.scrollTop = top;
+}
+
 function renderNow() {
   if (!last) return;
   const box = $("checks-now");
   const focused = box.contains(document.activeElement) ? focusName(document.activeElement) : null;
   const off = last.checks.filter((c) => !c.on).map((c) => c.title);
   const more = off.length ? [button("check-more", `Switched off: ${off.join(", ")}`, "Opens Watching, to switch on again", () => showTab("watching"))] : [];
-  box.replaceChildren(alertList(last), ...spacePart(), checkRows(last), ...more, ...settled(last));
-  if (focused) [...box.querySelectorAll("button, summary")].find((b) => focusName(b) === focused)?.focus();
+  keepScroll(box, () => box.replaceChildren(alertList(last), ...spacePart(), checkRows(last), ...more, ...settled(last)));
+  if (focused) [...box.querySelectorAll("button, summary")].find((b) => focusName(b) === focused)?.focus({ preventScroll: true });
 }
 
 /** A button as the same one in the next drawing: a reading every 30 s must not take the
@@ -491,14 +500,63 @@ function limitField(check, rule, level) {
   const m = check.metrics[rule.metric];
   const label = node("label", "check-limit");
   const input = node("input");
-  Object.assign(input, { name: `${rule.metric} ${level}`, type: "number", min: 0, step: "any", value: rule[level] });
+  Object.assign(input, { name: `${rule.metric} ${level}`, type: "number", min: 0, step: "any", value: rule[level] ?? "" });
+  if (rule.default[level] == null) Object.assign(input, { placeholder: "no limit", className: "check-open" });
   input.title = `${m.label}: ${level === "warn" ? "warns" : "critical"} at this or ${rule.below ? "less" : "more"}`
-    + (rule.hold_s ? `, once it has lasted ${Math.round(rule.hold_s / 60)} min` : "") + `. It ships as ${rule.default[level]}.`;
+    + (rule.hold_s ? `, once it has lasted ${Math.round(rule.hold_s / 60)} min` : "")
+    + (rule.default[level] == null ? ". Empty, it never warns." : `. It ships as ${rule.default[level]}.`);
   input.onchange = () => {
+    // A half-typed figure ("5e", "-") reads as "" too: put the field back rather than switch the limit off.
+    if (input.validity.badInput) { input.value = rule[level] ?? ""; return; }
+    if (input.value === "" && rule.default[level] == null) { set(check, { limits: { [rule.metric]: null } }); return; }
     if (input.value === "") { input.value = rule[level]; return; }
     set(check, { limits: { [rule.metric]: { [level]: Number(input.value) } } });
   };
   label.append(node("span", null, level === "warn" ? "warn" : "critical"), input, node("span", "check-dim", m.unit));
+  return label;
+}
+
+/** What a line means in plain figures: how long it has to last, and for a line against the
+ *  usual, the rate it stands for at this hour (`rule.usual` names the figure holding the usual). */
+function ruleSays(check, rule) {
+  const lasts = rule.hold_s >= 60 ? `once it has lasted ${Math.round(rule.hold_s / 60)} min` : "";
+  if (rule.person_sets && rule.warn == null) return "Off until you type a limit.";
+  if (!rule.usual) return lasts ? `${lasts[0].toUpperCase()}${lasts.slice(1)}.` : "";
+  const m = check.metrics[rule.usual];
+  // It warns only once the rate also passes its floor, so the line is whichever is higher;
+  // a warning moved below the shipped one drops the floor (senses' Latch).
+  const floor = rule.warn >= (rule.default.warn ?? Infinity) ? rule.also?.[1] ?? 0 : 0;
+  // An amount first: a person reads GB, and 1 Mbit/s held for an hour is 0.45 GB.
+  const amount = (rate) => (m.unit === "Mbit/s" ? `${figure(rate * 0.45, "GB")} an hour (${figure(rate, m.unit)})` : figure(rate, m.unit));
+  if (rule.usual_set != null) return `With the usual you set (${figure(rule.usual_set, m.unit)}), it warns past ${amount(Math.max(rule.warn * rule.usual_set, floor))}, ${lasts || "at once"}.`;
+  const values = check.readings.find((r) => r.values[rule.usual] != null)?.values;
+  if (!values) {
+    const learning = "What is usual is not known yet: it is learned once a full day has passed and this hour has been seen; until then it does not warn.";
+    return floor ? `${learning} Then it warns past ${rule.warn} × usual and at least ${amount(floor)}${lasts ? `, ${lasts}` : ""}.` : learning;
+  }
+  return `At this hour it warns past ${amount(Math.max(rule.warn * values[rule.usual], floor))}, ${lasts || "at once"}.`;
+}
+
+/** What is usual for a rule against it, typed by hand: it then stays, whatever is learned. */
+function usualField(check, rule) {
+  const m = check.metrics[rule.usual];
+  const learned = rule.usual_set == null ? check.readings.find((r) => r.values[rule.usual] != null)?.values[rule.usual] : null;
+  const label = node("label", "check-limit");
+  const input = node("input");
+  Object.assign(input, { name: `${rule.usual_of} usual`, type: "number", min: 0, step: "any", value: rule.usual_set ?? "",
+    placeholder: learned != null ? figure(learned, "") : "not yet" });
+  label.title = rule.usual_set == null && learned == null
+    ? "What is usual is not known yet: it is learned once a full day has passed. Type a figure to set it yourself: learning then never changes it."
+    : rule.usual_set == null
+    ? "What is usual at this hour, learned from the last weeks. Type a figure to set it yourself: learning then never changes it."
+    : "What is usual, as you set it: learning never changes it. Empty the field to have it learned again.";
+  input.onchange = () => {
+    if (input.validity.badInput) { input.value = rule.usual_set ?? ""; return; }  // half-typed, not emptied
+    const value = input.value === "" ? null : Number(input.value);
+    if (value !== null && !(value > 0)) { input.value = rule.usual_set ?? ""; return; }
+    set(check, { usual: { [rule.usual_of]: value } });
+  };
+  label.append(node("span", null, "usual"), input, node("span", "check-dim", m.unit));
   return label;
 }
 
@@ -550,7 +608,7 @@ function renderWatching() {
   if (box.contains(document.activeElement) && document.activeElement.matches('input[type="number"]') && !refused) return;
   const at = box.contains(document.activeElement) && document.activeElement.name
     ? [document.activeElement.closest("[data-check]").dataset.check, document.activeElement.name] : null;
-  box.replaceChildren(...last.checks.map((check) => {
+  keepScroll(box, () => box.replaceChildren(...last.checks.map((check) => {
     const part = node("section", `check-watch${check.on ? "" : " off"}`);
     part.dataset.check = check.id;
     const label = node("label", "check-switch");
@@ -568,12 +626,17 @@ function renderWatching() {
         const row = node("li");
         row.append(node("span", "check-name", `${check.metrics[rule.metric].label}, ${rule.below ? "at most" : "at least"}`));
         const fields = node("span", "check-limits");
-        for (const level of ["warn", "critical"]) if (rule.default[level] != null) fields.append(limitField(check, rule, level));
-        if (["warn", "critical"].some((l) => rule[l] !== rule.default[l])) {
-          fields.append(button("chip", "Reset", `Back to ${["warn", "critical"].filter((l) => rule.default[l] != null)
-            .map((l) => `${l} ${rule.default[l]}`).join(", ")}`, () => set(check, { limits: { [rule.metric]: null } })));
+        for (const level of ["warn", "critical"]) {
+          if (rule.default[level] != null || (level === "warn" && rule.person_sets)) fields.append(limitField(check, rule, level));
         }
+        if (["warn", "critical"].some((l) => rule[l] !== rule.default[l])) {
+          const back = ["warn", "critical"].filter((l) => rule.default[l] != null).map((l) => `${l} ${rule.default[l]}`).join(", ");
+          fields.append(button("chip", "Reset", back ? `Back to ${back}` : "Back to no limit", () => set(check, { limits: { [rule.metric]: null } })));
+        }
+        if (rule.usual_of) fields.append(usualField(check, rule));
         row.append(fields);
+        const says = ruleSays(check, rule);
+        if (says) row.append(node("span", "check-dim check-says", says));
         rules.append(row);
       }
       part.append(rules);
@@ -582,7 +645,7 @@ function renderWatching() {
     }
     if (refused?.check === check.id) part.append(node("p", "check-refused", refused.why));
     return part;
-  }));
+  })));
   // As in Now: a reading must not take the keyboard's place away.
   if (at) [...box.querySelectorAll(`[data-check="${CSS.escape(at[0])}"] input`)].find((i) => i.name === at[1])?.focus({ preventScroll: true });
 }

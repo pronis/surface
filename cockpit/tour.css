@@ -120,10 +120,10 @@ body.tour-cue .dock-face canvas { box-shadow: 0 0 0 1px rgba(var(--gold), .8); }
 body[data-edit] .tour-btn:last-child { margin-right: 0; }
 
 /* -- the welcome tour's own button, under the face's bottom-right ------------
-   Opposite the tailnet dots (style.css), clear of the round face; hidden while the cue
+   Opposite the tailnet dots (style.css), 2px clear of the round face's edge; hidden while the cue
    asks the same thing. "Keep discovering" outlines it for a few seconds, still. */
 .dock-face .tour-main {
-  position: absolute; top: 40px; right: -14px; width: 16px; height: 16px; padding: 0;
+  position: absolute; top: 35px; right: -13px; width: 16px; height: 16px; padding: 0;
   display: inline-flex; align-items: center; justify-content: center;
   border: 1px solid var(--hair); border-radius: 50%; background: var(--layer-2); color: var(--dim);
 }

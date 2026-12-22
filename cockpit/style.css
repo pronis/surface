@@ -151,10 +151,10 @@ header {
 }
 /* The page's own header (not a reader's) is tall enough for what hangs off the face (.dock,
    absolute, so it never sizes the header): the tailnet dots and an addon's button beside them
-   (Messages' chat button, 38px down and 24px tall in texting's messages.css) end 64px down;
-   they hung over the line under it. Its rows stay packed at the top, where the buttons line up
+   (Messages' chat button, 35px down and 24px tall in texting's messages.css) end 61px down;
+   they hung over the line under it. Exactly that tall: more is an empty band under the music line. Its rows stay packed at the top, where the buttons line up
    with the mode strip; the extra height is under them. */
-body > header { min-height: 68px; align-content: flex-start; }
+body > header { min-height: 61px; align-content: flex-start; }
 header::after {
   content: ""; position: absolute; left: 0; right: 0; bottom: -1px; height: 1px;
   background: linear-gradient(90deg, rgba(var(--teal), .55), var(--hair) 30%, var(--hair) 85%, rgba(var(--teal), .25));
@@ -256,22 +256,19 @@ header[data-tight="7"] .modes .palette-open { margin-left: 0; border-left: 0; bo
 /* Edit and voice, pinned the same way as the face they sit beside — absolute,
    not a flex sibling, so they never fight the title/modes/strip row for width.
    right's math: the dock's own right offset (16px) plus its face canvas
-   (51px) plus a 10px gap, so this strip's right edge lands exactly at the
+   (51px) plus a 6px gap, so this strip's right edge lands exactly at the
    face's left edge whatever the viewport. No height of its own: a 28px button
    at the header's own 9px top padding is exactly the mode strip's band, so
    these read as one row with Board/Morning/Coding rather than sitting low
    against the middle of the face beside them — the face is taller than the
    header's row and overhangs it, which is its business, not theirs. */
-.head-controls { position: absolute; top: 9px; right: calc(16px + 51px + 10px);
+.head-controls { position: absolute; top: 9px; right: calc(16px + 51px + 6px);
   display: flex; align-items: center; gap: 4px; }
 .head-btn {
   display: flex; align-items: center; justify-content: center; width: 28px; height: 28px; padding: 0;
   border: 1px solid var(--hair); border-radius: var(--r-s); background: var(--layer-1); color: var(--dim);
 }
 .head-btn:hover { color: var(--ink); }
-/* Groups, left to right from this page to the whole box (index.html #head-controls):
-   view, system, notices, voice, then the window's menu beside the face. */
-.head-controls > :is(.power-wrap, #head-mic, #head-dnd, #head-win-wrap) { margin-left: 5px; }
 /* The refresh button while this page is older than the checkout (header.js pronisStale). */
 /* The menu button carries both looks too: the refresh button is out of sight in its menu. */
 :is(#head-refresh, #head-win).stale { color: #15803d; border-color: rgba(21,128,61,.6); }
@@ -325,12 +322,12 @@ header[data-tight="7"] .modes .palette-open { margin-left: 0; border-left: 0; bo
 .head-btn.music.speaking { color: rgb(var(--amber)); border-color: rgba(var(--amber), .6); }
 /* The track and its volume, one line under the strip's buttons, right-aligned
    to the strip: absolute, so the strip keeps its width and the header its height.
-   36px in from the strip's edge: the chat button hangs 38px left of the face at
-   this height (28px past the strip's end), and 8px in put the slider over it. */
-.head-deck { position: absolute; top: calc(100% + 6px); right: 36px; display: flex; align-items: center; gap: 8px; }
-/* The play button leads its line, at the line's own height rather than the row's 28px. */
-.head-deck .head-btn.music { width: 20px; height: 20px; }
-.head-deck .head-btn.music svg { width: 11px; height: 11px; }
+   40px in from the strip's edge: the chat button hangs 38px left of the face at
+   this height (32px past the strip's end), and less put the slider over it. */
+.head-deck { position: absolute; top: calc(100% + 3px); right: 40px; display: flex; align-items: center; gap: 6px; }
+/* The play button leads its line at the genre chip's 18px, not the row's 28px. */
+.head-deck .head-btn.music { width: 18px; height: 18px; }
+.head-deck .head-btn.music svg { width: 10px; height: 10px; }
 .deck-track { max-width: 140px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: var(--fs-1); }
 .deck-track b { font-weight: 500; color: var(--ink); }
 .deck-track span { color: var(--dim); }
@@ -605,19 +602,19 @@ body[data-edit] :is(#head-edit, #edit-leave) { color: var(--accent); border-colo
   /* Lowered onto the music deck's centreline, where its × sits (2026-11-25), without
      moving the header's height: relative, so the panels below stay put. Positioned, it
      lies over the deck and the chat button: it has nothing to press, so clicks pass. */
-  position: relative; top: 4.6px; pointer-events: none;
+  position: relative; top: 1.6px; pointer-events: none;
   /* The music deck hangs over this row's right end (absolute, under the head
      controls): the lines stop short of its widest — head-controls' offset, the
-     deck's 36px inset, the notice's 16px × and gap, its 200px track, gap and
+     deck's 40px inset, the notice's 16px × and gap, its 200px track, gap and
      56px slider, plus 12px air, less the header's own 16px padding — so the
      ellipsis cuts before it. Capped at 60% of the row: past a phone's width the padding itself
      pushed the page sideways (the Marketplace's phone check). */
-  padding-right: min(calc(77px + 36px + 16px + 8px + 200px + 8px + 56px + 12px - 16px), 60%);
+  padding-right: min(calc(73px + 40px + 16px + 6px + 200px + 6px + 56px + 12px - 16px), 60%);
 }
 /* The impaired strip rides the deck's line too (left of the track): the lines
    stop short of its widest as well while it shows. */
 header:has(.strip:not(:empty)) .dock-lines {
-  padding-right: min(calc(77px + 36px + 360px + 8px + 16px + 8px + 200px + 8px + 56px + 12px - 16px), 60%);
+  padding-right: min(calc(73px + 40px + 360px + 6px + 16px + 6px + 200px + 6px + 56px + 12px - 16px), 60%);
 }
 /* The face's own width: a wider column moved the face left, and the tailnet dots
    with it onto the volume slider's knob. */
@@ -941,8 +938,9 @@ body[data-mode="board"] .hero { max-height: none; }
    the engraved line beside the name only keeps the controls pushed right. */
 .panel > h2 {
   /* No side padding: a grid panel has none (the .doc-btn note), so the band
-     already spans it edge to edge. */
-  padding: 3px 0 2px;
+     already spans it edge to edge. The band sets the name apart, so
+     the content starts 4px under it, not h2's 8px (owner, 2026-12-21: wasted space). */
+  padding: 3px 0 2px; margin-bottom: 4px;
   background: var(--head); border-bottom: 1px solid var(--line); color: var(--ink);
 }
 .panel > h2::after { background: none; }
@@ -1204,10 +1202,12 @@ button[disabled] { cursor: default; opacity: .5; }
 .check-rules .check-name { white-space: normal; }
 .check-limits { display: flex; flex-wrap: wrap; gap: 4px 14px; align-items: center; }
 .check-limit { display: inline-flex; align-items: center; gap: 6px; }
+.check-rules .check-says { grid-column: 2; max-width: 60ch; }
 .check-limit input {
   width: 5em; padding: 2px 6px; font: inherit; color: var(--ink);
   background: var(--layer-2); border: 1px solid var(--line); border-radius: var(--r-s);
 }
+.check-limit input.check-open { width: 7.5em; }
 .check-switch input { margin: 0; flex: none; }
 .check-watch .check-picks { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(18em, 100%), 1fr)); gap: 0 14px; padding-left: 21px; }
 .check-picks li { min-width: 0; }
@@ -1222,6 +1222,7 @@ button[disabled] { cursor: default; opacity: .5; }
   .check-folders li { grid-template-columns: 4.5em minmax(0, 1fr); }
   .check-folders .check-what, .check-folders .check-clean:not(.armed) { grid-column: 2; justify-self: start; }
   .check-rules li { grid-template-columns: minmax(0, 1fr); }
+  .check-rules .check-says { grid-column: 1; }
 }
 
 /* Tables: the header engraved small, the figures right-aligned and tabular. */
@@ -1446,7 +1447,7 @@ select.chat-mode {
 /* Talk: the same two columns, past talks on the left, narrower than
    Research's because the shipped cockpit gives Talk three grid columns. */
 .talk-body { display: flex; gap: 10px; flex: 1; min-height: 0; }
-.talk-side { flex: 0 0 30%; min-width: 0; display: flex; flex-direction: column; gap: 6px; padding: 8px 0 10px 8px; }
+.talk-side { flex: 0 0 30%; min-width: 0; display: flex; flex-direction: column; gap: 6px; padding: 0 0 10px 8px; }
 .talk-side .reader-note:empty { display: none; }
 /* Right padding keeps the cross clear of the 21px overlay scrollbar, as #history does. */
 #talk-list { flex: 1; min-height: 0; padding-right: 12px; }
@@ -1584,6 +1585,7 @@ h2 > .dial span { flex: none; padding: 1px 6px; }
 .bar b { position: absolute; top: 0; bottom: 0; width: 2px; background: var(--ink); opacity: .5; }
 .trust-line { color: var(--dim); }
 .trust-line em { color: var(--ink); font-style: normal; }
+.trust-line.sharing-refused { color: var(--warn); }
 /* The line above each bar names what it draws: the period, its money against the cap, and
    for the day its tokens, pushed right. A dial or cap note wraps under them. */
 .bar-head { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 6px; }
@@ -2124,6 +2126,15 @@ html[data-mode="light"] .market { --sel: #0b8576; --sel-rgb: 11, 133, 118; --sel
 .session-meta { display: flex; gap: 8px; align-items: center; color: var(--dim); font-size: var(--fs-1); }
 .session-meta span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .session-when { margin-left: auto; }
+/* Coding sessions: one line each, so more fit; the folder's name and a bare age sit right of the title. */
+#history { container-type: inline-size; }
+#history .session { flex-direction: row; align-items: baseline; gap: 10px; padding: 4px 8px; }
+#history .session-title { flex: 1 1 0; min-width: 0; }
+#history .session-meta { flex: none; gap: 6px; align-items: baseline; }
+#history .session-when { margin-left: 0; font-variant-numeric: tabular-nums; }
+#history .session-where { max-width: 10ch; }
+/* Too narrow for the folder beside a readable title: it stays in the row's tooltip. */
+@container (max-width: 420px) { #history .session-where { display: none; } }
 /* Saved for later (the terminal row's save button): a small star before the title. */
 .session-saved { color: var(--accent); margin-right: 5px; font-size: var(--fs-1); }
 /* A subagent row hangs under the session that spawned it, past its fold, ruled. */
@@ -2437,8 +2448,7 @@ body[data-mode="board"] .hero { box-shadow: inset 1px 0 0 var(--accent), inset 0
 /* Overhang the band as the "?" does: the ⛶ and the form fields were taller than the
    name and made this heading the tallest on the page (2026-12-13). */
 .terminal-panel > h2 > :is(#terminal-status, #terminal-fold, #terminal-resume, .term-compact, .term-ask, .term-max) { margin-block: -4px; }
-/* Half the usual 8px under the heading and between the rows, so the screen gets the room. */
-.terminal-panel > h2 { margin-bottom: 4px; }
+/* Half the usual 8px between the rows, so the screen gets the room. */
 .terminal-panel .launchers, .terminal-panel .runner-card { margin-bottom: 4px; }
 /* The agent an ask opens, right of .term-compact and left of .term-max (same order: the DOM keeps it between). */
 .term-ask { order: 1; display: inline-flex; align-items: center; gap: 3px; font-size: var(--fs-0); }

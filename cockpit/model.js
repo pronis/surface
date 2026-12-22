@@ -86,11 +86,9 @@ export const model = {
   missing: [],
   setupShort: [],
   // The signature of the short steps last dismissed from the card, or null.
-  // In memory only, never persisted: a reload (or the always-on window
-  // swapping back from the orb) starts undismissed, which is what keeps a
-  // real unfinished install from going quiet forever rather than just for
-  // the rest of this page's life.
-  setupDismissed: null,
+  // Kept across reloads (setup.js rememberDismiss): a dismissed card stays closed until
+  // a step that opens it changes (owner, 2026-12-19: "if I cross it I cross it").
+  setupDismissed: window.pronisStore?.get("pronis.setup.dismissed") ?? null,
   link: "connecting",
   history: [],           // past coding-agent sessions, listed by transcripts.py
   historyLimit: 50,      // the gateway lists 50 or, after a click on the count, 100

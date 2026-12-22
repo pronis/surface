@@ -64,7 +64,7 @@ A hidden window has no pixels left to click, so it comes back in several ways; n
 - **KDE Plasma 6:** the same key, `SUPER + F10`. The window binds it at start through kglobalaccel (`window/kde.py`) as a command shortcut named "Window toggle", running `window/window-toggle`.
 - **Cinnamon (Linux Mint):** the same key, `SUPER + F10`. At start the window writes a custom shortcut named "Hide or show the window" into Cinnamon's keyboard settings (`window/cinnamon.py`), which runs `window/window-toggle`; it shows in System Settings → Keyboard → Shortcuts → Custom Shortcuts, and the window writes it again on each start, so change the key with `PRONIS_SUMMON_KEY` rather than there.
 - **Any desktop, from a terminal or a shortcut:** run `window/window-toggle`. It sends `SIGUSR1` to the `pronis-window` unit, which hides a shown window and shows a hidden one.
-- **By itself:** after 30 minutes (`--minimise-minutes` or `PRONIS_WINDOW_MINIMISE_MINUTES`; 0 never). This is the safety net on a desktop the window cannot bind a key on.
+- **By itself, only where no key is bound:** after 30 minutes (`--minimise-minutes` or `PRONIS_WINDOW_MINIMISE_MINUTES`; 0 never). This is the safety net on a desktop the window cannot bind a key on, or with `--summon-key` empty; once the key is bound, a hidden window stays hidden until you bring it back.
 - **A question:** when an agent is blocked waiting for your answer the window returns, because a hidden question would stall it.
 - `systemctl --user restart pronis-window` always works.
 

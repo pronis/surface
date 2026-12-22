@@ -21,9 +21,9 @@ def _line(value: float, swing: float, normal: dict | None, gap: bool = False) ->
     return {"day": day, "normal": normal or {"learning": True, "days": 3}}
 
 
-def _rule(metric: str, title: str, warn, critical, *, below=False, hold_s=0) -> dict:
+def _rule(metric: str, title: str, warn, critical, *, below=False, hold_s=0, **more) -> dict:
     return {"metric": metric, "title": title, "below": below, "hold_s": hold_s, "warn": warn,
-            "critical": critical, "default": {"warn": warn, "critical": critical}}
+            "critical": critical, "default": {"warn": warn, "critical": critical}, **more}
 
 
 def _m(label: str, unit: str, keep: bool = True) -> dict:
@@ -110,11 +110,22 @@ def view() -> dict:
             check("traffic", "Network use", "What this computer receives and sends. What a Mysterium node passes on for others is taken out and shown apart.", "ok",
                   {"down_mbps": _m("Receiving", "Mbit/s"), "up_mbps": _m("Sending", "Mbit/s"),
                    "month_down_gb": _m("Received this month", "GB", False), "month_up_gb": _m("Sent this month", "GB", False),
-                   "day_down_gb": {**_m("Received today", "GB"), "daily": True}, "day_up_gb": {**_m("Sent today", "GB"), "daily": True}},
+                   "day_down_gb": {**_m("Received today", "GB"), "daily": True}, "day_up_gb": {**_m("Sent today", "GB"), "daily": True},
+                   "up_x": _m("Sending", "× usual", False), "down_x": _m("Receiving", "× usual", False),
+                   "up_usual_mbps": _m("Sending, usual at this hour", "Mbit/s", False),
+                   "down_usual_mbps": _m("Receiving, usual at this hour", "Mbit/s", False),
+                   "day_line_gb": {**_m("Carried by the line today", "GB"), "daily": True}},
+                  # Sending's usual is low enough that its 3 Mbit/s floor is the line; receiving's is not.
                   [{"subject": "", "values": {"down_mbps": 25.49, "up_mbps": 0.75, "month_down_gb": 47.3, "month_up_gb": 5.2,
-                                              "day_down_gb": 1.7, "day_up_gb": 0.21},
+                                              "day_down_gb": 1.7, "day_up_gb": 0.21, "up_x": 0.9, "down_x": 1.6,
+                                              "up_usual_mbps": 0.8, "down_usual_mbps": 16, "day_line_gb": 1.91},
                     "lines": {"down_mbps": _line(4, 3, None), "up_mbps": _line(0.5, 0.3, None),
-                              "day_down_gb": _days(RECEIVED), "day_up_gb": _days([None] * 30 + [0.21])}}], []),
+                              "day_down_gb": _days(RECEIVED), "day_up_gb": _days([None] * 30 + [0.21])}}],
+                  [_rule("up_x", "This computer is sending much more than usual", 2, None, hold_s=1800,
+                         also=["up_mbps", 3], usual="up_usual_mbps", usual_of="up_mbps", usual_set=None),
+                   _rule("down_x", "This computer is receiving much more than usual", 2, None, hold_s=1800,
+                         also=["down_mbps", 20], usual="down_usual_mbps", usual_of="down_mbps", usual_set=None),
+                   _rule("day_line_gb", "This connection carried more than your daily share", None, None, person_sets=True)]),
             # Two a computer adds for itself under `own` in its senses.json.
             check("node", "Node", "The quality the network gives this node.", "ok",
                   {"quality": _m("Quality", "of 3"), "up": _m("Running", "yes/no", False)},
@@ -207,6 +218,8 @@ def answer(message: dict) -> tuple[str, dict]:
         check["on"] = message["on"]
     if "tell" in message:
         check["tell"] = message["tell"]
+    for metric, value in (message.get("usual") or {}).items():
+        next(r for r in check["rules"] if r.get("usual_of") == metric)["usual_set"] = value
     for metric, lines in (message.get("limits") or {}).items():
         rule = next(r for r in check["rules"] if r["metric"] == metric)
         both = {**rule, **(lines or rule["default"])}
@@ -422,8 +435,75 @@ def leg(cdp, until, url: str, shot) -> str | None:
       i.value = v; i.dispatchEvent(new Event('change')); })"""
     states = cdp.evaluate("""[...document.querySelectorAll('#checks-watching [data-check="network"] .check-rules li')].map((l) => [l.textContent, l.querySelectorAll('input').length])""")
     if states != [["This computer lost its networkalerts after 2 min", 0], ["The internet connection is downalerts after 2 min", 0],
-                  ["Delay to the internet, at leastwarn× usual", 1]]:
+                  ["Delay to the internet, at leastwarn× usualOnce it has lasted 5 min.", 1]]:
         return f"a state offers a limit to move, or a figure has none: {states}"
+    traffic = cdp.evaluate("""[...document.querySelectorAll('#checks-watching [data-check="traffic"] .check-rules li')].map((l) =>
+      [l.querySelector('.check-says')?.textContent ?? null, l.querySelector('input')?.value, l.querySelector('input')?.placeholder])""")
+    if traffic != [["At this hour it warns past 1.4 GB an hour (3 Mbit/s), once it has lasted 30 min.", "2", ""],
+                   ["At this hour it warns past 14 GB an hour (32 Mbit/s), once it has lasted 30 min.", "2", ""],
+                   ["Off until you type a limit.", "", "no limit"]]:
+        return f"a line against the usual does not say its amount, or the daily limit is not empty: {traffic}"
+    says = """[...document.querySelectorAll('#checks-watching [data-check="traffic"] .check-says')].map((s) => s.textContent)"""
+    field = """document.querySelector('#checks-watching [data-check="traffic"] input[name="down_mbps usual"]')"""
+    if cdp.evaluate(f"[{field}.value, {field}.placeholder]") != ["", "16"]:
+        return f"the usual field is not empty with the learned figure behind it: {cdp.evaluate(f'[{field}.value, {field}.placeholder]')}"
+    cdp.evaluate(f"((i) => {{ i.value = 5; i.dispatchEvent(new Event('change')); }})({field})")
+    if not sent({"type": "health.set", "check": "traffic", "usual": {"down_mbps": 5}}):
+        return f"a usual typed by hand was not sent: {FRAMES}"
+    mine = until(lambda: cdp.evaluate(says), lambda t: t[1].startswith("With the usual you set"), 5)
+    if mine[1] != "With the usual you set (5 Mbit/s), it warns past 9 GB an hour (20 Mbit/s), once it has lasted 30 min.":
+        return f"a usual set by hand is not what the row says: {mine}"
+    # A half-typed figure reads as "" in a number field: it must not count as emptied.
+    cdp.evaluate(f"({field}).focus()")
+    cdp.call("Input.insertText", text="-")
+    if not cdp.evaluate(f"{field}.validity.badInput"):
+        return f"typing '-' after the figure did not leave the usual field half-typed: {cdp.evaluate(f'{field}.value')!r}"
+    cdp.evaluate(f"((i) => {{ i.dispatchEvent(new Event('change')); i.blur(); }})({field})")
+    half = cdp.evaluate(f"[{field}.validity.badInput, {field}.value]")
+    if half != [False, "5"] or {"type": "health.set", "check": "traffic", "usual": {"down_mbps": None}} in FRAMES:
+        return f"a half-typed usual was taken as emptied: {half} {FRAMES}"
+    cdp.evaluate(f"((i) => {{ i.value = ''; i.dispatchEvent(new Event('change')); }})({field})")
+    if not sent({"type": "health.set", "check": "traffic", "usual": {"down_mbps": None}}):
+        return f"emptying the usual did not have it learned again: {FRAMES}"
+    until(lambda: cdp.evaluate(says), lambda t: t[1].startswith("At this hour"), 5)
+    # Still learning the usual (the readings carry none): the row says so, and the least it will warn at.
+    says = """[...document.querySelectorAll('#checks-watching [data-check="traffic"] .check-says')].map((s) => s.textContent)"""
+    values = next(c for c in _STATE["view"]["checks"] if c["id"] == "traffic")["readings"][0]["values"]
+    usual = {k: values.pop(k) for k in ("up_usual_mbps", "down_usual_mbps")}
+    cdp.evaluate("document.dispatchEvent(new CustomEvent('pronis:layout', {detail: {}}))")
+    learning = until(lambda: cdp.evaluate(says), lambda t: t[0].startswith("What is usual is not known"), 5)
+    if learning[:2] != ["What is usual is not known yet: it is learned once a full day has passed and this hour has been seen; until then it does not warn. Then it warns past 2 × usual and at least 1.4 GB an hour (3 Mbit/s), once it has lasted 30 min.",
+                        "What is usual is not known yet: it is learned once a full day has passed and this hour has been seen; until then it does not warn. Then it warns past 2 × usual and at least 9 GB an hour (20 Mbit/s), once it has lasted 30 min."]:
+        return f"a line still learning the usual does not say so, or its least amount: {learning}"
+    if cdp.evaluate(f"{field}.placeholder") != "not yet":
+        return f"the usual field shows a figure before one is learned: {cdp.evaluate(f'{field}.placeholder')!r}"
+    values.update(usual)
+    cdp.evaluate("document.dispatchEvent(new CustomEvent('pronis:layout', {detail: {}}))")
+    until(lambda: cdp.evaluate(says), lambda t: t[0].startswith("At this hour"), 5)
+    day = """((v) => { const i = document.querySelector('#checks-watching [data-check="traffic"] input[name="day_line_gb warn"]');
+      i.value = v; i.dispatchEvent(new Event('change')); })"""
+    cdp.evaluate(f"{day}(30)")
+    if not sent({"type": "health.set", "check": "traffic", "limits": {"day_line_gb": {"warn": 30}}}):
+        return f"the daily limit was not sent: {FRAMES}"
+    until(lambda: cdp.evaluate("""document.querySelector('#checks-watching [data-check="traffic"] input[name="day_line_gb warn"]').value"""),
+          lambda v: v == "30", 5)
+    _shoot(cdp, shot, "cockpit-desktop-senses-network-use.png")
+    cdp.evaluate(f"{day}('')")
+    if not sent({"type": "health.set", "check": "traffic", "limits": {"day_line_gb": None}}):
+        return f"clearing the daily limit did not switch it off: {FRAMES}"
+    # Its answer first: one arriving after the next press would take that press's refusal for its own.
+    if not until(lambda: cdp.evaluate("""[...document.querySelectorAll('#checks-watching [data-check="traffic"] .check-says')].some((s) => s.textContent.startsWith('Off'))"""), bool, 5):
+        return "a cleared daily limit does not say it is off again"
+    # A warning moved below the shipped one alerts without the floor, and the row says so.
+    cdp.evaluate("""((i) => { i.value = 1; i.dispatchEvent(new Event('change')); })(
+      document.querySelector('#checks-watching [data-check="traffic"] input[name="up_x warn"]'))""")
+    lower = until(lambda: cdp.evaluate("""document.querySelector('#checks-watching [data-check="traffic"] .check-says').textContent"""),
+                  lambda t: t.startswith("At this hour it warns past 0.4 GB an hour (0.8 Mbit/s)"), 5)
+    if not (lower or "").startswith("At this hour it warns past 0.4 GB an hour (0.8 Mbit/s)"):
+        return f"a lowered warning still says the floor: {lower!r}"
+    press('#checks-watching [data-check="traffic"] button', "Reset")
+    if not until(lambda: cdp.evaluate("""document.querySelector('#checks-watching [data-check="traffic"] .check-says').textContent.startsWith('At this hour it warns past 1.4 GB an hour (3 Mbit/s)')"""), bool, 5):
+        return "Reset did not put the floor back in the row"
     cdp.evaluate(f"{limit}(3)")
     refusal = until(lambda: cdp.evaluate("""document.querySelector('#checks-watching [data-check="disk"] .check-refused')?.textContent ?? null"""),
                     bool, 5)

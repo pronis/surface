@@ -21,8 +21,9 @@ from urllib.parse import urlsplit
 
 from websockets.asyncio.server import ServerConnection
 
-from surface import boxes, models, sources, statefile
+from surface import boxes, models, sources, statefile, web_door
 from surface.handlers import COCKPIT_ONLY, handles
+from surface.handlers import setup as setup_handler
 from surface.pronis_env import env as read_env
 
 if TYPE_CHECKING:
@@ -47,7 +48,8 @@ BACKGROUND_WAITS = ("turns", "absolute")
 #: context's card): the owner's own boxes, which are him, or friends' boxes too, with no
 #: card. Never a cloud model.
 PRIVATE_TALKS = ("yours", "friends")
-#: A Tailscale login as context lowercases it. No whitespace or slash keeps one from
+#: A Tailscale login as context lowercases it, or the Google email a friend signs in with on
+#: the browser site (web_door.py); both are a name@host. No whitespace or slash keeps one from
 #: being read as anything but a name; the real check is that the tailnet says it.
 _LOGIN = re.compile(r"^[^\s/\\]{1,254}$")
 #: A daily cap is a count of tokens; this is far past any real day and keeps an int sane.
@@ -253,7 +255,8 @@ def apply(raw: dict, message: dict) -> dict:
     if "add_guest" in message:
         login = str(message["add_guest"] or "").strip().lower()
         if not _LOGIN.match(login):
-            raise ValueError("a guest is a Tailscale login, such as name@example.com")
+            raise ValueError("a friend is a Tailscale login or the Google email they sign in "
+                             "with in a browser, such as name@example.com")
         entry = guests.get(login)
         guests[login] = {**(entry if isinstance(entry, dict) else {}),
                          "daily_tokens": _cap(message)}
@@ -404,7 +407,13 @@ async def view(gw) -> dict:
             "tailnet_error": tailnet_error,
             "remotes": used, "remotes_error": remotes_error,
             "loaded": await loaded_stem(), "own_boxes": await asyncio.to_thread(boxes.names),
-            "reach": reach(status)}
+            "reach": reach(status), "web": await _web()}
+
+
+async def _web() -> dict:
+    """The browser-site row, with `setup` saying whether install.sh applies a saved change by itself."""
+    web = await web_door.view()
+    return {**web, "setup": (await setup_handler.apply_web(web)).get("setup", "")}
 
 
 @handles("sharing")
@@ -419,7 +428,13 @@ async def on_sharing_set(
     # Opening the box to other people is the owner's act alone: a terminal's child holds the
     # surface token and must never be able to widen who may use the model.
     async def save() -> dict:
-        if "add_remote" in message or "remove_remote" in message:
+        if "web" in message:
+            try:
+                await asyncio.to_thread(web_door.change, message["web"] if isinstance(
+                    message["web"], dict) else {})
+            except ValueError as exc:  # said on the row that was pressed, not the panel's foot
+                return {**await view(gw), "web_error": str(exc)}
+        elif "add_remote" in message or "remove_remote" in message:
             await asyncio.to_thread(change_remotes, message)
         else:
             await asyncio.to_thread(change, await switched(message))

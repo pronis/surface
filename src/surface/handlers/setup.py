@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
+import json
 from typing import TYPE_CHECKING
 
 from websockets.asyncio.server import ServerConnection
 
-from surface import boxes, marketplace, setup
+from surface import boxes, marketplace, setup, web_door
 from surface.handlers import COCKPIT_ONLY, handles
 
 if TYPE_CHECKING:
@@ -90,7 +92,51 @@ async def with_boxes(state: dict) -> dict:
     await boxes.refresh()
     if "error" not in state:
         state["boxes"] = await asyncio.to_thread(boxes.state)
+    return await with_web(state)
+
+
+async def with_web(state: dict) -> dict:
+    """A browser site saved but not applied is a short step: only install.sh starts it, and a web.json
+    written by hand or in the Sharing panel changes no commit the check would see. Saving it is the ask,
+    so setup starts by itself (`apply_web`); the card opens only when that cannot run or did not finish."""
+    if "steps" not in state:
+        return state
+    web = await web_door.view()
+    if web["status"] != "pending":
+        return state
+    applied = await apply_web(web)
+    started = applied.get("setup")
+    head = "its settings changed since setup last ran: "
+    why = f" ({applied['note']})" if applied.get("note") else ""
+    detail = {"running": head + "setup is applying them by itself",
+              "failed": head + "the setup run it started by itself did not finish; Run setup to apply them",
+              }.get(started, head + "Run setup to apply them" + why)
+    state["steps"] = [*state["steps"], {
+        "id": "web", "label": "browser site", "ok": False, "missing": ["the saved settings"],
+        "detail": detail, "blocking": True, "fix": "machine/install/install.sh",
+        "quiet": started == "running"}]
+    state["done"] = False
     return state
+
+
+#: The card's read and the Sharing view arrive together when the cockpit opens: one asks at a time, so the
+#: second sees the first's record instead of starting a second install.sh beside it.
+_applying = asyncio.Lock()
+
+
+async def apply_web(web: dict) -> dict:
+    """Start install.sh for saved browser-site settings that setup has not applied (owner, 2026-12-21: switching
+    the site on is the whole ask), once per settings: the key is a hash of what setup would apply. `{}` when
+    nothing waits; a check that fails reads as not started."""
+    if web.get("status") != "pending":
+        return {}
+    async with _applying:
+        try:
+            client = (await asyncio.to_thread(web_door.effective, web, web.get("secret_saved", False)))[0]
+            key = hashlib.sha256(json.dumps([web["on"], web["domain"], client]).encode()).hexdigest()[:16]
+            return await setup.web_setup(key)
+        except (setup.SetupError, OSError) as exc:  # the panel still shows; the card asks for Run setup
+            return {"setup": "", "note": str(exc)}
 
 
 async def save_box_key(name: object, key: object) -> dict:

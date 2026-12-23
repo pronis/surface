@@ -1030,7 +1030,7 @@ async def test_picking_any_shared_keeps_the_pick_and_loads_nothing(monkeypatch):
     assert gateway._pick == "shared/any" and loads == []
 
 
-DEVICE = {"id": "0123456789ab", "login": "friend@example.org", "device": "Pronis on Android",
+DEVICE = {"id": "0123456789ab", "login": "friend@example.org", "device": "Phone app on Android",
           "created": 1_766_000_000, "last_used": 1_766_100_000}
 
 

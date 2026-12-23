@@ -500,11 +500,11 @@ _USED = {"prompt_tokens": 700, "completion_tokens": 300, "requests": 4, "searche
 #: Linked app devices (context's /v1/guests/devices): two of a listed friend's, one of a login
 #: no longer on the list.
 SHARING_DEVICES = [
-    {"id": "0123456789ab", "login": "ada@example.test", "device": "Pronis on Android",
+    {"id": "0123456789ab", "login": "ada@example.test", "device": "Phone app on Android",
      "created": int(time.time()) - 5 * 86400, "last_used": int(time.time()) - 2 * 3600},
-    {"id": "ba9876543210", "login": "ada@example.test", "device": "Pronis on Linux",
+    {"id": "ba9876543210", "login": "ada@example.test", "device": "Desktop app on Linux",
      "created": int(time.time()) - 40 * 86400, "last_used": int(time.time()) - 30},
-    {"id": "00ff00ff00ff", "login": "gone@example.test", "device": "Pronis on Windows",
+    {"id": "00ff00ff00ff", "login": "gone@example.test", "device": "Desktop app on Windows",
      "created": int(time.time()) - 9 * 86400, "last_used": int(time.time()) - 3 * 86400}]
 SHARING_VIEW = {
     "devices": SHARING_DEVICES, "devices_available": True, "devices_error": "",
@@ -7279,7 +7279,7 @@ def main() -> int:
                   " [r.dataset.device, r.textContent, r.querySelector('button').textContent])")
         devices = until(lambda: cdp.evaluate(dev_js), lambda r: len(r) == 3, 5)
         if [d[0] for d in devices] != ["0123456789ab", "ba9876543210", "00ff00ff00ff"] \
-                or "Pronis on Android" not in devices[0][1] or "last used 2 h ago" not in devices[0][1] \
+                or "Phone app on Android" not in devices[0][1] or "last used 2 h ago" not in devices[0][1] \
                 or "linked" not in devices[0][1] or "already refused" not in devices[2][1] \
                 or cdp.evaluate("document.querySelector('#sharing-guests .sharing-gone')"
                                 ".textContent.includes('Devices of removed friends')") is not True \
@@ -7293,7 +7293,7 @@ def main() -> int:
         sharing_frames.clear()
         cdp.evaluate(press)
         armed_text = until(lambda: cdp.evaluate(label), lambda v: v != "Revoke", 5)
-        if armed_text != "Sign out Pronis on Android?" or sharing_frames:
+        if armed_text != "Sign out Phone app on Android?" or sharing_frames:
             return fail(f"the first press reads {armed_text!r} and sent {sharing_frames}")
         # The armed state and the rows are graded by eye.
         cdp.evaluate("document.getElementById('sharing-guests').scrollIntoView({block: 'start'})")

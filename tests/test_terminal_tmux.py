@@ -473,6 +473,8 @@ def test_argv_for_appends_the_flag_only_to_claude_at_experimental(tmp_path, monk
         assert terminal_tmux._argv_for(key, spec, str(dream_toml)) == [
             "~/.local/bin/claude", terminal_tmux.SKIP_PERMISSIONS_FLAG,
         ], f"{key} does not follow the dial"
+    # Bypass is offered, never started in: the tab opens in the person's own default mode.
+    assert terminal_tmux.SKIP_PERMISSIONS_FLAG == "--allow-dangerously-skip-permissions"
     # A different launcher keeps its own gate even at Experimental.
     assert terminal_tmux._argv_for("omp-door", spec, str(dream_toml)) == spec["argv"]
 

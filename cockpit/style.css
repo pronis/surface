@@ -1550,7 +1550,7 @@ h2 > .dial span { flex: none; padding: 1px 6px; }
 .trust-line > .dial span { flex: none; padding: 0 6px; }
 /* Privacy mode while context restarts: the switch holds still until the proxy answers. */
 #trust-privacy.pending span { cursor: progress; opacity: .6; }
-/* Experimental drops Claude Code's own permission gate (local only, never the
+/* Experimental lets Claude Code's own permission gate be switched off (local only, never the
    cloud lane) — lit red rather than green, so the one dial position that
    costs a real safety property never reads as just another notch up. */
 .dial span.experimental.locked { opacity: .45; text-decoration: line-through; cursor: not-allowed; }

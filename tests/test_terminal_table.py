@@ -35,8 +35,8 @@ def test_the_shell_launcher_is_gated_on_the_environment_variable(tmp_path, monke
 
 @pytest.mark.parametrize("key", terminal_table.OPT_IN_LAUNCHERS)
 def test_the_experimental_dial_opts_in_to_the_shell(tmp_path, monkeypatch, key, unsafe_unlocked):
-    """On the experimental dial Claude Code already runs every command unasked,
-    so a token holder gains nothing from `shell` and it shows without the variable;
+    """On the experimental dial a Claude Code tab can be switched to run every command
+    unasked, so a token holder gains nothing from `shell` and it shows without the variable;
     the dial read fresh, so moving it back takes the launcher away again."""
     path = tmp_path / "terminals.toml"
     path.write_text(f'[terminals.{key}]\nargv = ["/usr/bin/zsh", "-l"]\ncwd = "~"\n')

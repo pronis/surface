@@ -51,7 +51,7 @@ const node = (tag, cls, text) => {
 const GENERAL = [
   ["afk_minutes", "away for (min)", "every job's afk gate: how long you must have been idle", "any"],
   ["max_coding_sessions", "coding sessions at most", "a gated job waits while more coding sessions are at work", 1],
-  ["min_free_gb", "memory to spare (GB)", "a gated job waits until the machine has free what the job used at its peak over its last ten runs, plus this much", "any", 0.5],
+  ["min_free_gb", "memory to spare (GB)", "every job, gated or not, waits until the machine has free what the job used at its peak over its last ten runs, plus this much", "any", 0.5],
   ["max_load_per_core", "load per core at most", "a gated job waits while the machine's 5-minute load average per core is higher", "any", 0.05],
   ["busy_notice_days", "notice after held (days)", "a job held this many days for lack of memory or a calm machine gets one notice in Activity", "any", 0.5],
 ];

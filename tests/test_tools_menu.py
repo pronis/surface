@@ -47,7 +47,7 @@ async def test_switched_off_tools_are_saved_and_ride_every_turn():
 
     gateway = Gateway(CONFIG, chat=chat)
     await gateway.run_chat({"messages": ASKED})
-    assert sent[-1]["tools_off"] == []
+    assert sent[-1]["tools_off"] == ["bluetooth"]
     assert await gateway.set_tools(_Client(COCKPIT), {"off": ["mail", "docs", "mail"]}) == {"menu": True}
     restarted = Gateway(CONFIG, chat=chat)
     assert restarted.tools_off() == ["docs", "mail"]
@@ -64,7 +64,15 @@ async def test_only_the_cockpit_switches_tools_and_only_with_names():
     for bad in ("mail", [1], ["a,b"], ["x" * 65], None):
         with pytest.raises(ValueError):
             await gateway.set_tools(_Client(COCKPIT), {"off": bad})
-    assert gateway.tools_off() == []
+    assert gateway.tools_off() == ["bluetooth"]
+
+
+async def test_bluetooth_starts_off_until_the_owner_saves_a_choice():
+    # A box that never saved a tools choice: Bluetooth control is opt-in.
+    assert Gateway(CONFIG).tools_off() == ["bluetooth"]
+    await Gateway(CONFIG).set_tools(_Client(COCKPIT), {"off": []})
+    # Saved "all on" is the owner's choice and is kept, not read as "never chose".
+    assert Gateway(CONFIG).tools_off() == []
 
 
 @pytest.mark.parametrize("off,header", [(["docs", "mail"], "docs,mail"), ([], None)])

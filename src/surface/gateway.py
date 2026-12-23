@@ -105,6 +105,9 @@ SLOW_MESSAGE_S = 0.5
 #: Talk's tools menu: a tool name as the engine registers them, and how many may be off.
 TOOL_NAME = re.compile(r"[A-Za-z0-9_.:-]{1,64}")
 MAX_TOOLS_OFF = 256
+#: Tools a box's owner opts into: off in Talk's tools menu until a tools choice is first saved.
+#: Bluetooth control reaches devices in the room, so it is not handed to the model unasked.
+TOOLS_OFF_AT_FIRST = ("bluetooth",)
 # A client this far behind is resynced from the snapshot rather than replayed.
 CLIENT_QUEUE = 256
 # The "hey jarvis" control's choices: 0 is off, the rest are seconds of quiet that end a
@@ -295,7 +298,7 @@ class Gateway:
         self._voice = self._saved_pick(key="voice")
         # Tools the owner switched off in Talk's tools menu, comma-joined; every engine turn
         # names them (sources.TOOLS_OFF_HEADER). Kept beside the speak switch.
-        self._tools_off = self._saved_pick(key="tools_off")
+        self._tools_off = self._saved_pick(key="tools_off", default=",".join(TOOLS_OFF_AT_FIRST))
         # "box" sends the microphone's utterance to the owner's box for its transcript;
         # "" (the default) keeps the local transcribers. Kept beside the speak switch.
         self._stt = self._saved_pick(key="stt")
@@ -696,9 +699,9 @@ class Gateway:
         return {"type": "focus", **self.focus}
 
     @staticmethod
-    def _saved_pick(key: str = "model") -> str:
+    def _saved_pick(key: str = "model", default: str = "") -> str:
         try:
-            return choices.read_pick("header", key)
+            return choices.read_pick("header", key, default)
         except choices.ChoiceError as exc:
             # Loud, and local: a pick that cannot be read must not route a turn anywhere else.
             logger.warning("the saved model pick is unreadable (%s); answering locally", exc)

@@ -469,21 +469,21 @@ def state_file(consumer: str) -> Path:
     return base / ("brief/settings.json" if consumer == "morning" else "surface/model.json")
 
 
-def read_pick(consumer: str, key: str = "model") -> str:
-    """The saved pick, or "" when none was ever made. A file that is there and cannot be
+def read_pick(consumer: str, key: str = "model", default: str = "") -> str:
+    """The saved pick, or `default` when none was ever made or it is not text. A file that is there and cannot be
     read raises: an unreadable pick quietly read as none would route the next chat turn
     somewhere the owner did not choose."""
     try:
         text = state_file(consumer).read_text(encoding="utf-8")
     except FileNotFoundError:
-        return ""
+        return default
     except OSError as exc:
         raise ChoiceError(f"cannot read {state_file(consumer)}: {exc}") from exc
     try:
-        pick = json.loads(text).get(key, "")
+        pick = json.loads(text).get(key, default)
     except (ValueError, AttributeError) as exc:
         raise ChoiceError(f"{state_file(consumer)} is not a settings object") from exc
-    return pick if isinstance(pick, str) else ""
+    return pick if isinstance(pick, str) else default
 
 
 def write_pick(consumer: str, pick: str, key: str = "model") -> None:

@@ -896,6 +896,10 @@ async def test_the_queue_is_read_under_the_surface_principal():
     assert seen[0].headers["authorization"] == f"Bearer {SURFACE_TOKEN}"
 
 
+async def _none_async():
+    return None
+
+
 async def test_the_view_carries_the_queue_and_says_so_when_context_is_down(file, monkeypatch):
     async def none():
         return None
@@ -921,6 +925,7 @@ async def test_the_view_carries_the_queue_and_says_so_when_context_is_down(file,
     monkeypatch.setattr(models, "loaded_model", none)
     monkeypatch.setattr(sources, "guest_usage", usage)
     monkeypatch.setattr(sharing, "tailscale", tailnet)
+    monkeypatch.setattr(sources, "guest_devices", lambda *_a, **_k: _none_async())
 
     async def down(*_a, **_k):
         raise httpx.ConnectError("refused")
@@ -1023,3 +1028,150 @@ async def test_picking_any_shared_keeps_the_pick_and_loads_nothing(monkeypatch):
     monkeypatch.setattr(sources, "remote_load", lambda *a, **k: loads.append(a))
     await gateway.select_model(_Client(COCKPIT), {"model": "shared/any"})
     assert gateway._pick == "shared/any" and loads == []
+
+
+DEVICE = {"id": "0123456789ab", "login": "friend@example.org", "device": "Phone app on Android",
+          "created": 1_766_000_000, "last_used": 1_766_100_000}
+
+
+async def test_the_linked_devices_are_read_under_the_surface_principal():
+    seen: list[httpx.Request] = []
+
+    def context(request):
+        seen.append(request)
+        return httpx.Response(200, json={"devices": [DEVICE]})
+
+    got = await sources.guest_devices(config(), transport=httpx.MockTransport(context))
+
+    assert got == [DEVICE]
+    assert seen[0].url.path == "/v1/guests/devices"
+    assert seen[0].headers["authorization"] == f"Bearer {SURFACE_TOKEN}"
+
+
+async def test_a_context_without_the_devices_route_is_no_feature_not_an_error():
+    got = await sources.guest_devices(
+        config(), transport=httpx.MockTransport(lambda _r: httpx.Response(404)))
+
+    assert got is None
+
+
+async def test_a_revoke_posts_the_id_under_the_surface_principal_and_already_gone_is_done():
+    seen: list[httpx.Request] = []
+
+    def context(request):
+        seen.append(request)
+        return httpx.Response(404 if len(seen) == 2 else 204)
+
+    transport = httpx.MockTransport(context)
+    await sources.revoke_guest_device(config(), DEVICE["id"], transport=transport)
+    await sources.revoke_guest_device(config(), DEVICE["id"], transport=transport)
+
+    assert [r.url.path for r in seen] == ["/v1/guests/devices/revoke"] * 2
+    assert json.loads(seen[0].content) == {"id": DEVICE["id"]}
+    assert seen[0].headers["authorization"] == f"Bearer {SURFACE_TOKEN}"
+
+
+@pytest.fixture
+def idle(monkeypatch):
+    async def usage(_config, **_k):
+        return {"guests": {}}
+
+    async def none():
+        return None
+
+    monkeypatch.setattr(sources, "guest_usage", usage)
+    monkeypatch.setattr(models, "loaded_model", none)
+
+
+async def test_the_panel_lists_the_devices_and_says_when_the_feature_is_absent(
+        file, idle, monkeypatch):
+    async def listed(_config, **_k):
+        return [DEVICE]
+
+    monkeypatch.setattr(sources, "guest_devices", listed)
+    seen = await sharing.view(Gateway(config()))
+    assert seen["devices"] == [DEVICE] and seen["devices_available"] is True
+    assert seen["devices_error"] == ""
+
+    async def older(_config, **_k):
+        return None
+
+    monkeypatch.setattr(sources, "guest_devices", older)
+    seen = await sharing.view(Gateway(config()))
+    assert seen["devices"] == [] and seen["devices_available"] is False
+    assert seen["devices_error"] == ""
+
+
+async def test_a_context_that_is_down_costs_the_devices_line_not_the_panel(
+        file, idle, monkeypatch):
+    async def down(_config, **_k):
+        raise httpx.ConnectError("refused")
+
+    monkeypatch.setattr(sources, "guest_devices", down)
+
+    seen = await sharing.view(Gateway(config()))
+
+    assert seen["devices"] == [] and seen["devices_error"] == "devices: not available now"
+    assert "guests" in seen
+
+
+class _Wire:
+    def __init__(self):
+        self.sent = []
+
+    async def send(self, text):
+        self.sent.append(json.loads(text)["value"])
+
+
+@pytest.fixture
+def revoked(file, idle, monkeypatch):
+    calls: list[str] = []
+
+    async def listed(_config, **_k):
+        return [DEVICE]
+
+    async def revoke(_config, device_id, **_k):
+        calls.append(device_id)
+
+    monkeypatch.setattr(sources, "guest_devices", listed)
+    monkeypatch.setattr(sources, "revoke_guest_device", revoke)
+    return calls
+
+
+async def revoke_over_the_socket(id_):
+    wire = _Wire()
+    await HANDLERS["sharing.device.revoke"].fn(
+        Gateway(config()), wire, _Client(COCKPIT), {"id": id_})
+    return wire.sent[0]
+
+
+def test_revoking_a_device_is_the_cockpits_alone():
+    assert HANDLERS["sharing.device.revoke"].principal == COCKPIT_ONLY
+
+
+@pytest.mark.parametrize("bad", ["", "0123456789A", "0123456789abc", "../../x", "0123456789ag", "0123456789ab\n",
+                                 None, 12, ["0123456789ab"]])
+async def test_a_malformed_device_id_is_never_forwarded(revoked, bad):
+    value = await revoke_over_the_socket(bad)
+
+    assert revoked == []
+    assert value["device_error"] == "not a device id"
+
+
+async def test_a_good_device_id_is_forwarded_and_the_state_read_back(revoked):
+    value = await revoke_over_the_socket(DEVICE["id"])
+
+    assert revoked == [DEVICE["id"]]
+    assert "device_error" not in value and "guests" in value
+
+
+async def test_a_revoke_context_refuses_is_said_with_the_device(revoked, monkeypatch):
+    async def refuse(_config, device_id, **_k):
+        raise httpx.ConnectError("refused")
+
+    monkeypatch.setattr(sources, "revoke_guest_device", refuse)
+
+    value = await revoke_over_the_socket(DEVICE["id"])
+
+    assert value["device_id"] == DEVICE["id"]
+    assert value["device_error"].startswith("could not sign it out")

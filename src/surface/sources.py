@@ -816,6 +816,34 @@ async def guest_queue(
         return response.json()
 
 
+async def guest_devices(
+    config: Config, *, transport: httpx.BaseTransport | None = None
+) -> list[dict] | None:
+    """The app devices friends linked through the browser site, as context lists them (sorted by
+    login, then last use). None when context predates the route (404): no devices feature, no error."""
+    headers = {"Authorization": f"Bearer {token_for(config.tokens, SURFACE)}"}
+    # Short: every Sharing refresh waits on this loopback read, and a hung context must not stall it.
+    async with httpx.AsyncClient(timeout=3.0, transport=transport) as client:
+        response = await client.get(f"{CONTEXT_URL}/v1/guests/devices", headers=headers)
+        if response.status_code == 404:
+            return None
+        response.raise_for_status()
+        listed = response.json().get("devices")
+        return [d for d in listed if isinstance(d, dict)] if isinstance(listed, list) else []
+
+
+async def revoke_guest_device(
+    config: Config, device_id: str, *, transport: httpx.BaseTransport | None = None
+) -> None:
+    """Sign one linked device out at context. Already gone (404) is the state the owner asked for."""
+    headers = {"Authorization": f"Bearer {token_for(config.tokens, SURFACE)}"}
+    async with httpx.AsyncClient(timeout=10.0, transport=transport) as client:
+        response = await client.post(f"{CONTEXT_URL}/v1/guests/devices/revoke",
+                                     json={"id": device_id}, headers=headers)
+        if response.status_code != 404:
+            response.raise_for_status()
+
+
 class _SharedRefusal(RuntimeError):
     """Keep the detail for legacy callers, never for the Talk transcript or log."""
 

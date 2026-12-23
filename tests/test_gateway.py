@@ -1693,7 +1693,7 @@ GUARDED = (
     "memory.archive", "memory.open", "memory.review", "model.select", "morning",
     "notification.open", "notification.seen", "packup.set", "policy.bar", "policy.rule", "privacy.set", "proposals.act",
     "proposals.list", "setup.apply", "setup.auto_update", "setup.box_key", "setup.companions",
-    "shutdown.arm", "shutdown.cancel", "shutdown.schedule", "sharing.set", "stack.check", "stack.down",
+    "shutdown.arm", "shutdown.cancel", "shutdown.schedule", "sharing.set", "sharing.device.revoke", "stack.check", "stack.down",
     "stack.refresh",
     "subscription.limit", "thinking.set", "transcript.delete",
     "tools.set", "tour.say", "tour.state", "transcript.save", "voice.set", "voice.stt", "wake.set", "work",

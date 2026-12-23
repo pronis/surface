@@ -483,7 +483,7 @@ def read_pick(consumer: str, key: str = "model", default: str = "") -> str:
         pick = json.loads(text).get(key, default)
     except (ValueError, AttributeError) as exc:
         raise ChoiceError(f"{state_file(consumer)} is not a settings object") from exc
-    return pick if isinstance(pick, str) else ""
+    return pick if isinstance(pick, str) else default
 
 
 def write_pick(consumer: str, pick: str, key: str = "model") -> None:

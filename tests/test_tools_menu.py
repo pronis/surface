@@ -98,3 +98,12 @@ async def test_the_menu_lists_the_tools_the_engine_offers():
         raise httpx.ConnectError("refused")
 
     assert await sources.engine_tools(CONFIG, transport=httpx.MockTransport(down)) is None
+
+
+@pytest.mark.parametrize("text", ["{not json", "[]", '{"tools_off": null}', '{"tools_off": ["mail"]}'])
+def test_a_tools_choice_that_cannot_be_read_keeps_bluetooth_off(text):
+    # Unreadable must not read as "all on": that would hand the model Bluetooth unasked.
+    from surface import choices
+    choices.state_file("header").parent.mkdir(parents=True, exist_ok=True)
+    choices.state_file("header").write_text(text)
+    assert Gateway(CONFIG).tools_off() == ["bluetooth"]

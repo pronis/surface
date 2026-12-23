@@ -703,9 +703,10 @@ class Gateway:
         try:
             return choices.read_pick("header", key, default)
         except choices.ChoiceError as exc:
-            # Loud, and local: a pick that cannot be read must not route a turn anywhere else.
-            logger.warning("the saved model pick is unreadable (%s); answering locally", exc)
-            return ""
+            # Loud, and the safe default: an unreadable model pick answers locally, an unreadable
+            # tools choice keeps the opt-in tools off.
+            logger.warning("the saved %s is unreadable (%s); using its default", key, exc)
+            return default
 
     def _keep_pick(self, pick: str) -> None:
         self._pick = pick

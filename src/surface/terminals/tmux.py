@@ -114,8 +114,8 @@ SCRIPT_KEYS = frozenset({"install"})
 #: `omp`/`omp-door`'s, which keep their own gate (`--hook`) regardless of dial.
 #: It offers bypass mode (Shift+Tab reaches it) without starting in it: the tab
 #: opens in the mode its settings give (`claude`: the person's own `defaultMode`;
-#: `claude-shared`: the shared settings, which name none), so nothing runs unasked
-#: until someone switches (owner, 2026-12-23).
+#: `claude-shared`: the shared settings, which name none), so the dial alone never
+#: puts a tab in bypass (owner, 2026-12-23).
 SKIP_PERMISSIONS_FLAG = "--allow-dangerously-skip-permissions"
 
 #: What a program in a pane needs to reach the owner's desktop: Claude Code

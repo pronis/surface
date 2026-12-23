@@ -80,6 +80,7 @@ DREAM_KNOBS: dict[str, tuple[type, float, float]] = {
     "max_coding_sessions": (int, 1, 99),
     "min_free_gb": (float, 0.5, 1024),
     "max_load_per_core": (float, 0.05, 16),
+    "busy_notice_days": (float, 0.5, 365),
 }
 
 #: Written by `runner.py` beside the manifest on every pass.

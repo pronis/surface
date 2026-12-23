@@ -18,7 +18,7 @@
      -> {"type":"jobs.stop","job":id}                    <- CUSTOM jobs.saved (cockpit principal only)
      -> {"type":"jobs.start","job":id}                   <- CUSTOM jobs.saved (cockpit principal only)
         runs the job now, skipping its gates and floor; its `running` then appears
-     -> {"type":"jobs.save","change":{dream:{afk_minutes?|max_coding_sessions?|min_free_gb?|max_load_per_core?|spec_search_every_k?|wrap_timeout_s?}}}
+     -> {"type":"jobs.save","change":{dream:{afk_minutes?|max_coding_sessions?|min_free_gb?|max_load_per_core?|busy_notice_days?|spec_search_every_k?|wrap_timeout_s?}}}
                                                          <- CUSTOM jobs.saved (jobs.read's shape, or {error})
      -> {"type":"jobs.add","job":{id, description?, command|prompt(+model, edits?)|timer, workdir?,
          min_interval?, start?, gates?}, "replace"?:true}  <- CUSTOM jobs.saved (cockpit principal only)
@@ -51,8 +51,9 @@ const node = (tag, cls, text) => {
 const GENERAL = [
   ["afk_minutes", "away for (min)", "every job's afk gate: how long you must have been idle", "any"],
   ["max_coding_sessions", "coding sessions at most", "a gated job waits while more coding sessions are at work", 1],
-  ["min_free_gb", "free memory at least (GB)", "a gated job waits while the machine has less memory free", "any", 0.5],
+  ["min_free_gb", "memory to spare (GB)", "a gated job waits until the machine has free what the job used at its peak over its last ten runs, plus this much", "any", 0.5],
   ["max_load_per_core", "load per core at most", "a gated job waits while the machine's 5-minute load average per core is higher", "any", 0.05],
+  ["busy_notice_days", "notice after held (days)", "a job held this many days for lack of memory or a calm machine gets one notice in Activity", "any", 0.5],
 ];
 const DREAM = [
   ["spec_search_every_k", "spec search every", "dream ticks", 1],

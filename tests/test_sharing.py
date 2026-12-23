@@ -1149,7 +1149,7 @@ def test_revoking_a_device_is_the_cockpits_alone():
     assert HANDLERS["sharing.device.revoke"].principal == COCKPIT_ONLY
 
 
-@pytest.mark.parametrize("bad", ["", "0123456789A", "0123456789abc", "../../x", "0123456789ag",
+@pytest.mark.parametrize("bad", ["", "0123456789A", "0123456789abc", "../../x", "0123456789ag", "0123456789ab\n",
                                  None, 12, ["0123456789ab"]])
 async def test_a_malformed_device_id_is_never_forwarded(revoked, bad):
     value = await revoke_over_the_socket(bad)

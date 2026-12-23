@@ -223,8 +223,9 @@ let armedDevice = null;
 let armTimer = null;
 let deviceError = null;
 
-/** "just now", "5 min ago", "3 h ago", "2 days ago" for a unix time in seconds. */
+/** "just now", "5 min ago", "3 h ago", "2 days ago" for a unix time in seconds; "never" without one. */
 export function relativeTime(seconds, now = Date.now()) {
+  if (!Number.isFinite(seconds) || seconds <= 0) return "never";
   const s = Math.max(0, Math.round(now / 1000 - seconds));
   if (s < 60) return "just now";
   if (s < 3600) return `${Math.floor(s / 60)} min ago`;
@@ -233,7 +234,7 @@ export function relativeTime(seconds, now = Date.now()) {
   return `${d} day${d === 1 ? "" : "s"} ago`;
 }
 
-const linkedOn = (seconds) => new Date(seconds * 1000).toLocaleDateString([], { year: "numeric", month: "short", day: "numeric" });
+const linkedOn = (seconds) => !Number.isFinite(seconds) || seconds <= 0 ? "" : new Date(seconds * 1000).toLocaleDateString([], { year: "numeric", month: "short", day: "numeric" });
 
 function revokeDevice(d, button, note) {
   if (!link.isOpen()) return say("the gateway is not connected");
@@ -255,7 +256,8 @@ function revokeDevice(d, button, note) {
   // The row may have been redrawn since the press: find its button again, never keep the old one.
   armTimer = setTimeout(() => {
     armedDevice = null;
-    for (const b of document.querySelectorAll(`#sharing-guests [data-device="${d.id}"] button`)) {
+    for (const b of document.querySelectorAll("#sharing-guests [data-device] button")) {
+      if (b.closest("[data-device]").dataset.device !== d.id) continue;
       b.classList.remove("armed");
       b.textContent = "Revoke";
     }
@@ -265,7 +267,7 @@ function revokeDevice(d, button, note) {
 function deviceLine(d, removed) {
   const row = node("div", "sharing-device");
   row.dataset.device = d.id;
-  const what = node("span", "trust-line", `${d.device} · linked ${linkedOn(d.created)} · last used ${relativeTime(d.last_used)}`);
+  const what = node("span", "trust-line", [d.device, linkedOn(d.created) && `linked ${linkedOn(d.created)}`, `last used ${relativeTime(d.last_used)}`].filter(Boolean).join(" · "));
   const revoke = node("button", "gate-remove", "Revoke");
   const note = node("span", "trust-line sharing-device-note",
     deviceError?.id === d.id ? deviceError.text : removed ? "already refused" : "");

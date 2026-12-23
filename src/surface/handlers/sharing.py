@@ -462,7 +462,7 @@ async def on_sharing_device_revoke(
     row that was pressed (`device_error` + `device_id`), beside the state read back."""
     async def revoke() -> dict:
         device_id = message.get("id")
-        if not isinstance(device_id, str) or not _DEVICE_ID.match(device_id):
+        if not isinstance(device_id, str) or not _DEVICE_ID.fullmatch(device_id):
             return {**await view(gw), "device_error": "not a device id", "device_id": device_id}
         try:
             await sources.revoke_guest_device(gw.config, device_id)

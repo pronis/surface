@@ -245,7 +245,7 @@ export const TOURS = {
           + "Type a number over one to set your own, or empty it to go back to the preset. "
           + "The two bars above them show today's spending against the daily cap and this month's against the monthly cap." },
       { title: "unsafe", target: "#trust-dial",
-        text: "unsafe is partner plus two things: Claude Code in the terminal runs without its permission prompts, "
+        text: "unsafe is partner plus two things: Claude Code in the terminal can be switched with Shift+Tab to bypass its permission prompts, "
           + "and the terminal offers a plain shell and Neovim. "
           + "It allows no more cloud use than partner does. "
           + "It starts locked: run pronis trust unlock-unsafe in a terminal on this computer before the dial will move there, "

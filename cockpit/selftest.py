@@ -911,7 +911,8 @@ JOBS_VIEW = {
                   "last": "2026-11-15T10:00:00+00:00", "next": "2099-01-01T00:00:00+00:00",
                   "result": "success", "running": False},
     "dream": {"dial": "observer", "afk_minutes": 10.0, "spec_search_every_k": 6,
-              "wrap_timeout_s": 120.0, "max_coding_sessions": 2},
+              "wrap_timeout_s": 120.0, "max_coding_sessions": 2,
+              "min_free_gb": 2.0, "max_load_per_core": 0.5},
 }
 #: What the fake gateway answers {type:"inbox"} with (inbox.py's View): a waiting
 #: thread from someone the owner put first with a draft, one the model is still
@@ -6253,7 +6254,7 @@ def main() -> int:
           n.classList.contains('job') ? n.querySelector('b').textContent
           : n.querySelector('h3').textContent + ':' + [...n.querySelectorAll('input')]
             .map(i => i.value).join(','))""")
-        if blocks != ["General:10,2", "observe", "Dreaming:6,120", "dream-tick", "prospect-event"]:
+        if blocks != ["General:10,2,2,0.5", "observe", "Dreaming:6,120", "dream-tick", "prospect-event"]:
             return fail("the jobs panel's blocks are not General, then Dreaming"
                         f" above dream-tick: {blocks}")
         # A general number leaves as a dream-knob save naming that key.

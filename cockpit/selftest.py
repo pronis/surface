@@ -6253,7 +6253,7 @@ def main() -> int:
           n.classList.contains('job') ? n.querySelector('b').textContent
           : n.querySelector('h3').textContent + ':' + [...n.querySelectorAll('input')]
             .map(i => i.value).join(','))""")
-        if blocks != ["General:10,2", "observe", "Dreaming:6,120", "dream-tick", "prospect-event"]:
+        if blocks != ["General:10,2,,", "observe", "Dreaming:6,120", "dream-tick", "prospect-event"]:
             return fail("the jobs panel's blocks are not General, then Dreaming"
                         f" above dream-tick: {blocks}")
         # A general number leaves as a dream-knob save naming that key.

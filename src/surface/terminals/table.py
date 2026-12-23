@@ -49,8 +49,8 @@ OPT_IN_LAUNCHERS = ("shell", "nvim")
 def shell_opted_in() -> bool:
     if read_env("PRONIS_TERMINAL_SHELL") == "1":
         return True
-    # On the experimental dial `claude` can be switched into bypass mode
-    # (`tmux._argv_for`): a token holder already has an unasked shell there.
+    # On the experimental dial `claude` can be switched into bypass mode with Shift+Tab
+    # (`tmux._argv_for`), and a token holder drives that tab's keys: an unasked shell there.
     dream = read_env("PRONIS_SURFACE_DREAM_TOML", DEFAULT_DREAM_TOML)
     return read_dial(dream) == "experimental"
 

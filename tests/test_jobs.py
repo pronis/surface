@@ -202,6 +202,7 @@ def test_dream_numbers_leave_the_rest_of_dream_toml_alone(files):
     {"dream": {"max_load_per_core": 0}},
     {"dream": {"max_load_per_core": True}},
     {"dream": {"busy_notice_days": 0}},
+    {"dream": {"busy_notice_days": True}},
     {"dream": {"spec_search_every_k": 2.5}},
     {"dream": {"dial": "experimental"}},
     {"dream": {"cost_ceiling_usd": 5}},

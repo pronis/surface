@@ -470,7 +470,7 @@ def state_file(consumer: str) -> Path:
 
 
 def read_pick(consumer: str, key: str = "model", default: str = "") -> str:
-    """The saved pick, or `default` when none was ever made. A file that is there and cannot be
+    """The saved pick, or `default` when none was ever made or it is not text. A file that is there and cannot be
     read raises: an unreadable pick quietly read as none would route the next chat turn
     somewhere the owner did not choose."""
     try:

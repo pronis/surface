@@ -2907,6 +2907,12 @@ button.job-gate:hover .job-gate-dot { opacity: .9; }
 .sharing-who code { color: var(--ink); }
 .sharing-cap input[type=number] { width: 9em; }
 .sharing-used { display: flex; flex-direction: column; }
+/* A friend's linked app devices, full width under their row (sharing.js deviceLine). */
+.sharing-devices { flex: 0 0 100%; display: flex; flex-direction: column; gap: 3px; padding-left: 12px; }
+.sharing-device { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; }
+.sharing-device > .trust-line:first-child, .sharing-device > code { flex: 1; min-width: 12em; }
+.sharing-device .armed { border-color: rgba(var(--red), .6); color: var(--bad); background: rgba(var(--red), .18); }
+.sharing-gone { display: flex; flex-direction: column; gap: 3px; }
 .sharing-limits label { display: flex; flex-direction: column; flex: 1; min-width: 9em; }
 /* A label that wraps to more lines must not stretch its neighbours' inputs: each sits at the row's foot. */
 .sharing-limits input { flex: none; margin-top: auto; }

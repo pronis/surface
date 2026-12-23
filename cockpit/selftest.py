@@ -497,7 +497,17 @@ OMP_MISSING = {"on": False}
 #: The Sharing panel's fake: what {type:"sharing"} is answered with (handlers/sharing.py `view`),
 #: changed by sharing.set the way the real handler would; every login and host is made up.
 _USED = {"prompt_tokens": 700, "completion_tokens": 300, "requests": 4, "searches": 3}
+#: Linked app devices (context's /v1/guests/devices): two of a listed friend's, one of a login
+#: no longer on the list.
+SHARING_DEVICES = [
+    {"id": "0123456789ab", "login": "ada@example.test", "device": "Pronis on Android",
+     "created": int(time.time()) - 5 * 86400, "last_used": int(time.time()) - 2 * 3600},
+    {"id": "ba9876543210", "login": "ada@example.test", "device": "Pronis on Linux",
+     "created": int(time.time()) - 40 * 86400, "last_used": int(time.time()) - 30},
+    {"id": "00ff00ff00ff", "login": "gone@example.test", "device": "Pronis on Windows",
+     "created": int(time.time()) - 9 * 86400, "last_used": int(time.time()) - 3 * 86400}]
 SHARING_VIEW = {
+    "devices": SHARING_DEVICES, "devices_available": True, "devices_error": "",
     "on": True, "policy": "finish", "models": ["Tiny-Model-1B"], "usage_error": "",
     "max_tokens": 4096, "max_body_bytes": 4 * 1024 * 1024, "requests_per_login": 1,
     "priority": "strict", "background_yield": "everyone", "background_wait": "turns", "private_talks": "yours", "owner_first": False, "owner_swap": False, "guest_turn_after": 3,
@@ -2181,7 +2191,8 @@ class Handler(BaseHTTPRequestHandler):
                          "value": clearance_state(message, **extra)}
                 send_frame(self.connection, json.dumps(reply).encode(), mask=False)
                 continue
-            if message.get("type") in ("sharing", "sharing.set", "models.shared"):
+            if message.get("type") in ("sharing", "sharing.set", "sharing.device.revoke",
+                                       "models.shared"):
                 if message["type"] == "models.shared":
                     sharing_frames.append(message)
                     value = SHARED_VIEW
@@ -2190,6 +2201,10 @@ class Handler(BaseHTTPRequestHandler):
                         value = {"error": "All connection attempts failed"}
                     reply = {"type": "CUSTOM", "name": "models.shared", "value": value}
                 else:
+                    if message["type"] == "sharing.device.revoke":
+                        sharing_frames.append(message)
+                        SHARING_VIEW["devices"] = [d for d in SHARING_VIEW["devices"]
+                                                   if d["id"] != message["id"]]
                     if message["type"] == "sharing.set":
                         sharing_frames.append(message)
                         for key in ("on", "policy", "priority", "background_yield", "background_wait", "private_talks", "owner_first", "owner_swap", "models", "boxes", "max_tokens",
@@ -7258,6 +7273,46 @@ def main() -> int:
         if sharing_frames != [{"type": "sharing.set", "remove_guest": "cy@example.test"}] \
                 or not until(lambda: cdp.evaluate(guests_js), lambda r: len(r) == 2, 5):
             return fail(f"removing a guest sent {sharing_frames}; panel had {added}")
+        # A friend's linked app devices sit under their row; Revoke needs two presses, the first
+        # says what will happen and falls back by itself, the second signs the device out.
+        dev_js = ("[...document.querySelectorAll('#sharing-guests .sharing-device')].map(r =>"
+                  " [r.dataset.device, r.textContent, r.querySelector('button').textContent])")
+        devices = until(lambda: cdp.evaluate(dev_js), lambda r: len(r) == 3, 5)
+        if [d[0] for d in devices] != ["0123456789ab", "ba9876543210", "00ff00ff00ff"] \
+                or "Pronis on Android" not in devices[0][1] or "last used 2 h ago" not in devices[0][1] \
+                or "linked" not in devices[0][1] or "already refused" not in devices[2][1] \
+                or cdp.evaluate("document.querySelector('#sharing-guests .sharing-gone')"
+                                ".textContent.includes('Devices of removed friends')") is not True \
+                or cdp.evaluate("document.querySelector('[data-device=\"0123456789ab\"]')"
+                                ".closest('[data-login]').dataset.login") != "ada@example.test":
+            return fail(f"the Sharing panel did not list the linked devices: {devices}")
+        press = ("document.querySelector('#sharing-guests [data-device=\"0123456789ab\"] button')"
+                 ".click()")
+        label = ("document.querySelector('#sharing-guests [data-device=\"0123456789ab\"] button')"
+                 ".textContent")
+        sharing_frames.clear()
+        cdp.evaluate(press)
+        armed_text = until(lambda: cdp.evaluate(label), lambda v: v != "Revoke", 5)
+        if armed_text != "Sign out Pronis on Android?" or sharing_frames:
+            return fail(f"the first press reads {armed_text!r} and sent {sharing_frames}")
+        # The armed state and the rows are graded by eye.
+        cdp.evaluate("document.getElementById('sharing-guests').scrollIntoView({block: 'start'})")
+        time.sleep(0.2)  # one frame for the scroll; the armed state falls back after 3 s
+        dbox = cdp.evaluate("(() => { const g = document.getElementById('sharing-guests')"
+                            ".getBoundingClientRect(); return {x: g.x, y: Math.max(g.y, 0),"
+                            " width: g.width, height: Math.min(g.height, 420), scale: 1}; })()")
+        (Path(tempfile.gettempdir()) / "cockpit-sharing-devices.png").write_bytes(base64.b64decode(
+            cdp.call("Page.captureScreenshot", format="png", clip=dbox)["data"]))
+        if until(lambda: cdp.evaluate(label), lambda v: v == "Revoke", 6) != "Revoke":
+            return fail("an armed Revoke did not fall back by itself")
+        cdp.evaluate(press)
+        until(lambda: cdp.evaluate(label), lambda v: v != "Revoke", 5)
+        cdp.evaluate(press)
+        until(lambda: sharing_frames, bool, 5)
+        gone_rows = until(lambda: cdp.evaluate(dev_js), lambda r: len(r) == 2, 5)
+        if sharing_frames != [{"type": "sharing.device.revoke", "id": "0123456789ab"}] \
+                or len(gone_rows) != 2:
+            return fail(f"the second press sent {sharing_frames}; devices left {gone_rows}")
         # The door's limits: shown as the file holds them (the body cap in MB), and only the
         # ones the owner changed leave, so a hand-edited byte count the MB box rounds is kept.
         limits_js = ("['sharing-max-tokens', 'sharing-max-mb', 'sharing-at-once']"

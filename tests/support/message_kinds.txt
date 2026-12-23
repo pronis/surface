@@ -84,6 +84,7 @@ setup.auto_update
 setup.box_key
 setup.companions
 sharing
+sharing.device.revoke
 sharing.set
 shutdown
 shutdown.arm

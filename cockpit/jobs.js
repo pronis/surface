@@ -47,12 +47,12 @@ const node = (tag, cls, text) => {
   return el;
 };
 
-// [key, label, hint, step]; both blocks are dream.toml's [operator.gates].
+// [key, label, hint, step, min (1 when left out)]; both blocks are dream.toml's [operator.gates].
 const GENERAL = [
   ["afk_minutes", "away for (min)", "every job's afk gate: how long you must have been idle", "any"],
   ["max_coding_sessions", "coding sessions at most", "a gated job waits while more coding sessions are at work", 1],
-  ["min_free_gb", "free memory at least (GB)", "a gated job waits while the machine has less memory free", "any"],
-  ["max_load_per_core", "load per core at most", "a gated job waits while the machine's 5-minute load average per core is higher", "any"],
+  ["min_free_gb", "free memory at least (GB)", "a gated job waits while the machine has less memory free", "any", 0.5],
+  ["max_load_per_core", "load per core at most", "a gated job waits while the machine's 5-minute load average per core is higher", "any", 0.05],
 ];
 const DREAM = [
   ["spec_search_every_k", "spec search every", "dream ticks", 1],
@@ -846,10 +846,10 @@ function knobBlock(view, cls, title, knobs, hint) {
   const h = node("h3", null, title);
   if (hint) h.title = hint;
   block.append(h);
-  for (const [key, text, tip, step] of knobs) {
+  for (const [key, text, tip, step, min = 1] of knobs) {
     const label = node("label", "job-knob");
     label.append(node("span", null, text),
-      field(view.dream?.[key], { type: "number", min: 1, step, title: tip },
+      field(view.dream?.[key], { type: "number", min, step, title: tip },
             (v) => v !== "" && save({ dream: { [key]: Number(v) } })));
     block.append(label);
   }

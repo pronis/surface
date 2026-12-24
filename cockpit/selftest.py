@@ -2347,6 +2347,8 @@ class Handler(BaseHTTPRequestHandler):
                                    "for": message["for"], "tag": message["tag"],
                                    "last_checked": None, "last_new": 0, "total_new": 0,
                                    "error": None})
+                elif message["type"] == "prospects.source.update" and "url" in message:
+                    next(s for s in listed if s["id"] == message["id"])["url"] = message["url"]
                 elif message["type"] == "prospects.source.update":
                     next(s for s in listed if s["id"] == message["id"])["tag"] = message["tag"]
                 elif message["type"] == "prospects.source.remove":
@@ -14308,6 +14310,32 @@ def main() -> int:
                         "type": "prospects.source.update", "id": "s3cccc33", "tag": "LOW"}:
                     return fail(f"changing a tag did not reach the gateway: {tagged} "
                                 f"{PROSPECT_ASKS}")
+                # Change its address with the pencil: a long one is cut with … on one line and
+                # shown whole on hover.
+                long_url = "https://new.example/agenda/" + "very-long-path-segment/" * 12 + "?page=agenda"
+                row_js = "document.querySelector('#prospects-sources-list tr[data-id=s3cccc33]')"
+                cdp.evaluate("(() => { " + row_js + ".querySelector('.prospects-edit').click(); })()")
+                cdp.evaluate("(() => { const i = " + row_js + ".querySelector('.prospects-source-edit input');"
+                             " i.value = " + json.dumps(long_url) + "; })()")
+                save_at = cdp.evaluate("(() => { const r = " + row_js + ".querySelector("
+                                       "'.prospects-source-edit .prospects-save').getBoundingClientRect();"
+                                       " return {x: r.x + r.width / 2, y: r.y + r.height / 2}; })()")
+                cdp.click(save_at["x"], save_at["y"])
+                cut_js = ("(() => { const a = " + row_js + "?.querySelector('.prospects-url');"
+                          " if (!a) return null; const r = " + row_js + ".getBoundingClientRect();"
+                          " return {title: a.title || a.dataset.tip, cut: a.scrollWidth > a.clientWidth,"
+                          " line: a.getBoundingClientRect().height,"
+                          " row: r.height, right: r.right, table: " + row_js + ".closest('table')"
+                          ".getBoundingClientRect().right}; })()")
+                cut = until(lambda cut_js=cut_js: cdp.evaluate(cut_js),
+                            lambda c: c and c["title"] == long_url, 5)
+                if (not cut or cut["title"] != long_url or not cut["cut"] or cut["row"] > 3 * cut["line"]
+                        or cut["right"] > cut["table"] + 1 or PROSPECT_ASKS[-1] != {
+                        "type": "prospects.source.update", "id": "s3cccc33", "url": long_url}):
+                    return fail(f"changing an address did not reach the gateway or does not fit "
+                                f"its row on one line: {cut} {PROSPECT_ASKS[-1]}")
+                shot.with_name("cockpit-selftest-prospects-edit.png").write_bytes(base64.b64decode(
+                    cdp.call("Page.captureScreenshot", format="png")["data"]))
                 # Remove it: the first press arms, the second removes.
                 del_js = ("(() => { const b = document.querySelector("
                           "'#prospects-sources-list tr[data-id=\"s3cccc33\"] .prospects-del');"
@@ -14392,7 +14420,7 @@ def main() -> int:
                         or news["feeds"] != ["feed.example/rss125.52kept"]):
                     return fail(f"the News tab did not render the items as text: {news}")
                 cdp.evaluate("document.getElementById('notify-stack').style.display = ''")
-                print("ok prospects Sources add, tag change, two-press remove, category add; "
+                print("ok prospects Sources add, tag change, address edit cut to one line, two-press remove, category add; "
                       "Events and News as text with links only for http(s), an answer sent "
                       f"({sources_shot})", flush=True)
             elif b["mode"] == "research":

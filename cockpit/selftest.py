@@ -8355,7 +8355,8 @@ def main() -> int:
         if not HAVE_PROSPECTS:
             # Six pages, no Prospects button in the strip: 800 has room for one step less, and edit
             # mode needs no step at all at 1440. Re-measured on 2026-12-07 for the wider name.
-            FIT.update({(False, 800): "1", (True, 1440): ""})
+            # Re-measured on 2026-12-24 after the 12-21 header tightening: 680, and 760 in edit mode, need fewer steps.
+            FIT.update({(False, 800): "1", (False, 680): "2", (True, 1440): "", (True, 760): "3"})
         def hit_state(selector):
             """Centre of `selector` hit-tested: is the element (or a child) what a click hits."""
             return cdp.evaluate(

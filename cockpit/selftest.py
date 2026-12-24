@@ -14349,7 +14349,7 @@ def main() -> int:
                 # Measured in a 1000 px panel, where a long error used to squeeze the address to two letters.
                 cdp.evaluate("document.getElementById('prospects-sources').style.width = '1000px'")
                 cut = until(lambda cut_js=cut_js: cdp.evaluate(cut_js),
-                            lambda c: c and c["title"] == long_url, 5)
+                            lambda c, long_url=long_url: c and c["title"] == long_url, 5)
                 cdp.evaluate("document.getElementById('prospects-sources').style.width = ''")
                 cut = cut and {**cut, "open": cdp.evaluate(
                     "document.querySelectorAll('#prospects-sources-list .prospects-source-edit').length")}

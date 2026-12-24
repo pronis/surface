@@ -91,6 +91,7 @@ from shared import (  # noqa: E402,F401  (re-exported: the tests and checks read
     WEB_MEMORY_LIMIT_MB,
     WINDOW_STATE_FILE,
     WindowState,
+    adopt_version,
     anchored,
     beside,
     cinny_base,
@@ -1022,6 +1023,7 @@ def main(argv=None):
     # the window is the one that knows which page version each was loaded at.
     def tell_stale():
         now = page_version()
+        adopt_version(loaded_at, now)
         for view, name in ((orb_view, "orb"), (cockpit_view, "cockpit")):
             stale = "true" if head_moved(now, loaded_at[name]) else "false"
             view.run_javascript(f"window.pronisStale && window.pronisStale({stale})", None, None, None)

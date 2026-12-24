@@ -188,8 +188,9 @@ def page_version(root=None, here=None):
 # What a page loads: its code, styles, pictures, sounds, fonts and the Rive face.
 PAGE_SUFFIXES = {".html", ".js", ".mjs", ".css", ".json", ".svg", ".png", ".jpg", ".webp", ".ico",
                  ".mp3", ".ogg", ".wav", ".ttf", ".woff", ".woff2", ".riv", ".wasm"}
-# Never page code: the live state `data/` links to, and generated or tool folders.
-SKIPPED_FOLDERS = {"data", "__pycache__", "node_modules", "fixtures"}
+# Never page code: the live state `data/` links to, test data, verification pictures
+# (`avatar/shots/`, gitignored) and generated or tool folders.
+SKIPPED_FOLDERS = {"data", "__pycache__", "node_modules", "fixtures", "shots"}
 
 
 def _page_files(folder):
@@ -219,10 +220,15 @@ def _panel_files(root):
     hit = _PANEL_CACHE.get(key)
     if hit is None:
         _ask_panels(script, key)
-        return _PANEL_CACHE.get(key, (0, None))[1]
-    if time.monotonic() - hit[0] >= PANEL_LIST_TTL_S and key not in _PANEL_ASKING:
-        _PANEL_ASKING.add(key)
-        threading.Thread(target=_ask_panels, args=(script, key), daemon=True).start()
+        # A first ask that failed leaves no list: later asks go through the thread like any other.
+        hit = _PANEL_CACHE.setdefault(key, (time.monotonic(), None))
+    elif time.monotonic() - hit[0] >= PANEL_LIST_TTL_S and key not in _PANEL_ASKING:
+        # Only the GTK thread calls this, so the check above and the add below cannot race.
+        try:
+            threading.Thread(target=_ask_panels, args=(script, key), daemon=True).start()
+            _PANEL_ASKING.add(key)
+        except RuntimeError:  # no thread to be had: ask again at the next call
+            pass
     return hit[1]
 
 
@@ -276,9 +282,17 @@ def coalesced(schedule, run):
 
 
 def head_moved(now, loaded):
-    """Whether a page loaded at version `loaded` is stale at `now` (`page_version`). A `now` of ""
-    is the disk failing to answer, not new code: reloading then would drop the cockpit's terminals."""
-    return bool(now) and now != loaded
+    """Whether a page loaded at version `loaded` is stale at `now` (`page_version`). An empty
+    version on either side is one that could not be read, never newer code: reloading then
+    would drop the cockpit's terminals, and a page loaded unread is adopted (`adopt_version`)."""
+    return bool(now) and bool(loaded) and now != loaded
+
+
+def adopt_version(loaded_at, now):
+    """Give each page loaded while its version could not be read (`""`) the first one read since."""
+    for name, version in loaded_at.items():
+        if not version and now:
+            loaded_at[name] = now
 
 
 def derive_cockpit_url(avatar_url):

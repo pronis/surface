@@ -214,6 +214,13 @@ def test_a_git_failure_is_not_a_moved_head():
     assert window_mod.head_moved("b" * 40, "a" * 40)
     assert not window_mod.head_moved("a" * 40, "a" * 40)
     assert not window_mod.head_moved("", "a" * 40)  # a timeout must not reload the cockpit
+    # A page loaded while its version could not be read is not stale once one is read: it adopts it.
+    assert not window_mod.head_moved("b" * 40, "")
+    loaded = {"orb": "", "cockpit": "a" * 40}
+    window_mod.adopt_version(loaded, "")
+    assert loaded == {"orb": "", "cockpit": "a" * 40}
+    window_mod.adopt_version(loaded, "b" * 40)
+    assert loaded == {"orb": "b" * 40, "cockpit": "a" * 40}
 
 
 def test_an_origin_is_spelled_as_a_page_s_location_origin():
@@ -1094,7 +1101,8 @@ def test_the_page_version_moves_with_any_served_page_file_committed_or_not(tmp_p
                 "prospects/cockpit/prospects.css", "machine/backup/panel.js", "prospects/cockpit/notes.txt",
                 "prospects/prospect_sources.py", "surface/cockpit/selftest.py", "surface/cockpit/PAGE_FORMAT.md",
                 "surface/cockpit/__pycache__/selftest.cpython-312.js", "surface/cockpit/.claude/x.json",
-                "surface/cockpit/fixtures/layout-gate.json", "surface/cockpit/header.js.swp"):
+                "surface/cockpit/fixtures/layout-gate.json", "surface/cockpit/header.js.swp",
+                "surface/avatar/shots/orb.png"):
         put(rel, "a")
     (tmp_path / "surface/cockpit/data").mkdir()
     (tmp_path / "surface/cockpit/data/snapshot.json").symlink_to(tmp_path / "state/snapshot.json")
@@ -1107,7 +1115,7 @@ def test_the_page_version_moves_with_any_served_page_file_committed_or_not(tmp_p
     for rel in ("state/snapshot.json", "surface/cockpit/selftest.py", "surface/cockpit/PAGE_FORMAT.md",
                 "surface/cockpit/__pycache__/selftest.cpython-312.js", "surface/cockpit/.claude/x.json",
                 "surface/cockpit/fixtures/layout-gate.json", "surface/cockpit/header.js.swp",
-                "prospects/prospect_sources.py", "prospects/cockpit/notes.txt"):
+                "surface/avatar/shots/orb.png", "prospects/prospect_sources.py", "prospects/cockpit/notes.txt"):
         put(rel, "edited")
         assert version() == first, rel
     # A panel outside any cockpit/ folder (the backup add-on's) counts as much as the cockpit's own files.
@@ -1145,6 +1153,10 @@ def test_the_page_version_moves_with_any_served_page_file_committed_or_not(tmp_p
     put("machine/addons/addons.py", "raise SystemExit(3)\n")
     shared._ask_panels(tmp_path / "machine/addons/addons.py", key)
     assert version() == switched
-    # One that never answered is no version at all, never a version without the add-ons.
+    # One that never answered is no version at all, never a version without the add-ons, and
+    # only that first ask waits on the caller: the next ones go through the thread.
     shared._PANEL_CACHE.clear()
     assert version() == ""
+    monkeypatch.setattr(shared, "_ask_panels", lambda *a: asked.append(threading.get_ident()))
+    asked.clear()
+    assert version() == "" and asked == []

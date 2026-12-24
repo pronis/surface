@@ -1071,7 +1071,7 @@ PROSPECT_SOURCES = {
          "tag": "HIGH", "last_checked": "2026-10-14", "last_new": 2, "total_new": 9, "error": None},
         {"id": "s2bbbb22", "url": "https://feed.example/rss", "kind": "rss", "for": "news",
          "tag": "MEDIUM", "last_checked": None, "last_new": 0, "total_new": 0,
-         "error": "<b>boom</b>"}],
+         "error": "<b>boom</b> https://www.reddit.com/r/netsec+LocalLLaMA+ReverseEngineering/top/.rss?t=week: HTTP Error 404: Not Found"}],
     "categories": {"music": {"reserved": 2, "threshold": 6}},
     "report": {"run": "2026-10-14", "scored": 5, "kept": 2, "added": 1,
                "sources": [{"id": "s1aaaa11", "url": "https://agenda.example/events",
@@ -14258,7 +14258,7 @@ def main() -> int:
                     " report: document.querySelector('#prospects-report .prospects-sum')"
                     "  ?.textContent}))()"),
                     lambda d: len(d["rows"]) == 2 and d["report"], 5)
-                if (first["rows"] != ["s1aaaa11", "s2bbbb22"] or first["error"] != "<b>boom</b>"
+                if (first["rows"] != ["s1aaaa11", "s2bbbb22"] or first["error"] != "<b>boom</b> https://www.reddit.com/r/netsec+LocalLLaMA+ReverseEngineering/top/.rss?t=week: HTTP Error 404: Not Found"
                         or first["injected"] or first["cats"] != ["music", "new"]
                         or "5 scored, 2 kept, 1 new suggestions" not in first["report"]):
                     return fail(f"the Sources tab did not render the fixture as text: {first}")
@@ -14342,15 +14342,18 @@ def main() -> int:
                 cdp.click(save_at["x"], save_at["y"])
                 cut_js = ("(() => { const a = " + row_js + "?.querySelector('.prospects-url');"
                           " if (!a) return null; const r = " + row_js + ".getBoundingClientRect();"
-                          " return {title: a.title || a.dataset.tip, cut: a.scrollWidth > a.clientWidth,"
+                          " return {title: a.title || a.dataset.tip, width: a.closest('td').getBoundingClientRect().width, cut: a.scrollWidth > a.clientWidth,"
                           " line: a.getBoundingClientRect().height,"
                           " row: r.height, right: r.right, table: " + row_js + ".closest('table')"
                           ".getBoundingClientRect().right}; })()")
+                # Measured in a 1000 px panel, where a long error used to squeeze the address to two letters.
+                cdp.evaluate("document.getElementById('prospects-sources').style.width = '1000px'")
                 cut = until(lambda cut_js=cut_js: cdp.evaluate(cut_js),
                             lambda c: c and c["title"] == long_url, 5)
+                cdp.evaluate("document.getElementById('prospects-sources').style.width = ''")
                 cut = cut and {**cut, "open": cdp.evaluate(
                     "document.querySelectorAll('#prospects-sources-list .prospects-source-edit').length")}
-                if (not cut or cut["title"] != long_url or not cut["cut"] or cut["open"] or cut["row"] > 3 * cut["line"]
+                if (not cut or cut["title"] != long_url or not cut["cut"] or cut["open"] or cut["width"] < 200 or cut["row"] > 3 * cut["line"]
                         or cut["right"] > cut["table"] + 1 or PROSPECT_ASKS[-1] != {
                         "type": "prospects.source.update", "id": "s3cccc33", "url": long_url}):
                     return fail(f"changing an address did not reach the gateway or does not fit "

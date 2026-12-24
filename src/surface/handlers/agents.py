@@ -37,9 +37,9 @@ NOTE_CHARS = 300  # of a failure's text in the talk: the Research panel holds th
 async def on_coding_list(
     gw, connection: ServerConnection, client: _Client, message: dict
 ) -> None:
-    await gw.private(
+    gw._background(gw.private(
         connection, "coding.list", lambda: {**coding.listing(), "tiers": coding.tiers()}
-    )
+    ))
 
 
 @handles("coding.run")

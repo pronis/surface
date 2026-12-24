@@ -17,7 +17,7 @@ if TYPE_CHECKING:
 async def on_health(
     gw, connection: ServerConnection, client: _Client, message: dict
 ) -> None:
-    await gw.private(connection, "health.state", lambda: health.ask_with_tabs(gw.config))
+    gw._background(gw.private(connection, "health.state", lambda: health.ask_with_tabs(gw.config)))
 
 
 @handles("health.set", "health.act", principal=COCKPIT_ONLY)

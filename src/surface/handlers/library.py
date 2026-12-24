@@ -118,7 +118,8 @@ async def on_library(
     # What this box is governed by: the constitution and the user model
     # it runs on, the CLAUDE.md files a coding agent loads, and the
     # documents describing the composition. The index is names only.
-    await gw.private(connection, "library.index", library.index)
+    # Off the socket's turn, like every read slower than a click (it took 1 s).
+    gw._background(gw.private(connection, "library.index", library.index))
 
 
 @handles("library.read")
@@ -152,8 +153,8 @@ async def on_layout(
     # client that asked for it — `private`, not `emit`, for the same
     # reason a note is: nothing happened, and a layout broadcast to
     # every open client would rearrange a window nobody touched.
-    await gw.private(connection, "layout.read",
-                       lambda: {"layout": layout.read()})
+    gw._background(gw.private(connection, "layout.read",
+                              lambda: {"layout": layout.read()}))
 
 
 @handles("layout.save")
@@ -170,8 +171,9 @@ async def on_jobs(
 ) -> None:
     # The composition's background jobs, read off disk for the panel that edits
     # them — private for the reason a dial click is.
-    await gw.private(connection, "jobs.read", lambda: jobs.read(
-        gw.config.jobs_toml, gw.config.dream_toml, gw.config.job_runs))
+    # In the background: the crontab read took 1.4-3.1 s and held back every message behind it.
+    gw._background(gw.private(connection, "jobs.read", lambda: jobs.read(
+        gw.config.jobs_toml, gw.config.dream_toml, gw.config.job_runs)))
 
 
 @handles("jobs.save")

@@ -1324,34 +1324,6 @@
   }
   askSelect.onchange = () => window.pronisStore.set(ASK_AGENT, askSelect.value);
 
-  // The self-compact threshold, left of ⛶: one setting the gateway keeps for the
-  // owner's Claude Code Stop hook (self_compact.py), mirrored here like the saved set.
-  // Off greys the number out; the number is thousands of tokens.
-  const compactBox = document.getElementById("terminal-compact");
-  const compactOn = document.getElementById("terminal-compact-on");
-  const compactK = document.getElementById("terminal-compact-k");
-  let compact = null;
-  function paintCompact() {
-    compactBox.hidden = false;
-    compactOn.setAttribute("aria-pressed", String(compact.on));
-    compactK.disabled = !compact.on;
-    compactK.value = String(Math.round(compact.tokens / 1000));
-    compactOn.title = compact.on
-      ? `Claude Code compacts itself once a context passes ${compactK.value}k tokens; click to switch it off`
-      : "Self-compaction is off; click to switch it back on";
-  }
-  document.addEventListener("pronis:compact", (e) => {
-    if (e.detail.error) flash(e.detail.error, true);
-    else compact = e.detail;
-    if (compact) paintCompact();
-  });
-  compactOn.onclick = () => compact && window.setCompact?.(!compact.on, compact.tokens);
-  compactK.onchange = () => {
-    const k = Number(compactK.value);
-    if (compact && Number.isInteger(k)) window.setCompact?.(compact.on, k * 1000);
-    else if (compact) paintCompact();
-  };
-
   // Following a notification back to the terminal it came from — `?terminal=`
   // on load, or a notice row in the activity stream (app.js). The mode that
   // carries this panel comes forward first, through its own button so the

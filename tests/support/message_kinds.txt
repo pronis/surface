@@ -14,8 +14,6 @@ chat.mode
 chat.stop
 coding.list
 coding.run
-compact
-compact.set
 companions.install
 dial
 dnd.set

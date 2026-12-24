@@ -649,12 +649,8 @@ try {
       <!-- Where the next launcher starts (terminal.js dirs()): after the rule, so it
            takes only the room the status leaves and cuts itself from the left. -->
       <span id="terminal-here" class="term-here" role="button" tabindex="0"><span></span></span>
-      <!-- Right of the path: when the owner's Claude Code sessions compact themselves
-           (self_compact.py, read by his Stop hook). The word switches it, the
-           number is thousands of tokens; hidden until the gateway answers. -->
-      <span id="terminal-compact" class="term-compact" hidden><button type="button" id="terminal-compact-on" class="count" aria-pressed="true">self-compact</button><input id="terminal-compact-k" type="number" min="20" max="1000" step="10" aria-label="Compact past this many thousand tokens">k</span>
       <!-- Which agent a composition notice's "ask" opens (terminal.js paintAsk); shown once
-           the gateway has named two installed launchers that take an ask. Right of self-compact, left of the ⛶. -->
+           the gateway has named two installed launchers that take an ask. Right of the path, left of the ⛶. -->
       <label id="terminal-ask" class="term-ask" hidden
              data-tpl-title="Which agent opens when you double-click a {name} notice to ask about it; only the agents installed here">debug tool<select id="terminal-ask-agent"></select></label>
       <!-- After the heading's rule, left of the "?" (style.css .term-max). -->

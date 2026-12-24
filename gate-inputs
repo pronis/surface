@@ -88,6 +88,7 @@ window ../machine/pronis_env.py
 window ../machine/backup
 window ../research/addon.toml
 window ../research/docs
+window ../research/scripts/addon-install.sh
 window ../prospects/addon.toml
 window ../prospects/cockpit
 window ../prospects/docs

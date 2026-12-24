@@ -44,7 +44,8 @@ def test_reads_each_note_whole_and_names_the_missing_days(seams, monkeypatch):
     journal, calls = seams
     for d in (9, 11, 13):
         (journal / f"2026-11-{d:02d}.md").write_text(
-            f"---\ntags: [journal]\n---\nWrote on the {d}th.\n\n## Reflection #llmwritten\n"
+            f"---\ntags: [journal]\n---\nWrote on the {d}th.\n\n## The day\n{d} commits in pronis.\n\n"
+            f"## Morning #llmwritten\nYou could tag the release.\n\n## Reflection #llmwritten\n"
             f"The day {d} went well.\n", encoding="utf-8")
     why = journal.parent / "WHY.md"
     why.write_text("Money first.\n", encoding="utf-8")
@@ -59,7 +60,9 @@ def test_reads_each_note_whole_and_names_the_missing_days(seams, monkeypatch):
     assert out["missing"] == ["Tuesday 10 November", "Thursday 12 November"]
     days = [c for c in calls if c["system"].startswith(week.DAY_SYSTEM)]
     assert len(days) == 3
-    assert "Wrote on the 9th." in days[0]["user"] and "The day 9 went well." in days[0]["user"]
+    assert "Wrote on the 9th." in days[0]["user"] and "9 commits in pronis." in days[0]["user"]
+    # 2026-12-19: the model's own suggestions came back as the owner's stalled threads.
+    assert all("went well" not in c["user"] and "tag the release" not in c["user"] for c in calls)
     assert all("tags:" not in c["user"] and "SATURDAY" not in c["user"] for c in calls)
     final = calls[-1]
     assert final["system"].startswith(week.WEEK_SYSTEM)
@@ -193,8 +196,8 @@ def test_the_page_asks_for_the_week_of_the_day_on_screen(seams):
 def test_a_section_left_twice_by_two_boxes_is_read_once(seams):
     journal, calls = seams
     (journal / "2026-11-09.md").write_text(
-        "## Reflection #llmwritten · 18:22\nNewer words.\n\n"
-        "## Reflection #llmwritten · 16:58\nOlder words.\n", encoding="utf-8")
+        "## The day · 18:22\nNewer words.\n\n"
+        "## The day · 16:58\nOlder words.\n", encoding="utf-8")
     week.read("token", now=SUNDAY)
     days = [c for c in calls if c["system"].startswith(week.DAY_SYSTEM)]
     assert len(days) == 1

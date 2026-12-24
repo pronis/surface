@@ -12,6 +12,8 @@ import re
 import shutil
 import subprocess
 import sys
+import threading
+import time
 
 import pytest
 
@@ -1077,7 +1079,7 @@ def test_a_toast_is_drawn_light_by_the_key_the_orb_page_sends():
     assert 'said.get("mode") == "light"' in (root / "window" / "cards.py").read_text()
 
 
-def test_the_page_version_moves_with_any_served_page_file_committed_or_not(tmp_path):
+def test_the_page_version_moves_with_any_served_page_file_committed_or_not(tmp_path, monkeypatch):
     def put(rel, text):
         f = tmp_path / rel
         f.parent.mkdir(parents=True, exist_ok=True)
@@ -1087,33 +1089,62 @@ def test_the_page_version_moves_with_any_served_page_file_committed_or_not(tmp_p
         "print(pathlib.Path(__file__).with_name('panels.json').read_text())\n")
     put("machine/addons/panels.json", json.dumps({"panels": [{"addon": "prospects", "css": panels[0]},
                                                             {"addon": "backup", "js": panels[1], "html": None}]}))
-    for rel in ("surface/cockpit/header.js", "surface/avatar/orb.js", "prospects/cockpit/prospects.css",
-                "machine/backup/panel.js", "prospects/cockpit/notes.txt", "prospects/prospect_sources.py"):
+    put("state/snapshot.json", "{}")
+    for rel in ("NAME", "surface/cockpit/header.js", "surface/avatar/orb.js", "surface/avatar/rive/face.riv",
+                "prospects/cockpit/prospects.css", "machine/backup/panel.js", "prospects/cockpit/notes.txt",
+                "prospects/prospect_sources.py", "surface/cockpit/selftest.py", "surface/cockpit/PAGE_FORMAT.md",
+                "surface/cockpit/__pycache__/selftest.cpython-312.js", "surface/cockpit/.claude/x.json",
+                "surface/cockpit/fixtures/layout-gate.json", "surface/cockpit/header.js.swp"):
         put(rel, "a")
+    (tmp_path / "surface/cockpit/data").mkdir()
+    (tmp_path / "surface/cockpit/data/snapshot.json").symlink_to(tmp_path / "state/snapshot.json")
     surface = tmp_path / "surface"
     version = lambda: shared.page_version(tmp_path, surface)  # noqa: E731
     shared._PANEL_CACHE.clear()
     first = version()
     assert first and version() == first
-    put("prospects/prospect_sources.py", "edited")  # not a page file
-    put("prospects/cockpit/notes.txt", "edited")  # beside a panel, never served
-    assert version() == first
+    # Live state, tests, notes, generated and tool files, an editor's swap file: never page code.
+    for rel in ("state/snapshot.json", "surface/cockpit/selftest.py", "surface/cockpit/PAGE_FORMAT.md",
+                "surface/cockpit/__pycache__/selftest.cpython-312.js", "surface/cockpit/.claude/x.json",
+                "surface/cockpit/fixtures/layout-gate.json", "surface/cockpit/header.js.swp",
+                "prospects/prospect_sources.py", "prospects/cockpit/notes.txt"):
+        put(rel, "edited")
+        assert version() == first, rel
     # A panel outside any cockpit/ folder (the backup add-on's) counts as much as the cockpit's own files.
-    for rel in ("machine/backup/panel.js", "prospects/cockpit/prospects.css",
-                "surface/cockpit/header.js", "surface/avatar/orb.js"):
+    for rel in ("machine/backup/panel.js", "prospects/cockpit/prospects.css", "surface/cockpit/header.js",
+                "surface/avatar/orb.js", "surface/avatar/rive/face.riv", "NAME"):
         before = version()
         put(rel, "edited, not committed")
         assert version() != before, rel
     before = version()
     (tmp_path / "surface/cockpit/header.js").unlink()
     assert version() != before
-    # An add-on switched off changes what the page loads; its listing is reused for a minute.
+
+    # Only the first listing runs on the caller's thread; later ones run on a thread once a minute old.
+    asked = []
+    real_ask = shared._ask_panels
+    monkeypatch.setattr(shared, "_ask_panels", lambda *a: asked.append(threading.get_ident()))
     before = version()
+    assert asked == []
+    key = str(tmp_path)
+    shared._PANEL_CACHE[key] = (shared._PANEL_CACHE[key][0] - shared.PANEL_LIST_TTL_S, shared._PANEL_CACHE[key][1])
+    assert version() == before  # the old list answers while the new one is asked
+    deadline = time.monotonic() + 5
+    while not asked and time.monotonic() < deadline:
+        time.sleep(0.01)
+    assert asked and asked[0] != threading.get_ident()
+    shared._PANEL_ASKING.discard(key)
+    monkeypatch.setattr(shared, "_ask_panels", real_ask)
+
+    # An add-on switched off changes what the page loads, once the list is asked again.
     put("machine/addons/panels.json", json.dumps({"panels": [{"addon": "prospects", "css": panels[0]}]}))
-    assert version() == before
-    shared._PANEL_CACHE.clear()
-    assert version() != before
-    # A listing that fails is no version at all, never a version without the add-ons.
+    shared._ask_panels(tmp_path / "machine/addons/addons.py", key)
+    switched = version()
+    assert switched != before
+    # A listing that fails keeps the last answer, so the version never flaps.
     put("machine/addons/addons.py", "raise SystemExit(3)\n")
+    shared._ask_panels(tmp_path / "machine/addons/addons.py", key)
+    assert version() == switched
+    # One that never answered is no version at all, never a version without the add-ons.
     shared._PANEL_CACHE.clear()
     assert version() == ""

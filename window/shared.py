@@ -15,6 +15,7 @@ import shutil
 import signal
 import subprocess
 import sys
+import threading
 import time
 import traceback
 import urllib.parse
@@ -160,11 +161,13 @@ def page_version(root=None, here=None):
 
     The pages are loaded once and kept, and git_sync restarts this window only when
     a Python file here changes, so the window notices newer page code itself: each
-    file's path, mtime and size under this checkout's `cockpit/` and `avatar/`, plus
-    every panel file the enabled add-ons declare, listed by the same `addons.py
-    contributions` the page server serves them from (an add-on's panel may sit
-    anywhere in its repo). A pull, an uncommitted edit, an add-on's own update and an
-    add-on switched on or off all move it; a commit touching no page does not.
+    page file's path, mtime and size under this checkout's `cockpit/` and `avatar/`
+    (by extension, so a test script, a `__pycache__` or the live state that
+    `cockpit/data/` links to never moves it), the root's `NAME` (served as
+    `/name.js`), and every panel file the enabled add-ons declare, listed by the
+    same `addons.py contributions` the page server serves them from. A pull, an
+    uncommitted edit, an add-on's own update and an add-on switched on or off all
+    move it; a commit touching no page does not.
     """
     here = pathlib.Path(here) if here else pathlib.Path(__file__).resolve().parents[1]
     root = pathlib.Path(root) if root else here.parent
@@ -173,8 +176,8 @@ def page_version(root=None, here=None):
         return ""  # never a half version: a flapping one would reload the cockpit
     digest = hashlib.sha1()
     try:
-        files = {f for d in (here / "cockpit", here / "avatar") if d.is_dir() for f in d.rglob("*") if f.is_file()}
-        for f in sorted(files | {pathlib.Path(p) for p in panels}):
+        files = {f for d in (here / "cockpit", here / "avatar") if d.is_dir() for f in _page_files(d)}
+        for f in sorted(files | {root / "NAME"} | {pathlib.Path(p) for p in panels}):
             st = f.stat() if f.exists() else None
             digest.update(f"{f}\0{st.st_mtime_ns if st else -1}\0{st.st_size if st else -1}\n".encode())
     except OSError:
@@ -182,32 +185,65 @@ def page_version(root=None, here=None):
     return digest.hexdigest()
 
 
-def _panel_files(root):
-    """The enabled add-ons' declared panel files (absolute paths), or None when `addons.py` cannot say.
+# What a page loads: its code, styles, pictures, sounds, fonts and the Rive face.
+PAGE_SUFFIXES = {".html", ".js", ".mjs", ".css", ".json", ".svg", ".png", ".jpg", ".webp", ".ico",
+                 ".mp3", ".ogg", ".wav", ".ttf", ".woff", ".woff2", ".riv", ".wasm"}
+# Never page code: the live state `data/` links to, and generated or tool folders.
+SKIPPED_FOLDERS = {"data", "__pycache__", "node_modules", "fixtures"}
 
-    A box without the add-ons seam has none. The listing costs a Python start (about 0.1 s), so
-    one minute of reuse keeps the orb's close quick; a panel switched on shows within that minute.
+
+def _page_files(folder):
+    for f in folder.iterdir():
+        if f.name.startswith("."):
+            continue
+        if f.is_dir() and not f.is_symlink():
+            if f.name not in SKIPPED_FOLDERS:
+                yield from _page_files(f)
+        elif f.suffix.lower() in PAGE_SUFFIXES and f.is_file():
+            yield f
+
+
+def _panel_files(root):
+    """The enabled add-ons' declared panel files (absolute paths), or None when `addons.py` never answered.
+
+    A box without the add-ons seam has none. The listing costs a Python start (about 0.2 s cold),
+    and this runs on the GTK main loop, which a watchdog kills after 30 s of silence: only the
+    first call waits for it (at start, before the pages load). After that the last answer is used
+    and a thread asks again once it is a minute old; a failed ask keeps the last answer, so the
+    version never flaps, and a panel switched on shows within about two minutes.
     """
     script = root / "machine" / "addons" / "addons.py"
     if not script.is_file():
         return []
-    now = time.monotonic()
-    hit = _PANEL_CACHE.get(str(root))
-    if hit and now - hit[0] < PANEL_LIST_TTL_S:
-        return hit[1]
+    key = str(root)
+    hit = _PANEL_CACHE.get(key)
+    if hit is None:
+        _ask_panels(script, key)
+        return _PANEL_CACHE.get(key, (0, None))[1]
+    if time.monotonic() - hit[0] >= PANEL_LIST_TTL_S and key not in _PANEL_ASKING:
+        _PANEL_ASKING.add(key)
+        threading.Thread(target=_ask_panels, args=(script, key), daemon=True).start()
+    return hit[1]
+
+
+def _ask_panels(script, key):
     try:
         done = subprocess.run([sys.executable, str(script), "contributions"], capture_output=True,
-                              text=True, timeout=10, check=True)
+                              text=True, timeout=PANEL_LIST_TIMEOUT_S, check=True)
         files = sorted({p[k] for p in json.loads(done.stdout).get("panels", [])
                         for k in ("js", "css", "html") if p.get(k)})
+        _PANEL_CACHE[key] = (time.monotonic(), files)
     except (OSError, subprocess.SubprocessError, ValueError, AttributeError, TypeError):
-        return None
-    _PANEL_CACHE[str(root)] = (now, files)
-    return files
+        if key in _PANEL_CACHE:  # keep the last answer, ask again after the next minute
+            _PANEL_CACHE[key] = (time.monotonic(), _PANEL_CACHE[key][1])
+    finally:
+        _PANEL_ASKING.discard(key)
 
 
 _PANEL_CACHE: dict = {}
+_PANEL_ASKING: set = set()
 PANEL_LIST_TTL_S = 60
+PANEL_LIST_TIMEOUT_S = 5
 
 
 def guarded(fn, keep):

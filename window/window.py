@@ -91,9 +91,9 @@ from shared import (  # noqa: E402,F401  (re-exported: the tests and checks read
     WEB_MEMORY_LIMIT_MB,
     WINDOW_STATE_FILE,
     WindowState,
+    adopt_version,
     anchored,
     beside,
-    checkout_head,
     cinny_base,
     coalesced,
     comfortable_zoom,
@@ -113,6 +113,7 @@ from shared import (  # noqa: E402,F401  (re-exported: the tests and checks read
     own_origin,
     own_pages,
     own_scope,
+    page_version,
     parse_size,
     read_token,
     read_window_options,
@@ -612,7 +613,7 @@ def main(argv=None):
         else:
             name_project("")  # the orb shows no terminal
             ui["orb"] = wstate.orb_edge()
-            stale = head_moved(checkout_head(), loaded_at["orb"])
+            stale = head_moved(page_version(), loaded_at["orb"])
             args.size = placement.closed_size()  # this screen's, not the one the window started on
             placement.resize_to(args.size, SWAP_BLANK_MS if stale else REVEAL_MS)
             holder.set_visible_child(orb_view)
@@ -626,7 +627,7 @@ def main(argv=None):
             # What the orb page told the window while it was hidden was dropped:
             # it says it again (the dock's height, its button, a waiting question).
             if stale:
-                loaded_at["orb"] = checkout_head()
+                loaded_at["orb"] = page_version()
                 orb_view.load_uri(args.url)
             else:
                 orb_view.run_javascript(
@@ -1019,9 +1020,10 @@ def main(argv=None):
     pages.wire(cockpit_view)
 
     # Each page draws its own stale mark (the orb's dot, the cockpit's refresh button);
-    # the window is the one that knows which HEAD each was loaded at.
+    # the window is the one that knows which page version each was loaded at.
     def tell_stale():
-        now = checkout_head()
+        now = page_version()
+        adopt_version(loaded_at, now)
         for view, name in ((orb_view, "orb"), (cockpit_view, "cockpit")):
             stale = "true" if head_moved(now, loaded_at[name]) else "false"
             view.run_javascript(f"window.pronisStale && window.pronisStale({stale})", None, None, None)
@@ -1041,7 +1043,7 @@ def main(argv=None):
                                 (Gtk.Settings.get_default(), "notify::gtk-xft-dpi")):
         source.connect(signal_name, lambda *_: refit_soon())
 
-    loaded_at["orb"] = checkout_head()
+    loaded_at["orb"] = page_version()
     orb_view.load_uri(args.url)
     win.show_all()
     # Messages starts syncing now, not on its first open: a first catch-up over

@@ -469,3 +469,13 @@ def test_saved_site_settings_start_setup_by_themselves_once_per_settings(tmp_pat
     monkeypatch.setattr(setup, "web_setup", web_setup)
     before = len(asked)
     assert asyncio.run(setup_handler.with_web(dict(state))) == state and len(asked) == before, "applied: nothing starts"
+
+
+async def test_the_view_says_which_countries_the_site_answers(monkeypatch):
+    web_door.change(good())
+    assert (await status(monkeypatch))["countries"] == []
+    web_door.path().write_text(json.dumps({**json.loads(web_door.path().read_text()), "countries": ["BE"]}))
+    assert (await status(monkeypatch))["countries"] == ["BE"]
+    # web.sh refuses a malformed list and changes nothing, so the panel never shows it as a filter
+    web_door.path().write_text(json.dumps({**json.loads(web_door.path().read_text()), "countries": ["be"]}))
+    assert (await status(monkeypatch))["countries"] == []

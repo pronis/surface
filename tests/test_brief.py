@@ -794,7 +794,9 @@ def test_dawn_never_says_the_owner_wrote_what_only_the_commits_say(box, monkeypa
     monkeypatch.setattr(brief, "chat", chat)
     out = brief.read("tok", "dawn", now=NOW)
     [final] = box.of(brief.DAWN_SYSTEM)
-    assert '<data name="left open">\nThe gate fix was left open.' in final["user"]
+    # 2026-12-24: read from commits, "no tag appears" for a release published the day before.
+    assert all("a cut background call" not in c["user"] for c in box)
+    assert "left open" not in final["user"] and "left open" not in final["system"]
     assert '<data name="journal">' not in final["user"]
     assert out["text"] == "You could fix the gate."
 
@@ -805,8 +807,6 @@ def test_dawn_keeps_what_the_owner_wrote_apart_from_the_commits(box, journal, mo
     brief.read("tok", "dawn", now=NOW)
     [written] = box.of(brief.JOURNAL_SYSTEM)
     assert "finish the gate" in written["user"] and "deploy" not in written["user"]
-    [seen] = box.of(brief.YESTERDAY_SYSTEM)
-    assert "deploy 2026-10-06" in seen["user"] and "finish the gate" not in seen["user"]
     [final] = box.of(brief.DAWN_SYSTEM)
-    assert '<data name="journal">' in final["user"] and '<data name="left open">' in final["user"]
+    assert '<data name="journal">' in final["user"] and "deploy 2026-10-06" not in final["user"]
     assert "Last night you wrote" in final["system"]

@@ -8,12 +8,16 @@ could not do from `window.py` itself, as it imports them.
 
 from __future__ import annotations
 
+import hashlib
 import json
+import os
 import pathlib
 import shutil
 import signal
 import subprocess
 import sys
+import threading
+import time
 import traceback
 import urllib.parse
 from dataclasses import dataclass, field
@@ -106,7 +110,7 @@ SWAP_BLANK_MS = 1500
 # shown): long enough for the compositor to have taken the new size, so the
 # view is never drawn at the old one.
 REVEAL_MS = 150
-# How often a page left on screen is told whether HEAD moved past what it loaded
+# How often a page left on screen is told whether its code on disk moved past what it loaded
 # (`head_moved`): only a swap reloads one, and the orb can sit for days unswapped.
 STALE_CHECK_S = 60
 # The floor a resize drag may not take the cockpit below — see `resize_to`.
@@ -153,20 +157,104 @@ TOAST_CSS = b"""
 AVATAR_MARKERS = ("/avatar/index.html", "/avatar/rive/index.html")
 
 
-def checkout_head():
-    """This checkout's HEAD commit, or "" when git cannot say.
+def page_version(root=None, here=None):
+    """What the window's pages load, as one string, or "" when it cannot be read.
 
-    The pages are loaded once and kept, and git_sync restarts this window only
-    when a Python file here changes: a pull that touched `cockpit/` or `avatar/`
-    is noticed by the HEAD moving, and the next open loads the page again.
-    shortcut: HEAD only, so uncommitted edits to a page show after a restart.
+    The pages are loaded once and kept, and git_sync restarts this window only when
+    a Python file here changes, so the window notices newer page code itself: each
+    page file's path, mtime and size under this checkout's `cockpit/` and `avatar/`
+    (by extension, so a test script, a `__pycache__` or the live state that
+    `cockpit/data/` links to never moves it), the root's `NAME` (served as
+    `/name.js`), and every panel file the enabled add-ons declare, listed by the
+    same `addons.py contributions` the page server serves them from. A pull, an
+    uncommitted edit, an add-on's own update and an add-on switched on or off all
+    move it; a commit touching no page does not.
     """
+    here = pathlib.Path(here) if here else pathlib.Path(__file__).resolve().parents[1]
+    root = pathlib.Path(root) if root else here.parent
+    panels = _panel_files(root)
+    if panels is None:
+        return ""  # never a half version: a flapping one would reload the cockpit
+    digest = hashlib.sha1()
     try:
-        out = subprocess.run(["git", "rev-parse", "HEAD"], cwd=pathlib.Path(__file__).parent,
-                             capture_output=True, text=True, timeout=2, check=True)
-    except (OSError, subprocess.SubprocessError):
+        files = {f for d in (here / "cockpit", here / "avatar") if d.is_dir() for f in _page_files(d)}
+        for f in sorted(files | {root / "NAME"} | {pathlib.Path(p) for p in panels}):
+            st = f.stat() if f.exists() else None
+            digest.update(f"{f}\0{st.st_mtime_ns if st else -1}\0{st.st_size if st else -1}\n".encode())
+    except OSError:
         return ""
-    return out.stdout.strip()
+    return digest.hexdigest()
+
+
+# What a page loads: its code, styles, pictures, sounds, fonts and the Rive face.
+PAGE_SUFFIXES = {".html", ".js", ".mjs", ".css", ".json", ".svg", ".png", ".jpg", ".webp", ".ico",
+                 ".mp3", ".ogg", ".wav", ".ttf", ".woff", ".woff2", ".riv", ".wasm"}
+# Never page code: the live state `data/` links to, test data, verification pictures
+# (`avatar/shots/`, gitignored) and generated or tool folders.
+SKIPPED_FOLDERS = {"data", "__pycache__", "node_modules", "fixtures", "shots"}
+
+
+def _page_files(folder):
+    # scandir knows a folder from its directory entry: only page files are ever stat'ed, so
+    # the gate's file trace (scripts/gate_trace.py) sees the window touch nothing else.
+    with os.scandir(folder) as entries:
+        for entry in entries:
+            if entry.name.startswith("."):
+                continue
+            if entry.is_dir(follow_symlinks=False):
+                if entry.name not in SKIPPED_FOLDERS:
+                    yield from _page_files(pathlib.Path(entry.path))
+            elif pathlib.Path(entry.name).suffix.lower() in PAGE_SUFFIXES and entry.is_file():
+                yield pathlib.Path(entry.path)
+
+
+def _panel_files(root):
+    """The enabled add-ons' declared panel files (absolute paths), or None when `addons.py` never answered.
+
+    A box without the add-ons seam has none. The listing costs a Python start (about 0.2 s cold),
+    and this runs on the GTK main loop, which a watchdog kills after 30 s of silence: only the
+    first call waits for it (at start, before the pages load). After that the last answer is used
+    and a thread asks again once it is a minute old; a failed ask keeps the last answer, so the
+    version never flaps, and a panel switched on shows within about two minutes.
+    """
+    script = root / "machine" / "addons" / "addons.py"
+    if not script.is_file():
+        return []
+    key = str(root)
+    hit = _PANEL_CACHE.get(key)
+    if hit is None:
+        _ask_panels(script, key)
+        # A first ask that failed leaves no list: later asks go through the thread like any other.
+        hit = _PANEL_CACHE.setdefault(key, (time.monotonic(), None))
+    elif time.monotonic() - hit[0] >= PANEL_LIST_TTL_S and key not in _PANEL_ASKING:
+        # Only the GTK thread calls this; the mark goes on before the thread starts, so the
+        # thread's own discard always comes after it, however fast it fails.
+        _PANEL_ASKING.add(key)
+        try:
+            threading.Thread(target=_ask_panels, args=(script, key), daemon=True).start()
+        except RuntimeError:  # no thread to be had: ask again at the next call
+            _PANEL_ASKING.discard(key)
+    return hit[1]
+
+
+def _ask_panels(script, key):
+    try:
+        done = subprocess.run([sys.executable, str(script), "contributions"], capture_output=True,
+                              text=True, timeout=PANEL_LIST_TIMEOUT_S, check=True)
+        files = sorted({p[k] for p in json.loads(done.stdout).get("panels", [])
+                        for k in ("js", "css", "html") if p.get(k)})
+        _PANEL_CACHE[key] = (time.monotonic(), files)
+    except (OSError, subprocess.SubprocessError, ValueError, AttributeError, TypeError):
+        if key in _PANEL_CACHE:  # keep the last answer, ask again after the next minute
+            _PANEL_CACHE[key] = (time.monotonic(), _PANEL_CACHE[key][1])
+    finally:
+        _PANEL_ASKING.discard(key)
+
+
+_PANEL_CACHE: dict = {}
+_PANEL_ASKING: set = set()
+PANEL_LIST_TTL_S = 60
+PANEL_LIST_TIMEOUT_S = 5
 
 
 def guarded(fn, keep):
@@ -199,9 +287,17 @@ def coalesced(schedule, run):
 
 
 def head_moved(now, loaded):
-    """Whether a page loaded at `loaded` is stale at HEAD `now`. A `now` of "" is git failing
-    (a timeout under load), not a pull: reloading then would drop the cockpit's terminals."""
-    return bool(now) and now != loaded
+    """Whether a page loaded at version `loaded` is stale at `now` (`page_version`). An empty
+    version on either side is one that could not be read, never newer code: reloading then
+    would drop the cockpit's terminals, and a page loaded unread is adopted (`adopt_version`)."""
+    return bool(now) and bool(loaded) and now != loaded
+
+
+def adopt_version(loaded_at, now):
+    """Give each page loaded while its version could not be read (`""`) the first one read since."""
+    for name, version in loaded_at.items():
+        if not version and now:
+            loaded_at[name] = now
 
 
 def derive_cockpit_url(avatar_url):
@@ -696,7 +792,7 @@ class WindowState:
     # "ready" once the cockpit's first load has finished: from then on it is
     # shown and hidden, never loaded again. Anything else loads it on the next open.
     cockpit: dict = field(default_factory=lambda: {"state": None})
-    # The HEAD each page was loaded at; a different one now means the page is stale.
+    # The page version (`page_version`) each page was loaded at; a different one now means the page is stale.
     loaded_at: dict = field(default_factory=lambda: {"cockpit": "", "orb": ""})
     # The pointer gesture in flight on a page: where it went down and what it armed.
     press: dict = field(default_factory=lambda: {

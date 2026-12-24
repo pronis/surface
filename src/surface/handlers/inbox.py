@@ -48,6 +48,11 @@ async def on_inbox(
     kind = message.get("type")
     # The owner's conversations and his replies to them: the cockpit's alone,
     # answered privately, and never an event, so never in the session log.
+    if kind == "inbox":
+        # A plain read changes nothing, so it answers off the socket's turn (it took up to 4.8 s).
+        gw._background(gw.private(connection, "inbox.read",
+                                  lambda: inbox_act(gw, client, message)))
+        return
     await gw.private(connection, "inbox.read",
                        lambda: inbox_act(gw, client, message))
     # A plain read changes nothing: pushing after it made the page read again, forever.

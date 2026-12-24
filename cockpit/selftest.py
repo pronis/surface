@@ -2358,7 +2358,10 @@ class Handler(BaseHTTPRequestHandler):
                 else:
                     PROSPECT_SOURCES["categories"][message["name"]] = {
                         "reserved": message["reserved"], "threshold": message["threshold"]}
-                reply = {"type": "CUSTOM", "name": "prospects.sources", "value": PROSPECT_SOURCES}
+                value = PROSPECT_SOURCES
+                if message["type"] == "prospects.source.update" and "url" in message:
+                    value = {**PROSPECT_SOURCES, "readdress": message["id"]}
+                reply = {"type": "CUSTOM", "name": "prospects.sources", "value": value}
                 send_frame(self.connection, json.dumps(reply).encode(), mask=False)
                 continue
             if message.get("type") == "mail.connect":
@@ -14314,7 +14317,14 @@ def main() -> int:
                 # shown whole on hover.
                 long_url = "https://new.example/agenda/" + "very-long-path-segment/" * 12 + "?page=agenda"
                 row_js = "document.querySelector('#prospects-sources-list tr[data-id=s3cccc33]')"
+                # One field at a time: opening a second closes the first.
+                cdp.evaluate("document.querySelector('#prospects-sources-list tr[data-id=s1aaaa11]"
+                             " .prospects-edit').click()")
                 cdp.evaluate("(() => { " + row_js + ".querySelector('.prospects-edit').click(); })()")
+                open_rows = cdp.evaluate("[...document.querySelectorAll('#prospects-sources-list"
+                                         " .prospects-source-edit')].map((f) => f.closest('tr').dataset.id)")
+                if open_rows != ["s3cccc33"]:
+                    return fail(f"a second pencil did not close the first field: {open_rows}")
                 cdp.evaluate("(() => { const i = " + row_js + ".querySelector('.prospects-source-edit input');"
                              " i.value = " + json.dumps(long_url) + "; })()")
                 fit = cdp.evaluate("(() => { const td = " + row_js + ".querySelector('.prospects-source')"
@@ -14338,7 +14348,9 @@ def main() -> int:
                           ".getBoundingClientRect().right}; })()")
                 cut = until(lambda cut_js=cut_js: cdp.evaluate(cut_js),
                             lambda c: c and c["title"] == long_url, 5)
-                if (not cut or cut["title"] != long_url or not cut["cut"] or cut["row"] > 3 * cut["line"]
+                cut = cut and {**cut, "open": cdp.evaluate(
+                    "document.querySelectorAll('#prospects-sources-list .prospects-source-edit').length")}
+                if (not cut or cut["title"] != long_url or not cut["cut"] or cut["open"] or cut["row"] > 3 * cut["line"]
                         or cut["right"] > cut["table"] + 1 or PROSPECT_ASKS[-1] != {
                         "type": "prospects.source.update", "id": "s3cccc33", "url": long_url}):
                     return fail(f"changing an address did not reach the gateway or does not fit "

@@ -13,7 +13,9 @@ import json
 import pathlib
 import shutil
 import signal
+import subprocess
 import sys
+import time
 import traceback
 import urllib.parse
 from dataclasses import dataclass, field
@@ -153,26 +155,59 @@ TOAST_CSS = b"""
 AVATAR_MARKERS = ("/avatar/index.html", "/avatar/rive/index.html")
 
 
-def page_version(root=None):
+def page_version(root=None, here=None):
     """What the window's pages load, as one string, or "" when it cannot be read.
 
     The pages are loaded once and kept, and git_sync restarts this window only when
     a Python file here changes, so the window notices newer page code itself: each
-    file's path, mtime and size under every `cockpit/` and `avatar/` folder in the
-    composition root (the cockpit's, the orb's and each add-on panel's). A pull,
-    an uncommitted edit and an add-on's own commit all move it; a commit touching no
-    page does not. Another worktree (a dot folder in the root) is never served.
+    file's path, mtime and size under this checkout's `cockpit/` and `avatar/`, plus
+    every panel file the enabled add-ons declare, listed by the same `addons.py
+    contributions` the page server serves them from (an add-on's panel may sit
+    anywhere in its repo). A pull, an uncommitted edit, an add-on's own update and an
+    add-on switched on or off all move it; a commit touching no page does not.
     """
-    root = pathlib.Path(root) if root else pathlib.Path(__file__).resolve().parents[2]
-    folders = [d for d in [*root.glob("*/cockpit"), *root.glob("*/avatar")] if not d.parent.name.startswith(".")]
+    here = pathlib.Path(here) if here else pathlib.Path(__file__).resolve().parents[1]
+    root = pathlib.Path(root) if root else here.parent
+    panels = _panel_files(root)
+    if panels is None:
+        return ""  # never a half version: a flapping one would reload the cockpit
     digest = hashlib.sha1()
     try:
-        for f in sorted(f for d in folders if d.is_dir() for f in d.rglob("*") if f.is_file()):
-            st = f.stat()
-            digest.update(f"{f}\0{st.st_mtime_ns}\0{st.st_size}\n".encode())
+        files = {f for d in (here / "cockpit", here / "avatar") if d.is_dir() for f in d.rglob("*") if f.is_file()}
+        for f in sorted(files | {pathlib.Path(p) for p in panels}):
+            st = f.stat() if f.exists() else None
+            digest.update(f"{f}\0{st.st_mtime_ns if st else -1}\0{st.st_size if st else -1}\n".encode())
     except OSError:
         return ""
     return digest.hexdigest()
+
+
+def _panel_files(root):
+    """The enabled add-ons' declared panel files (absolute paths), or None when `addons.py` cannot say.
+
+    A box without the add-ons seam has none. The listing costs a Python start (about 0.1 s), so
+    one minute of reuse keeps the orb's close quick; a panel switched on shows within that minute.
+    """
+    script = root / "machine" / "addons" / "addons.py"
+    if not script.is_file():
+        return []
+    now = time.monotonic()
+    hit = _PANEL_CACHE.get(str(root))
+    if hit and now - hit[0] < PANEL_LIST_TTL_S:
+        return hit[1]
+    try:
+        done = subprocess.run([sys.executable, str(script), "contributions"], capture_output=True,
+                              text=True, timeout=10, check=True)
+        files = sorted({p[k] for p in json.loads(done.stdout).get("panels", [])
+                        for k in ("js", "css", "html") if p.get(k)})
+    except (OSError, subprocess.SubprocessError, ValueError, AttributeError, TypeError):
+        return None
+    _PANEL_CACHE[str(root)] = (now, files)
+    return files
+
+
+_PANEL_CACHE: dict = {}
+PANEL_LIST_TTL_S = 60
 
 
 def guarded(fn, keep):

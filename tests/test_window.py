@@ -5,6 +5,7 @@ lazily so this test works on a box with no GTK at all.
 """
 
 import importlib.util
+import json
 import os
 import pathlib
 import re
@@ -1081,18 +1082,38 @@ def test_the_page_version_moves_with_any_served_page_file_committed_or_not(tmp_p
         f = tmp_path / rel
         f.parent.mkdir(parents=True, exist_ok=True)
         f.write_text(text)
+    panels = [str(tmp_path / "prospects/cockpit/prospects.css"), str(tmp_path / "machine/backup/panel.js")]
+    put("machine/addons/addons.py", "import json, pathlib\n"
+        "print(pathlib.Path(__file__).with_name('panels.json').read_text())\n")
+    put("machine/addons/panels.json", json.dumps({"panels": [{"addon": "prospects", "css": panels[0]},
+                                                            {"addon": "backup", "js": panels[1], "html": None}]}))
     for rel in ("surface/cockpit/header.js", "surface/avatar/orb.js", "prospects/cockpit/prospects.css",
-                ".wt-prospects-x/cockpit/prospects.css", "prospects/prospect_sources.py"):
+                "machine/backup/panel.js", "prospects/cockpit/notes.txt", "prospects/prospect_sources.py"):
         put(rel, "a")
-    first = shared.page_version(tmp_path)
-    assert first and shared.page_version(tmp_path) == first
-    put(".wt-prospects-x/cockpit/prospects.css", "edited")  # another worktree: never served
+    surface = tmp_path / "surface"
+    version = lambda: shared.page_version(tmp_path, surface)  # noqa: E731
+    shared._PANEL_CACHE.clear()
+    first = version()
+    assert first and version() == first
     put("prospects/prospect_sources.py", "edited")  # not a page file
-    assert shared.page_version(tmp_path) == first
-    for rel in ("prospects/cockpit/prospects.css", "surface/cockpit/header.js", "surface/avatar/orb.js"):
-        before = shared.page_version(tmp_path)
+    put("prospects/cockpit/notes.txt", "edited")  # beside a panel, never served
+    assert version() == first
+    # A panel outside any cockpit/ folder (the backup add-on's) counts as much as the cockpit's own files.
+    for rel in ("machine/backup/panel.js", "prospects/cockpit/prospects.css",
+                "surface/cockpit/header.js", "surface/avatar/orb.js"):
+        before = version()
         put(rel, "edited, not committed")
-        assert shared.page_version(tmp_path) != before, rel
-    before = shared.page_version(tmp_path)
+        assert version() != before, rel
+    before = version()
     (tmp_path / "surface/cockpit/header.js").unlink()
-    assert shared.page_version(tmp_path) != before
+    assert version() != before
+    # An add-on switched off changes what the page loads; its listing is reused for a minute.
+    before = version()
+    put("machine/addons/panels.json", json.dumps({"panels": [{"addon": "prospects", "css": panels[0]}]}))
+    assert version() == before
+    shared._PANEL_CACHE.clear()
+    assert version() != before
+    # A listing that fails is no version at all, never a version without the add-ons.
+    put("machine/addons/addons.py", "raise SystemExit(3)\n")
+    shared._PANEL_CACHE.clear()
+    assert version() == ""

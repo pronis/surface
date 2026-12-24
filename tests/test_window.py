@@ -1102,10 +1102,14 @@ def test_the_page_version_moves_with_any_served_page_file_committed_or_not(tmp_p
                 "prospects/prospect_sources.py", "surface/cockpit/selftest.py", "surface/cockpit/PAGE_FORMAT.md",
                 "surface/cockpit/__pycache__/selftest.cpython-312.js", "surface/cockpit/.claude/x.json",
                 "surface/cockpit/fixtures/layout-gate.json", "surface/cockpit/header.js.swp",
-                "surface/avatar/shots/orb.png"):
+                "surface/avatar/shots/orb.png", "surface/avatar/rive/body.json", "surface/avatar/state.check.mjs", "surface/avatar/package.json", "surface/avatar/rive/body.next.json"):
         put(rel, "a")
     (tmp_path / "surface/cockpit/data").mkdir()
     (tmp_path / "surface/cockpit/data/snapshot.json").symlink_to(tmp_path / "state/snapshot.json")
+    # A symlink loop is no page file and no reason to blank the version.
+    (tmp_path / "surface/cockpit/loop.js").symlink_to(tmp_path / "surface/cockpit/loop.js")
+    # A folder linked in is not walked: only cockpit/ and avatar/ themselves are the page.
+    (tmp_path / "surface/cockpit/linked").symlink_to(tmp_path / "prospects/cockpit")
     surface = tmp_path / "surface"
     version = lambda: shared.page_version(tmp_path, surface)  # noqa: E731
     shared._PANEL_CACHE.clear()
@@ -1115,12 +1119,13 @@ def test_the_page_version_moves_with_any_served_page_file_committed_or_not(tmp_p
     for rel in ("state/snapshot.json", "surface/cockpit/selftest.py", "surface/cockpit/PAGE_FORMAT.md",
                 "surface/cockpit/__pycache__/selftest.cpython-312.js", "surface/cockpit/.claude/x.json",
                 "surface/cockpit/fixtures/layout-gate.json", "surface/cockpit/header.js.swp",
-                "surface/avatar/shots/orb.png", "prospects/prospect_sources.py", "prospects/cockpit/notes.txt"):
+                "surface/avatar/shots/orb.png", "prospects/prospect_sources.py", "prospects/cockpit/notes.txt", "surface/avatar/state.check.mjs", "surface/avatar/package.json", "surface/avatar/rive/body.next.json",
+                "prospects/cockpit/extra.js"):
         put(rel, "edited")
         assert version() == first, rel
     # A panel outside any cockpit/ folder (the backup add-on's) counts as much as the cockpit's own files.
     for rel in ("machine/backup/panel.js", "prospects/cockpit/prospects.css", "surface/cockpit/header.js",
-                "surface/avatar/orb.js", "surface/avatar/rive/face.riv", "NAME"):
+                "surface/avatar/orb.js", "surface/avatar/rive/face.riv", "surface/avatar/rive/body.json", "NAME"):
         before = version()
         put(rel, "edited, not committed")
         assert version() != before, rel

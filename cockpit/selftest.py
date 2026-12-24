@@ -7536,7 +7536,9 @@ def main() -> int:
         cdp.evaluate("document.getElementById('sharing-web-on').click()")
         saved = until(lambda: cdp.evaluate(web_js),
                       lambda v: v["status"].startswith("Saved, not applied") and v["on"], 5)
-        if not saved or saved["refused"] != "Turned away today: 12 (other country 3, known-bad "\
+        # The fixture's web.json names no countries, so the on site says it answers every one.
+        if not saved or saved["refused"] != "Answers every country: add \"countries\": [\"BE\"] to web.json"\
+                " to limit it. Turned away today: 12 (other country 3, known-bad "\
                 "network 2, too many requests 7)" or saved["note"] or saved["secret"] or not saved["hold"].startswith("saved") \
                 or sharing_frames[0] != {"type": "sharing.set", "web": {
                     "domain": "assistant.example.test",
@@ -8358,7 +8360,8 @@ def main() -> int:
         if not HAVE_PROSPECTS:
             # Six pages, no Prospects button in the strip: 800 has room for one step less, and edit
             # mode needs no step at all at 1440. Re-measured on 2026-12-07 for the wider name.
-            FIT.update({(False, 800): "1", (True, 1440): ""})
+            # Re-measured on 2026-12-24 after the 12-21 header tightening: 680, and 760 in edit mode, need fewer steps.
+            FIT.update({(False, 800): "1", (False, 680): "2", (True, 1440): "", (True, 760): "3"})
         def hit_state(selector):
             """Centre of `selector` hit-tested: is the element (or a child) what a click hits."""
             return cdp.evaluate(

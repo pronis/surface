@@ -14342,7 +14342,7 @@ def main() -> int:
                 cdp.click(save_at["x"], save_at["y"])
                 cut_js = ("(() => { const a = " + row_js + "?.querySelector('.prospects-url');"
                           " if (!a) return null; const r = " + row_js + ".getBoundingClientRect();"
-                          " return {title: a.title || a.dataset.tip, width: a.closest('td').getBoundingClientRect().width, cut: a.scrollWidth > a.clientWidth,"
+                          " return {title: a.title || a.dataset.tip, width: a.getBoundingClientRect().width, cut: a.scrollWidth > a.clientWidth,"
                           " line: a.getBoundingClientRect().height,"
                           " row: r.height, right: r.right, table: " + row_js + ".closest('table')"
                           ".getBoundingClientRect().right}; })()")

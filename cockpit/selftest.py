@@ -14317,6 +14317,15 @@ def main() -> int:
                 cdp.evaluate("(() => { " + row_js + ".querySelector('.prospects-edit').click(); })()")
                 cdp.evaluate("(() => { const i = " + row_js + ".querySelector('.prospects-source-edit input');"
                              " i.value = " + json.dumps(long_url) + "; })()")
+                fit = cdp.evaluate("(() => { const td = " + row_js + ".querySelector('.prospects-source')"
+                                   ".getBoundingClientRect(); const f = " + row_js + ".querySelector("
+                                   "'.prospects-source-edit').getBoundingClientRect();"
+                                   " return {form: f.right, cell: td.right, focused: document.activeElement"
+                                   "?.closest('.prospects-source-edit') != null}; })()")
+                if fit["form"] > fit["cell"] + 1 or not fit["focused"]:
+                    return fail(f"the address field spills out of its cell or has no focus: {fit}")
+                shot.with_name("cockpit-selftest-prospects-editing.png").write_bytes(base64.b64decode(
+                    cdp.call("Page.captureScreenshot", format="png")["data"]))
                 save_at = cdp.evaluate("(() => { const r = " + row_js + ".querySelector("
                                        "'.prospects-source-edit .prospects-save').getBoundingClientRect();"
                                        " return {x: r.x + r.width / 2, y: r.y + r.height / 2}; })()")

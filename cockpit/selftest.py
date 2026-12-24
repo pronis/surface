@@ -14908,7 +14908,11 @@ def main() -> int:
         # notice to the chat (gateway `_announce_reply`). Each starts from a page
         # that does not carry its panel.
         for surface, frames in (
-            ("research", [{"type": "CUSTOM", "name": "notification", "timestamp": time.time(),
+            # Its page comes first and draws no row of its own: the notice is its one line.
+            ("research", [{"type": "CUSTOM", "name": "a2ui.panel", "timestamp": time.time(),
+                           "source": "research", "value": {"component": "panel", "children": [
+                               {"component": "heading", "props": {"text": "Why the sky"}}]}},
+                          {"type": "CUSTOM", "name": "notification", "timestamp": time.time(),
                            "value": {"app": "HAI OS", "summary": "Research finished",
                                      "body": "Why the sky is blue (2 sources).", "importance": 1,
                                      "open": {"surface": "research", "slug": "sky"}}}]),
@@ -14948,6 +14952,13 @@ def main() -> int:
                   mark: document.querySelector({json.dumps(row)} + ' .tag').textContent}})""")
                 if drawn["turn"] or "any mail? — hello" not in drawn["said"] or drawn["mark"] != "\u275d":
                     return fail(f"a chat turn's rows were not its answer's notice alone: {drawn}")
+            else:
+                drawn = cdp.evaluate(f"""({{panels: [...document.querySelectorAll('#stream .kind-panel')]
+                  .filter(r => r.textContent.includes('Why the sky')).length,
+                  notice: document.querySelector({json.dumps(row)}).dataset.notice,
+                  mark: document.querySelector({json.dumps(row)} + ' .tag').textContent}})""")
+                if drawn != {"panels": 0, "notice": "research", "mark": "\u25a3"}:
+                    return fail(f"a finished research run was not one ▣ notice: {drawn}")
             landed = cdp.evaluate(dblclick_row(row))
             holds = cdp.evaluate(f"""window.CockpitLayout.pages.filter(p => p.items.some(
               it => it.surface === {json.dumps(surface)})).map(p => p.id)""")

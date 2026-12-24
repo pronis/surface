@@ -46,6 +46,8 @@ const NOTICE_ICON = {
   terminal: ["terminal notice", svg("M2 3h12v10H2z M4.5 6l2 2-2 2 M8 10.5h3.5")],
   // An answer from Talk (gateway `_announce_reply`, an @jarvis one too): the mark replies had.
   talk: ["answer", "\u275d"],
+  // A finished research run (gateway `_run_research`): the page mark its panel row had.
+  research: ["research page", "\u25a3"],
   notice: ["notification", svg("M8 2.5a3.5 3.5 0 0 0-3.5 3.5v3L3 11h10l-1.5-2V6A3.5 3.5 0 0 0 8 2.5z M6.5 13a1.5 1.5 0 0 0 3 0")],
 };
 // New mail the dashboard read itself (translate: mail "dashboard"): an inbox tray, not a client's envelope.
@@ -436,7 +438,8 @@ export function notificationRead(value, ev) {
     ? [summary && `${summary} ×${bodies.length}`, bodies.join("\n")].filter(Boolean).join(" — ") : said;
   const row = pushRow("notice", value.app || NAME, shown, ev.timestamp, undefined, rank);
   const sender = value.work ? "work" : value.mail ? "mail" : value.message ? "message"
-    : value.terminal ? "terminal" : value.open?.talk ? "talk" : "notice";
+    : value.terminal ? "terminal" : value.open?.talk ? "talk"
+    : value.open?.surface === "research" ? "research" : "notice";
   const tag = row.querySelector(".tag");
   row.dataset.notice = sender;
   const inDashboard = value.mail === "dashboard";

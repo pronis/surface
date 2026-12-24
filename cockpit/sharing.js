@@ -17,7 +17,7 @@
                               devices:[{id, login, device, created, last_used}] (unix s), devices_available (false: older context),
                               devices_error, device_error + device_id (a refused revoke), remotes:{name:url}, remotes_error, loaded,
                               reach:{name, port}, web:{status: off|incomplete|pending|on|stopped|error, on, domain,
-                              google_client_id, secret_saved, missing, refused: null | {total, country, blocklist, rate} | {unavailable}, error?}, web_error?} or {error}
+                              google_client_id, countries, secret_saved, missing, refused: null | {total, country, blocklist, rate} | {unavailable}, error?}, web_error?} or {error}
      <- CUSTOM models.shared {options, status:{name: "" | reason}, load:{name: {models, waiting?, busy_until?}}, boxes:[{name, url, keyed}]}
                               or {error}
 
@@ -142,7 +142,10 @@ function renderWeb(value) {
   $("sharing-web-status").textContent = web.status === "error" ? web.error
     : (WEB_STATUS[webStatus(web)] || "").replace("{missing}", (web.missing || []).join(", "))
       .replace("{domain}", web.domain || "");
-  const refused = refusedLine(web.refused);
+  // web.refused is set only while the site is on: an open site with no country list says so.
+  const open = web.refused && !(web.countries || []).length
+    ? "Answers every country: add \"countries\": [\"BE\"] to web.json to limit it. " : "";
+  const refused = open + refusedLine(web.refused);
   $("sharing-web-refused").textContent = refused;
   $("sharing-web-refused").hidden = !refused;
   // The minute's re-ask must not overwrite a field the owner is typing in.

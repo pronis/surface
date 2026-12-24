@@ -266,7 +266,8 @@ async def view() -> dict:
     leaves it off); `pending` (what is saved differs from what setup applied); `on`;
     `stopped` (applied, but a unit is not active). The secret is never part of it."""
     try:
-        state = normalized(await asyncio.to_thread(read))
+        raw = await asyncio.to_thread(read)
+        state = normalized(raw)
     except ValueError as exc:
         return {"status": "error", "error": str(exc), "on": False, "domain": "",
                 "google_client_id": "", "secret_saved": False, "missing": [], "refused": None}
@@ -282,5 +283,9 @@ async def view() -> dict:
         status = "pending"
     else:
         status = "on" if await _active() else "stopped"
-    return {"status": status, **state, "secret_saved": saved, "missing": gaps,
+    # The countries web.sh would apply: an absent or malformed list filters nothing.
+    cc = raw.get("countries")
+    countries = cc if isinstance(cc, list) and cc and all(
+        isinstance(x, str) and re.fullmatch("[A-Z]{2}", x) for x in cc) else []
+    return {"status": status, **state, "countries": countries, "secret_saved": saved, "missing": gaps,
             "refused": await asyncio.to_thread(refused_today)}

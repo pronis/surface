@@ -7531,7 +7531,9 @@ def main() -> int:
         cdp.evaluate("document.getElementById('sharing-web-on').click()")
         saved = until(lambda: cdp.evaluate(web_js),
                       lambda v: v["status"].startswith("Saved, not applied") and v["on"], 5)
-        if not saved or saved["refused"] != "Turned away today: 12 (other country 3, known-bad "\
+        # The fixture's web.json names no countries, so the on site says it answers every one.
+        if not saved or saved["refused"] != "Answers every country: add \"countries\": [\"BE\"] to web.json"\
+                " to limit it. Turned away today: 12 (other country 3, known-bad "\
                 "network 2, too many requests 7)" or saved["note"] or saved["secret"] or not saved["hold"].startswith("saved") \
                 or sharing_frames[0] != {"type": "sharing.set", "web": {
                     "domain": "assistant.example.test",

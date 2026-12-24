@@ -192,6 +192,9 @@ PAGE_SUFFIXES = {".html", ".js", ".mjs", ".css", ".json", ".svg", ".png", ".jpg"
 # Never page code: the live state `data/` links to, test data, verification pictures
 # (`avatar/shots/`, gitignored) and generated or tool folders.
 SKIPPED_FOLDERS = {"data", "__pycache__", "node_modules", "fixtures", "shots"}
+# Files with a page suffix that no page loads: the orb's browser checks and their npm manifest,
+# and a Rive mapping staged beside the live one.
+SKIPPED_ENDINGS = (".check.mjs", ".next.json", "package.json", "package-lock.json")
 
 
 def _page_files(folder):
@@ -204,8 +207,16 @@ def _page_files(folder):
             if entry.is_dir(follow_symlinks=False):
                 if entry.name not in SKIPPED_FOLDERS:
                     yield from _page_files(pathlib.Path(entry.path))
-            elif pathlib.Path(entry.name).suffix.lower() in PAGE_SUFFIXES and entry.is_file():
+            elif (pathlib.Path(entry.name).suffix.lower() in PAGE_SUFFIXES
+                  and not entry.name.endswith(SKIPPED_ENDINGS) and _is_file(entry)):
                 yield pathlib.Path(entry.path)
+
+
+def _is_file(entry):
+    try:
+        return entry.is_file()
+    except OSError:  # a symlink loop: no page can load it either
+        return False
 
 
 def _panel_files(root):

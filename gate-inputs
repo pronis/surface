@@ -78,7 +78,22 @@ window :(exclude)cockpit/*.py
 window :(exclude)cockpit/*.md
 window :(exclude)cockpit/check.sh
 window :(exclude)cockpit/fixtures
-window :(exclude)cockpit/music
+# The window stamps each page with its page files' times (window/shared.py page_version): every
+# page file of the cockpit (its music too) and the orb, and each enabled add-on's panel files,
+# listed by addons.py, which reads the catalogue, every add-on's manifest, picture and docs.
+window avatar
+window addons
+window ../machine/addons
+window ../machine/pronis_env.py
+window ../machine/backup
+window ../research/addon.toml
+window ../research/docs
+window ../prospects/addon.toml
+window ../prospects/cockpit
+window ../prospects/docs
+window ../texting/addon.toml
+window ../texting/cockpit
+window ../texting/docs
 window avatar/index.html
 window avatar/body.js
 window avatar/link.js

@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import pathlib
 import shutil
 import signal
@@ -194,14 +195,17 @@ SKIPPED_FOLDERS = {"data", "__pycache__", "node_modules", "fixtures", "shots"}
 
 
 def _page_files(folder):
-    for f in folder.iterdir():
-        if f.name.startswith("."):
-            continue
-        if f.is_dir() and not f.is_symlink():
-            if f.name not in SKIPPED_FOLDERS:
-                yield from _page_files(f)
-        elif f.suffix.lower() in PAGE_SUFFIXES and f.is_file():
-            yield f
+    # scandir knows a folder from its directory entry: only page files are ever stat'ed, so
+    # the gate's file trace (scripts/gate_trace.py) sees the window touch nothing else.
+    with os.scandir(folder) as entries:
+        for entry in entries:
+            if entry.name.startswith("."):
+                continue
+            if entry.is_dir(follow_symlinks=False):
+                if entry.name not in SKIPPED_FOLDERS:
+                    yield from _page_files(pathlib.Path(entry.path))
+            elif pathlib.Path(entry.name).suffix.lower() in PAGE_SUFFIXES and entry.is_file():
+                yield pathlib.Path(entry.path)
 
 
 def _panel_files(root):

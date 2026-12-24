@@ -20,7 +20,7 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
 
 from surface.config import COCKPIT, Config  # noqa: E402
 from surface.gateway import Gateway, _Client  # noqa: E402
-from surface.handlers import agents, library, shutdown  # noqa: E402
+from surface.handlers import agents, inbox, library, shutdown  # noqa: E402
 
 SLOW_S = 0.5
 
@@ -45,6 +45,7 @@ def slow(answer):
     ("library", lambda mp: mp.setattr(library.library, "index", slow({}))),
     ("stack.check", lambda mp: mp.setattr(shutdown.stack, "check", slow({}))),
     ("coding.list", lambda mp: mp.setattr(agents.coding, "listing", slow({}))),
+    ("inbox", lambda mp: mp.setattr(inbox, "inbox_act", slow({}))),
 ])
 async def test_a_slow_read_does_not_hold_the_socket(kind, patch, monkeypatch):
     patch(monkeypatch)

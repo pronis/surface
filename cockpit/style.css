@@ -1253,7 +1253,7 @@ button[disabled] { cursor: default; opacity: .5; }
 .a2ui-unknown { color: var(--bad); font-size: var(--fs-1); border: 1px dashed var(--bad); border-radius: 3px; padding: 1px 6px; }
 .a2ui-error { color: var(--bad); font-size: var(--fs-1); border: 1px dashed var(--bad); border-radius: 3px; padding: 1px 6px; }
 .a2ui-unresolved { color: var(--dim); font-style: italic; }
-.kind-panel .tag { color: var(--think); border-color: rgba(var(--violet), .35); background: rgba(var(--violet), .08); }
+.kind-panel .tag, .stream > .row[data-notice="research"] > .tag { color: var(--think); border-color: rgba(var(--violet), .35); background: rgba(var(--violet), .08); }
 .kind-page .tag { color: var(--accent); border-color: rgba(var(--teal), .3); background: rgba(var(--teal), .07); }
 
 /* PAGE_FORMAT.md: a whole authored dashboard page, rewritten wholesale. */

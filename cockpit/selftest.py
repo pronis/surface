@@ -8360,8 +8360,8 @@ def main() -> int:
         if not HAVE_PROSPECTS:
             # Six pages, no Prospects button in the strip: 800 has room for one step less, and edit
             # mode needs no step at all at 1440. Re-measured on 2026-12-07 for the wider name.
-            # Re-measured on 2026-12-24 after the 12-21 header tightening: 680, and 760 in edit mode, need fewer steps.
-            FIT.update({(False, 800): "1", (False, 680): "2", (True, 1440): "", (True, 760): "3"})
+            # Re-measured on 2026-12-24 after the 12-21 header tightening: 680, and 760 and 840 in edit mode, need fewer steps.
+            FIT.update({(False, 800): "1", (False, 680): "2", (True, 1440): "", (True, 840): "2", (True, 760): "3"})
         def hit_state(selector):
             """Centre of `selector` hit-tested: is the element (or a child) what a click hits."""
             return cdp.evaluate(
@@ -14960,7 +14960,11 @@ def main() -> int:
         # notice to the chat (gateway `_announce_reply`). Each starts from a page
         # that does not carry its panel.
         for surface, frames in (
-            ("research", [{"type": "CUSTOM", "name": "notification", "timestamp": time.time(),
+            # Its page comes first and draws no row of its own: the notice is its one line.
+            ("research", [{"type": "CUSTOM", "name": "a2ui.panel", "timestamp": time.time(),
+                           "source": "research", "value": {"component": "panel", "children": [
+                               {"component": "heading", "props": {"text": "Why the sky"}}]}},
+                          {"type": "CUSTOM", "name": "notification", "timestamp": time.time(),
                            "value": {"app": "HAI OS", "summary": "Research finished",
                                      "body": "Why the sky is blue (2 sources).", "importance": 1,
                                      "open": {"surface": "research", "slug": "sky"}}}]),
@@ -15000,6 +15004,13 @@ def main() -> int:
                   mark: document.querySelector({json.dumps(row)} + ' .tag').textContent}})""")
                 if drawn["turn"] or "any mail? — hello" not in drawn["said"] or drawn["mark"] != "\u275d":
                     return fail(f"a chat turn's rows were not its answer's notice alone: {drawn}")
+            else:
+                drawn = cdp.evaluate(f"""({{panels: [...document.querySelectorAll('#stream .kind-panel')]
+                  .filter(r => r.textContent.includes('Why the sky')).length,
+                  notice: document.querySelector({json.dumps(row)}).dataset.notice,
+                  mark: document.querySelector({json.dumps(row)} + ' .tag').textContent}})""")
+                if drawn != {"panels": 0, "notice": "research", "mark": "\u25a3"}:
+                    return fail(f"a finished research run was not one ▣ notice: {drawn}")
             landed = cdp.evaluate(dblclick_row(row))
             holds = cdp.evaluate(f"""window.CockpitLayout.pages.filter(p => p.items.some(
               it => it.surface === {json.dumps(surface)})).map(p => p.id)""")

@@ -6,6 +6,7 @@ import asyncio
 import contextlib
 import json
 import logging
+import uuid
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -30,6 +31,7 @@ RETRY_S = 180  # a run the model did not answer starts again once, this long aft
 _PASSING = ("did not answer", "timed out", "refused", "owner_first",
             "502", "503", "504")
 
+ANSWER_CLAIMS = 8  # findings a talk's answer lists: the Research panel shows them all
 NOTE_CHARS = 300  # of a failure's text in the talk: the Research panel holds the whole of it
 
 
@@ -336,7 +338,8 @@ async def _run_research(
     # A vault run's text reaches the cockpit alone (`_view` hands everyone else,
     # the log and the replay the `redacted` twin).
     if isinstance(panel, dict):
-        shown = event(AG.CUSTOM, thread, name="a2ui.panel", value=panel)
+        # `source` keeps it off the Activity list: the "Research finished" notice is its line there.
+        shown = event(AG.CUSTOM, thread, name="a2ui.panel", value=panel, source="research")
         if private:
             shown["redacted"] = {"type": "panel", "title": "Private research"}
         await gw.emit([shown])
@@ -344,8 +347,14 @@ async def _run_research(
     if private:
         done["redacted"] = {"private": True}
     await gw.emit(gw.translator.research(False) + [done])
-    await note("Private research finished. It is in the Research panel." if private
-               else f"Research finished: {_landed(question, result)}")
+    answer = "" if private else _answer(question, result)
+    if answer and talk is not None:
+        # The tool's reply ended the turn as the run began, so the answer is the run's to give:
+        # a reply the next turn carries to the model, as a coding run's report is (`say_in_talk`).
+        await chat_area.say_in_talk(gw, talk, f"research-{uuid.uuid4().hex[:12]}", answer)
+    else:
+        await note("Private research finished. It is in the Research panel." if private
+                   else f"Research finished: {_landed(question, result)}")
     # A run takes minutes and outlives the reply that started it, so the
     # owner is somewhere else when it lands. `research.done` reaches an
     # attached body that renders panels and nobody else; a notification is
@@ -377,6 +386,23 @@ async def _research_frame(gw, connection: ServerConnection, name: str, value: di
 
 #: A run's notice opens the Run ledger, which lists every coding run (the launcher keeps no list).
 CODER_OPENS = {"surface": "ledger"}
+
+
+def _answer(question: str, result: dict) -> str:
+    """What a finished run says in the talk that asked: its digest, each finding with its page,
+    then what landed. Empty when the run found nothing to say, so the talk gets the bare note."""
+    digest = str(result.get("digest") or "").strip()
+    claims = [c for c in result.get("claims") or [] if isinstance(c, dict) and c.get("text")]
+    if not digest and not claims:
+        return ""
+    lines = [digest, ""] if digest else []
+    for n, claim in enumerate(claims[:ANSWER_CLAIMS], 1):
+        url = str(claim.get("url") or "")
+        lines.append(f"{n}. {claim['text']}" + (f" ([source]({url}))" if url else ""))
+    if claims:
+        lines.append("")
+    lines.append(f"{_landed(question, result)} The whole page is in the Research panel.")
+    return "\n".join(lines)
 
 
 def _landed(question: str, result: dict) -> str:

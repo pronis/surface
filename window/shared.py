@@ -223,12 +223,13 @@ def _panel_files(root):
         # A first ask that failed leaves no list: later asks go through the thread like any other.
         hit = _PANEL_CACHE.setdefault(key, (time.monotonic(), None))
     elif time.monotonic() - hit[0] >= PANEL_LIST_TTL_S and key not in _PANEL_ASKING:
-        # Only the GTK thread calls this, so the check above and the add below cannot race.
+        # Only the GTK thread calls this; the mark goes on before the thread starts, so the
+        # thread's own discard always comes after it, however fast it fails.
+        _PANEL_ASKING.add(key)
         try:
             threading.Thread(target=_ask_panels, args=(script, key), daemon=True).start()
-            _PANEL_ASKING.add(key)
         except RuntimeError:  # no thread to be had: ask again at the next call
-            pass
+            _PANEL_ASKING.discard(key)
     return hit[1]
 
 

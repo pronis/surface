@@ -1142,6 +1142,14 @@ def test_the_page_version_moves_with_any_served_page_file_committed_or_not(tmp_p
         time.sleep(0.01)
     assert asked and asked[0] != threading.get_ident()
     shared._PANEL_ASKING.discard(key)
+    # A thread that ends before start() returns (a fast failure) still leaves refreshes possible.
+    monkeypatch.setattr(shared, "_ask_panels", lambda script, k: shared._PANEL_ASKING.discard(k))
+    monkeypatch.setattr(shared.threading, "Thread", lambda target, args, daemon: type(
+        "Fastest", (), {"start": lambda self: target(*args)})())
+    shared._PANEL_CACHE[key] = (shared._PANEL_CACHE[key][0] - shared.PANEL_LIST_TTL_S, shared._PANEL_CACHE[key][1])
+    version()
+    assert key not in shared._PANEL_ASKING
+    monkeypatch.undo()
     monkeypatch.setattr(shared, "_ask_panels", real_ask)
 
     # An add-on switched off changes what the page loads, once the list is asked again.

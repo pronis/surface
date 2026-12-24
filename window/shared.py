@@ -8,11 +8,11 @@ could not do from `window.py` itself, as it imports them.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import pathlib
 import shutil
 import signal
-import subprocess
 import sys
 import traceback
 import urllib.parse
@@ -106,7 +106,7 @@ SWAP_BLANK_MS = 1500
 # shown): long enough for the compositor to have taken the new size, so the
 # view is never drawn at the old one.
 REVEAL_MS = 150
-# How often a page left on screen is told whether HEAD moved past what it loaded
+# How often a page left on screen is told whether its code on disk moved past what it loaded
 # (`head_moved`): only a swap reloads one, and the orb can sit for days unswapped.
 STALE_CHECK_S = 60
 # The floor a resize drag may not take the cockpit below — see `resize_to`.
@@ -153,20 +153,26 @@ TOAST_CSS = b"""
 AVATAR_MARKERS = ("/avatar/index.html", "/avatar/rive/index.html")
 
 
-def checkout_head():
-    """This checkout's HEAD commit, or "" when git cannot say.
+def page_version(root=None):
+    """What the window's pages load, as one string, or "" when it cannot be read.
 
-    The pages are loaded once and kept, and git_sync restarts this window only
-    when a Python file here changes: a pull that touched `cockpit/` or `avatar/`
-    is noticed by the HEAD moving, and the next open loads the page again.
-    shortcut: HEAD only, so uncommitted edits to a page show after a restart.
+    The pages are loaded once and kept, and git_sync restarts this window only when
+    a Python file here changes, so the window notices newer page code itself: each
+    file's path, mtime and size under every `cockpit/` and `avatar/` folder in the
+    composition root (the cockpit's, the orb's and each add-on panel's). A pull,
+    an uncommitted edit and an add-on's own commit all move it; a commit touching no
+    page does not. Another worktree (a dot folder in the root) is never served.
     """
+    root = pathlib.Path(root) if root else pathlib.Path(__file__).resolve().parents[2]
+    folders = [d for d in [*root.glob("*/cockpit"), *root.glob("*/avatar")] if not d.parent.name.startswith(".")]
+    digest = hashlib.sha1()
     try:
-        out = subprocess.run(["git", "rev-parse", "HEAD"], cwd=pathlib.Path(__file__).parent,
-                             capture_output=True, text=True, timeout=2, check=True)
-    except (OSError, subprocess.SubprocessError):
+        for f in sorted(f for d in folders if d.is_dir() for f in d.rglob("*") if f.is_file()):
+            st = f.stat()
+            digest.update(f"{f}\0{st.st_mtime_ns}\0{st.st_size}\n".encode())
+    except OSError:
         return ""
-    return out.stdout.strip()
+    return digest.hexdigest()
 
 
 def guarded(fn, keep):
@@ -199,8 +205,8 @@ def coalesced(schedule, run):
 
 
 def head_moved(now, loaded):
-    """Whether a page loaded at `loaded` is stale at HEAD `now`. A `now` of "" is git failing
-    (a timeout under load), not a pull: reloading then would drop the cockpit's terminals."""
+    """Whether a page loaded at version `loaded` is stale at `now` (`page_version`). A `now` of ""
+    is the disk failing to answer, not new code: reloading then would drop the cockpit's terminals."""
     return bool(now) and now != loaded
 
 
@@ -696,7 +702,7 @@ class WindowState:
     # "ready" once the cockpit's first load has finished: from then on it is
     # shown and hidden, never loaded again. Anything else loads it on the next open.
     cockpit: dict = field(default_factory=lambda: {"state": None})
-    # The HEAD each page was loaded at; a different one now means the page is stale.
+    # The page version (`page_version`) each page was loaded at; a different one now means the page is stale.
     loaded_at: dict = field(default_factory=lambda: {"cockpit": "", "orb": ""})
     # The pointer gesture in flight on a page: where it went down and what it armed.
     press: dict = field(default_factory=lambda: {

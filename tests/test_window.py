@@ -1074,3 +1074,25 @@ def test_a_toast_is_drawn_light_by_the_key_the_orb_page_sends():
     assert 'mode: document.documentElement.dataset.mode || ""' in sent.group(1)
     assert 'html[data-mode="light"]' in page
     assert 'said.get("mode") == "light"' in (root / "window" / "cards.py").read_text()
+
+
+def test_the_page_version_moves_with_any_served_page_file_committed_or_not(tmp_path):
+    def put(rel, text):
+        f = tmp_path / rel
+        f.parent.mkdir(parents=True, exist_ok=True)
+        f.write_text(text)
+    for rel in ("surface/cockpit/header.js", "surface/avatar/orb.js", "prospects/cockpit/prospects.css",
+                ".wt-prospects-x/cockpit/prospects.css", "prospects/prospect_sources.py"):
+        put(rel, "a")
+    first = shared.page_version(tmp_path)
+    assert first and shared.page_version(tmp_path) == first
+    put(".wt-prospects-x/cockpit/prospects.css", "edited")  # another worktree: never served
+    put("prospects/prospect_sources.py", "edited")  # not a page file
+    assert shared.page_version(tmp_path) == first
+    for rel in ("prospects/cockpit/prospects.css", "surface/cockpit/header.js", "surface/avatar/orb.js"):
+        before = shared.page_version(tmp_path)
+        put(rel, "edited, not committed")
+        assert shared.page_version(tmp_path) != before, rel
+    before = shared.page_version(tmp_path)
+    (tmp_path / "surface/cockpit/header.js").unlink()
+    assert shared.page_version(tmp_path) != before

@@ -14346,14 +14346,14 @@ def main() -> int:
                           " line: a.getBoundingClientRect().height,"
                           " row: r.height, right: r.right, table: " + row_js + ".closest('table')"
                           ".getBoundingClientRect().right}; })()")
-                # Measured in a 1000 px panel, where a long error used to squeeze the address to two letters.
+                # Measured in a 1000 px panel, where a long error used to squeeze the address to two letters; it measures about 365 px now.
                 cdp.evaluate("document.getElementById('prospects-sources').style.width = '1000px'")
                 cut = until(lambda cut_js=cut_js: cdp.evaluate(cut_js),
                             lambda c, long_url=long_url: c and c["title"] == long_url, 5)
                 cdp.evaluate("document.getElementById('prospects-sources').style.width = ''")
                 cut = cut and {**cut, "open": cdp.evaluate(
                     "document.querySelectorAll('#prospects-sources-list .prospects-source-edit').length")}
-                if (not cut or cut["title"] != long_url or not cut["cut"] or cut["open"] or cut["width"] < 200 or cut["row"] > 3 * cut["line"]
+                if (not cut or cut["title"] != long_url or not cut["cut"] or cut["open"] or cut["width"] < 300 or cut["row"] > 3 * cut["line"]
                         or cut["right"] > cut["table"] + 1 or PROSPECT_ASKS[-1] != {
                         "type": "prospects.source.update", "id": "s3cccc33", "url": long_url}):
                     return fail(f"changing an address did not reach the gateway or does not fit "

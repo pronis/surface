@@ -2416,7 +2416,7 @@ body[data-mode="board"] .hero { box-shadow: inset 1px 0 0 var(--accent), inset 0
   color: var(--ink); border-color: var(--hair);
 }
 /* Where the next launcher starts, after the heading's rule and left of the
-   self-compact (same order, earlier in the DOM). It shrinks before anything else
+   debug tool (same order, earlier in the DOM). It shrinks before anything else
    in the heading and, cut, keeps its end: rtl puts the ellipsis on the left, the
    inner span keeps the path itself left to right. */
 .term-here {
@@ -2437,13 +2437,13 @@ body[data-mode="board"] .hero { box-shadow: inset 1px 0 0 var(--accent), inset 0
 #terminal-resume:disabled { color: var(--dim); border-color: var(--hair); opacity: .6; cursor: default; }
 .terminal-panel.folded #terminal-launchers, .terminal-panel.folded #terminal-dirs,
 .terminal-panel.folded #terminal-runner-card, .terminal-panel.folded #coder-form { display: none; }
-.terminal-panel > h2 > #terminal-fold, .terminal-panel > h2 > #terminal-resume, .terminal-panel > h2 > .term-ask, .terminal-panel > h2 > .term-compact, .terminal-panel > h2 > .term-max, .terminal-panel > h2 > .doc-btn { flex-shrink: 0; }
+.terminal-panel > h2 > #terminal-fold, .terminal-panel > h2 > #terminal-resume, .terminal-panel > h2 > .term-ask, .terminal-panel > h2 > .term-max, .terminal-panel > h2 > .doc-btn { flex-shrink: 0; }
 /* Overhang the band as the "?" does: the ⛶ and the form fields were taller than the
    name and made this heading the tallest on the page (2026-12-13). */
-.terminal-panel > h2 > :is(#terminal-status, #terminal-fold, #terminal-resume, .term-compact, .term-ask, .term-max) { margin-block: -4px; }
+.terminal-panel > h2 > :is(#terminal-status, #terminal-fold, #terminal-resume, .term-ask, .term-max) { margin-block: -4px; }
 /* Half the usual 8px between the rows, so the screen gets the room. */
 .terminal-panel .launchers, .terminal-panel .runner-card { margin-bottom: 4px; }
-/* The agent an ask opens, right of .term-compact and left of .term-max (same order: the DOM keeps it between). */
+/* The agent an ask opens, right of .term-here and left of .term-max (same order: the DOM keeps it between). */
 .term-ask { order: 1; display: inline-flex; align-items: center; gap: 3px; font-size: var(--fs-0); }
 .term-ask[hidden] { display: none; }
 .term-ask > select {
@@ -2455,19 +2455,6 @@ body[data-mode="board"] .hero { box-shadow: inset 1px 0 0 var(--accent), inset 0
   background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='8' height='5'%3E%3Cpath d='M0 0h8L4 5z' fill='%23889'/%3E%3C/svg%3E") no-repeat right 4px center;
 }
 .term-ask option { color: initial; }
-/* The self-compact threshold, right of .term-here and left of .term-ask (same order: the DOM keeps it between). */
-.term-compact { order: 1; display: inline-flex; align-items: center; gap: 3px; font-size: var(--fs-0); }
-.term-compact[hidden] { display: none; }
-.term-compact > button { cursor: pointer; font: inherit; }
-.term-compact > button[aria-pressed="true"] { color: var(--ink); }
-.term-compact > button[aria-pressed="false"] { text-decoration: line-through; }
-.term-compact > input {
-  width: 5ch; font: inherit; color: var(--ink); background: transparent; text-align: right;
-  border: 1px solid var(--hair); border-radius: 3px; padding: 0 2px; -moz-appearance: textfield;
-}
-.term-compact > input::-webkit-inner-spin-button { display: none; }
-.term-compact > input:disabled { color: var(--dim); opacity: .45; cursor: not-allowed; }
-.term-compact:has(> input:disabled) { color: color-mix(in srgb, var(--dim) 45%, transparent); }
 .panel.max {
   position: fixed !important; inset: 0 !important; margin: 0 !important;
   width: auto !important; height: auto !important; padding: 10px 14px !important;

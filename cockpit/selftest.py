@@ -303,8 +303,6 @@ TRANSCRIPT_LIST_HELD: list[bool] = [False]
 TRANSCRIPT_DELETE_ASKS: list[dict] = []
 #: The ids the fake gateway holds saved for later, as transcripts.save keeps them.
 TRANSCRIPT_SAVED: list[str] = []
-#: The terminal heading's self-compact setting, as the fake gateway keeps it.
-COMPACT: dict = {"on": True, "tokens": 170_000}
 #: The power drawer's soft shutdown, as the fake gateway keeps it (pack_up.py's shape).
 PACKUP: dict = {"at": "19:00", "hour": "19:00", "hooked": True}
 #: Every message the fake terminal socket received that carried a `launch` or a `cd`.
@@ -2512,12 +2510,6 @@ class Handler(BaseHTTPRequestHandler):
                     PACKUP["at"] = f"{at[:2]}:00" if at else None
                     PACKUP["hour"] = PACKUP["at"] or PACKUP["hour"]
                 reply = {"type": "CUSTOM", "name": "packup.state", "value": dict(PACKUP)}
-                send_frame(self.connection, json.dumps(reply).encode(), mask=False)
-                continue
-            if message.get("type") in ("compact", "compact.set"):
-                if message["type"] == "compact.set":
-                    COMPACT.update(on=message.get("on") is not False, tokens=message.get("tokens"))
-                reply = {"type": "CUSTOM", "name": "compact.state", "value": dict(COMPACT)}
                 send_frame(self.connection, json.dumps(reply).encode(), mask=False)
                 continue
             if message.get("type") == "transcript.delete":
@@ -12364,13 +12356,13 @@ def main() -> int:
                                 f"or its hover says nothing more: {chip}")
 
                 # A status longer than the heading is cut short with "…" and
-                # never pushes self-compact, the ⛶ or the ? out of the panel.
+                # never pushes the ask-agent menu, the ⛶ or the ? out of the panel.
                 squeezed = cdp.evaluate(
                     "(() => { const s = document.getElementById('terminal-status'),"
                     " h = s.parentElement, was = s.textContent;"
                     " s.textContent = 'running claude — ' + 'a very long title '.repeat(20);"
                     " const box = h.getBoundingClientRect(),"
-                    " ctl = [...h.querySelectorAll('#terminal-fold, #terminal-ask, #terminal-compact, #terminal-max, .doc-btn')]"
+                    " ctl = [...h.querySelectorAll('#terminal-fold, #terminal-ask, #terminal-max, .doc-btn')]"
                     "   .filter(e => !e.hidden);"
                     " const out = {n: ctl.length, cut: s.scrollWidth > s.clientWidth,"
                     "   inside: ctl.every(e => { const r = e.getBoundingClientRect();"
@@ -12381,23 +12373,22 @@ def main() -> int:
                                 f"out of the panel: {squeezed}")
                 # The ask-agent menu sits among the heading's other controls: none drawn
                 # over another, none under something else.
-                term_ctl = ".terminal-panel h2 :is(#terminal-fold, #terminal-ask, #terminal-compact, " \
-                           "#terminal-max, .doc-btn)"
+                term_ctl = ".terminal-panel h2 :is(#terminal-fold, #terminal-ask, #terminal-max, .doc-btn)"
                 head_covered = cdp.evaluate(COVERED % json.dumps(term_ctl))
                 head_overlap = cdp.evaluate(OVERLAPPING % json.dumps(term_ctl))
                 if head_covered["seen"] < 4 or head_covered["out"] or head_overlap["out"]:
                     return fail(f"the terminal heading's controls cover each other: "
                                 f"{head_covered} {head_overlap}")
 
-                # Left to right: the status, the fold, the folder, self-compact, the ask-agent
+                # Left to right: the status, the fold, the folder, the ask-agent
                 # menu, the ⛶. Widths are checked too: a panel not laid out reads all zeros.
                 head_order = cdp.evaluate(
-                    "(() => { const r = ['terminal-status', 'terminal-fold', 'terminal-here', 'terminal-compact', 'terminal-ask', 'terminal-max']"
+                    "(() => { const r = ['terminal-status', 'terminal-fold', 'terminal-here', 'terminal-ask', 'terminal-max']"
                     "   .map(e => document.getElementById(e).getBoundingClientRect());"
                     " return r.every(b => b.width > 0) && r.every((b, i) => !i || r[i - 1].right <= b.left); })()")
                 if head_order is not True:
                     return fail("the terminal heading does not read status, fold, folder, "
-                                "self-compact, ask with, ⛶ from left to right")
+                                "ask with, ⛶ from left to right")
 
                 # The fold takes the launcher and folder rows out of the panel, so the
                 # screen gets their height; a second click puts them back.
@@ -12424,44 +12415,6 @@ def main() -> int:
                                  lambda v: v["open"] == "true" and all(v["rows"]), 5)
                 if not (unfolded["open"] == "true" and unfolded["rows"] == fold_before["rows"]):
                     return fail(f"a second click did not bring the rows back: {fold_before} {unfolded}")
-
-                # Left of the maximise button, the self-compact switch and number:
-                # a click on the word switches it off and greys the number out, a
-                # second puts it back, and a typed number is sent in tokens.
-                compact_probe = (
-                    "(() => { const w = document.getElementById('terminal-compact-on'),"
-                    " k = document.getElementById('terminal-compact-k'),"
-                    " m = document.getElementById('terminal-max').getBoundingClientRect(),"
-                    " r = w.getBoundingClientRect(), n = k.getBoundingClientRect();"
-                    " return {shown: !w.closest('[hidden]') && r.width > 0, x: r.x + r.width / 2,"
-                    " y: r.y + r.height / 2, on: w.getAttribute('aria-pressed'),"
-                    " disabled: k.disabled, value: k.value,"
-                    " left: r.right <= n.left && n.right <= m.left,"
-                    " hit: document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)"
-                    " === w}; })()")
-                switch = until(lambda e=compact_probe: cdp.evaluate(e), lambda v: v["shown"], 5)
-                if not (switch["shown"] and switch["left"] and switch["hit"]
-                        and switch["on"] == "true" and not switch["disabled"]
-                        and switch["value"] == "170"):
-                    return fail(f"the self-compact switch is not on at 170k left of the "
-                                f"maximise button: {switch}")
-                cdp.click(switch["x"], switch["y"])
-                off = until(lambda e=compact_probe: cdp.evaluate(e),
-                            lambda v: v["on"] == "false", 5)
-                if off["on"] != "false" or not off["disabled"] or COMPACT["on"]:
-                    return fail(f"clicking the self-compact word did not switch it off: "
-                                f"{off} {COMPACT}")
-                cdp.click(off["x"], off["y"])
-                on = until(lambda e=compact_probe: cdp.evaluate(e),
-                           lambda v: v["on"] == "true", 5)
-                if on["disabled"] or not COMPACT["on"]:
-                    return fail(f"a second click did not switch self-compaction back on: "
-                                f"{on} {COMPACT}")
-                cdp.evaluate("(() => { const k = document.getElementById('terminal-compact-k');"
-                             " k.value = '150'; k.dispatchEvent(new Event('change')); })()")
-                until(lambda: COMPACT["tokens"], lambda t: t == 150_000, 5)
-                if COMPACT["tokens"] != 150_000:
-                    return fail(f"typing 150 did not set the threshold to 150000 tokens: {COMPACT}")
 
                 # Up close: the maximise button floats the panel over the page
                 # and xterm refits into it; the same button puts it back.

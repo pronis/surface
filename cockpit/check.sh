@@ -6,8 +6,8 @@
 set -eu
 unset DISPLAY WAYLAND_DISPLAY
 cd "$(dirname "$0")"
-# The panelcheck half runs beside selftest: each drives its own headless browser, mostly idle,
-# and this leg is the gate's critical path.
+# The panelcheck half runs after selftest, never beside it: two headless browsers next to the
+# gate's other legs starved one past devtools' 20 s answer (2026-12-25); in turn it adds ~24 s.
 panels() {
   python3 panelcheck.py fixtures/panel-addon
   if out=$(python3 panelcheck.py fixtures/panel-broken 2>&1); then
@@ -18,6 +18,5 @@ panels() {
   done
   echo "OK panelcheck: the fixture passes, the broken fixture fails on both faults"
 }
-panels & pid=$!
-python3 selftest.py || { wait "$pid" || true; exit 1; }
-wait "$pid"
+python3 selftest.py
+panels

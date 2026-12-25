@@ -14,7 +14,7 @@ The page never sees the numbers change — only the renderer re-runs, on every `
 
 A page can only use component names `cockpit/a2ui-catalog.json` already defines. **A genuinely new widget type is a catalog-and-renderer change, not something page JSON can invent.** This is the safety property, stated plainly so the ceiling is honest: the model never gets to run code, only to select from a fixed, reviewed vocabulary of tag/class/prop rules. If a dashboard needs a component that doesn't exist yet, that's a small PR against the catalog and `a2uiNode` in `a2ui.js` — never a workaround in the page JSON.
 
-Today's page-shaped entries: `page`, `section`, `statRow`, `stat`, plus everything panels already use (`list`, `text`, `heading`, `claim`, `badge`, ...). A catalog rule can name:
+Today's page-shaped entries: `page`, `section`, `statRow`, `stat`, plus everything panels already use (`list`, `text`, `heading`, `claim`, `badge`, ...), and `button` (`label`, `action`, an optional `payload` object and `confirm`). A button does something only inside a `Panel` (`LAYOUT.md`, "The Panel class"), which sends its action to that panel's own Python; in an `a2ui.panel` frame or the page it is inert. A catalog rule can name:
 
 - `tag` / `class` — the DOM node this component becomes.
 - `text` — a prop copied in as `textContent` (may be a `{path}` binding).

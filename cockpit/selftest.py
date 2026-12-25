@@ -88,6 +88,12 @@ MESSAGES_PANEL = {"addon": "messages", "id": "messages", "category": "Messages",
                   "js": "/addons/messages/messages.js",
                   "css": "/addons/messages/messages.css"}
 MESSAGES_SERVED = [True]
+#: What `panelcheck.py` (and any harness importing this one) adds to the fake gateway: more
+#: `/addons/panels.json` rows, files served by path, and answers to socket messages (a function
+#: of the message returning the frames to send back, or None to leave it to the gateway below).
+EXTRA_PANELS: list[dict] = []
+EXTRA_FILES: dict[str, Path] = {}
+EXTRA_ANSWERS: list = []
 #: How many times the page asked which addon panels there are (the last leg waits on it).
 PANELS_ASKED = [0]
 
@@ -1577,6 +1583,7 @@ class Handler(BaseHTTPRequestHandler):
         "/research.js": "research.js",
         "/overlay.js": "overlay.js",
         "/addons.js": "addons.js",
+        "/panel.js": "panel.js",
         "/marketplace.js": "marketplace.js",
         "/tour.js": "tour.js",
         "/tour-steps.js": "tour-steps.js",
@@ -1667,7 +1674,9 @@ class Handler(BaseHTTPRequestHandler):
             PANELS_ASKED[0] += 1
             return self.addon(json.dumps([*([PROSPECTS_PANEL] if HAVE_PROSPECTS else []),
                                           *([MESSAGES_PANEL] if HAVE_MESSAGES and MESSAGES_SERVED[0]
-                                            else [])]).encode(), "application/json")
+                                            else []), *EXTRA_PANELS]).encode(), "application/json")
+        if path in EXTRA_FILES:
+            return self.addon(EXTRA_FILES[path].read_bytes(), self.types[EXTRA_FILES[path].suffix])
         if path in ("/addons/alpha/shot.png", "/addons/beta/shot.png", "/companion-images/obsidian.png"):
             return self.addon(card_png(), "image/png")
         if path in ("/addon-art/alpha.webp", "/addon-art/beta.webp"):
@@ -1796,6 +1805,11 @@ class Handler(BaseHTTPRequestHandler):
                 continue
             if message.get("type"):
                 seen.append(message["type"])
+            added = next((r for r in (answer(message) for answer in EXTRA_ANSWERS) if r is not None), None)
+            if added is not None:
+                for reply in added:
+                    send_frame(self.connection, json.dumps(reply).encode(), mask=False)
+                continue
             if message.get("type") in ("chat.regenerate", "voice.say"):
                 regen_frames.append(message)
                 continue

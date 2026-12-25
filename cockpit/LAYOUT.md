@@ -126,6 +126,28 @@ The `layout-default.json` entry is optional: a surface that exists in `index.htm
 
 An enabled addon's panels are not in `index.html`: `cockpit/addons.js` asks `/addons/panels.json` on load and builds one `section.panel[data-surface]` per entry inside `#grid`, so the add picker, the pages and `window.pronisPanels.open(surface)` treat it like a core panel. The panel's `html` file is the section's inner markup and should lead with an `<h2>` (one is made from the id when it has none), its `js` loads as a module and its `css` as a stylesheet link. A panel whose surface the page already has is skipped with a console warning, and a box with no addon, or a server that does not answer, mounts nothing; a disabled addon's panel is simply not listed, and a layout item naming it is skipped like any stale surface.
 
+A panel with no `js` in its manifest is drawn by the `Panel` class below as it is: it asks its Python for `read` and shows the a2ui tree the answer carries. The section's heading is then the manifest's `title`, or the id.
+
+## The Panel class
+
+`cockpit/panel.js` exports `Panel`, the page half of a panel; `surface/src/surface/panels.py` exports `@panel`, its Python half. `new Panel("<id>")` takes the section whose `data-surface` is `<id>` and adds a `.panel-body` to it (or uses the one its markup has) and an error line above it.
+
+| member | what it does |
+| --- | --- |
+| `ask(action, payload)` | sends `{type: "<id>.request", id, action, ...payload}` and returns a Promise of the `<id>.read` frame with the same `id`. It rejects when the answer carries `error`, when the socket is closed, and after `timeout` milliseconds (20,000 by default) with no answer. An answer to a request this page did not make, or made before a reconnect, is dropped. |
+| `refresh()` | draws the panel: by default it asks `read` and shows the answer's `tree` against its `data`. It runs on every socket open and reconnect, when the panel is opened on top of the page (`pronis:panel-open`), and every `every` seconds while the panel is on screen. A refresh asked while one runs joins that one. An error from the drawing is shown on the error line; the next good draw clears it. It waits for the a2ui catalogue to have loaded, so a first draw never renders every component as unknown. |
+| `show(tree, data)` | renders an a2ui tree (`PAGE_FORMAT.md`) into the body. A `{"path": "/a/b"}` binding reads `data`, not the page's state. Each `button` in it asks its `action` with its `payload` when pressed, then shows the tree that answer carries or refreshes; a `confirm` button acts only on a second press within five seconds. |
+| `on(name, fn)`, `onType(type, fn)` | a gateway frame by its CUSTOM name, or a raw frame by its type. Every listener of a frame gets it; one that throws is logged and the others still run. |
+| `el(tag, text, cls)`, `button(text, fn, cls)`, `arm(text, act, cls)` | building blocks for a panel that draws its own markup; `arm` is the two-press control for anything that deletes, sends or spends. |
+| `error(text)` | sets the error line; `""` hides it. |
+| `Panel.all` | every panel built on this page, by surface. |
+
+Options: `new Panel(id, {refresh, every, timeout})`, where `refresh(panel)` replaces the default drawing. A subclass may override `draw()` instead.
+
+`@panel("<id>")` registers a function `fn(action, message) -> dict` as the answer to `<id>.request`, for the cockpit's own socket only (a coding agent's token is refused at dispatch). It runs on a worker thread, off the socket's turn; an exception, or an answer that is not a dict, becomes `{"error": ...}` on the panel. `state_dir("<id>")` is the folder a panel keeps what it must remember in (`$XDG_STATE_HOME/pronis/panels/<id>`). Surface imports an addon's handlers when it starts, so a newly enabled addon's panel answers only after Pronis surface restarts; until then the panel says so.
+
+`cockpit/panelcheck.py <addon folder>` checks an addon's grid panels headless, against its real Python, without the box's gateway: it fails on a script or console error, no answer, an error line, an empty panel, an unknown component or an unresolved binding, presses each button, reloads the page and reads the panel again. The gate runs it on `fixtures/panel-addon` and on `fixtures/panel-broken`, which must fail.
+
 ## Edit mode
 
 The pencil in the header's window menu (`#head-edit`, inside `#head-win-menu`) toggles `body[data-edit]` on and off; `cockpit/edit.js` reacts to that attribute rather than the click itself. Escape also leaves edit mode, unless a picker or a `<dialog>` is open, in which case Escape closes that first.

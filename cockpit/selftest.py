@@ -7766,10 +7766,14 @@ def main() -> int:
             return None
 
         # The panel asks for its rows once a minute, and a row that answer redraws is unarmed:
-        # one landing in here starts the presses over, on a row marked to tell.
+        # one landing in here starts the presses over, on a row marked to tell. The new row
+        # may already hold a warning a press after the redraw armed: a first press after its
+        # pause would act, so the second try waits for that warning to lapse.
         marked = """[...document.querySelectorAll('#jobs-list .job')]
           .find(r => r.querySelector('b').textContent === 'prospect-event')"""
-        for _ in range(2):
+        for attempt in range(2):
+            if attempt:
+                until(lambda: cdp.evaluate(f"{marked}.querySelector('.job-warn') === null"), bool, 10)
             cdp.evaluate(f"void ({marked}.pressed = true)")
             wrong = two_presses()
             if wrong is None or cdp.evaluate(f"{marked}.pressed === true"):

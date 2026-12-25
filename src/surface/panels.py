@@ -20,6 +20,10 @@ that is not a dict, is answered as `{"error": ...}` and the panel shows that lin
 Only the cockpit's own socket may ask: a coding agent holding the surface token is
 refused at dispatch, like every `COCKPIT_ONLY` kind.
 
+A panel that needs the gateway (its config, its tokens for a model call) asks for it:
+`@panel("backup", gateway=True)` calls `fn(action, message, gw)`. A check with no
+gateway (`panelcheck.py`) passes `None`, so such a function reads `gw` only where it must.
+
 `PANELS` keeps every function by id, so a check (`cockpit/panelcheck.py`) can call
 it in-process without a gateway.
 """
@@ -42,7 +46,7 @@ ID = re.compile(r"^[a-z0-9][a-z0-9-]{0,63}$")
 #: The longest error text sent to the page: a traceback is for the journal.
 ERROR_CHARS = 300
 
-Answer = Callable[[str, dict], dict]
+Answer = Callable[..., dict]
 
 
 def state_dir(surface: str) -> Path:
@@ -53,16 +57,20 @@ def state_dir(surface: str) -> Path:
     folder = base / "pronis" / "panels" / surface
     folder.mkdir(parents=True, exist_ok=True)
     return folder
+
+
 #: Every `@panel` function, by panel id.
 PANELS: dict[str, Answer] = {}
+#: The ids registered with `gateway=True`.
+WANTS_GATEWAY: set[str] = set()
 
 
-def answer(surface: str, message: dict) -> dict:
+def answer(surface: str, message: dict, gw: Any = None) -> dict:
     """What `<id>.read` carries for one request: the function's dict and the request's id."""
     fn = PANELS[surface]
     action = str(message.get("action") or "read")
     try:
-        value = fn(action, message)
+        value = fn(action, message, gw) if surface in WANTS_GATEWAY else fn(action, message)
         if not isinstance(value, dict):
             raise TypeError(f"the panel answered {type(value).__name__}, not a dict")
     except Exception as exc:  # noqa: BLE001 - a panel's bug is shown on the panel, never kills the socket
@@ -73,8 +81,9 @@ def answer(surface: str, message: dict) -> dict:
     return value
 
 
-def panel(surface: str) -> Callable[[Answer], Answer]:
-    """Register `fn(action, message) -> dict` as the answer to `<surface>.request`."""
+def panel(surface: str, *, gateway: bool = False) -> Callable[[Answer], Answer]:
+    """Register `fn(action, message) -> dict` as the answer to `<surface>.request`;
+    with `gateway=True`, `fn(action, message, gw)`."""
     if not ID.fullmatch(surface):
         raise ValueError(f"panel id {surface!r} is not a surface name (lowercase letters, digits, hyphens)")
 
@@ -82,19 +91,23 @@ def panel(surface: str) -> Callable[[Answer], Answer]:
         # `handles` refuses a kind answered twice, so it goes first and nothing is half registered.
         @handles(f"{surface}.request", principal=COCKPIT_ONLY)
         async def on_request(gw: Any, connection: Any, client: Any, message: dict) -> None:
-            gw._background(gw.private(connection, f"{surface}.read", lambda: answer(surface, message)))
+            gw._background(gw.private(connection, f"{surface}.read", lambda: answer(surface, message, gw)))
 
         PANELS[surface] = fn
+        if gateway:
+            WANTS_GATEWAY.add(surface)
         return fn
 
     return register
 
 
-def snapshot() -> dict[str, Answer]:
+def snapshot() -> tuple[dict[str, Answer], set[str]]:
     """The registered panels, for `addon_seam.load_handlers` to take a refused module's back."""
-    return dict(PANELS)
+    return dict(PANELS), set(WANTS_GATEWAY)
 
 
-def restore(saved: dict[str, Answer]) -> None:
+def restore(saved: tuple[dict[str, Answer], set[str]]) -> None:
     PANELS.clear()
-    PANELS.update(saved)
+    PANELS.update(saved[0])
+    WANTS_GATEWAY.clear()
+    WANTS_GATEWAY.update(saved[1])

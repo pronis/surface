@@ -151,3 +151,23 @@ def test_the_gateway_refuses_a_coding_agents_token(box):
     client = type("C", (), {"principal": "surface"})()
     asyncio.run(gw._dispatch(Connection(), client, json.dumps({"type": "zz-uptime.request", "id": 1})))
     assert len(sent) == 1 and json.loads(sent[0])["name"] == "refused"
+
+
+def test_a_panel_asking_for_the_gateway_gets_it_and_a_check_without_one_passes_none(box):
+    seen = []
+
+    @panels.panel("zz-gw", gateway=True)
+    def needs(action, message, gw):
+        seen.append(gw)
+        return {"tokens": getattr(gw, "config", None)}
+
+    name, value = ask({"type": "zz-gw.request", "id": 4})
+    assert name == "zz-gw.read" and value["id"] == 4 and isinstance(seen[0], FakeGateway)
+    assert panels.answer("zz-gw", {"id": 5}) == {"tokens": None, "id": 5} and seen[1] is None
+
+
+def test_a_refused_module_takes_back_its_wish_for_the_gateway(box):
+    saved = panels.snapshot()
+    panels.panel("zz-gw2", gateway=True)(lambda action, message, gw: {})
+    panels.restore(saved)
+    assert "zz-gw2" not in panels.WANTS_GATEWAY and "zz-gw2" not in panels.PANELS

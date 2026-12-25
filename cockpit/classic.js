@@ -17,6 +17,3 @@ const layoutAnswer = (name) => (value) => document.dispatchEvent(
   new CustomEvent("pronis:layout-answer", { detail: { name, value } }));
 seam.socket.on("layout.read", layoutAnswer("layout.read"));
 seam.socket.on("layout.saved", layoutAnswer("layout.saved"));
-
-// The terminal heading's self-compact switch (terminal.js): its answer comes back as `pronis:compact`.
-seam.socket.on("compact.state", (value) => document.dispatchEvent(new CustomEvent("pronis:compact", { detail: value })));

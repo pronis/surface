@@ -41,7 +41,7 @@ import {
   msgNodes, transcriptReset, addBubble, appendBubble, stopControls,
   talkReplyOpened, talkReplyClosed, setSpeaking, toolCallStarted, toolCallArgs, toolCallDone, saidSoFar,
 } from "./compose.js";
-import "./classic.js"; // the board and terminal sections, the layout and compact frames
+import "./classic.js"; // the board and terminal sections, the layout frames
 import "./answering.js"; // its models.list listener arms on load
 import { ledgerRow, renderLedger, ingestActivity } from "./ledger.js";
 import { renderTrust } from "./trust.js";

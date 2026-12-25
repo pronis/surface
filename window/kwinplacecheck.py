@@ -37,6 +37,7 @@ SIZE = (MIN_DASHBOARD[0] + 80, MIN_DASHBOARD[1] + 60)
 GROWN = (SIZE[0] + 40, SIZE[1] + 20)
 ORB = (120, 188)
 INSET = (16, 16)
+SCREEN = (1200, 800)  # kwinplacecheck.sh's virtual output
 OTHER = "kwinplacecheck other window"
 LOG = os.environ["KWIN_LOG"]
 SETTLE_S = 0.6
@@ -196,6 +197,21 @@ def main():
     mine = probe_until(folder, lambda s: (s.get(win.get_title()) or {}).get("frame") == want)[win.get_title()]
     grade("closed from fullscreen, the orb stays at the anchor", mine["frame"] == want,
           (want, mine["frame"]))
+
+    # Opened from the orb with F11 saved, in `show`'s own order and with no pause
+    # between: the resize to the cockpit pins its size, then the fullscreen asks at once.
+    state.ui["level"] = 1
+    placement.resize_to(GROWN)
+    placement.set_full(True)
+    settle(2.0)
+    screen = [0, 0, *SCREEN]
+    mine = probe_until(folder, lambda s: (s.get(win.get_title()) or {}).get("frame") == screen)[win.get_title()]
+    grade("opened from the orb with F11 saved, it fills the screen", mine["frame"] == screen,
+          (screen, mine["frame"]))
+    placement.set_full(False)
+    state.ui["level"] = 0
+    placement.resize_to(ORB)
+    settle(1.5)
 
     stack = Gtk.Window(title=TOAST_TITLE)
     stack.set_decorated(False)

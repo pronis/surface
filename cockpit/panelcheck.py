@@ -76,7 +76,6 @@ LOOK = """(() => {
 RECONNECT = """(async () => {
   const p = window.pronisPanel.all.get(%(id)s);
   if (!p) return -1;
-  const draws = p.draws;
   const real = p.answered;
   p.answered = () => {};
   // The first button on screen now: an earlier press may have swapped it (Start for Stop, a last row gone).
@@ -91,6 +90,8 @@ RECONNECT = """(async () => {
     s.close();
     closed?.call(s, new CloseEvent("close", { code: 1006 }));
   }
+  // Counted after the drop, so a draw of the old socket's finishing during the hold is not taken for the redraw.
+  const draws = p.draws;
   return { held: p.pending.size, action: button ? button.dataset.action : null, draws };
 })()"""
 
@@ -267,8 +268,13 @@ def check(folder: Path, shot: str | None) -> dict:
             if action and held and "reconnected" not in again["error"]:
                 found.append(f"after a reconnect: the cut-off press of {action!r} left no note saying it may not have happened")
             found += problems_in(again, "after a reconnect", cut_off=bool(action))
-            if draws is not None and cdp.evaluate(f"window.pronisPanel.all.get({json.dumps(pid)}).draws") <= draws:
-                found.append("after a reconnect: the panel was never drawn again")
+            if draws is not None:
+                # A panel that asks with its own frames holds nothing, so settle cannot wait on it: poll the count.
+                drawn = f"window.pronisPanel.all.get({json.dumps(pid)}).draws > {int(draws)}"
+                while not cdp.evaluate(drawn) and time.monotonic() - at < 12:
+                    time.sleep(0.2)
+                if not cdp.evaluate(drawn):
+                    found.append("after a reconnect: the panel was never drawn again")
             if action and held:
                 # The note stays while it can be read, never for good.
                 at = time.monotonic()

@@ -27,7 +27,8 @@ import { model, node } from "./model.js";
 import { sendQuiet } from "./wire.js";
 import { NAME } from "./name.js";
 import { renderMarkdown } from "./reader.js";
-import { mountBlueprintPage } from "./library.js";
+import { libraryFile, mountBlueprintPage } from "./library.js";
+import { seam } from "./seam.js";
 
 const SURFACE = "marketplace";
 const TABS = ["addons", "companions", "blueprint"];
@@ -964,3 +965,8 @@ $("market-addons")?.closest("section")?.addEventListener("pronis:panel-open", ()
 });
 showTab("addons");
 renderAddons();
+
+// One listener for both owners of a library file: an addon's blueprint, else the library.
+seam.socket.on("library.file", (value) => {
+  if (!marketplaceFile(value)) libraryFile(value);
+});

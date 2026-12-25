@@ -24,15 +24,15 @@ import { createLink } from "./gateway.js";
 import { initTalk, talkTurn } from "./talk.js";
 import { initResearch } from "./research.js";
 import { initCoder } from "./coder.js";
-import { initJobs, jobsRead, jobsSaved } from "./jobs.js";
-import { initInbox, inboxChanged, inboxOpened, inboxRead } from "./inbox.js";
+import { initJobs } from "./jobs.js";
+import { initInbox, inboxChanged } from "./inbox.js";
 import { seamFrame, seamOpened, seamType } from "./seam.js";
 import "./overlay.js";
 import "./addons.js";
-import { marketplaceAsk, marketplaceFile, marketplaceRead, marketplaceRun, renderApps } from "./marketplace.js";
+import { marketplaceAsk, marketplaceRead, marketplaceRun, renderApps } from "./marketplace.js";
 import { initGate } from "./gate.js";
 import { askTour, tourState } from "./tour.js";
-import { initProposals, proposalsRead } from "./proposals.js";
+import { initProposals } from "./proposals.js";
 import { briefAsk, initMorning, readJournal } from "./morning.js";
 import { qs, GATEWAY, MAX_CHAT, STOPPED_REPLY, $, el, model, applyPatch, tokensOf } from "./model.js";
 import { sendQuiet, link, useLink } from "./wire.js";
@@ -44,11 +44,11 @@ import {
 import "./answering.js"; // its models.list listener arms on load
 import { ledgerRow, renderLedger, ingestActivity } from "./ledger.js";
 import { renderTrust } from "./trust.js";
-import { renderReplaySessions, loadReplay } from "./replay.js";
+import { renderReplaySessions } from "./replay.js";
 import { renderStrip, loadDoctor } from "./health.js";
 import { followCompanions, renderSetup, setupFinished, setupRunUpdate } from "./setup.js";
-import { renderHistory, askHistory, transcriptList, transcriptSaved, transcriptDeleted, transcriptRead } from "./history.js";
-import { memoryOpened, libraryIndexRead, libraryFile, librarySaved, libraryAsked, noteRead } from "./library.js";
+import { renderHistory, askHistory } from "./history.js";
+import "./library.js"; // its listeners arm on load
 import { initTailnet } from "./tailnet.js";
 import { initSharing } from "./sharing.js";
 import { askClearance, initClearance } from "./clearance.js";
@@ -340,31 +340,6 @@ function custom(ev) {
     a2uiPanel(value, ev);
   } else if (ev.name === "a2ui.page") {
     a2uiPage(value, ev);
-  } else if (ev.name === "session.list") {
-    model.replaySessions = value.sessions || [];
-    renderReplaySessions();
-  } else if (ev.name === "session.replay") {
-    loadReplay(value.sessionId, value.events || []);
-  } else if (ev.name === "transcript.list") {
-    transcriptList(value);
-  } else if (ev.name === "transcript.saved") {
-    transcriptSaved(value);
-  } else if (ev.name === "transcript.deleted") {
-    transcriptDeleted(value);
-  } else if (ev.name === "transcript.read") {
-    transcriptRead(value);
-  } else if (ev.name === "memory.opened") {
-    memoryOpened(value);
-  } else if (ev.name === "library.index") {
-    libraryIndexRead(value);
-  } else if (ev.name === "library.file") {
-    if (!marketplaceFile(value)) libraryFile(value);
-  } else if (ev.name === "library.saved") {
-    librarySaved(value);
-  } else if (ev.name === "library.asked") {
-    libraryAsked(value);
-  } else if (ev.name === "note.read") {
-    noteRead(value);
   } else if (ev.name === "dnd.read") {
     if (!value.error) quiet.dnd(value.on);
   } else if (ev.name === "focus.read") {
@@ -400,16 +375,6 @@ function custom(ev) {
     checksSpace(value);
   } else if (ev.name === "health.cleaned") {
     checksCleaned(value);
-  } else if (ev.name === "jobs.read") {
-    jobsRead(value);
-  } else if (ev.name === "jobs.saved") {
-    jobsSaved(value);
-  } else if (ev.name === "inbox.read") {
-    inboxRead(value);
-  } else if (ev.name === "inbox.opened") {
-    inboxOpened(value);
-  } else if (ev.name === "proposals.listed") {
-    proposalsRead(value);
   } else {
     seamFrame(ev.name, value, ev); // a frame an installed addon named
   }

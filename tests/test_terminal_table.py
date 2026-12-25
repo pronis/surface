@@ -205,7 +205,7 @@ def test_the_shipped_table_starts_nothing_that_takes_a_command(monkeypatch, tmp_
     assert [k for k, s in table.items() if s["sandbox"]] == ["omp-door"]
     # claude-shared is the person's own binary under the shared setup (D.168): its own
     # settings file laid over the profile, project setting sources only, and no MCP
-    # server but the one this repo declares. Losing any of these silently loads the
+    # server but the ones this composition names (its `.mcp.json` and context7). Losing any of these silently loads the
     # person's own settings beside the shared ones.
     assert table["claude-shared"]["claude_profile"].endswith("memoryfield/claude")
     hai_argv = table["claude-shared"]["argv"]

@@ -42,12 +42,12 @@ cwd = "~/.local/share/pronis/root"
 # file, each doing a different half, because no one of them does the job:
 # `--setting-sources project` drops the owner's user settings (with them, which
 # plugins are enabled); `--strict-mcp-config --mcp-config` leaves his
-# user-scope MCP servers out and loads this repo's `.mcp.json` alone; and
+# user-scope MCP servers out and loads this repo's `.mcp.json` plus context7; and
 # `--settings` *adds* a file on top rather than replacing anything, which is
 # what carries `claudeMdExcludes` — his `~/.claude/CLAUDE.md` loads through
 # none of the above and is in the child's context without it (measured
 # 2026-09-21; `~` and `$HOME` are not expanded there, `**/.claude/CLAUDE.md`
-# is). What remains is this repo's own CLAUDE.md, its memoryfield server and
+# is). What remains is this repo's own CLAUDE.md, its memoryfield server, context7 and
 # that settings file, which is the one to edit when experimenting:
 # `[terminals.claude]` above keeps `claude_hooks.json`, so nothing tried here
 # touches how the owner's own Claude Code starts.
@@ -72,6 +72,9 @@ argv = [
   "--setting-sources", "project",
   "--strict-mcp-config",
   "--mcp-config", "~/.local/share/pronis/root/.mcp.json",
+  # context7 on its plain URL, no login: --strict-mcp-config drops the plugin's
+  # copy, whose `?client=claude-code-plugin` URL asks for OAuth anyway (omp tabs share the file).
+  "--mcp-config", "~/.local/share/pronis/root/surface/omp-mcp.json",
 ]
 cwd = "~/.local/share/pronis/root"
 

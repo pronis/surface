@@ -100,6 +100,13 @@ import { openReader } from "./reader.js";
 import { answer, eventFacts, hasCalendar, initCalendars, openEvent, pressable, renderCalendars } from "./calendars.js";
 import { initDrawer } from "./drawer.js";
 import { seam } from "./seam.js";
+import { Panel } from "./panel.js";
+
+// app.js sends morning, brief and the journal on every socket open and on its own timers, so these
+// Panels have nothing of their own to ask. One Panel per section this module draws.
+const dawn = new Panel("dawn", { refresh: () => {} });
+new Panel("mail", { refresh: () => {} });
+new Panel("agenda", { refresh: () => {} });
 
 const $ = (id) => document.getElementById(id);
 
@@ -1304,7 +1311,7 @@ function renderProspects(value) {
   list.hidden = !items.length || document.body.dataset.phase === "dusk";
 }
 
-export function prospectsRead(value) {
+function prospectsRead(value) {
   if (value.error) {
     console.warn("morning: answer not kept:", value.error);
     return;
@@ -1461,7 +1468,7 @@ function renderMemory(value) {
   $("memory-archive").hidden = !!viewDate || !memoryToday.length;
 }
 
-export function memoryRead(value, archived = false) {
+function memoryRead(value, archived = false) {
   if (!onScreen(value)) return;
   if (value.error) {
     $("memory-status").textContent = value.error;
@@ -2088,7 +2095,7 @@ export function morningRead(value) {
   if (lastDay) renderDay(lastDay);
 }
 
-export function workRead(value) {
+function workRead(value) {
   if (!onScreen(value)) return;
   if (value.error) console.warn("morning: work not summarised:", value.error);
   // A partial answer (the model stopped half way) still carries what it wrote.
@@ -2146,7 +2153,7 @@ export function briefAsk() {
   askBrief();
 }
 
-export function dayRead(value) {
+function dayRead(value) {
   if (!onScreen(value)) return;
   if (value.error) {
     $("dawn-brief").textContent = value.error;
@@ -2171,7 +2178,7 @@ export function dayRead(value) {
   if (boxSection === "journal") fillBox(value.journal.text);
 }
 
-export function journalRead(value) {
+function journalRead(value) {
   if (!onScreen(value) || value.error || viewDate) return;
   fillBox(boxSection === "objective" ? value.objective.text : value.journal.text);
 }
@@ -2207,7 +2214,7 @@ function saveJournal() {
 // The engine logged in (or not); on success the panel reads the mail again.
 let wantCalendar = false; // the mail form's box was ticked when it was sent
 
-export function mailConnected(value) {
+function mailConnected(value) {
   const status = $("mail-add-status");
   if (value.error) {
     status.textContent = value.error;
@@ -2225,7 +2232,7 @@ export function mailConnected(value) {
   send({ type: "morning" });
 }
 
-export function journalSaved(value) {
+function journalSaved(value) {
   const status = $("journal-status");
   journalPending = 0;
   if (value.error) {
@@ -2264,3 +2271,15 @@ export function journalSaved(value) {
   } else if ($("journal-entry").value.trim() === journalSent) store(draftKey(), "");
   else saveJournal();  // typed on while this save was out
 }
+
+dawn.on("morning.read", morningRead);
+dawn.on("prospects.read", prospectsRead);
+dawn.on("brief.read", briefRead);
+dawn.on("mail.ranked", mailRanked);
+dawn.on("mail.connected", mailConnected);
+dawn.on("work.read", workRead);
+dawn.on("day.read", dayRead);
+dawn.on("journal.read", journalRead);
+dawn.on("journal.saved", journalSaved);
+dawn.on("memory.reviewed", (value) => memoryRead(value, false));
+dawn.on("memory.archived", (value) => memoryRead(value, true));

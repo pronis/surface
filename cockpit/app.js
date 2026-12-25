@@ -27,8 +27,6 @@ import { initResearch } from "./research.js";
 import { initCoder } from "./coder.js";
 import { initJobs, jobsRead, jobsSaved } from "./jobs.js";
 import { initInbox, inboxChanged, inboxOpened, inboxRead } from "./inbox.js";
-import { calendarsListed } from "./calendars.js";
-import { calendarFrame } from "./drawer.js";
 import { seamFrame, seamOpened, seamType } from "./seam.js";
 import "./overlay.js";
 import "./addons.js";
@@ -36,8 +34,7 @@ import { marketplaceAsk, marketplaceFile, marketplaceRead, marketplaceRun, rende
 import { gateRead, initGate } from "./gate.js";
 import { askTour, tourState } from "./tour.js";
 import { initProposals, proposalsRead } from "./proposals.js";
-import { briefAsk, briefRead, dayRead, initMorning, journalSaved, mailConnected, mailRanked, memoryRead,
-  journalRead, morningRead, prospectsRead, readJournal, workRead } from "./morning.js";
+import { briefAsk, initMorning, readJournal } from "./morning.js";
 import { qs, GATEWAY, MAX_CHAT, STOPPED_REPLY, $, el, model, applyPatch, tokensOf } from "./model.js";
 import { sendQuiet, link, useLink } from "./wire.js";
 import { doing, startDoing, endDoing, noticesSeen, oneLine, showSaid } from "./dock.js";
@@ -488,30 +485,6 @@ function custom(ev) {
     inboxRead(value);
   } else if (ev.name === "inbox.opened") {
     inboxOpened(value);
-  } else if (ev.name === "morning.read") {
-    morningRead(value);
-  } else if (ev.name === "calendars.list") {
-    calendarsListed(value);
-  } else if (ev.name === "prospects.read") {
-    prospectsRead(value);
-  } else if (ev.name === "prospects.calendar") {
-    calendarFrame(value);
-  } else if (ev.name === "brief.read") {
-    briefRead(value);
-  } else if (ev.name === "mail.ranked") {
-    mailRanked(value);
-  } else if (ev.name === "mail.connected") {
-    mailConnected(value);
-  } else if (ev.name === "work.read") {
-    workRead(value);
-  } else if (ev.name === "day.read") {
-    dayRead(value);
-  } else if (ev.name === "journal.read") {
-    journalRead(value);
-  } else if (ev.name === "journal.saved") {
-    journalSaved(value);
-  } else if (ev.name === "memory.reviewed" || ev.name === "memory.archived") {
-    memoryRead(value, ev.name === "memory.archived");
   } else if (ev.name === "proposals.listed") {
     proposalsRead(value);
   } else {

@@ -122,7 +122,7 @@ function renderCalendar(value) {
 }
 
 /** app.js: the `prospects.calendar` frame. */
-export function calendarFrame(value) {
+function calendarFrame(value) {
   if (value && value.error) {
     $("drawer-days").replaceChildren(node("li", "empty", value.error));
     return;
@@ -138,3 +138,5 @@ export function initDrawer() {
   entry.tab.onclick = () => showTab("calendar");
   $("news-close").onclick = () => setOpen(false);
 }
+
+seam.socket.on("prospects.calendar", calendarFrame);

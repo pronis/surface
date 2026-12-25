@@ -3,6 +3,7 @@
 import { $ } from "./model.js";
 import { sinceEpoch } from "./history.js";
 import { sendQuiet } from "./wire.js";
+import { seam } from "./seam.js";
 
 const node = (tag, cls, text) => {
   const el = document.createElement(tag);
@@ -114,3 +115,5 @@ export function initTailnet() {
   });
 }
 setInterval(() => sendQuiet({ type: "tailnet" }), 60000);
+
+seam.socket.on("tailnet.read", renderTailnet);

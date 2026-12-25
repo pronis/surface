@@ -2,6 +2,7 @@
 
 import { clip, el, model, node } from "./model.js";
 import { link, sendQuiet } from "./wire.js";
+import { seam } from "./seam.js";
 import { approvalTerminal, fromTerminal, pushRow, rows, setPreview } from "./stream.js";
 
 // -- approvals (R1) ---------------------------------------------------------
@@ -214,3 +215,9 @@ export function approvalFailed(value, ev) {
   renderApprovals();
   approvalOutcome(id, id, "retry: " + (value.reason || "failed"), ev.timestamp, false);
 }
+
+seam.socket.on("approval.requested", approvalRequested);
+seam.socket.on("approval.resolved", approvalResolved);
+seam.socket.on("held.message", (value) => { if (!value.error) heldMessage(value); });
+seam.socket.on("held.answered", heldAnswered);
+seam.socket.on("approval.failed", approvalFailed);

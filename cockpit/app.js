@@ -30,7 +30,7 @@ import { seamFrame, seamOpened, seamType } from "./seam.js";
 import "./overlay.js";
 import "./addons.js";
 import { marketplaceAsk, marketplaceFile, marketplaceRead, marketplaceRun, renderApps } from "./marketplace.js";
-import { gateRead, initGate } from "./gate.js";
+import { initGate } from "./gate.js";
 import { askTour, tourState } from "./tour.js";
 import { initProposals, proposalsRead } from "./proposals.js";
 import { briefAsk, initMorning, readJournal } from "./morning.js";
@@ -41,19 +41,18 @@ import {
   msgNodes, transcriptReset, addBubble, appendBubble, stopControls,
   talkReplyOpened, talkReplyClosed, setSpeaking, toolCallStarted, toolCallArgs, toolCallDone, saidSoFar,
 } from "./compose.js";
-import { modelsList, sharedList } from "./answering.js";
+import "./answering.js"; // its models.list listener arms on load
 import { ledgerRow, renderLedger, ingestActivity } from "./ledger.js";
-import { renderTrust, dialSaved, subscriptionSaved, capSaved, privacySaved } from "./trust.js";
+import { renderTrust } from "./trust.js";
 import { renderReplaySessions, loadReplay } from "./replay.js";
 import { renderStrip, loadDoctor } from "./health.js";
 import { followCompanions, renderSetup, setupFinished, setupRunUpdate } from "./setup.js";
 import { renderHistory, askHistory, transcriptList, transcriptSaved, transcriptDeleted, transcriptRead } from "./history.js";
 import { memoryOpened, libraryIndexRead, libraryFile, librarySaved, libraryAsked, noteRead } from "./library.js";
-import { revealed, shared } from "./share.js";
-import { renderTailnet, initTailnet } from "./tailnet.js";
-import { initSharing, remoteStatus, sharingState } from "./sharing.js";
-import { askClearance, clearanceState, initClearance } from "./clearance.js";
-import { renderApprovals, approvalRequested, approvalResolved, heldAnswered, heldMessage, approvalFailed } from "./approvals.js";
+import { initTailnet } from "./tailnet.js";
+import { initSharing } from "./sharing.js";
+import { askClearance, initClearance } from "./clearance.js";
+import { renderApprovals } from "./approvals.js";
 import { pushRow, amend } from "./stream.js";
 import { renderSenses } from "./senses.js";
 import "./microphone.js"; // its listeners and buttons arm on load
@@ -331,19 +330,7 @@ function handle(ev) {
 
 function custom(ev) {
   const value = ev.value || {};
-  if (ev.name === "approval.requested") {
-    approvalRequested(value, ev);
-  } else if (ev.name === "approval.resolved") {
-    approvalResolved(value, ev);
-  } else if (ev.name === "dial.saved") {
-    dialSaved(value);
-  } else if (ev.name === "subscription.saved") {
-    subscriptionSaved(value);
-  } else if (ev.name === "cap.saved") {
-    capSaved(value);
-  } else if (ev.name === "privacy.saved") {
-    privacySaved(value);
-  } else if (ev.name?.startsWith("layout.")) {
+  if (ev.name?.startsWith("layout.")) {
     // layout.js holds the document and every placement decision; this file
     // holds the socket. The frame crosses between them as an event rather
     // than as a second connection of its own, the way pronis:note already does
@@ -353,14 +340,6 @@ function custom(ev) {
     a2uiPanel(value, ev);
   } else if (ev.name === "a2ui.page") {
     a2uiPage(value, ev);
-  } else if (ev.name === "held.message") {
-    if (!value.error) heldMessage(value);
-  } else if (ev.name === "held.answered") {
-    heldAnswered(value, ev);
-  } else if (ev.name === "approval.failed") {
-    approvalFailed(value, ev);
-  } else if (ev.name === "models.list") {
-    modelsList(value);
   } else if (ev.name === "session.list") {
     model.replaySessions = value.sessions || [];
     renderReplaySessions();
@@ -384,14 +363,8 @@ function custom(ev) {
     librarySaved(value);
   } else if (ev.name === "library.asked") {
     libraryAsked(value);
-  } else if (ev.name === "library.shared") {
-    shared(value);
-  } else if (ev.name === "library.revealed") {
-    revealed(value);
   } else if (ev.name === "note.read") {
     noteRead(value);
-  } else if (ev.name === "policy.read") {
-    gateRead(value);
   } else if (ev.name === "dnd.read") {
     if (!value.error) quiet.dnd(value.on);
   } else if (ev.name === "focus.read") {
@@ -404,21 +377,6 @@ function custom(ev) {
     stackChecked(value);
   } else if (ev.name === "stack.refresh") {
     stackRefreshed(value);
-  } else if (ev.name === "models.shared") {
-    sharedList(value);
-    remoteStatus(value);
-    // A box plugged in since the page connected is found on menu open: the setup card asks
-    // for its key now, not at the next reload.
-    if (value.boxes && model.setup && !model.setup.error) {
-      model.setup = { ...model.setup, boxes: value.boxes };
-      renderSetup();
-    }
-  } else if (ev.name === "clearance.state") {
-    clearanceState(value);
-  } else if (ev.name === "sharing.state") {
-    sharingState(value);
-  } else if (ev.name === "tailnet.read") {
-    renderTailnet(value);
   } else if (ev.name === "setup.finished") {
     setupFinished();
   } else if (ev.name === "setup.read") {

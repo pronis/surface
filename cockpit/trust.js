@@ -2,6 +2,10 @@
 
 import { el, model } from "./model.js";
 import { link } from "./wire.js";
+import { Panel } from "./panel.js";
+
+// app.js sends the first requests on every socket open, so this Panel has nothing of its own to ask.
+const trust = new Panel("trust", { refresh: () => {} });
 
 // -- trust (state.budget: the dial, today's spend against its cap, the cloud ledger)
 
@@ -283,3 +287,8 @@ export function renderSharingLine() {
     : "Turn it on in the Sharing panel or the model menu.")
     + " Calls to a friend's box are in the egress record.";
 }
+
+trust.on("dial.saved", dialSaved);
+trust.on("subscription.saved", subscriptionSaved);
+trust.on("cap.saved", capSaved);
+trust.on("privacy.saved", privacySaved);

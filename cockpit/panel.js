@@ -57,7 +57,7 @@ export class Panel {
     this.root.addEventListener("pronis:panel-open", () => this.refresh());
     if (every > 0) setInterval(() => { if (this.visible()) this.refresh(); }, every * 1000);
     // After the constructor: a subclass sets its own fields before its first draw.
-    queueMicrotask(() => seam.socket.onOpen(() => this.refresh()));
+    queueMicrotask(() => seam.socket.onOpen(() => this.reopened()));
     Panel.all.set(surface, this);
   }
 
@@ -75,11 +75,24 @@ export class Panel {
       }
       const timer = setTimeout(() => {
         this.pending.delete(id);
-        reject(new Error(`No answer in ${Math.round(this.timeout / 1000)} s. If this panel's addon was just`
-          + ` turned on, ${NAME} surface has to be restarted before it can answer.`));
+        reject(new Error(`No answer in ${Math.round(this.timeout / 1000)} s. If this panel comes from an addon`
+          + ` just turned on, ${NAME} surface has to be restarted before it can answer.`));
       }, this.timeout);
       this.pending.set(id, { resolve, reject, timer });
     });
+  }
+
+  /** The socket (re)opened: what was asked on the old one gets no answer, so it is dropped and
+      the panel draws again now, not after the old asks time out. */
+  reopened() {
+    for (const waiting of this.pending.values()) {
+      clearTimeout(waiting.timer);
+      waiting.reject(Object.assign(new Error("The gateway reconnected before it answered: press again if it did not"
+        + " take."), { stale: true }));
+    }
+    this.pending.clear();
+    this.busy = null;
+    return this.refresh();
   }
 
   answered(value) {
@@ -100,10 +113,12 @@ export class Panel {
   /** Draws once; a refresh asked while one runs waits for that one instead of starting another. */
   refresh() {
     if (!this.busy) {
-      this.busy = catalogReady
+      // A draw dropped by a reconnect neither shows its error nor clears the draw started after it.
+      const run = catalogReady
         .then(() => this.draw(this))
-        .then(() => this.error(""), (err) => this.error(err.message || String(err)))
-        .finally(() => { this.busy = null; });
+        .then(() => this.error(""), (err) => { if (!err.stale) this.error(err.message || String(err)); })
+        .finally(() => { if (this.busy === run) this.busy = null; });
+      this.busy = run;
     }
     return this.busy;
   }

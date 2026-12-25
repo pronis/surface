@@ -66,8 +66,31 @@ LOOK = """(() => {
   };
 })()"""
 
-#: Every console.error and console.warn the page writes, kept for the report.
-CATCH = """window.__panelErrors = [];
+#: A draw the socket drops before its answer: the panel's answers are swallowed while it asks, then the
+#: socket is closed, and the page's reconnect must draw the panel again well before the ask times out.
+RECONNECT = """(async () => {
+  const p = window.pronisPanel.all.get(%(id)s);
+  const real = p.answered;
+  p.answered = () => {};
+  p.refresh();
+  await new Promise((r) => setTimeout(r, 1500));
+  p.answered = real;
+  // The fake gateway never finishes a close handshake, so the page is handed the close a dropped link gives.
+  for (const s of window.__panelSockets) {
+    const closed = s.onclose;
+    s.onclose = null;
+    s.close();
+    closed?.call(s, new CloseEvent("close", { code: 1006 }));
+  }
+  return p.pending.size;
+})()"""
+
+#: Every console.error and console.warn the page writes, kept for the report; every socket, for RECONNECT.
+CATCH = """window.__panelSockets = [];
+window.WebSocket = class extends window.WebSocket {
+  constructor(...args) { super(...args); window.__panelSockets.push(this); }
+};
+window.__panelErrors = [];
 for (const level of ["error", "warn"]) {
   const real = console[level].bind(console);
   console[level] = (...args) => { window.__panelErrors.push(level + ": " + args.map(String).join(" ")); real(...args); };
@@ -99,7 +122,7 @@ def load_handlers(folder: Path, data: dict) -> list[str]:
 
 
 def grid_panels(folder: Path, data: dict) -> list[dict]:
-    """The `/addons/panels.json` rows for the addon's grid panels, its files served under /addons/<id>/."""
+    """The `/addons/panels.json` rows for the addon's grid panels, its files served as /addons/<id>/<basename>."""
     rows = []
     for p in data.get("panels") or []:
         if p.get("place", "grid") != "grid":
@@ -108,7 +131,10 @@ def grid_panels(folder: Path, data: dict) -> list[dict]:
                "title": p.get("title", "")}
         for key in ("html", "js", "css"):
             if p.get(key):
-                served = f"/addons/{row['addon']}/{p[key]}"
+                # Where the box serves it (addon_routes.py): by basename, so two files may not share one.
+                served = f"/addons/{row['addon']}/{Path(p[key]).name}"
+                if st.EXTRA_FILES.get(served, folder / p[key]) != folder / p[key]:
+                    raise NotAnAddon(f"{folder}: two panel files are both served as {served}")
                 st.EXTRA_FILES[served] = folder / p[key]
                 row[key] = served
         rows.append(row)
@@ -216,6 +242,15 @@ def check(folder: Path, shot: str | None) -> dict:
                 after = settle(cdp, pid, at)
                 entry["presses"].append({"action": button["action"], "text": after["text"]})
                 found += problems_in(after, f"after pressing {button['label']!r}")
+            at = time.monotonic()
+            if not cdp.evaluate(RECONNECT % {"id": json.dumps(pid)}):
+                found.append("the reconnect check could not hold a request open")
+            # Well inside the ask's own timeout: the redraw is the reconnect's, not the old ask giving up.
+            time.sleep(1)
+            again = settle(cdp, pid, at)
+            if time.monotonic() - at > 12:
+                found.append(f"after a reconnect: drawn again only after {time.monotonic() - at:.0f} s")
+            found += problems_in(again, "after a reconnect")
             if shot:
                 rect = cdp.evaluate(f"""(() => {{ const r = document.querySelector('section[data-surface="{pid}"]')
                   .getBoundingClientRect(); return {{x: r.x, y: r.y, w: r.width, h: r.height}}; }})()""")

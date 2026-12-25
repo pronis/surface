@@ -130,14 +130,14 @@ A panel with no `js` in its manifest is drawn by the `Panel` class below as it i
 
 ## The Panel class
 
-`cockpit/panel.js` exports `Panel`, the page half of a panel; `surface/src/surface/panels.py` exports `@panel`, its Python half. `new Panel("<id>")` takes the section whose `data-surface` is `<id>` and adds a `.panel-body` to it (or uses the one its markup has) and an error line above it.
+`cockpit/panel.js` exports `Panel`, the page half of a panel; `surface/src/surface/panels.py` exports `@panel`, its Python half. `new Panel("<id>")` takes the section whose `data-surface` is `<id>` and moves what is under its heading into a `.panel-body`, the way layout.js gives every placed panel one (or uses the body it already has) and an error line above it.
 
 | member | what it does |
 | --- | --- |
 | `ask(action, payload)` | sends `{type: "<id>.request", id, action, ...payload}` and returns a Promise of the `<id>.read` frame with the same `id`. It rejects when the answer carries `error`, when the socket is closed, and after `timeout` milliseconds (20,000 by default) with no answer. An answer to a request this page did not make, or made before a reconnect, is dropped. |
 | `refresh()` | draws the panel: by default it asks `read` and shows the answer's `tree` against its `data`. It runs on every socket open and reconnect, when the panel is opened on top of the page (`pronis:panel-open`), and every `every` seconds while the panel is on screen. A refresh asked while one runs joins that one. An error from the drawing is shown on the error line; the next good draw clears it. It waits for the a2ui catalogue to have loaded, so a first draw never renders every component as unknown. |
 | `show(tree, data)` | renders an a2ui tree (`PAGE_FORMAT.md`) into the body. A `{"path": "/a/b"}` binding reads `data`, not the page's state. Each `button` in it asks its `action` with its `payload` when pressed, then shows the tree that answer carries or refreshes; a `confirm` button acts only on a second press within five seconds. |
-| `on(name, fn)`, `onType(type, fn)` | a gateway frame by its CUSTOM name, or a raw frame by its type. Every listener of a frame gets it; one that throws is logged and the others still run. |
+| `on(name, fn)`, `onType(type, fn)` | a gateway frame by its CUSTOM name (`fn(value, frame)`: the frame carries `timestamp`, and `replay` when replayed), or a raw frame by its type (`fn(frame)`). Every listener of a frame gets it; one that throws is logged and the others still run. |
 | `el(tag, text, cls)`, `button(text, fn, cls)`, `arm(text, act, cls)` | building blocks for a panel that draws its own markup; `arm` is the two-press control for anything that deletes, sends or spends. |
 | `error(text)` | sets the error line; `""` hides it. |
 | `Panel.all` | every panel built on this page, by surface. |

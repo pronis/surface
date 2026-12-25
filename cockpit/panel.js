@@ -14,7 +14,8 @@
      refresh()             asks `read` and shows the answer's `tree` (and `data`); runs on every socket
                            open and reconnect, when the panel is opened on top of the page, and every
                            `every` seconds while it is on screen. Pass `refresh` to draw it yourself.
-     on / onType           a gateway frame by name (CUSTOM) or by type (raw), each listener gets it.
+     on / onType           a gateway frame by name (CUSTOM: the listener gets its value, then the
+                           whole frame) or by type (raw: the frame); every listener of a name gets it.
      el, button, arm       building blocks for a panel that draws its own markup.
      error(text)           a visible line at the top of the body; `error("")` clears it.
 
@@ -39,6 +40,8 @@ export class Panel {
     this.root = document.querySelector(`section[data-surface="${CSS.escape(surface)}"]`);
     if (!this.root) throw new Error(`no panel section "${surface}" on this page`);
     this.timeout = timeout;
+    // layout.js's one way of giving a section its body: what is under the heading moves into it.
+    window.CockpitLayout?.bodied?.(this.root);
     this.body = this.root.querySelector(":scope > .panel-body") || this.root.appendChild(this.el("div", "", "panel-body"));
     this.note = this.el("p", "", "panel-error");
     this.note.setAttribute("role", "alert");

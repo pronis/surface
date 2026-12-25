@@ -535,7 +535,7 @@ function custom(ev) {
   } else if (ev.name === "proposals.listed") {
     proposalsRead(value);
   } else {
-    seamFrame(ev.name, value); // a frame an installed addon named
+    seamFrame(ev.name, value, ev); // a frame an installed addon named
   }
 }
 

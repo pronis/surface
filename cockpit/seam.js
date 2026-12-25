@@ -15,7 +15,7 @@ let opened = false;
 
 export const seam = {
   /** The page's gateway socket: `send` answers false when it is not open, `on` takes the
-      CUSTOM frames core does not name (every listener of a name gets it), `onOpen` runs now
+      CUSTOM frames core does not name (every listener of a name gets its value and the frame), `onOpen` runs now
       when the socket is open and again on every reconnect. */
   socket: {
     send: (message) => sendQuiet(message),
@@ -37,18 +37,19 @@ function listen(table, key, fn) {
 }
 
 /** Every listener of `key`, each on its own: one that throws never keeps a frame from the others. */
-function deliver(table, key, arg) {
+function deliver(table, key, ...args) {
   const fns = table.get(key);
   if (!fns) return false;
   for (const fn of fns) {
-    try { fn(arg); } catch (err) { console.error(`listener of ${key} failed`, err); }
+    try { fn(...args); } catch (err) { console.error(`listener of ${key} failed`, err); }
   }
   return true;
 }
 
-/** app.js: a CUSTOM frame core has no branch for; true when a listener took it. */
-export function seamFrame(name, value) {
-  return deliver(handlers, name, value);
+/** app.js: a CUSTOM frame core has no branch for; true when a listener took it. A listener gets
+    the frame's value, then the whole frame (its `timestamp`, and `replay` on a replayed one). */
+export function seamFrame(name, value, ev) {
+  return deliver(handlers, name, value, ev);
 }
 
 /** app.js: a raw frame core has no branch for; true when a listener took it. */

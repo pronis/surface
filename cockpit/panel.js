@@ -24,6 +24,7 @@
 
 import { seam } from "./seam.js";
 import { a2uiNode, catalogReady } from "./a2ui.js";
+import { NAME } from "./name.js";
 
 /** How long `ask` waits for an answer unless the panel says otherwise. */
 export const ASK_TIMEOUT_MS = 20000;
@@ -75,7 +76,7 @@ export class Panel {
       const timer = setTimeout(() => {
         this.pending.delete(id);
         reject(new Error(`No answer in ${Math.round(this.timeout / 1000)} s. If this panel's addon was just`
-          + " turned on, Pronis surface has to be restarted before it can answer."));
+          + ` turned on, ${NAME} surface has to be restarted before it can answer.`));
       }, this.timeout);
       this.pending.set(id, { resolve, reject, timer });
     });

@@ -15584,6 +15584,14 @@ def main() -> int:
                   "present and docked left of the tailnet dots with it on", flush=True)
         else:
             skip_messages("the dialog's presence switch")
+        # Every core panel section is a Panel (cockpit/panel.js): it owns the section, and a second
+        # one on it is refused. Only index.html's sections: an addon's page block may draw its own.
+        core = re.findall(r'<section[^>]*data-surface="([^"]+)"', (HERE / "index.html").read_text())
+        unowned = cdp.evaluate("(async () => { const {Panel} = await import('/panel.js');"
+                               f" return {json.dumps(core)}.filter((s) => !Panel.all.has(s)); }})()")
+        if len(core) < 30 or unowned:
+            return fail(f"core sections no Panel owns: {unowned!r} (of {len(core)})")
+        print(f"ok panels   each of the {len(core)} core sections is owned by its Panel", flush=True)
         # strip, activity, ledger, approvals, senses, panels, page, replay, trust:
         # every section of the roster but the compose box, which drives the turn
         # without being one of the rendered surfaces. Counted off the roster so

@@ -39,6 +39,8 @@ export class Panel {
     this.surface = surface;
     this.root = document.querySelector(`section[data-surface="${CSS.escape(surface)}"]`);
     if (!this.root) throw new Error(`no panel section "${surface}" on this page`);
+    // One owner per section: a second would wrap its body again and stack a second error line.
+    if (Panel.all.has(surface)) throw new Error(`panel "${surface}" already has its Panel`);
     this.timeout = timeout;
     // layout.js's one way of giving a section its body: what is under the heading moves into it.
     window.CockpitLayout?.bodied?.(this.root);

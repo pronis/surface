@@ -130,7 +130,7 @@ A panel with no `js` in its manifest is drawn by the `Panel` class below as it i
 
 ## The Panel class
 
-`cockpit/panel.js` exports `Panel`, the page half of a panel; `surface/src/surface/panels.py` exports `@panel`, its Python half. `new Panel("<id>")` takes the section whose `data-surface` is `<id>` and moves what is under its heading into a `.panel-body`, the way layout.js gives every placed panel one (or uses the body it already has) and an error line above it.
+`cockpit/panel.js` exports `Panel`, the page half of a panel; `surface/src/surface/panels.py` exports `@panel`, its Python half. `new Panel("<id>")` takes the section whose `data-surface` is `<id>` and moves what is under its heading into a `.panel-body`, the way layout.js gives every placed panel one (or uses the body it already has). A section has one Panel: a second `new Panel` on it throws. Every core section in `index.html` is a Panel (`selftest.py` checks it), and every gateway frame the core reads is registered by the module that draws it, with a literal name (`tests/test_frame_routes.py` lists them); `app.js` names no frame and an error line above it.
 
 | member | what it does |
 | --- | --- |

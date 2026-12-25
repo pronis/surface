@@ -8,7 +8,8 @@
                                   state:"applied"|"pending"|..., title, why, diff,
                                   review?:{text, junk, nearest?:{id, title, score}}}]} | {error}
    `review` is the local model's reading of the change (the work-summary job,
-   proposals.review): one sentence, and junk when it judged the change not worth keeping.
+   proposals.review): one sentence, and junk when it judged the change not worth keeping
+   (for a page from another box, a trust card: when it doubts the page should be trusted).
    `nearest` is the memoryfield page closest to the change, found by search, not by the model.
    An applied change is already live and offers Keep (close it as it is) and Cancel; a
    pending one is not and offers Approve and Reject. A pending skill also offers "Approve and
@@ -115,7 +116,8 @@ function card(p, here) {
   if (p.why) li.append(node("p", "prop-why", p.why));
   if (p.review) {
     const review = node("p", p.review.junk ? "prop-review junk" : "prop-review");
-    review.append(node("span", "tag", p.review.junk ? "likely junk" : "local model"),
+    const flag = p.change && p.change.type === "trust" ? "doubtful" : "likely junk";
+    review.append(node("span", "tag", p.review.junk ? flag : "local model"),
       node("span", null, p.review.text));
     li.append(review);
     const near = p.review.nearest;

@@ -6,6 +6,7 @@ import { link, sendQuiet } from "./wire.js";
 import { NAME } from "./name.js";
 import { HELD_NOTICE, watchHeld } from "./approvals.js";
 import { showTopNotice } from "./dock.js";
+import { stackNotice } from "./notice-stack.js";
 
 // -- the activity stream ----------------------------------------------------
 
@@ -425,17 +426,20 @@ export function notificationRead(value, ev) {
      are one row, newest text first, until that row is seen: the next one then
      starts a new row. The run's keys ride along so a click reads all of them. */
   const group = `${value.app || NAME}\n${value.summary || ""}\n${value.terminal || ""}`;
-  const run = [...el.stream.querySelectorAll(".kind-notice:not(.seen)")].find((li) => li._group === group);
-  const bodies = run ? (run._bodies[0] === value.body ? run._bodies : [value.body, ...run._bodies]) : [value.body];
-  const keys = run ? [...run._keys, ev.timestamp] : [ev.timestamp];
+  const run = [...el.stream.querySelectorAll(".kind-notice:not(.seen)")].find((li) => li._group === group)
+    // The same text again, even after its row was seen: the new row carries the old one's count.
+    || [...el.stream.querySelectorAll(".kind-notice")].find((li) => li._same === same);
+  const { bodies, keys, count } = stackNotice(
+    run && { bodies: run._bodies, keys: run._keys, count: run._count || 1, ref: run._ref },
+    value.body, ev.timestamp, value.ref);
   run?.remove();
   // A notice its sender named (`ref`) replaces the row it sent under that name before: one row
   // per update, its "started" turned into its "done" (owner, 2026-12-09).
   for (const li of el.stream.querySelectorAll(".kind-notice")) {
     if (li._same === same || (value.ref && li._ref === value.ref)) li.remove();
   }
-  const shown = bodies.length > 1
-    ? [summary && `${summary} ×${bodies.length}`, bodies.join("\n")].filter(Boolean).join(" — ") : said;
+  const shown = count > 1
+    ? [summary ? `${summary} ×${count}` : `×${count}`, bodies.join("\n")].filter(Boolean).join(" — ") : said;
   const row = pushRow("notice", value.app || NAME, shown, ev.timestamp, undefined, rank);
   const sender = value.work ? "work" : value.mail ? "mail" : value.message ? "message"
     : value.terminal ? "terminal" : value.open?.talk ? "talk"
@@ -450,7 +454,7 @@ export function notificationRead(value, ev) {
   tag.setAttribute("aria-label", tag.title);
   countStream();
   // A run's row is never a repeat to drop: that would take its earlier messages with it.
-  Object.assign(row, { _key: ev.timestamp, _keys: keys, _group: group, _bodies: bodies,
+  Object.assign(row, { _key: ev.timestamp, _keys: keys, _group: group, _bodies: bodies, _count: count,
     _nid: value.id, _thread: ev.threadId, _same: bodies.length > 1 ? null : same,
     _at: ev.timestamp ? ev.timestamp * 1000 : Date.now(), _line: `${value.app || NAME}: ${said}`,
     _quiet: !!value.quiet, _ref: value.ref });

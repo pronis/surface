@@ -1618,6 +1618,7 @@ class Handler(BaseHTTPRequestHandler):
         "/answering.js": "answering.js",
         "/compose.js": "compose.js",
         "/dock.js": "dock.js",
+        "/notice-stack.js": "notice-stack.js",
         "/wire.js": "wire.js",
         "/quiet.js": "quiet.js",
         "/model.js": "model.js",

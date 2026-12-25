@@ -23,8 +23,8 @@ import { NAME } from "./name.js";
 import { createAvatarBridge } from "./avatar/state.js";
 import { createLink } from "./gateway.js";
 import { initTalk, talkList, talkTurn } from "./talk.js";
-import { initResearch, researchList, researchRead, researchStarted, researchProgress, researchDone, researchError } from "./research.js";
-import { initCoder, codingList, codingStarted, codingDone, codingError } from "./coder.js";
+import { initResearch } from "./research.js";
+import { initCoder } from "./coder.js";
 import { initJobs, jobsRead, jobsSaved } from "./jobs.js";
 import { initInbox, inboxChanged, inboxOpened, inboxRead } from "./inbox.js";
 import { calendarsListed } from "./calendars.js";
@@ -428,26 +428,6 @@ function custom(ev) {
     noteRead(value);
   } else if (ev.name === "talk.list") {
     talkList(value);
-  } else if (ev.name === "research.list") {
-    researchList(value);
-  } else if (ev.name === "research.read") {
-    researchRead(value);
-  } else if (ev.name === "research.started") {
-    researchStarted(value);
-  } else if (ev.name === "research.progress") {
-    researchProgress(value);
-  } else if (ev.name === "research.done") {
-    researchDone(value);
-  } else if (ev.name === "research.error") {
-    researchError(value);
-  } else if (ev.name === "coding.list") {
-    codingList(value);
-  } else if (ev.name === "coding.started") {
-    codingStarted(value);
-  } else if (ev.name === "coding.done") {
-    codingDone(value);
-  } else if (ev.name === "coding.error") {
-    codingError(value);
   } else if (ev.name === "policy.read") {
     gateRead(value);
   } else if (ev.name === "dnd.read") {

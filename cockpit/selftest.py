@@ -5710,11 +5710,20 @@ def main() -> int:
             down: read('offline', [], [], []) };
           // The engine's own doctor's advice is amber like a missing program, but it is no
           // program never installed and no unfinished setup, so the help says what it is.
-          read('live', [], [{ part: 'engine: Security profile', advice: true }], []);
+          const { doctorChips } = await import('./health.js');
+          const advice = doctorChips({ generated_at: new Date().toISOString(), parts: [
+            { name: 'engine: Security profile', status: 'missing', output: 'No security profile set' },
+            { name: 'engine doctor', status: 'missing', output: 'the engine is older than this doctor' }] });
+          out.adviceChips = advice.map((c) => [c.part, c.advice, c.detail.startsWith(c.part === 'engine doctor'
+            ? 'the engine is older' : 'No security profile')]);
+          read('live', [], advice, []);
           out.adviceTip = document.getElementById('health').title;
           Object.assign(model, { link: was.link, impaired: was.impaired, missing: was.missing, setupShort: was.short });
           renderLight(); return out; })()""")
         advice_tip = health.pop("adviceTip", "")
+        advice_chips = health.pop("adviceChips", [])
+        if advice_chips != [["engine: Security profile", True, True], ["engine doctor", True, True]]:
+            return fail(f"the engine's advice rows are not advice chips carrying their advice: {advice_chips!r}")
         if health != {"clean": "ok", "short": "ok", "missing": "ok", "impaired": "bad", "down": "bad"}:
             return fail(f"the title dot is not the interface's health alone: {health!r}")
         if ("engine advice: engine: Security profile" not in advice_tip or "not installed" in advice_tip

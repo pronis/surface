@@ -9,7 +9,7 @@ import { NAME } from "./name.js";
 /** doctor's parts ({name, status, wired, checked_at}), each one not up named with how long ago it was
     asked: the server asks a red part again on every read (`checked_at`), and a doctor that fails leaves the
     report's own, older time. */
-function doctorChips(report) {
+export function doctorChips(report) {
   // The doctor writes "+0100"; ECMAScript's date format has "+01:00", and an engine may reject the other.
   const ageOf = (stamp) => sinceEpoch(Date.parse(String(stamp).replace(/([+-]\d\d)(\d\d)$/, "$1:$2")) / 1000);
   const chips = [];
@@ -21,9 +21,11 @@ function doctorChips(report) {
     // `missing`: optional programs never installed (Claude Code, omp), a note, never red.
     // Its label already says "missing", so its chip carries only the age.
     const missing = status === "missing";
-    // The engine's own doctor's warnings come as `missing` rows named "engine: …": advice, not a program.
-    const advice = missing && String(part.name).startsWith("engine: ");
-    const said = missing ? "" : status;
+    // The engine's own doctor's warnings come as `missing` rows named "engine: …", and an engine older than
+    // the doctor as one "engine doctor" row: advice, not a program. Its chip carries the advice itself.
+    const name = String(part.name);
+    const advice = missing && (name.startsWith("engine: ") || name === "engine doctor");
+    const said = advice ? String(part.output || "") : missing ? "" : status;
     chips.push({ part: part.name, detail: [said, ageOf(part.checked_at || report.generated_at)].filter(Boolean).join(" · "), source: "doctor", missing, advice });
   }
   return chips;

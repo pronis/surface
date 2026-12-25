@@ -146,7 +146,7 @@ class Translator:
         self.session_id = session_id or f"session-{uuid.uuid4().hex[:12]}"
         self.raw = raw
         self._runs: dict[str, str] = {}
-        self._tool_calls: dict[tuple[str, str], deque[str]] = defaultdict(deque)
+        self._tool_calls: dict[tuple[str, str], deque[tuple[str, str | None]]] = defaultdict(deque)
         self._messages: dict[str, str] = {}
         self._avatar_mode = "idle"
         self._speaking = False
@@ -460,7 +460,9 @@ class Translator:
     def _tool_start(self, thread: str, data: dict) -> list[dict]:
         tool = str(data.get("tool", "tool"))
         call_id = f"call-{uuid.uuid4().hex[:12]}"
-        self._tool_calls[(thread, tool)].append(call_id)
+        # The engine's id is kept beside ours, never used as ours: a backend may number
+        # every turn's calls from zero.
+        self._tool_calls[(thread, tool)].append((call_id, data.get("tool_call_id")))
         out = [
             event(
                 AG.TOOL_CALL_START,
@@ -487,9 +489,16 @@ class Translator:
     def _tool_end(self, thread: str, data: dict) -> list[dict]:
         tool = str(data.get("tool", "tool"))
         queue = self._tool_calls[(thread, tool)]
-        # No tool-call id on the wire: a start and the next end for the same
+        # Parallel calls end out of order (a refused one ends at once): the engine's id
+        # names the call. Without one, a start and the next end for the same
         # (agent, tool) are the same call.
-        call_id = queue.popleft() if queue else f"call-{uuid.uuid4().hex[:12]}"
+        own = data.get("tool_call_id")
+        match = next((entry for entry in queue if own and entry[1] == own), None)
+        if match:
+            queue.remove(match)
+        elif queue:
+            match = queue.popleft()
+        call_id = match[0] if match else f"call-{uuid.uuid4().hex[:12]}"
         status = "ok" if data.get("success", True) else "error"
         out = [
             event(AG.TOOL_CALL_END, thread, toolCallId=call_id),

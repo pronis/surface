@@ -5,6 +5,7 @@ import { copyText, el, model, node } from "./model.js";
 import { setMusicSpeaking } from "./morning.js";
 import { answerMeter, renderMarkdown } from "./reader.js";
 import { link } from "./wire.js";
+import { seam } from "./seam.js";
 
 // -- the compose box and the streamed reply (Spec 1's chat frame) -----------
 
@@ -97,13 +98,13 @@ function lastActions() {
 }
 
 /** `talk.routed` comes once the answer has closed: it belongs to the last answer's row. */
-export function answerRouted(routed) {
+function answerRouted(routed) {
   const row = lastActions();
   if (row && !row.querySelector(".msg-routed")) row.append(routedNote(routed));
 }
 
 /** `talk.meter`, what the answer took, comes the same way. */
-export function answerMetered(meter) {
+function answerMetered(meter) {
   const row = lastActions();
   const took = row && !row.querySelector(".answer-meter") && answerMeter(meter);
   if (took) row.append(took);
@@ -141,7 +142,7 @@ function regenerate() {
 }
 
 /** The owner cut this turn: its bubble says so (style.css) and its running tools with it. */
-export function replyStopped(id) {
+function replyStopped(id) {
   msgNodes.get(id)?.classList.add("stopped", "ended");
   for (const row of toolNodes.values()) row.querySelector(".msg-tool-state").textContent = "stopped";
   toolNodes.clear();
@@ -178,7 +179,7 @@ function toolRow(name, args, state, result) {
 }
 
 /** Before the first word the bubble only has its dots: a long prompt takes a minute to read. */
-export function modelReading(percent) {
+function modelReading(percent) {
   if (!openReply) return;
   if (percent < 100) openReply.dataset.reading = `Reading the conversation… ${percent}%`;
   else delete openReply.dataset.reading;
@@ -219,7 +220,7 @@ export function toolCallStarted(id, name) {
 }
 
 /** One model call's reasoning: `id` is its exchange, a new one closes the last. */
-export function thoughtWritten(value) {
+function thoughtWritten(value) {
   if (!openReply) return;
   const id = "thinking-" + value.exchange;
   if (thinking?.id !== id) {
@@ -335,7 +336,7 @@ export function appendBubble(id, delta) {
 }
 
 /** A research run's end, in the talk that started it. Not a message: the model's history leaves it out. */
-export function noteAdded(text) {
+function noteAdded(text) {
   el.transcript.append(node("p", "msg-note", text));
   el.transcript.scrollTop = el.transcript.scrollHeight;
 }
@@ -430,3 +431,10 @@ el.composeInput.addEventListener("keydown", (e) => {
   e.preventDefault();
   el.composeForm.requestSubmit();
 });
+
+seam.socket.on("talk.thinking", thoughtWritten);
+seam.socket.on("talk.note", (value) => noteAdded(value.text));
+seam.socket.on("talk.reading", (value) => modelReading(value.reading));
+seam.socket.on("talk.stopped", (value) => replyStopped(value.id));
+seam.socket.on("talk.routed", answerRouted);
+seam.socket.on("talk.meter", answerMetered);

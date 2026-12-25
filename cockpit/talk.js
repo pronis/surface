@@ -26,6 +26,10 @@ import { el, model } from "./model.js";
 import { openPanel } from "./overlay.js";
 import { shortWhen } from "./reader.js";
 import { showResearch } from "./research.js";
+import { Panel } from "./panel.js";
+
+// app.js sends talk.list on every socket open, so this Panel has nothing of its own to ask.
+const talk = new Panel("talk", { refresh: () => {} });
 
 const $ = (id) => document.getElementById(id);
 
@@ -114,7 +118,7 @@ export function talkTurn() {
   goLive();
 }
 
-export function talkList(value) {
+function talkList(value) {
   if (value && value.error) {
     if (leaving) viewClosed();
     $("talk-status").textContent = value.error;
@@ -266,3 +270,5 @@ function researchRow(page) {
   group.append(row);
   return group;
 }
+
+talk.on("talk.list", talkList);

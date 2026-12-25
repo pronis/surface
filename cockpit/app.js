@@ -19,10 +19,9 @@
    A2UI itself describes (a type resolved through a client-side catalog) at a
    fraction of the dependency weight — the lighter renderer that still works. */
 
-import { NAME } from "./name.js";
 import { createAvatarBridge } from "./avatar/state.js";
 import { createLink } from "./gateway.js";
-import { initTalk, talkList, talkTurn } from "./talk.js";
+import { initTalk, talkTurn } from "./talk.js";
 import { initResearch } from "./research.js";
 import { initCoder } from "./coder.js";
 import { initJobs, jobsRead, jobsSaved } from "./jobs.js";
@@ -39,8 +38,8 @@ import { qs, GATEWAY, MAX_CHAT, STOPPED_REPLY, $, el, model, applyPatch, tokensO
 import { sendQuiet, link, useLink } from "./wire.js";
 import { doing, startDoing, endDoing, noticesSeen, oneLine, showSaid } from "./dock.js";
 import {
-  msgNodes, transcriptReset, addBubble, appendBubble, replyStopped, stopControls,
-  talkReplyOpened, talkReplyClosed, answerMetered, answerRouted, setSpeaking, toolCallStarted, toolCallArgs, toolCallDone, thoughtWritten, modelReading, noteAdded, saidSoFar,
+  msgNodes, transcriptReset, addBubble, appendBubble, stopControls,
+  talkReplyOpened, talkReplyClosed, setSpeaking, toolCallStarted, toolCallArgs, toolCallDone, saidSoFar,
 } from "./compose.js";
 import { modelsList, sharedList } from "./answering.js";
 import { ledgerRow, renderLedger, ingestActivity } from "./ledger.js";
@@ -55,11 +54,11 @@ import { renderTailnet, initTailnet } from "./tailnet.js";
 import { initSharing, remoteStatus, sharingState } from "./sharing.js";
 import { askClearance, clearanceState, initClearance } from "./clearance.js";
 import { renderApprovals, approvalRequested, approvalResolved, heldAnswered, heldMessage, approvalFailed } from "./approvals.js";
-import { pushRow, amend, notificationSeen, notificationRead } from "./stream.js";
-import { renderSenses, senseMessage } from "./senses.js";
+import { pushRow, amend } from "./stream.js";
+import { renderSenses } from "./senses.js";
+import "./microphone.js"; // its listeners and buttons arm on load
 import { checksCleaned, checksRead, checksSaved, checksSpace, checksTold, initChecks } from "./checks.js";
 import { loadCatalog, a2uiNode, renderPanels, renderPage, a2uiPanel, a2uiPage } from "./a2ui.js";
-import { voiceToggle, voicePartial, voiceTranscript, voiceSpeaking, voiceListening } from "./microphone.js";
 import { renderShutdown, renderPackUp, quiet, renderGpu, stackChecked, stackRefreshed } from "./header.js";
 
 // The face itself reacts to raw AG-UI events (thinking on RUN_STARTED, working
@@ -336,22 +335,6 @@ function custom(ev) {
     approvalRequested(value, ev);
   } else if (ev.name === "approval.resolved") {
     approvalResolved(value, ev);
-  } else if (ev.name === "talk.thinking") {
-    thoughtWritten(value);
-  } else if (ev.name === "talk.note") {
-    noteAdded(value.text);
-  } else if (ev.name === "talk.reading") {
-    modelReading(value.reading);
-  } else if (ev.name === "talk.stopped") {
-    replyStopped(value.id);
-  } else if (ev.name === "talk.routed") {
-    answerRouted(value);
-  } else if (ev.name === "talk.meter") {
-    answerMetered(value);
-  } else if (ev.name === "security.event") {
-    pushRow("security", value.event || "security", value, ev.timestamp);
-  } else if (ev.name === "sense.message") {
-    senseMessage(value);
   } else if (ev.name === "dial.saved") {
     dialSaved(value);
   } else if (ev.name === "subscription.saved") {
@@ -376,22 +359,6 @@ function custom(ev) {
     heldAnswered(value, ev);
   } else if (ev.name === "approval.failed") {
     approvalFailed(value, ev);
-  } else if (ev.name === "voice.toggle") {
-    voiceToggle();
-  } else if (ev.name === "voice.partial") {
-    voicePartial(value);
-  } else if (ev.name === "voice.transcript") {
-    voiceTranscript(value);
-  } else if (ev.name === "voice.speaking") {
-    voiceSpeaking(value);
-  } else if (ev.name === "sense.listening") {
-    voiceListening(value);
-  } else if (ev.name === "notification.seen") {
-    notificationSeen(value, ev);
-  } else if (ev.name === "notification") {
-    notificationRead(value, ev);
-    // A reply's notice (gateway `_announce_reply`) landing while the cockpit is on screen was read here.
-    if (value.open?.talk && (value.app === NAME || value.app === "HAI OS") && !ev.replay) noticesSeen();
   } else if (ev.name === "models.list") {
     modelsList(value);
   } else if (ev.name === "session.list") {
@@ -423,8 +390,6 @@ function custom(ev) {
     revealed(value);
   } else if (ev.name === "note.read") {
     noteRead(value);
-  } else if (ev.name === "talk.list") {
-    talkList(value);
   } else if (ev.name === "policy.read") {
     gateRead(value);
   } else if (ev.name === "dnd.read") {

@@ -16,7 +16,7 @@ import sys
 
 import hypr
 import kwin
-from gi.repository import Gdk, GLib, Gtk, Pango
+from gi.repository import Gdk, GLib, Gtk
 from shared import (
     ASK_TITLE,
     TOAST_CSS,
@@ -325,7 +325,7 @@ class Cards:
             preview = Gtk.Label(xalign=0, yalign=0)
             preview.get_style_context().add_class("message")
             preview.set_line_wrap(True)
-            preview.set_line_wrap_mode(Pango.WrapMode.WORD_CHAR)
+            preview.set_line_wrap_mode(2)  # Pango.WrapMode.WORD_CHAR, without importing Pango
             preview.set_max_width_chars(1)
             scroll.add(preview)
             card.pack_start(scroll, False, False, 0)

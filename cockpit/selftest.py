@@ -1069,7 +1069,7 @@ PROSPECT_SOURCES = {
          "tag": "HIGH", "last_checked": "2026-10-14", "last_new": 2, "total_new": 9, "error": None},
         {"id": "s2bbbb22", "url": "https://feed.example/rss", "kind": "rss", "for": "news",
          "tag": "MEDIUM", "last_checked": None, "last_new": 0, "total_new": 0,
-         "error": "<b>boom</b>"}],
+         "error": "<b>boom</b> https://www.reddit.com/r/netsec+LocalLLaMA+ReverseEngineering/top/.rss?t=week: HTTP Error 404: Not Found"}],
     "categories": {"music": {"reserved": 2, "threshold": 6}},
     "report": {"run": "2026-10-14", "scored": 5, "kept": 2, "added": 1,
                "sources": [{"id": "s1aaaa11", "url": "https://agenda.example/events",
@@ -2346,6 +2346,8 @@ class Handler(BaseHTTPRequestHandler):
                                    "for": message["for"], "tag": message["tag"],
                                    "last_checked": None, "last_new": 0, "total_new": 0,
                                    "error": None})
+                elif message["type"] == "prospects.source.update" and "url" in message:
+                    next(s for s in listed if s["id"] == message["id"])["url"] = message["url"]
                 elif message["type"] == "prospects.source.update":
                     next(s for s in listed if s["id"] == message["id"])["tag"] = message["tag"]
                 elif message["type"] == "prospects.source.remove":
@@ -2355,7 +2357,10 @@ class Handler(BaseHTTPRequestHandler):
                 else:
                     PROSPECT_SOURCES["categories"][message["name"]] = {
                         "reserved": message["reserved"], "threshold": message["threshold"]}
-                reply = {"type": "CUSTOM", "name": "prospects.sources", "value": PROSPECT_SOURCES}
+                value = PROSPECT_SOURCES
+                if message["type"] == "prospects.source.update" and "url" in message:
+                    value = {**PROSPECT_SOURCES, "readdress": message["id"]}
+                reply = {"type": "CUSTOM", "name": "prospects.sources", "value": value}
                 send_frame(self.connection, json.dumps(reply).encode(), mask=False)
                 continue
             if message.get("type") == "mail.connect":
@@ -14210,7 +14215,7 @@ def main() -> int:
                     " report: document.querySelector('#prospects-report .prospects-sum')"
                     "  ?.textContent}))()"),
                     lambda d: len(d["rows"]) == 2 and d["report"], 5)
-                if (first["rows"] != ["s1aaaa11", "s2bbbb22"] or first["error"] != "<b>boom</b>"
+                if (first["rows"] != ["s1aaaa11", "s2bbbb22"] or first["error"] != "<b>boom</b> https://www.reddit.com/r/netsec+LocalLLaMA+ReverseEngineering/top/.rss?t=week: HTTP Error 404: Not Found"
                         or first["injected"] or first["cats"] != ["music", "new"]
                         or "5 scored, 2 kept, 1 new suggestions" not in first["report"]):
                     return fail(f"the Sources tab did not render the fixture as text: {first}")
@@ -14265,6 +14270,53 @@ def main() -> int:
                         "type": "prospects.source.update", "id": "s3cccc33", "tag": "LOW"}:
                     return fail(f"changing a tag did not reach the gateway: {tagged} "
                                 f"{PROSPECT_ASKS}")
+                # Change its address with the pencil: a long one is cut with … on one line and
+                # shown whole on hover.
+                long_url = "https://new.example/agenda/" + "very-long-path-segment/" * 12 + "?page=agenda"
+                row_js = "document.querySelector('#prospects-sources-list tr[data-id=s3cccc33]')"
+                # One field at a time: opening a second closes the first.
+                cdp.evaluate("document.querySelector('#prospects-sources-list tr[data-id=s1aaaa11]"
+                             " .prospects-edit').click()")
+                cdp.evaluate("(() => { " + row_js + ".querySelector('.prospects-edit').click(); })()")
+                open_rows = cdp.evaluate("[...document.querySelectorAll('#prospects-sources-list"
+                                         " .prospects-source-edit')].map((f) => f.closest('tr').dataset.id)")
+                if open_rows != ["s3cccc33"]:
+                    return fail(f"a second pencil did not close the first field: {open_rows}")
+                cdp.evaluate("(() => { const i = " + row_js + ".querySelector('.prospects-source-edit input');"
+                             " i.value = " + json.dumps(long_url) + "; })()")
+                fit = cdp.evaluate("(() => { const td = " + row_js + ".querySelector('.prospects-source')"
+                                   ".getBoundingClientRect(); const f = " + row_js + ".querySelector("
+                                   "'.prospects-source-edit').getBoundingClientRect();"
+                                   " return {form: f.right, cell: td.right, focused: document.activeElement"
+                                   "?.closest('.prospects-source-edit') != null}; })()")
+                if fit["form"] > fit["cell"] + 1 or not fit["focused"]:
+                    return fail(f"the address field spills out of its cell or has no focus: {fit}")
+                shot.with_name("cockpit-selftest-prospects-editing.png").write_bytes(base64.b64decode(
+                    cdp.call("Page.captureScreenshot", format="png")["data"]))
+                save_at = cdp.evaluate("(() => { const r = " + row_js + ".querySelector("
+                                       "'.prospects-source-edit .prospects-save').getBoundingClientRect();"
+                                       " return {x: r.x + r.width / 2, y: r.y + r.height / 2}; })()")
+                cdp.click(save_at["x"], save_at["y"])
+                cut_js = ("(() => { const a = " + row_js + "?.querySelector('.prospects-url');"
+                          " if (!a) return null; const r = " + row_js + ".getBoundingClientRect();"
+                          " return {title: a.title || a.dataset.tip, width: a.getBoundingClientRect().width, cut: a.scrollWidth > a.clientWidth,"
+                          " line: a.getBoundingClientRect().height,"
+                          " row: r.height, right: r.right, table: " + row_js + ".closest('table')"
+                          ".getBoundingClientRect().right}; })()")
+                # Measured in a 1000 px panel, where a long error used to squeeze the address to two letters; it measures about 365 px now.
+                cdp.evaluate("document.getElementById('prospects-sources').style.width = '1000px'")
+                cut = until(lambda cut_js=cut_js: cdp.evaluate(cut_js),
+                            lambda c, long_url=long_url: c and c["title"] == long_url, 5)
+                cdp.evaluate("document.getElementById('prospects-sources').style.width = ''")
+                cut = cut and {**cut, "open": cdp.evaluate(
+                    "document.querySelectorAll('#prospects-sources-list .prospects-source-edit').length")}
+                if (not cut or cut["title"] != long_url or not cut["cut"] or cut["open"] or cut["width"] < 300 or cut["row"] > 3 * cut["line"]
+                        or cut["right"] > cut["table"] + 1 or PROSPECT_ASKS[-1] != {
+                        "type": "prospects.source.update", "id": "s3cccc33", "url": long_url}):
+                    return fail(f"changing an address did not reach the gateway or does not fit "
+                                f"its row on one line: {cut} {PROSPECT_ASKS[-1]}")
+                shot.with_name("cockpit-selftest-prospects-edit.png").write_bytes(base64.b64decode(
+                    cdp.call("Page.captureScreenshot", format="png")["data"]))
                 # Remove it: the first press arms, the second removes.
                 del_js = ("(() => { const b = document.querySelector("
                           "'#prospects-sources-list tr[data-id=\"s3cccc33\"] .prospects-del');"
@@ -14349,7 +14401,7 @@ def main() -> int:
                         or news["feeds"] != ["feed.example/rss125.52kept"]):
                     return fail(f"the News tab did not render the items as text: {news}")
                 cdp.evaluate("document.getElementById('notify-stack').style.display = ''")
-                print("ok prospects Sources add, tag change, two-press remove, category add; "
+                print("ok prospects Sources add, tag change, address edit cut to one line, two-press remove, category add; "
                       "Events and News as text with links only for http(s), an answer sent "
                       f"({sources_shot})", flush=True)
             elif b["mode"] == "research":

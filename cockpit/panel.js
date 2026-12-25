@@ -54,6 +54,8 @@ export class Panel {
     if (refresh) this.draw = refresh;
     this.pending = new Map();
     this.busy = null;
+    this.keptUntil = 0;
+    this.draws = 0; // good draws so far: panelcheck sees a redraw by it
     seam.socket.on(`${surface}.read`, (value) => this.answered(value));
     this.root.addEventListener("pronis:panel-open", () => this.refresh());
     if (every > 0) setInterval(() => { if (this.visible()) this.refresh(); }, every * 1000);
@@ -117,7 +119,7 @@ export class Panel {
       // A draw dropped by a reconnect neither shows its error nor clears the draw started after it.
       const run = catalogReady
         .then(() => this.draw(this))
-        .then(() => { if (Date.now() >= this.keptUntil) this.error(""); }, (err) => { if (!err.stale) this.error(err.message || String(err)); })
+        .then(() => { this.draws += 1; if (Date.now() >= this.keptUntil) this.error(""); }, (err) => { if (!err.stale) this.error(err.message || String(err)); })
         .finally(() => { if (this.busy === run) this.busy = null; });
       this.busy = run;
     }

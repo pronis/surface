@@ -76,6 +76,7 @@ LOOK = """(() => {
 RECONNECT = """(async () => {
   const p = window.pronisPanel.all.get(%(id)s);
   if (!p) return -1;
+  const draws = p.draws;
   const real = p.answered;
   p.answered = () => {};
   // The first button on screen now: an earlier press may have swapped it (Start for Stop, a last row gone).
@@ -90,7 +91,7 @@ RECONNECT = """(async () => {
     s.close();
     closed?.call(s, new CloseEvent("close", { code: 1006 }));
   }
-  return { held: p.pending.size, action: button ? button.dataset.action : null };
+  return { held: p.pending.size, action: button ? button.dataset.action : null, draws };
 })()"""
 
 #: Every console.error and console.warn the page writes, kept for the report; every socket, for RECONNECT.
@@ -253,10 +254,11 @@ def check(folder: Path, shot: str | None) -> dict:
                 found += problems_in(after, f"after pressing {button['label']!r}")
             at = time.monotonic()
             dropped = cdp.evaluate(RECONNECT % {"id": json.dumps(pid)})
-            held, action = (dropped["held"], dropped["action"]) if isinstance(dropped, dict) else (dropped, None)
+            held, action, draws = ((dropped["held"], dropped["action"], dropped["draws"]) if isinstance(dropped, dict)
+                                   else (dropped, None, None))
             if held == -1:
                 found.append("no Panel owns this section, so it never draws again on a reconnect")
-            # held == 0: the panel draws with its own frames, not Panel.ask; only its redraw is checked below.
+            # held == 0: the panel asks with its own frames, not Panel.ask; only its redraw is checked below.
             # Well inside the ask's own timeout: the redraw is the reconnect's, not the old ask giving up.
             time.sleep(1)
             again = settle(cdp, pid, at)
@@ -265,6 +267,8 @@ def check(folder: Path, shot: str | None) -> dict:
             if action and held and "reconnected" not in again["error"]:
                 found.append(f"after a reconnect: the cut-off press of {action!r} left no note saying it may not have happened")
             found += problems_in(again, "after a reconnect", cut_off=bool(action))
+            if draws is not None and cdp.evaluate(f"window.pronisPanel.all.get({json.dumps(pid)}).draws") <= draws:
+                found.append("after a reconnect: the panel was never drawn again")
             if action and held:
                 # The note stays while it can be read, never for good.
                 at = time.monotonic()

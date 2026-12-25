@@ -13,8 +13,11 @@ gateway would. Each panel is opened on top of the page, then fails the check on:
 a console error, no answer within the panel's time limit, an error line shown on the panel, an
 empty body, an `a2ui-unknown` or `a2ui-error` node (a component the catalogue does not have), or a
 `{path}` binding that resolved to nothing. Each button in it is pressed once (twice for a `confirm`
-one) and the panel is checked again; then the page is reloaded and the panel read once more, which
-is how a value meant to survive a reload is seen to.
+one) and the panel is checked again. Then the socket is dropped while the first button on screen
+waits for its answer (a draw, with no button): the panel must draw again within 12 seconds, a cut-off
+press must say it may not have happened, and a draw once that note's 10 seconds are up must clear it. A panel that
+asks without `Panel.ask` (its own frames) gets only the redraw check. Last, the page is reloaded
+and the panel read once more, which is how a value meant to survive a reload is seen to.
 
 A panel keeps its state under `XDG_STATE_HOME`, which points at a throwaway folder here, so a
 check never touches the box's own. Headless chrome-headless-shell with a throwaway profile, killed
@@ -253,8 +256,7 @@ def check(folder: Path, shot: str | None) -> dict:
             held, action = (dropped["held"], dropped["action"]) if isinstance(dropped, dict) else (dropped, None)
             if held == -1:
                 found.append("no Panel owns this section, so it never draws again on a reconnect")
-            elif not held:
-                found.append("the reconnect check found no request to drop: does the panel ask through Panel.ask?")
+            # held == 0: the panel draws with its own frames, not Panel.ask; only its redraw is checked below.
             # Well inside the ask's own timeout: the redraw is the reconnect's, not the old ask giving up.
             time.sleep(1)
             again = settle(cdp, pid, at)
@@ -263,10 +265,12 @@ def check(folder: Path, shot: str | None) -> dict:
             if action and held and "reconnected" not in again["error"]:
                 found.append(f"after a reconnect: the cut-off press of {action!r} left no note saying it may not have happened")
             found += problems_in(again, "after a reconnect", cut_off=bool(action))
-            if action and held and held != -1:
-                # The note stays for the redraw the reconnect started, never for good.
+            if action and held:
+                # The note stays while it can be read, never for good.
                 at = time.monotonic()
-                cdp.evaluate(f"window.pronisPanel.all.get({json.dumps(pid)}).refresh()")
+                # As if its 10 s had passed: the next draw clears it.
+                cdp.evaluate(f"(() => {{ const p = window.pronisPanel.all.get({json.dumps(pid)});"
+                             f" p.keptUntil = Date.now(); p.refresh(); }})()")
                 later = settle(cdp, pid, at)
                 if "reconnected" in later["error"]:
                     found.append("after a reconnect: the cut-off press's note outlived the next redraw")

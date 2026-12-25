@@ -32,6 +32,8 @@ from shared import (
     level_with,
     mini_size,
     read_window_zoom,
+    shared_inset,
+    shared_size,
     step_zoom,
     write_window_size,
     write_window_zoom,
@@ -110,12 +112,18 @@ class Placement:
         else:
             x, y = self.win.get_position()
             w, _h = self.win.get_size()
-        ax, ay, aw, _ah = self.workarea()
+        ax, ay, aw, ah = self.workarea()
         self.ui["inset"] = (ax + aw - (x + w), y - ay)
+        # The same corner on a screen of another size (the TV, the laptop) is the same share of it.
+        self.ui["inset_share"] = (self.ui["inset"][0] / aw, self.ui["inset"][1] / ah)
+
+    def inset(self, area):
+        """The (right, top) inset on `area` = (x, y, w, h): `shared_inset` of the last drop."""
+        return shared_inset(self.ui["inset"], self.ui.get("inset_share"), area[2:])
 
     def anchor_x11(self, size):
         area = self.workarea_x11()
-        where = anchored(area, size, self.ui["inset"])
+        where = anchored(area, size, self.inset(area))
         # One request carrying both the position and the size, not `win.move()`
         # after `win.resize()`. A window manager clamps a move so the window
         # stays on screen, and it clamps against the size it currently knows:
@@ -225,7 +233,8 @@ class Placement:
                         self.win.fullscreen()
                         return False
                 else:
-                    x, y = anchored(self.compositor_workarea(), size, self.ui["inset"])
+                    area = self.compositor_workarea()
+                    x, y = anchored(area, size, self.inset(area))
                     if self.compositor().place(os.getpid(), x, y, size, title=TITLE):
                         return False
             except (hypr.HyprError, kwin.KWinError) as exc:
@@ -332,7 +341,8 @@ class Placement:
                 if frame is None and self.cover["hidden"]:
                     # Hidden under a fullscreen window, the orb has no frame to
                     # ask for; unplaced, Hyprland centres the stack on screen.
-                    x, y = anchored(self.compositor_workarea(), self.ui["size"], self.ui["inset"])
+                    area = self.compositor_workarea()
+                    x, y = anchored(area, self.ui["size"], self.inset(area))
                     frame = (x, y, *self.ui["size"])
                 if frame is not None:
                     x, y, height = self.spot_beside(popup, self.compositor_workarea(), frame)
@@ -349,14 +359,14 @@ class Placement:
 
         GLib.timeout_add(PLACEMENT_RETRY_MS, attempt)
 
-    def persist_size_soon(self, size):
+    def persist_size_soon(self, size, share=None):
         if self.state_save["timer"] is not None:
             GLib.source_remove(self.state_save["timer"])
 
         def flush():
             self.state_save["timer"] = None
             try:
-                write_window_size(size, scale=self.css_scale())
+                write_window_size(size, scale=self.css_scale(), share=share)
             except OSError as exc:
                 print(f"window: could not save the window size: {exc}", file=sys.stderr)
             return False
@@ -377,7 +387,8 @@ class Placement:
             if self.ui.get("resizing"):
                 self.args.dashboard_size = self.ui["size"]
                 self.args.dashboard_scale = self.css_scale()
-                self.persist_size_soon(self.ui["size"])
+                self.args.dashboard_share = event.width / self.workarea()[2]
+                self.persist_size_soon(self.ui["size"], self.args.dashboard_share)
             self.zoom(event.width)
         # The cards are anchored to the orb, not to the screen: dragging the
         # orb across the desktop carries whatever is waiting beside it, rather
@@ -454,9 +465,11 @@ class Placement:
             self.zoom(self.dashboard_target()[0])
 
     def dashboard_target(self):
-        """The size the cockpit opens at on this screen: `fitted_size` of the dragged one."""
-        return fitted_size(self.args.dashboard_size, self.args.dashboard_scale,
-                           self.css_scale(), self.workarea()[2:])
+        """The size the cockpit opens at on this screen: the dragged one's share of it
+        (`shared_size`), else, for a size saved before the share was, `fitted_size`."""
+        area = self.workarea()[2:]
+        return (shared_size(self.args.dashboard_size, self.args.dashboard_share, area)
+                or fitted_size(self.args.dashboard_size, self.args.dashboard_scale, self.css_scale(), area))
 
     def set_full(self, on):
         """Fill the screen with the cockpit, scaled up rather than reflowed."""

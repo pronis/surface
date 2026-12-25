@@ -118,6 +118,7 @@ from shared import (  # noqa: E402,F401  (re-exported: the tests and checks read
     read_token,
     read_window_options,
     read_window_scale,
+    read_window_share,
     read_window_size,
     token_script,
     top_right,
@@ -277,7 +278,9 @@ def kde_bind(key, toggle):
 def main(argv=None):
     args = parse_args(argv)
     # Only the saved size carries the dpi it was dragged at; a `--dashboard-size` or env one is taken as given.
-    args.dashboard_scale = read_window_scale() if args.dashboard_size == read_window_size() else None
+    saved = args.dashboard_size == read_window_size()
+    args.dashboard_scale = read_window_scale() if saved else None
+    args.dashboard_share = read_window_share() if saved else None
 
     backend = gdk_backend(os.environ)
     if backend:  # before gi opens the display

@@ -128,3 +128,13 @@ def test_the_cockpit_server_loads_the_routes_by_path_without_this_package(box):
                           env=dict(os.environ), capture_output=True, text=True, timeout=60)
     assert done.returncode == 0, done.stderr
     assert done.stdout.strip() == "200"
+
+
+def test_a_panel_title_reaches_the_cockpit_and_a_missing_one_is_left_out(monkeypatch):
+    # addons.py adds `title` only when the manifest has one; an older addons.py has none at all.
+    rows = [{"addon": "a", "id": "with", "category": "System", "title": "Disk space", "js": None},
+            {"addon": "a", "id": "without", "category": "System"}]
+    monkeypatch.setattr(addon_routes.addon_seam, "contributions", lambda root: {"panels": rows})
+    got = {p["id"]: p for p in addon_routes.panels("/unused")}
+    assert got["with"]["title"] == "Disk space" and "title" not in got["without"]
+    assert got["with"]["js"] is None

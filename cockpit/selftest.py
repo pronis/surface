@@ -5708,10 +5708,18 @@ def main() -> int:
             missing: read('live', [], [{ part: 'agent launchers' }], []),
             impaired: read('live', [{ part: 'tools' }], [], []),
             down: read('offline', [], [], []) };
+          // The engine's own doctor's advice is amber like a missing program, but it is no
+          // program never installed and no unfinished setup, so the help says what it is.
+          read('live', [], [{ part: 'engine: Security profile', advice: true }], []);
+          out.adviceTip = document.getElementById('health').title;
           Object.assign(model, { link: was.link, impaired: was.impaired, missing: was.missing, setupShort: was.short });
           renderLight(); return out; })()""")
+        advice_tip = health.pop("adviceTip", "")
         if health != {"clean": "ok", "short": "ok", "missing": "ok", "impaired": "bad", "down": "bad"}:
             return fail(f"the title dot is not the interface's health alone: {health!r}")
+        if ("engine advice: engine: Security profile" not in advice_tip or "not installed" in advice_tip
+                or "setup is unfinished" in advice_tip):
+            return fail(f"the dot's help calls the engine's advice a missing program: {advice_tip!r}")
 
         edit_pos = press_pencil(cdp)
         edit_on = cdp.evaluate(EDIT_STATE)

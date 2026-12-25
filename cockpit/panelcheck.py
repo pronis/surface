@@ -66,13 +66,17 @@ LOOK = """(() => {
   };
 })()"""
 
-#: A draw the socket drops before its answer: the panel's answers are swallowed while it asks, then the
-#: socket is closed, and the page's reconnect must draw the panel again well before the ask times out.
+#: A press (or, with no button, a draw) the socket drops before its answer: the panel's answers are swallowed
+#: while it asks, then the socket is closed, and the page's reconnect must draw the panel again well before
+#: the ask times out, with a cut-off press still saying so. -1: no Panel owns the section.
 RECONNECT = """(async () => {
   const p = window.pronisPanel.all.get(%(id)s);
+  if (!p) return -1;
   const real = p.answered;
   p.answered = () => {};
-  p.refresh();
+  const button = %(action)s && [...document.querySelectorAll(`section[data-surface="${%(id)s}"] button[data-action]`)]
+    .find((b) => b.dataset.action === %(action)s);
+  if (button) { button.click(); if (button.dataset.confirm === "true") button.click(); } else p.refresh();
   await new Promise((r) => setTimeout(r, 1500));
   p.answered = real;
   // The fake gateway never finishes a close handshake, so the page is handed the close a dropped link gives.
@@ -164,11 +168,12 @@ def settle(cdp, pid: str, since: float) -> dict:
     return look or {"text": "", "error": "", "unknown": [], "unresolved": [], "buttons": [], "errors": []}
 
 
-def problems_in(look: dict, when: str) -> list[str]:
+def problems_in(look: dict, when: str, cut_off: bool = False) -> list[str]:
+    """What is wrong with the panel as `look` saw it; `cut_off`: a press the check dropped, whose note is expected."""
     found = []
     if look.get("pending") or look.get("busy"):
         found.append(f"{when}: no answer within {ANSWER_S} s")
-    if look["error"]:
+    if look["error"] and not (cut_off and "reconnected" in look["error"]):
         found.append(f"{when}: the panel shows an error: {look['error']}")
     elif not look["text"]:
         found.append(f"{when}: the panel shows nothing")
@@ -243,14 +248,20 @@ def check(folder: Path, shot: str | None) -> dict:
                 entry["presses"].append({"action": button["action"], "text": after["text"]})
                 found += problems_in(after, f"after pressing {button['label']!r}")
             at = time.monotonic()
-            if not cdp.evaluate(RECONNECT % {"id": json.dumps(pid)}):
-                found.append("the reconnect check could not hold a request open")
+            action = look["buttons"][0]["action"] if look["buttons"] else None
+            held = cdp.evaluate(RECONNECT % {"id": json.dumps(pid), "action": json.dumps(action)})
+            if held == -1:
+                found.append("no Panel owns this section, so it never draws again on a reconnect")
+            elif not held:
+                found.append("the reconnect check found no request to drop: does the panel ask through Panel.ask?")
             # Well inside the ask's own timeout: the redraw is the reconnect's, not the old ask giving up.
             time.sleep(1)
             again = settle(cdp, pid, at)
             if time.monotonic() - at > 12:
                 found.append(f"after a reconnect: drawn again only after {time.monotonic() - at:.0f} s")
-            found += problems_in(again, "after a reconnect")
+            if action and held and "reconnected" not in again["error"]:
+                found.append(f"after a reconnect: the cut-off press of {action!r} left no note saying it may not have happened")
+            found += problems_in(again, "after a reconnect", cut_off=bool(action))
             if shot:
                 rect = cdp.evaluate(f"""(() => {{ const r = document.querySelector('section[data-surface="{pid}"]')
                   .getBoundingClientRect(); return {{x: r.x, y: r.y, w: r.width, h: r.height}}; }})()""")

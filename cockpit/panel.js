@@ -17,7 +17,8 @@
      on / onType           a gateway frame by name (CUSTOM: the listener gets its value, then the
                            whole frame) or by type (raw: the frame); every listener of a name gets it.
      el, button, arm       building blocks for a panel that draws its own markup.
-     error(text)           a visible line at the top of the body; `error("")` clears it.
+     error(text, keep)     a visible line at the top of the body; `error("")` clears it. With `keep`, a
+                           redraw leaves it in place (a press a reconnect cut off); the next `error` replaces it.
 
    With no `js` in its manifest, an addon's panel gets `new Panel(id)` as it is (addons.js): its
    Python returns `{"tree": ...}` and nothing else is needed. */
@@ -87,8 +88,8 @@ export class Panel {
   reopened() {
     for (const waiting of this.pending.values()) {
       clearTimeout(waiting.timer);
-      waiting.reject(Object.assign(new Error("The gateway reconnected before it answered: press again if it did not"
-        + " take."), { stale: true }));
+      waiting.reject(Object.assign(new Error("The gateway reconnected before it answered, so this may or may not"
+        + " have happened: check the panel before pressing again."), { stale: true }));
     }
     this.pending.clear();
     this.busy = null;
@@ -116,7 +117,7 @@ export class Panel {
       // A draw dropped by a reconnect neither shows its error nor clears the draw started after it.
       const run = catalogReady
         .then(() => this.draw(this))
-        .then(() => this.error(""), (err) => { if (!err.stale) this.error(err.message || String(err)); })
+        .then(() => { if (!this.kept) this.error(""); }, (err) => { if (!err.stale) this.error(err.message || String(err)); })
         .finally(() => { if (this.busy === run) this.busy = null; });
       this.busy = run;
     }
@@ -144,7 +145,8 @@ export class Panel {
         if (answer.tree) this.show(answer.tree, answer.data);
         else await this.refresh();
       } catch (err) {
-        this.error(err.message || String(err));
+        // A press the reconnect cut off stays said over the redraw that follows, until the next press.
+        this.error(err.message || String(err), !!err.stale);
       } finally {
         node.disabled = false;
       }
@@ -153,9 +155,10 @@ export class Panel {
     else node.addEventListener("click", act);
   }
 
-  error(text) {
+  error(text, keep = false) {
     this.note.textContent = text;
     this.note.hidden = !text;
+    this.kept = keep && !!text;
   }
 
   on(name, fn) { seam.socket.on(name, fn); }

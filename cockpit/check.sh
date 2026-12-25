@@ -9,7 +9,7 @@ cd "$(dirname "$0")"
 # The panelcheck half runs after selftest, never beside it: two headless browsers next to the
 # gate's other legs starved one past devtools' 20 s answer (2026-12-25); in turn it adds ~24 s.
 panels() {
-  python3 panelcheck.py fixtures/panel-addon
+  python3 panelcheck.py fixtures/panel-addon  # a counter, and a toggle whose button swaps when pressed
   if out=$(python3 panelcheck.py fixtures/panel-broken 2>&1); then
     echo "FAIL: panelcheck passed the broken fixture"; echo "$out"; return 1
   fi

@@ -10,5 +10,10 @@ id = "fixture-counter"
 title = "Counter"
 category = "System"
 
+[[panels]]
+id = "fixture-toggle"
+title = "Toggle"
+category = "System"
+
 [surface]
-handlers = ["fixture_counter"]
+handlers = ["fixture_counter", "fixture_toggle"]

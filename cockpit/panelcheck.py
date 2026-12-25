@@ -68,14 +68,15 @@ LOOK = """(() => {
 
 #: A press (or, with no button, a draw) the socket drops before its answer: the panel's answers are swallowed
 #: while it asks, then the socket is closed, and the page's reconnect must draw the panel again well before
-#: the ask times out, with a cut-off press still saying so. -1: no Panel owns the section.
+#: the ask times out, with a cut-off press still saying so. Returns how many asks it held and the action
+#: pressed (null: a draw); -1 when no Panel owns the section.
 RECONNECT = """(async () => {
   const p = window.pronisPanel.all.get(%(id)s);
   if (!p) return -1;
   const real = p.answered;
   p.answered = () => {};
-  const button = %(action)s && [...document.querySelectorAll(`section[data-surface="${%(id)s}"] button[data-action]`)]
-    .find((b) => b.dataset.action === %(action)s);
+  // The first button on screen now: an earlier press may have swapped it (Start for Stop, a last row gone).
+  const button = document.querySelector(`section[data-surface="${%(id)s}"] button[data-action]`);
   if (button) { button.click(); if (button.dataset.confirm === "true") button.click(); } else p.refresh();
   await new Promise((r) => setTimeout(r, 1500));
   p.answered = real;
@@ -86,7 +87,7 @@ RECONNECT = """(async () => {
     s.close();
     closed?.call(s, new CloseEvent("close", { code: 1006 }));
   }
-  return p.pending.size;
+  return { held: p.pending.size, action: button ? button.dataset.action : null };
 })()"""
 
 #: Every console.error and console.warn the page writes, kept for the report; every socket, for RECONNECT.
@@ -248,8 +249,8 @@ def check(folder: Path, shot: str | None) -> dict:
                 entry["presses"].append({"action": button["action"], "text": after["text"]})
                 found += problems_in(after, f"after pressing {button['label']!r}")
             at = time.monotonic()
-            action = look["buttons"][0]["action"] if look["buttons"] else None
-            held = cdp.evaluate(RECONNECT % {"id": json.dumps(pid), "action": json.dumps(action)})
+            dropped = cdp.evaluate(RECONNECT % {"id": json.dumps(pid)})
+            held, action = (dropped["held"], dropped["action"]) if isinstance(dropped, dict) else (dropped, None)
             if held == -1:
                 found.append("no Panel owns this section, so it never draws again on a reconnect")
             elif not held:
@@ -262,6 +263,13 @@ def check(folder: Path, shot: str | None) -> dict:
             if action and held and "reconnected" not in again["error"]:
                 found.append(f"after a reconnect: the cut-off press of {action!r} left no note saying it may not have happened")
             found += problems_in(again, "after a reconnect", cut_off=bool(action))
+            if action and held and held != -1:
+                # The note stays for the redraw the reconnect started, never for good.
+                at = time.monotonic()
+                cdp.evaluate(f"window.pronisPanel.all.get({json.dumps(pid)}).refresh()")
+                later = settle(cdp, pid, at)
+                if "reconnected" in later["error"]:
+                    found.append("after a reconnect: the cut-off press's note outlived the next redraw")
             if shot:
                 rect = cdp.evaluate(f"""(() => {{ const r = document.querySelector('section[data-surface="{pid}"]')
                   .getBoundingClientRect(); return {{x: r.x, y: r.y, w: r.width, h: r.height}}; }})()""")

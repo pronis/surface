@@ -17,8 +17,8 @@
      on / onType           a gateway frame by name (CUSTOM: the listener gets its value, then the
                            whole frame) or by type (raw: the frame); every listener of a name gets it.
      el, button, arm       building blocks for a panel that draws its own markup.
-     error(text, keep)     a visible line at the top of the body; `error("")` clears it. With `keep`, a
-                           redraw leaves it in place (a press a reconnect cut off); the next `error` replaces it.
+     error(text, keep)     a visible line at the top of the body; `error("")` clears it. With `keep`, the next
+                           good draw leaves it in place (a press a reconnect cut off); the one after clears it.
 
    With no `js` in its manifest, an addon's panel gets `new Panel(id)` as it is (addons.js): its
    Python returns `{"tree": ...}` and nothing else is needed. */
@@ -117,7 +117,7 @@ export class Panel {
       // A draw dropped by a reconnect neither shows its error nor clears the draw started after it.
       const run = catalogReady
         .then(() => this.draw(this))
-        .then(() => { if (!this.kept) this.error(""); }, (err) => { if (!err.stale) this.error(err.message || String(err)); })
+        .then(() => { if (this.kept) this.kept = false; else this.error(""); }, (err) => { if (!err.stale) this.error(err.message || String(err)); })
         .finally(() => { if (this.busy === run) this.busy = null; });
       this.busy = run;
     }

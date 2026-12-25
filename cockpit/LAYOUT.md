@@ -139,7 +139,7 @@ A panel with no `js` in its manifest is drawn by the `Panel` class below as it i
 | `show(tree, data)` | renders an a2ui tree (`PAGE_FORMAT.md`) into the body. A `{"path": "/a/b"}` binding reads `data`, not the page's state. Each `button` in it asks its `action` with its `payload` when pressed, then shows the tree that answer carries or refreshes; a `confirm` button acts only on a second press within five seconds. |
 | `on(name, fn)`, `onType(type, fn)` | a gateway frame by its CUSTOM name (`fn(value, frame)`: the frame carries `timestamp`, and `replay` when replayed), or a raw frame by its type (`fn(frame)`). Every listener of a frame gets it; one that throws is logged and the others still run. |
 | `el(tag, text, cls)`, `button(text, fn, cls)`, `arm(text, act, cls)` | building blocks for a panel that draws its own markup; `arm` is the two-press control for anything that deletes, sends or spends. |
-| `error(text, keep)` | sets the error line; `""` hides it. With `keep`, the next good draw leaves the line in place; the next `error` call replaces it. A button press cut off by a reconnect is shown this way, saying it may or may not have happened. |
+| `error(text, keep)` | sets the error line; `""` hides it. With `keep`, the next good draw leaves the line in place and the one after clears it; any `error` call replaces it. A button press cut off by a reconnect is shown this way, saying it may or may not have happened. |
 | `Panel.all` | every panel built on this page, by surface. |
 
 Options: `new Panel(id, {refresh, every, timeout})`, where `refresh(panel)` replaces the default drawing. A subclass may override `draw()` instead.

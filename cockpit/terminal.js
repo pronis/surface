@@ -92,16 +92,21 @@
   }
 
   // Folded, the launcher and folder rows give their height to the screen (xterm
-  // refits from its ResizeObserver). Kept per window, like the last tab.
+  // refits from its ResizeObserver), and the fold moves from the head of the
+  // launcher row to the head of the tab row, the top row still shown. Kept per
+  // window, like the last tab.
   const FOLD = "pronis.terminal.folded";
   const foldBtn = document.getElementById("terminal-fold");
+  const launchRow = foldBtn?.parentElement;
+  const tabRow = tabbar.parentElement;
   const fold = (on) => {
     panel.classList.toggle("folded", on);
+    (on ? tabRow : launchRow).prepend(foldBtn);
     foldBtn.setAttribute("aria-expanded", String(!on));
-    foldBtn.textContent = on ? "▸ launchers" : "▾ launchers";
     foldBtn.title = `${on ? "Show" : "Hide"} the launchers and folders above the terminal`;
+    foldBtn.setAttribute("aria-label", `${on ? "Show" : "Hide"} launchers and folders`);
   };
-  if (foldBtn && panel) {
+  if (foldBtn && panel && launchRow) {
     fold(window.pronisStore.get(FOLD) === "1");
     foldBtn.onclick = () => {
       const on = !panel.classList.contains("folded");
@@ -121,7 +126,10 @@
     if (!resumeBtn) return;
     const n = idleTabs().length;
     resumeBtn.disabled = !n;
-    resumeBtn.textContent = n ? `resume idle (${n})` : "resume idle";
+    resumeBtn.querySelector(".term-side-n").textContent = n || "";
+    resumeBtn.setAttribute("aria-label", n ? `Resume ${n} idle agent${n > 1 ? "s" : ""}` : "No idle agent to resume");
+    resumeBtn.title = n ? `Send "resume" to the ${n} agent tab${n > 1 ? "s" : ""} done and idle`
+      : "No agent tab is done and idle; this sends \"resume\" to every one that is";
   };
   if (resumeBtn) resumeBtn.onclick = () => sendCtl({ resume_idle: true });
 
@@ -1317,40 +1325,25 @@
   // Claude Code until the owner picks another. Only the launchers the gateway says
   // take an ask are offered, and a stored pick that is no longer one falls back.
   const askSelect = document.getElementById("terminal-ask-agent");
+  // A select is as wide as its longest option plus the engine's own margin (WebKitGTK
+  // left a gap after "Claude Code"): sized to the name it shows, as wide text would be.
+  const askMeasure = document.createElement("canvas").getContext("2d");
+  function fitAsk() {
+    const cs = getComputedStyle(askSelect);
+    askMeasure.font = `${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
+    const text = askSelect.selectedOptions[0]?.text || "";
+    const pad = ["paddingLeft", "paddingRight", "borderLeftWidth", "borderRightWidth"].reduce((a, k) => a + parseFloat(cs[k]), 0);
+    // +1: the canvas and the select may round the same text a pixel apart.
+    askSelect.style.width = `${Math.ceil(askMeasure.measureText(text).width + pad) + 1}px`;
+  }
   function paintAsk() {
     askSelect.replaceChildren(...askKeys.map((k) => new Option(k === "claude" ? "Claude Code" : k, k)));
     askSelect.value = window.askAgent();
     askSelect.parentElement.hidden = askKeys.length < 2;
+    fitAsk();
   }
-  askSelect.onchange = () => window.pronisStore.set(ASK_AGENT, askSelect.value);
-
-  // The self-compact threshold, left of ⛶: one setting the gateway keeps for the
-  // owner's Claude Code Stop hook (self_compact.py), mirrored here like the saved set.
-  // Off greys the number out; the number is thousands of tokens.
-  const compactBox = document.getElementById("terminal-compact");
-  const compactOn = document.getElementById("terminal-compact-on");
-  const compactK = document.getElementById("terminal-compact-k");
-  let compact = null;
-  function paintCompact() {
-    compactBox.hidden = false;
-    compactOn.setAttribute("aria-pressed", String(compact.on));
-    compactK.disabled = !compact.on;
-    compactK.value = String(Math.round(compact.tokens / 1000));
-    compactOn.title = compact.on
-      ? `Claude Code compacts itself once a context passes ${compactK.value}k tokens; click to switch it off`
-      : "Self-compaction is off; click to switch it back on";
-  }
-  document.addEventListener("pronis:compact", (e) => {
-    if (e.detail.error) flash(e.detail.error, true);
-    else compact = e.detail;
-    if (compact) paintCompact();
-  });
-  compactOn.onclick = () => compact && window.setCompact?.(!compact.on, compact.tokens);
-  compactK.onchange = () => {
-    const k = Number(compactK.value);
-    if (compact && Number.isInteger(k)) window.setCompact?.(compact.on, k * 1000);
-    else if (compact) paintCompact();
-  };
+  askSelect.onchange = () => { window.pronisStore.set(ASK_AGENT, askSelect.value); fitAsk(); };
+  document.fonts?.ready.then(fitAsk);
 
   // Following a notification back to the terminal it came from — `?terminal=`
   // on load, or a notice row in the activity stream (app.js). The mode that

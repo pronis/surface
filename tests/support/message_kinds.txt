@@ -14,8 +14,6 @@ chat.mode
 chat.stop
 coding.list
 coding.run
-compact
-compact.set
 companions.install
 dial
 dnd.set
@@ -84,6 +82,7 @@ setup.auto_update
 setup.box_key
 setup.companions
 sharing
+sharing.device.revoke
 sharing.set
 shutdown
 shutdown.arm

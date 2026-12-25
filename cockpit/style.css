@@ -945,7 +945,8 @@ body[data-mode="board"] .hero { max-height: none; }
 }
 .panel > h2::after { background: none; }
 /* The spare width sits after the name alone, so whatever else a heading holds stands
-   together at its right end, one gap apart (owner, 2026-12-16). */
+   together at its right end, one gap apart (owner, 2026-12-16). The terminal keeps its
+   status and folder beside the name (owner, 2026-12-25: #terminal-status, .term-here). */
 .panel > h2::before, .panel > h2 > .h2-title, .panel > h2::after { order: -1; }
 /* Everything under a grid panel's heading (layout.js put()), and the panel's
    only scroller: WebKitGTK's overlay scrollbar is a 21px strip over a
@@ -1260,7 +1261,7 @@ button[disabled] { cursor: default; opacity: .5; }
 .a2ui-unknown { color: var(--bad); font-size: var(--fs-1); border: 1px dashed var(--bad); border-radius: 3px; padding: 1px 6px; }
 .a2ui-error { color: var(--bad); font-size: var(--fs-1); border: 1px dashed var(--bad); border-radius: 3px; padding: 1px 6px; }
 .a2ui-unresolved { color: var(--dim); font-style: italic; }
-.kind-panel .tag { color: var(--think); border-color: rgba(var(--violet), .35); background: rgba(var(--violet), .08); }
+.kind-panel .tag, .stream > .row[data-notice="research"] > .tag { color: var(--think); border-color: rgba(var(--violet), .35); background: rgba(var(--violet), .08); }
 .kind-page .tag { color: var(--accent); border-color: rgba(var(--teal), .3); background: rgba(var(--teal), .07); }
 
 /* PAGE_FORMAT.md: a whole authored dashboard page, rewritten wholesale. */
@@ -1557,7 +1558,7 @@ h2 > .dial span { flex: none; padding: 1px 6px; }
 .trust-line > .dial span { flex: none; padding: 0 6px; }
 /* Privacy mode while context restarts: the switch holds still until the proxy answers. */
 #trust-privacy.pending span { cursor: progress; opacity: .6; }
-/* Experimental drops Claude Code's own permission gate (local only, never the
+/* Experimental lets Claude Code's own permission gate be switched off (local only, never the
    cloud lane) — lit red rather than green, so the one dial position that
    costs a real safety property never reads as just another notch up. */
 .dial span.experimental.locked { opacity: .45; text-decoration: line-through; cursor: not-allowed; }
@@ -2404,6 +2405,25 @@ body[data-mode="board"] .hero { box-shadow: inset 1px 0 0 var(--accent), inset 0
    button does not need — same shape as the directory row above it. */
 /* Top-aligned: tabs wrapping onto a second line must not stretch save and stop with them. */
 .term-tabrow { display: flex; gap: 8px; align-items: flex-start; }
+/* The fold heads the launcher row, the row taking the rest (folded, both the row and its
+   neighbours are gone and the fold heads the tab row instead: terminal.js fold). */
+.term-launchrow { display: flex; gap: 6px; align-items: flex-start; }
+.term-launchrow > .launchers { flex: 1; min-width: 0; }
+/* The fold and resume: a launcher's box and height, teal like a control rather than a
+   program, a glyph wide. */
+.term-side {
+  font: inherit; font-size: var(--fs-1); line-height: inherit; flex-shrink: 0; min-width: 26px;
+  color: var(--accent); background: var(--layer-1); border: 1px solid rgba(var(--teal), .45);
+  border-radius: 3px; padding: 3px 7px; cursor: pointer; white-space: nowrap;
+  display: inline-flex; align-items: center; justify-content: center; gap: 5px;
+  height: 24px; height: calc(1lh + 8px); /* a launcher button's: its line, padding and border (24px without lh, WebKitGTK < 2.40) */
+}
+.term-side svg { flex-shrink: 0; transition: transform .12s ease; }
+/* Folded, the chevron points at where the rows would open (the times toggle's turn). */
+.terminal-panel.folded #terminal-fold svg { transform: rotate(-90deg); }
+.term-side-n:empty { display: none; }
+.term-side:not(:disabled):hover, .term-side:focus-visible { color: var(--accent); border-color: var(--accent); background: rgba(var(--teal), .1); }
+.term-side:disabled { color: var(--dim); border-color: var(--hair); opacity: .6; cursor: default; }
 .term-save.on { color: var(--accent); border-color: var(--accent); background: rgba(var(--teal), .12); }
 .term-save:disabled { opacity: .35; cursor: not-allowed; }
 .term-tabrow > .tabs { flex: 1; min-width: 0; }
@@ -2422,12 +2442,12 @@ body[data-mode="board"] .hero { box-shadow: inset 1px 0 0 var(--accent), inset 0
 .term-max:hover, .term-max:focus-visible, .term-max[aria-pressed="true"] {
   color: var(--ink); border-color: var(--hair);
 }
-/* Where the next launcher starts, after the heading's rule and left of the
-   self-compact (same order, earlier in the DOM). It shrinks before anything else
-   in the heading and, cut, keeps its end: rtl puts the ellipsis on the left, the
-   inner span keeps the path itself left to right. */
+/* Where the next launcher starts, right of the status and before the heading's rule,
+   so the name, the status and the path read together from the left (order -1, the
+   name's own). It shrinks before anything else in the heading and, cut, keeps its
+   end: rtl puts the ellipsis on the left, the inner span keeps the path itself left to right. */
 .term-here {
-  order: 1; flex: 0 1000 auto; min-width: 0; overflow: hidden; white-space: nowrap;
+  order: -1; flex: 0 1000 auto; min-width: 0; overflow: hidden; white-space: nowrap;
   text-overflow: ellipsis; direction: rtl; font-family: var(--mono); font-size: var(--fs-0);
   text-transform: none; letter-spacing: 0; color: var(--dim);
 }
@@ -2436,45 +2456,27 @@ body[data-mode="board"] .hero { box-shadow: inset 1px 0 0 var(--accent), inset 0
 .term-here:hover > span, .term-here:focus-visible > span { color: var(--accent); text-decoration: underline; }
 /* The status shrinks too, after the path, ending in "…" (its title holds the
    whole line): a long "running …" must never push the controls off the right. */
-#terminal-status { flex: 0 1 auto; min-width: 4ch; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-/* The fold sits beside the status, left of the path (order 0, unlike the ⛶ it borrows its look from). */
-#terminal-fold, #terminal-resume { order: 0; padding: 1px 5px; font-size: var(--fs-0); white-space: nowrap;
-  color: var(--accent); border-color: rgba(var(--teal), .45); text-transform: none; letter-spacing: 0; }
-#terminal-fold:hover, #terminal-resume:not(:disabled):hover { color: var(--accent); background: rgba(var(--teal), .1); }
-#terminal-resume:disabled { color: var(--dim); border-color: var(--hair); opacity: .6; cursor: default; }
-.terminal-panel.folded #terminal-launchers, .terminal-panel.folded #terminal-dirs,
+#terminal-status { order: -1; flex: 0 1 auto; min-width: 4ch; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.terminal-panel.folded .term-launchrow, .terminal-panel.folded #terminal-dirs,
 .terminal-panel.folded #terminal-runner-card, .terminal-panel.folded #coder-form { display: none; }
-.terminal-panel > h2 > #terminal-fold, .terminal-panel > h2 > #terminal-resume, .terminal-panel > h2 > .term-ask, .terminal-panel > h2 > .term-compact, .terminal-panel > h2 > .term-max, .terminal-panel > h2 > .doc-btn { flex-shrink: 0; }
+.terminal-panel > h2 > .term-ask, .terminal-panel > h2 > .term-max, .terminal-panel > h2 > .doc-btn { flex-shrink: 0; }
 /* Overhang the band as the "?" does: the ⛶ and the form fields were taller than the
    name and made this heading the tallest on the page (2026-12-13). */
-.terminal-panel > h2 > :is(#terminal-status, #terminal-fold, #terminal-resume, .term-compact, .term-ask, .term-max) { margin-block: -4px; }
+.terminal-panel > h2 > :is(#terminal-status, .term-ask, .term-max) { margin-block: -4px; }
 /* Half the usual 8px between the rows, so the screen gets the room. */
 .terminal-panel .launchers, .terminal-panel .runner-card { margin-bottom: 4px; }
-/* The agent an ask opens, right of .term-compact and left of .term-max (same order: the DOM keeps it between). */
+/* The agent an ask opens, the first control after the rule, left of .term-max (same order: the DOM keeps it before). */
 .term-ask { order: 1; display: inline-flex; align-items: center; gap: 3px; font-size: var(--fs-0); }
 .term-ask[hidden] { display: none; }
 .term-ask > select {
   font: inherit; color: var(--ink); background: transparent;
   text-transform: none; letter-spacing: 0; border: 1px solid var(--hair); border-radius: 3px;
-  padding: 0 16px 0 4px; max-width: 18ch; cursor: pointer;
+  padding: 0 16px 0 4px; max-width: 18ch; cursor: pointer; /* width: terminal.js fitAsk */
   /* The native arrow kept a wide empty gap after the name (WebKitGTK): its own chevron, as select.chat-mode. */
   appearance: none; -webkit-appearance: none;
   background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='8' height='5'%3E%3Cpath d='M0 0h8L4 5z' fill='%23889'/%3E%3C/svg%3E") no-repeat right 4px center;
 }
 .term-ask option { color: initial; }
-/* The self-compact threshold, right of .term-here and left of .term-ask (same order: the DOM keeps it between). */
-.term-compact { order: 1; display: inline-flex; align-items: center; gap: 3px; font-size: var(--fs-0); }
-.term-compact[hidden] { display: none; }
-.term-compact > button { cursor: pointer; font: inherit; }
-.term-compact > button[aria-pressed="true"] { color: var(--ink); }
-.term-compact > button[aria-pressed="false"] { text-decoration: line-through; }
-.term-compact > input {
-  width: 5ch; font: inherit; color: var(--ink); background: transparent; text-align: right;
-  border: 1px solid var(--hair); border-radius: 3px; padding: 0 2px; -moz-appearance: textfield;
-}
-.term-compact > input::-webkit-inner-spin-button { display: none; }
-.term-compact > input:disabled { color: var(--dim); opacity: .45; cursor: not-allowed; }
-.term-compact:has(> input:disabled) { color: color-mix(in srgb, var(--dim) 45%, transparent); }
 .panel.max {
   position: fixed !important; inset: 0 !important; margin: 0 !important;
   width: auto !important; height: auto !important; padding: 10px 14px !important;
@@ -2914,6 +2916,12 @@ button.job-gate:hover .job-gate-dot { opacity: .9; }
 .sharing-who code { color: var(--ink); }
 .sharing-cap input[type=number] { width: 9em; }
 .sharing-used { display: flex; flex-direction: column; }
+/* A friend's linked app devices, full width under their row (sharing.js deviceLine). */
+.sharing-devices { flex: 0 0 100%; display: flex; flex-direction: column; gap: 3px; padding-left: 12px; }
+.sharing-device { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; }
+.sharing-device > .trust-line:first-child, .sharing-device > code { flex: 1; min-width: 12em; }
+.sharing-device .armed { border-color: rgba(var(--red), .6); color: var(--bad); background: rgba(var(--red), .18); }
+.sharing-gone { display: flex; flex-direction: column; gap: 3px; }
 .sharing-limits label { display: flex; flex-direction: column; flex: 1; min-width: 9em; }
 /* A label that wraps to more lines must not stretch its neighbours' inputs: each sits at the row's foot. */
 .sharing-limits input { flex: none; margin-top: auto; }

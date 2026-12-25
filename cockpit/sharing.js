@@ -7,14 +7,17 @@
                                | priority | background_yield | background_wait | private_talks | owner_first | owner_swap | max_tokens, max_body_bytes, requests_per_login, guest_turn_after, queue_wait_s
                                | add_remote + url | remove_remote
                                | web: {on | domain, google_client_id, google_client_secret}}
+     -> {"type":"sharing.device.revoke", id}                 Revoke on a linked app device (two presses)
      -> {"type":"models.shared"}                             the "check" button, as the menu does
      <- CUSTOM sharing.state {on, policy, priority, background_yield, background_wait, private_talks, owner_first, owner_swap, models, boxes, own_boxes, guests:{login:{daily_tokens, today, last_30_days,
                               tailnet: "admitted"|"blocked"|"unseen" (absent when unreadable)}},
                               max_tokens, max_body_bytes, requests_per_login,
                               guest_turn_after, queue_wait_s, queue:{card, boxes:{name: {owner_requests, running, waiting}}, guest_sandbox_problem}|null,
-                              queue_error, usage_error, tailnet_error, remotes:{name:url}, remotes_error, loaded,
+                              queue_error, usage_error, tailnet_error,
+                              devices:[{id, login, device, created, last_used}] (unix s), devices_available (false: older context),
+                              devices_error, device_error + device_id (a refused revoke), remotes:{name:url}, remotes_error, loaded,
                               reach:{name, port}, web:{status: off|incomplete|pending|on|stopped|error, on, domain,
-                              google_client_id, secret_saved, missing, refused: null | {total, country, blocklist, rate} | {unavailable}, error?}, web_error?} or {error}
+                              google_client_id, countries, secret_saved, missing, refused: null | {total, country, blocklist, rate} | {unavailable}, error?}, web_error?} or {error}
      <- CUSTOM models.shared {options, status:{name: "" | reason}, load:{name: {models, waiting?, busy_until?}}, boxes:[{name, url, keyed}]}
                               or {error}
 
@@ -139,7 +142,10 @@ function renderWeb(value) {
   $("sharing-web-status").textContent = web.status === "error" ? web.error
     : (WEB_STATUS[webStatus(web)] || "").replace("{missing}", (web.missing || []).join(", "))
       .replace("{domain}", web.domain || "");
-  const refused = refusedLine(web.refused);
+  // web.refused is set only while the site is on: an open site with no country list says so.
+  const open = web.refused && !(web.countries || []).length
+    ? "Answers every country: add \"countries\": [\"BE\"] to web.json to limit it. " : "";
+  const refused = open + refusedLine(web.refused);
   $("sharing-web-refused").textContent = refused;
   $("sharing-web-refused").hidden = !refused;
   // The minute's re-ask must not overwrite a field the owner is typing in.
@@ -214,13 +220,78 @@ function pickLine(login, on) {
   return line;
 }
 
+const DEVICE_ARM_MS = 3000;
+// The one Revoke waiting for its second press, and the refusal a revoke answered with.
+let armedDevice = null;
+let armTimer = null;
+let deviceError = null;
+
+/** "just now", "5 min ago", "3 h ago", "2 days ago" for a unix time in seconds; "never" without one. */
+export function relativeTime(seconds, now = Date.now()) {
+  if (!Number.isFinite(seconds) || seconds <= 0) return "never";
+  const s = Math.max(0, Math.round(now / 1000 - seconds));
+  if (s < 60) return "just now";
+  if (s < 3600) return `${Math.floor(s / 60)} min ago`;
+  if (s < 86400) return `${Math.floor(s / 3600)} h ago`;
+  const d = Math.floor(s / 86400);
+  return `${d} day${d === 1 ? "" : "s"} ago`;
+}
+
+const linkedOn = (seconds) => !Number.isFinite(seconds) || seconds <= 0 ? "" : new Date(seconds * 1000).toLocaleDateString([], { year: "numeric", month: "short", day: "numeric" });
+
+function revokeDevice(d, button, note) {
+  if (!link.isOpen()) return say("the gateway is not connected");
+  if (armedDevice === d.id) {
+    armedDevice = null;
+    clearTimeout(armTimer);
+    note.textContent = "signing out…";
+    link.send({ type: "sharing.device.revoke", id: d.id });
+    return;
+  }
+  for (const other of document.querySelectorAll("#sharing-guests .sharing-device .armed")) {
+    other.classList.remove("armed");
+    other.textContent = "Revoke";
+  }
+  armedDevice = d.id;
+  button.classList.add("armed");
+  button.textContent = `Sign out ${d.device}?`;
+  clearTimeout(armTimer);
+  // The row may have been redrawn since the press: find its button again, never keep the old one.
+  armTimer = setTimeout(() => {
+    armedDevice = null;
+    for (const b of document.querySelectorAll("#sharing-guests [data-device] button")) {
+      if (b.closest("[data-device]").dataset.device !== d.id) continue;
+      b.classList.remove("armed");
+      b.textContent = "Revoke";
+    }
+  }, DEVICE_ARM_MS);
+}
+
+function deviceLine(d, removed) {
+  const row = node("div", "sharing-device");
+  row.dataset.device = d.id;
+  const what = node("span", "trust-line", [d.device, linkedOn(d.created) && `linked ${linkedOn(d.created)}`, `last used ${relativeTime(d.last_used)}`].filter(Boolean).join(" · "));
+  const revoke = node("button", "gate-remove", "Revoke");
+  const note = node("span", "trust-line sharing-device-note",
+    deviceError?.id === d.id ? deviceError.text : removed ? "already refused" : "");
+  revoke.title = `Signs ${d.device} out of your assistant at once; ${d.login} has to sign in again to use it. Press twice.`;
+  if (armedDevice === d.id) {
+    revoke.classList.add("armed");
+    revoke.textContent = `Sign out ${d.device}?`;
+  }
+  revoke.onclick = () => revokeDevice(d, revoke, note);
+  row.append(what, revoke, note);
+  return row;
+}
+
 function renderGuests(state) {
   const box = $("sharing-guests");
   box.replaceChildren();
   const logins = Object.keys(state.guests || {});
+  const devices = state.devices || [];
+  const listed = new Set(logins.map((l) => l.toLowerCase()));
   if (!logins.length) {
     box.append(node("p", "empty", "Nobody can use your model yet. Add a friend's Tailscale login, or the Google email they sign in with in a browser, below."));
-    return;
   }
   for (const login of logins) {
     const guest = state.guests[login];
@@ -238,8 +309,30 @@ function renderGuests(state) {
     const remove = node("button", "gate-remove", "remove");
     remove.onclick = () => set({ remove_guest: login });
     row.append(who, used, remove);
+    const theirs = devices.filter((d) => String(d.login).toLowerCase() === login.toLowerCase());
+    if (theirs.length) {
+      const list = node("div", "sharing-devices");
+      for (const d of theirs) list.append(deviceLine(d, false));
+      row.append(list);
+    }
     box.append(row);
   }
+  // A friend taken off the list is already refused by the door; their linked devices stay
+  // revocable until the owner clears them.
+  const gone = devices.filter((d) => !listed.has(String(d.login).toLowerCase()));
+  if (gone.length) {
+    const group = node("div", "sharing-gone");
+    group.append(node("div", "trust-line", "Devices of removed friends"));
+    const list = node("div", "sharing-devices");
+    for (const d of gone) {
+      const line = deviceLine(d, true);
+      line.prepend(node("code", null, d.login));
+      list.append(line);
+    }
+    group.append(list);
+    box.append(group);
+  }
+  if (state.devices_error) box.append(node("span", "trust-line", state.devices_error));
 }
 
 // Each friend's box as the last models.shared answer saw it: "" lends now, else the reason.
@@ -335,6 +428,7 @@ export function sharingState(value) {
     return;
   }
   model.sharing = value;
+  deviceError = value.device_error ? { id: value.device_id, text: value.device_error } : null;
   say([value.usage_error, value.remotes_error, value.tailnet_error].filter(Boolean).join(" "));
   // context refuses every friend while their programs cannot be sandboxed: the box's own reason.
   // A queue that did not answer this time says nothing new, so the line stays as it was.

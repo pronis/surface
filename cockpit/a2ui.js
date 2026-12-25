@@ -146,7 +146,8 @@ export function a2uiPanel(value, ev) {
   model.panels.unshift(value);
   model.panels.length = Math.min(model.panels.length, MAX_PANELS);
   renderPanels();
-  pushRow("panel", "panel", a2uiTitle(value), ev.timestamp);
+  // A research page arrives with its "Research finished" notice, which is its one Activity line.
+  if (ev.source !== "research") pushRow("panel", "panel", a2uiTitle(value), ev.timestamp);
 }
 
 export function a2uiPage(value, ev) {

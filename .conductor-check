@@ -34,6 +34,10 @@ UV="$HOME/.local/bin/uv"
 # any task running this gate itself; $TMPDIR is writable there and empty here.
 : "${UV_CACHE_DIR:=${TMPDIR:-$HOME/.cache}/uv}"
 export UV_CACHE_DIR
+# Every leg sees the shared add-on catalogue only: a box's own catalogue.local.toml is that
+# box's config, so a leg reading the add-ons it names would grade the box, not this tree.
+PRONIS_ADDONS_LOCAL_CATALOGUE=/nonexistent/catalogue.local.toml
+export PRONIS_ADDONS_LOCAL_CATALOGUE
 ran=""
 # Seconds a leg may run before it is killed with everything it started and
 # fails: a leg that deadlocked (the music check, 2026-10-23) held the gate for

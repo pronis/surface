@@ -112,7 +112,11 @@ SCRIPT_KEYS = frozenset({"install"})
 #: What Experimental buys that no other dial position does (`trust.py`'s
 #: `skip_local_permissions`) — dropped into this launcher's argv, never into
 #: `omp`/`omp-door`'s, which keep their own gate (`--hook`) regardless of dial.
-SKIP_PERMISSIONS_FLAG = "--dangerously-skip-permissions"
+#: It offers bypass mode (Shift+Tab reaches it) without starting in it: the tab
+#: opens in the mode its settings give (`claude`: the person's own `defaultMode`;
+#: `claude-shared`: the shared settings, which name none), so the dial alone never
+#: puts a tab in bypass (owner, 2026-12-23).
+SKIP_PERMISSIONS_FLAG = "--allow-dangerously-skip-permissions"
 
 #: What a program in a pane needs to reach the owner's desktop: Claude Code
 #: copies a selection with `xclip` and reads a pasted image with it, and both

@@ -116,10 +116,13 @@ JOURNAL_SYSTEM = (
 )
 # Commit messages are mostly written by the owner's coding agents: read as his words,
 # the final call opened with "Last night you wrote that…" a commit subject (2026-11-30).
-YESTERDAY_SYSTEM = (
-    "From what the computer saw yesterday (commits, mostly written by coding agents, and "
-    "desk time), name in 1 or 2 short sentences work that looks left unfinished. Never say "
-    "the owner wrote, planned or meant it. If nothing looks unfinished, answer with an empty line."
+#: What the computer's record holds and what it cannot show; said to every text judging the work.
+RECORD_LIMITS = (
+    "The notes are a partial record: commits, time at the desk and window titles, and what the "
+    "owner wrote. Calls, meetings, mail, reading, thinking and work in other people's code leave "
+    "no trace there, and tags, releases and deploys are not listed. A thread that spans several "
+    "days is ongoing work, not unfinished work. Never say something was not done, stalled, "
+    "neglected or got no time because the notes do not show it."
 )
 TASKS_SYSTEM = (
     "From one section of the owner's task list, name in 1 or 2 short sentences the open "
@@ -143,7 +146,7 @@ DAWN_SYSTEM = (
     "First, only when there is a 'journal' note, what the owner wrote last night for today "
     "('Last night you wrote that…'); without one, never say the owner wrote anything. Then "
     "the threads the day could carry: the tasks in 'due', each mail in 'mail' or 'recent' "
-    "(none when neither names one: never make one up), work in 'left open', and at most three tasks, ordered by 'why', the owner's own statement of what his "
+    "(none when neither names one: never make one up), and at most three tasks, ordered by 'why', the owner's own statement of what his "
     "work is for. 'why' only orders: never quote or sum it up. Say each task as a plain "
     "sentence in your own words; the task lists are the owner's shorthand, so never repeat "
     "a line of 'priorities' or 'tasks' word for word. Say a task is due only "
@@ -165,7 +168,7 @@ DUSK_SYSTEM = (
     "thing tomorrow could hold, offered as 'you could', never an order: no 'should', "
     "'must' or 'begin by'. Each sentence starts with a capital letter and ends with a full "
     "stop. Name an email only by its sender and subject; never suggest checking an inbox. "
-    "Use only the notes and praise nothing by default. No lists, no markdown."
+    "Use only the notes and praise nothing by default. No lists, no markdown. " + RECORD_LIMITS
 )
 
 CHATS_NOTHING = "NOTHING"
@@ -374,18 +377,6 @@ def _journal(now: datetime) -> str:
         return day.journal_text(note.read_text(encoding="utf-8"))[:MAX_FILE_CHARS] if note else ""
     except OSError:
         return ""
-
-
-def _yesterday(now: datetime) -> str:
-    """Yesterday's work as the computer saw it: never the owner's own words."""
-    start, end = _night(now)
-    seen = {"commits": day.commits(day.code_root(), start, end),
-            "activity": day.activity(start, end), "runs": {"count": 0, "cost_usd": 0}}
-    if not seen["commits"]:
-        # Desk time alone names nothing left open; asked anyway, the model
-        # answered with a sentence and the final call built a made-up day on it.
-        return ""
-    return f"What the computer saw:\n{day.summary(seen, work_cached(start))}"
 
 
 def _due(now: datetime) -> str:
@@ -713,7 +704,8 @@ def _missed_jarvis(now: datetime) -> str:
 PIPELINES = {
     "dawn": stages.Pipeline(final=DAWN_SYSTEM, stages=(
         stages.Stage("journal", _journal, JOURNAL_SYSTEM),
-        stages.Stage("left open", _yesterday, YESTERDAY_SYSTEM),
+        # No "left open" from yesterday's commits: they cannot show what is unfinished, and the
+        # model called a release published the day before untagged (2026-12-24).
         stages.Stage("why", _why),  # short and the owner's own ranking: as written
         # As written: the 4B model asked to find this section in the whole file mixed it up.
         stages.Stage("priorities", _priorities),

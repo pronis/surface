@@ -303,8 +303,6 @@ TRANSCRIPT_LIST_HELD: list[bool] = [False]
 TRANSCRIPT_DELETE_ASKS: list[dict] = []
 #: The ids the fake gateway holds saved for later, as transcripts.save keeps them.
 TRANSCRIPT_SAVED: list[str] = []
-#: The terminal heading's self-compact setting, as the fake gateway keeps it.
-COMPACT: dict = {"on": True, "tokens": 170_000}
 #: The power drawer's soft shutdown, as the fake gateway keeps it (pack_up.py's shape).
 PACKUP: dict = {"at": "19:00", "hour": "19:00", "hooked": True}
 #: Every message the fake terminal socket received that carried a `launch` or a `cd`.
@@ -497,7 +495,17 @@ OMP_MISSING = {"on": False}
 #: The Sharing panel's fake: what {type:"sharing"} is answered with (handlers/sharing.py `view`),
 #: changed by sharing.set the way the real handler would; every login and host is made up.
 _USED = {"prompt_tokens": 700, "completion_tokens": 300, "requests": 4, "searches": 3}
+#: Linked app devices (context's /v1/guests/devices): two of a listed friend's, one of a login
+#: no longer on the list.
+SHARING_DEVICES = [
+    {"id": "0123456789ab", "login": "ada@example.test", "device": "Phone app on Android",
+     "created": int(time.time()) - 5 * 86400, "last_used": int(time.time()) - 2 * 3600},
+    {"id": "ba9876543210", "login": "ada@example.test", "device": "Desktop app on Linux",
+     "created": int(time.time()) - 40 * 86400, "last_used": int(time.time()) - 30},
+    {"id": "00ff00ff00ff", "login": "gone@example.test", "device": "Desktop app on Windows",
+     "created": int(time.time()) - 9 * 86400, "last_used": int(time.time()) - 3 * 86400}]
 SHARING_VIEW = {
+    "devices": SHARING_DEVICES, "devices_available": True, "devices_error": "",
     "on": True, "policy": "finish", "models": ["Tiny-Model-1B"], "usage_error": "",
     "max_tokens": 4096, "max_body_bytes": 4 * 1024 * 1024, "requests_per_login": 1,
     "priority": "strict", "background_yield": "everyone", "background_wait": "turns", "private_talks": "yours", "owner_first": False, "owner_swap": False, "guest_turn_after": 3,
@@ -911,7 +919,8 @@ JOBS_VIEW = {
                   "last": "2026-11-15T10:00:00+00:00", "next": "2099-01-01T00:00:00+00:00",
                   "result": "success", "running": False},
     "dream": {"dial": "observer", "afk_minutes": 10.0, "spec_search_every_k": 6,
-              "wrap_timeout_s": 120.0, "max_coding_sessions": 2},
+              "wrap_timeout_s": 120.0, "max_coding_sessions": 2,
+              "min_free_gb": 2.0, "max_load_per_core": 0.5, "busy_notice_days": 3.0},
 }
 #: What the fake gateway answers {type:"inbox"} with (inbox.py's View): a waiting
 #: thread from someone the owner put first with a draft, one the model is still
@@ -1060,7 +1069,7 @@ PROSPECT_SOURCES = {
          "tag": "HIGH", "last_checked": "2026-10-14", "last_new": 2, "total_new": 9, "error": None},
         {"id": "s2bbbb22", "url": "https://feed.example/rss", "kind": "rss", "for": "news",
          "tag": "MEDIUM", "last_checked": None, "last_new": 0, "total_new": 0,
-         "error": "<b>boom</b>"}],
+         "error": "<b>boom</b> https://www.reddit.com/r/netsec+LocalLLaMA+ReverseEngineering/top/.rss?t=week: HTTP Error 404: Not Found"}],
     "categories": {"music": {"reserved": 2, "threshold": 6}},
     "report": {"run": "2026-10-14", "scored": 5, "kept": 2, "added": 1,
                "sources": [{"id": "s1aaaa11", "url": "https://agenda.example/events",
@@ -1607,6 +1616,7 @@ class Handler(BaseHTTPRequestHandler):
         "/answering.js": "answering.js",
         "/compose.js": "compose.js",
         "/dock.js": "dock.js",
+        "/notice-stack.js": "notice-stack.js",
         "/wire.js": "wire.js",
         "/quiet.js": "quiet.js",
         "/model.js": "model.js",
@@ -2181,7 +2191,8 @@ class Handler(BaseHTTPRequestHandler):
                          "value": clearance_state(message, **extra)}
                 send_frame(self.connection, json.dumps(reply).encode(), mask=False)
                 continue
-            if message.get("type") in ("sharing", "sharing.set", "models.shared"):
+            if message.get("type") in ("sharing", "sharing.set", "sharing.device.revoke",
+                                       "models.shared"):
                 if message["type"] == "models.shared":
                     sharing_frames.append(message)
                     value = SHARED_VIEW
@@ -2190,6 +2201,10 @@ class Handler(BaseHTTPRequestHandler):
                         value = {"error": "All connection attempts failed"}
                     reply = {"type": "CUSTOM", "name": "models.shared", "value": value}
                 else:
+                    if message["type"] == "sharing.device.revoke":
+                        sharing_frames.append(message)
+                        SHARING_VIEW["devices"] = [d for d in SHARING_VIEW["devices"]
+                                                   if d["id"] != message["id"]]
                     if message["type"] == "sharing.set":
                         sharing_frames.append(message)
                         for key in ("on", "policy", "priority", "background_yield", "background_wait", "private_talks", "owner_first", "owner_swap", "models", "boxes", "max_tokens",
@@ -2331,6 +2346,8 @@ class Handler(BaseHTTPRequestHandler):
                                    "for": message["for"], "tag": message["tag"],
                                    "last_checked": None, "last_new": 0, "total_new": 0,
                                    "error": None})
+                elif message["type"] == "prospects.source.update" and "url" in message:
+                    next(s for s in listed if s["id"] == message["id"])["url"] = message["url"]
                 elif message["type"] == "prospects.source.update":
                     next(s for s in listed if s["id"] == message["id"])["tag"] = message["tag"]
                 elif message["type"] == "prospects.source.remove":
@@ -2340,7 +2357,10 @@ class Handler(BaseHTTPRequestHandler):
                 else:
                     PROSPECT_SOURCES["categories"][message["name"]] = {
                         "reserved": message["reserved"], "threshold": message["threshold"]}
-                reply = {"type": "CUSTOM", "name": "prospects.sources", "value": PROSPECT_SOURCES}
+                value = PROSPECT_SOURCES
+                if message["type"] == "prospects.source.update" and "url" in message:
+                    value = {**PROSPECT_SOURCES, "readdress": message["id"]}
+                reply = {"type": "CUSTOM", "name": "prospects.sources", "value": value}
                 send_frame(self.connection, json.dumps(reply).encode(), mask=False)
                 continue
             if message.get("type") == "mail.connect":
@@ -2495,12 +2515,6 @@ class Handler(BaseHTTPRequestHandler):
                     PACKUP["at"] = f"{at[:2]}:00" if at else None
                     PACKUP["hour"] = PACKUP["at"] or PACKUP["hour"]
                 reply = {"type": "CUSTOM", "name": "packup.state", "value": dict(PACKUP)}
-                send_frame(self.connection, json.dumps(reply).encode(), mask=False)
-                continue
-            if message.get("type") in ("compact", "compact.set"):
-                if message["type"] == "compact.set":
-                    COMPACT.update(on=message.get("on") is not False, tokens=message.get("tokens"))
-                reply = {"type": "CUSTOM", "name": "compact.state", "value": dict(COMPACT)}
                 send_frame(self.connection, json.dumps(reply).encode(), mask=False)
                 continue
             if message.get("type") == "transcript.delete":
@@ -6253,7 +6267,7 @@ def main() -> int:
           n.classList.contains('job') ? n.querySelector('b').textContent
           : n.querySelector('h3').textContent + ':' + [...n.querySelectorAll('input')]
             .map(i => i.value).join(','))""")
-        if blocks != ["General:10,2", "observe", "Dreaming:6,120", "dream-tick", "prospect-event"]:
+        if blocks != ["General:10,2,2,0.5,3", "observe", "Dreaming:6,120", "dream-tick", "prospect-event"]:
             return fail("the jobs panel's blocks are not General, then Dreaming"
                         f" above dream-tick: {blocks}")
         # A general number leaves as a dream-knob save naming that key.
@@ -7258,6 +7272,46 @@ def main() -> int:
         if sharing_frames != [{"type": "sharing.set", "remove_guest": "cy@example.test"}] \
                 or not until(lambda: cdp.evaluate(guests_js), lambda r: len(r) == 2, 5):
             return fail(f"removing a guest sent {sharing_frames}; panel had {added}")
+        # A friend's linked app devices sit under their row; Revoke needs two presses, the first
+        # says what will happen and falls back by itself, the second signs the device out.
+        dev_js = ("[...document.querySelectorAll('#sharing-guests .sharing-device')].map(r =>"
+                  " [r.dataset.device, r.textContent, r.querySelector('button').textContent])")
+        devices = until(lambda: cdp.evaluate(dev_js), lambda r: len(r) == 3, 5)
+        if [d[0] for d in devices] != ["0123456789ab", "ba9876543210", "00ff00ff00ff"] \
+                or "Phone app on Android" not in devices[0][1] or "last used 2 h ago" not in devices[0][1] \
+                or "linked" not in devices[0][1] or "already refused" not in devices[2][1] \
+                or cdp.evaluate("document.querySelector('#sharing-guests .sharing-gone')"
+                                ".textContent.includes('Devices of removed friends')") is not True \
+                or cdp.evaluate("document.querySelector('[data-device=\"0123456789ab\"]')"
+                                ".closest('[data-login]').dataset.login") != "ada@example.test":
+            return fail(f"the Sharing panel did not list the linked devices: {devices}")
+        press = ("document.querySelector('#sharing-guests [data-device=\"0123456789ab\"] button')"
+                 ".click()")
+        label = ("document.querySelector('#sharing-guests [data-device=\"0123456789ab\"] button')"
+                 ".textContent")
+        sharing_frames.clear()
+        cdp.evaluate(press)
+        armed_text = until(lambda: cdp.evaluate(label), lambda v: v != "Revoke", 5)
+        if armed_text != "Sign out Phone app on Android?" or sharing_frames:
+            return fail(f"the first press reads {armed_text!r} and sent {sharing_frames}")
+        # The armed state and the rows are graded by eye.
+        cdp.evaluate("document.getElementById('sharing-guests').scrollIntoView({block: 'start'})")
+        time.sleep(0.2)  # one frame for the scroll; the armed state falls back after 3 s
+        dbox = cdp.evaluate("(() => { const g = document.getElementById('sharing-guests')"
+                            ".getBoundingClientRect(); return {x: g.x, y: Math.max(g.y, 0),"
+                            " width: g.width, height: Math.min(g.height, 420), scale: 1}; })()")
+        (Path(tempfile.gettempdir()) / "cockpit-sharing-devices.png").write_bytes(base64.b64decode(
+            cdp.call("Page.captureScreenshot", format="png", clip=dbox)["data"]))
+        if until(lambda: cdp.evaluate(label), lambda v: v == "Revoke", 6) != "Revoke":
+            return fail("an armed Revoke did not fall back by itself")
+        cdp.evaluate(press)
+        until(lambda: cdp.evaluate(label), lambda v: v != "Revoke", 5)
+        cdp.evaluate(press)
+        until(lambda: sharing_frames, bool, 5)
+        gone_rows = until(lambda: cdp.evaluate(dev_js), lambda r: len(r) == 2, 5)
+        if sharing_frames != [{"type": "sharing.device.revoke", "id": "0123456789ab"}] \
+                or len(gone_rows) != 2:
+            return fail(f"the second press sent {sharing_frames}; devices left {gone_rows}")
         # The door's limits: shown as the file holds them (the body cap in MB), and only the
         # ones the owner changed leave, so a hand-edited byte count the MB box rounds is kept.
         limits_js = ("['sharing-max-tokens', 'sharing-max-mb', 'sharing-at-once']"
@@ -7475,7 +7529,9 @@ def main() -> int:
         cdp.evaluate("document.getElementById('sharing-web-on').click()")
         saved = until(lambda: cdp.evaluate(web_js),
                       lambda v: v["status"].startswith("Saved, not applied") and v["on"], 5)
-        if not saved or saved["refused"] != "Turned away today: 12 (other country 3, known-bad "\
+        # The fixture's web.json names no countries, so the on site says it answers every one.
+        if not saved or saved["refused"] != "Answers every country: add \"countries\": [\"BE\"] to web.json"\
+                " to limit it. Turned away today: 12 (other country 3, known-bad "\
                 "network 2, too many requests 7)" or saved["note"] or saved["secret"] or not saved["hold"].startswith("saved") \
                 or sharing_frames[0] != {"type": "sharing.set", "web": {
                     "domain": "assistant.example.test",
@@ -8297,7 +8353,8 @@ def main() -> int:
         if not HAVE_PROSPECTS:
             # Six pages, no Prospects button in the strip: 800 has room for one step less, and edit
             # mode needs no step at all at 1440. Re-measured on 2026-12-07 for the wider name.
-            FIT.update({(False, 800): "1", (True, 1440): ""})
+            # Re-measured on 2026-12-24 after the 12-21 header tightening: 680, and 760 and 840 in edit mode, need fewer steps.
+            FIT.update({(False, 800): "1", (False, 680): "2", (True, 1440): "", (True, 840): "2", (True, 760): "3"})
         def hit_state(selector):
             """Centre of `selector` hit-tested: is the element (or a child) what a click hits."""
             return cdp.evaluate(
@@ -12304,47 +12361,66 @@ def main() -> int:
                                 f"or its hover says nothing more: {chip}")
 
                 # A status longer than the heading is cut short with "…" and
-                # never pushes self-compact, the ⛶ or the ? out of the panel.
+                # never pushes the ask-agent menu, the ⛶ or the ? out of the panel.
                 squeezed = cdp.evaluate(
                     "(() => { const s = document.getElementById('terminal-status'),"
                     " h = s.parentElement, was = s.textContent;"
                     " s.textContent = 'running claude — ' + 'a very long title '.repeat(20);"
                     " const box = h.getBoundingClientRect(),"
-                    " ctl = [...h.querySelectorAll('#terminal-fold, #terminal-ask, #terminal-compact, #terminal-max, .doc-btn')]"
+                    " ctl = [...h.querySelectorAll('#terminal-ask, #terminal-max, .doc-btn')]"
                     "   .filter(e => !e.hidden);"
                     " const out = {n: ctl.length, cut: s.scrollWidth > s.clientWidth,"
                     "   inside: ctl.every(e => { const r = e.getBoundingClientRect();"
                     "     return r.width > 0 && r.right <= box.right + 0.5; })};"
                     " s.textContent = was; return out; })()")
-                if not (squeezed["n"] >= 4 and squeezed["cut"] and squeezed["inside"]):
+                if not (squeezed["n"] >= 3 and squeezed["cut"] and squeezed["inside"]):
                     return fail(f"a long terminal status pushed the heading's controls "
                                 f"out of the panel: {squeezed}")
                 # The ask-agent menu sits among the heading's other controls: none drawn
                 # over another, none under something else.
-                term_ctl = ".terminal-panel h2 :is(#terminal-fold, #terminal-ask, #terminal-compact, " \
-                           "#terminal-max, .doc-btn)"
+                term_ctl = ".terminal-panel h2 :is(#terminal-ask, #terminal-max, .doc-btn)"
                 head_covered = cdp.evaluate(COVERED % json.dumps(term_ctl))
                 head_overlap = cdp.evaluate(OVERLAPPING % json.dumps(term_ctl))
-                if head_covered["seen"] < 4 or head_covered["out"] or head_overlap["out"]:
+                if head_covered["seen"] < 3 or head_covered["out"] or head_overlap["out"]:
                     return fail(f"the terminal heading's controls cover each other: "
                                 f"{head_covered} {head_overlap}")
 
-                # Left to right: the status, the fold, the folder, self-compact, the ask-agent
-                # menu, the ⛶. Widths are checked too: a panel not laid out reads all zeros.
+                # Left to right: the name, the status, the folder, then the spare width, the
+                # ask-agent menu and the ⛶. The status and folder stay with the name on the
+                # left (owner, 2026-12-25), the menu with the ⛶ on the right. Widths are
+                # checked too: a panel not laid out reads all zeros.
                 head_order = cdp.evaluate(
-                    "(() => { const r = ['terminal-status', 'terminal-fold', 'terminal-here', 'terminal-compact', 'terminal-ask', 'terminal-max']"
+                    "(() => { const h = document.querySelector('.terminal-panel > h2'),"
+                    " t = h.querySelector(':scope > .h2-title').getBoundingClientRect(),"
+                    " r = ['terminal-status', 'terminal-here', 'terminal-ask', 'terminal-max']"
                     "   .map(e => document.getElementById(e).getBoundingClientRect());"
-                    " return r.every(b => b.width > 0) && r.every((b, i) => !i || r[i - 1].right <= b.left); })()")
-                if head_order is not True:
-                    return fail("the terminal heading does not read status, fold, folder, "
-                                "self-compact, ask with, ⛶ from left to right")
+                    " return {laid: r.every(b => b.width > 0),"
+                    "   order: r.every((b, i) => !i || r[i - 1].right <= b.left),"
+                    "   left: r[0].left - t.right < 12 && r[1].left - r[0].right < 12,"
+                    "   right: r[3].left - r[2].right < 12}; })()")
+                if not all(head_order.values()):
+                    return fail(f"the terminal heading does not read name, status and folder on "
+                                f"the left, then ask with and ⛶ on the right: {head_order}")
+                # The fold heads the launcher row and the resume heads the tab row, each
+                # left of the row's first button, at a launcher's height.
+                heads = cdp.evaluate(
+                    "(() => { const box = e => e.getBoundingClientRect(),"
+                    " f = box(document.getElementById('terminal-fold')),"
+                    " l = box(document.querySelector('#terminal-launchers > button')),"
+                    " res = box(document.getElementById('terminal-resume')),"
+                    " t = box(document.getElementById('terminal-tabs'));"
+                    " return {fold: f.right <= l.left && Math.abs(f.top - l.top) < 1"
+                    "   && Math.abs(f.height - l.height) < 1,"
+                    "  resume: res.width > 0 && res.right <= t.left && Math.abs(res.top - t.top) < 1}; })()")
+                if not all(heads.values()):
+                    return fail(f"the fold does not head the launcher row or the resume the tab row: {heads}")
 
                 # The fold takes the launcher and folder rows out of the panel, so the
                 # screen gets their height; a second click puts them back.
                 fold_probe = (
                     "(() => { const f = document.getElementById('terminal-fold'),"
                     " r = f.getBoundingClientRect(), x = r.x + r.width / 2, y = r.y + r.height / 2;"
-                    " return {x, y, hit: document.elementFromPoint(x, y) === f,"
+                    " return {x, y, hit: f.contains(document.elementFromPoint(x, y)),"
                     " open: f.getAttribute('aria-expanded'),"
                     " rows: ['terminal-launchers', 'terminal-dirs']"
                     "   .map(e => document.getElementById(e).offsetHeight),"
@@ -12359,49 +12435,23 @@ def main() -> int:
                         and folded["screen"] > fold_before["screen"]):
                     return fail(f"folding left the rows taking space or the screen as it was: "
                                 f"{fold_before} {folded}")
+                # Folded, the fold heads the tab row, the top row left, still a click away.
+                fold_row = cdp.evaluate(
+                    "(() => { const f = document.getElementById('terminal-fold'),"
+                    " r = document.getElementById('terminal-resume').getBoundingClientRect(),"
+                    " b = f.getBoundingClientRect();"
+                    " return f.parentElement.classList.contains('term-tabrow')"
+                    "   && b.right <= r.left && Math.abs(b.top - r.top) < 1; })()")
+                if fold_row is not True or not folded["hit"]:
+                    return fail(f"folded, the fold is not at the head of the tab row: {folded}")
                 cdp.click(folded["x"], folded["y"])
                 unfolded = until(lambda e=fold_probe: cdp.evaluate(e),
                                  lambda v: v["open"] == "true" and all(v["rows"]), 5)
-                if not (unfolded["open"] == "true" and unfolded["rows"] == fold_before["rows"]):
-                    return fail(f"a second click did not bring the rows back: {fold_before} {unfolded}")
-
-                # Left of the maximise button, the self-compact switch and number:
-                # a click on the word switches it off and greys the number out, a
-                # second puts it back, and a typed number is sent in tokens.
-                compact_probe = (
-                    "(() => { const w = document.getElementById('terminal-compact-on'),"
-                    " k = document.getElementById('terminal-compact-k'),"
-                    " m = document.getElementById('terminal-max').getBoundingClientRect(),"
-                    " r = w.getBoundingClientRect(), n = k.getBoundingClientRect();"
-                    " return {shown: !w.closest('[hidden]') && r.width > 0, x: r.x + r.width / 2,"
-                    " y: r.y + r.height / 2, on: w.getAttribute('aria-pressed'),"
-                    " disabled: k.disabled, value: k.value,"
-                    " left: r.right <= n.left && n.right <= m.left,"
-                    " hit: document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)"
-                    " === w}; })()")
-                switch = until(lambda e=compact_probe: cdp.evaluate(e), lambda v: v["shown"], 5)
-                if not (switch["shown"] and switch["left"] and switch["hit"]
-                        and switch["on"] == "true" and not switch["disabled"]
-                        and switch["value"] == "170"):
-                    return fail(f"the self-compact switch is not on at 170k left of the "
-                                f"maximise button: {switch}")
-                cdp.click(switch["x"], switch["y"])
-                off = until(lambda e=compact_probe: cdp.evaluate(e),
-                            lambda v: v["on"] == "false", 5)
-                if off["on"] != "false" or not off["disabled"] or COMPACT["on"]:
-                    return fail(f"clicking the self-compact word did not switch it off: "
-                                f"{off} {COMPACT}")
-                cdp.click(off["x"], off["y"])
-                on = until(lambda e=compact_probe: cdp.evaluate(e),
-                           lambda v: v["on"] == "true", 5)
-                if on["disabled"] or not COMPACT["on"]:
-                    return fail(f"a second click did not switch self-compaction back on: "
-                                f"{on} {COMPACT}")
-                cdp.evaluate("(() => { const k = document.getElementById('terminal-compact-k');"
-                             " k.value = '150'; k.dispatchEvent(new Event('change')); })()")
-                until(lambda: COMPACT["tokens"], lambda t: t == 150_000, 5)
-                if COMPACT["tokens"] != 150_000:
-                    return fail(f"typing 150 did not set the threshold to 150000 tokens: {COMPACT}")
+                back = cdp.evaluate("document.getElementById('terminal-fold').parentElement.className")
+                if not (unfolded["open"] == "true" and unfolded["rows"] == fold_before["rows"]
+                        and back == "term-launchrow"):
+                    return fail(f"a second click did not bring the rows and the fold back: "
+                                f"{fold_before} {unfolded} {back}")
 
                 # Up close: the maximise button floats the panel over the page
                 # and xterm refits into it; the same button puts it back.
@@ -14197,7 +14247,7 @@ def main() -> int:
                     " report: document.querySelector('#prospects-report .prospects-sum')"
                     "  ?.textContent}))()"),
                     lambda d: len(d["rows"]) == 2 and d["report"], 5)
-                if (first["rows"] != ["s1aaaa11", "s2bbbb22"] or first["error"] != "<b>boom</b>"
+                if (first["rows"] != ["s1aaaa11", "s2bbbb22"] or first["error"] != "<b>boom</b> https://www.reddit.com/r/netsec+LocalLLaMA+ReverseEngineering/top/.rss?t=week: HTTP Error 404: Not Found"
                         or first["injected"] or first["cats"] != ["music", "new"]
                         or "5 scored, 2 kept, 1 new suggestions" not in first["report"]):
                     return fail(f"the Sources tab did not render the fixture as text: {first}")
@@ -14252,6 +14302,53 @@ def main() -> int:
                         "type": "prospects.source.update", "id": "s3cccc33", "tag": "LOW"}:
                     return fail(f"changing a tag did not reach the gateway: {tagged} "
                                 f"{PROSPECT_ASKS}")
+                # Change its address with the pencil: a long one is cut with … on one line and
+                # shown whole on hover.
+                long_url = "https://new.example/agenda/" + "very-long-path-segment/" * 12 + "?page=agenda"
+                row_js = "document.querySelector('#prospects-sources-list tr[data-id=s3cccc33]')"
+                # One field at a time: opening a second closes the first.
+                cdp.evaluate("document.querySelector('#prospects-sources-list tr[data-id=s1aaaa11]"
+                             " .prospects-edit').click()")
+                cdp.evaluate("(() => { " + row_js + ".querySelector('.prospects-edit').click(); })()")
+                open_rows = cdp.evaluate("[...document.querySelectorAll('#prospects-sources-list"
+                                         " .prospects-source-edit')].map((f) => f.closest('tr').dataset.id)")
+                if open_rows != ["s3cccc33"]:
+                    return fail(f"a second pencil did not close the first field: {open_rows}")
+                cdp.evaluate("(() => { const i = " + row_js + ".querySelector('.prospects-source-edit input');"
+                             " i.value = " + json.dumps(long_url) + "; })()")
+                fit = cdp.evaluate("(() => { const td = " + row_js + ".querySelector('.prospects-source')"
+                                   ".getBoundingClientRect(); const f = " + row_js + ".querySelector("
+                                   "'.prospects-source-edit').getBoundingClientRect();"
+                                   " return {form: f.right, cell: td.right, focused: document.activeElement"
+                                   "?.closest('.prospects-source-edit') != null}; })()")
+                if fit["form"] > fit["cell"] + 1 or not fit["focused"]:
+                    return fail(f"the address field spills out of its cell or has no focus: {fit}")
+                shot.with_name("cockpit-selftest-prospects-editing.png").write_bytes(base64.b64decode(
+                    cdp.call("Page.captureScreenshot", format="png")["data"]))
+                save_at = cdp.evaluate("(() => { const r = " + row_js + ".querySelector("
+                                       "'.prospects-source-edit .prospects-save').getBoundingClientRect();"
+                                       " return {x: r.x + r.width / 2, y: r.y + r.height / 2}; })()")
+                cdp.click(save_at["x"], save_at["y"])
+                cut_js = ("(() => { const a = " + row_js + "?.querySelector('.prospects-url');"
+                          " if (!a) return null; const r = " + row_js + ".getBoundingClientRect();"
+                          " return {title: a.title || a.dataset.tip, width: a.getBoundingClientRect().width, cut: a.scrollWidth > a.clientWidth,"
+                          " line: a.getBoundingClientRect().height,"
+                          " row: r.height, right: r.right, table: " + row_js + ".closest('table')"
+                          ".getBoundingClientRect().right}; })()")
+                # Measured in a 1000 px panel, where a long error used to squeeze the address to two letters; it measures about 365 px now.
+                cdp.evaluate("document.getElementById('prospects-sources').style.width = '1000px'")
+                cut = until(lambda cut_js=cut_js: cdp.evaluate(cut_js),
+                            lambda c, long_url=long_url: c and c["title"] == long_url, 5)
+                cdp.evaluate("document.getElementById('prospects-sources').style.width = ''")
+                cut = cut and {**cut, "open": cdp.evaluate(
+                    "document.querySelectorAll('#prospects-sources-list .prospects-source-edit').length")}
+                if (not cut or cut["title"] != long_url or not cut["cut"] or cut["open"] or cut["width"] < 300 or cut["row"] > 3 * cut["line"]
+                        or cut["right"] > cut["table"] + 1 or PROSPECT_ASKS[-1] != {
+                        "type": "prospects.source.update", "id": "s3cccc33", "url": long_url}):
+                    return fail(f"changing an address did not reach the gateway or does not fit "
+                                f"its row on one line: {cut} {PROSPECT_ASKS[-1]}")
+                shot.with_name("cockpit-selftest-prospects-edit.png").write_bytes(base64.b64decode(
+                    cdp.call("Page.captureScreenshot", format="png")["data"]))
                 # Remove it: the first press arms, the second removes.
                 del_js = ("(() => { const b = document.querySelector("
                           "'#prospects-sources-list tr[data-id=\"s3cccc33\"] .prospects-del');"
@@ -14336,7 +14433,7 @@ def main() -> int:
                         or news["feeds"] != ["feed.example/rss125.52kept"]):
                     return fail(f"the News tab did not render the items as text: {news}")
                 cdp.evaluate("document.getElementById('notify-stack').style.display = ''")
-                print("ok prospects Sources add, tag change, two-press remove, category add; "
+                print("ok prospects Sources add, tag change, address edit cut to one line, two-press remove, category add; "
                       "Events and News as text with links only for http(s), an answer sent "
                       f"({sources_shot})", flush=True)
             elif b["mode"] == "research":
@@ -14849,7 +14946,11 @@ def main() -> int:
         # notice to the chat (gateway `_announce_reply`). Each starts from a page
         # that does not carry its panel.
         for surface, frames in (
-            ("research", [{"type": "CUSTOM", "name": "notification", "timestamp": time.time(),
+            # Its page comes first and draws no row of its own: the notice is its one line.
+            ("research", [{"type": "CUSTOM", "name": "a2ui.panel", "timestamp": time.time(),
+                           "source": "research", "value": {"component": "panel", "children": [
+                               {"component": "heading", "props": {"text": "Why the sky"}}]}},
+                          {"type": "CUSTOM", "name": "notification", "timestamp": time.time(),
                            "value": {"app": "HAI OS", "summary": "Research finished",
                                      "body": "Why the sky is blue (2 sources).", "importance": 1,
                                      "open": {"surface": "research", "slug": "sky"}}}]),
@@ -14889,6 +14990,13 @@ def main() -> int:
                   mark: document.querySelector({json.dumps(row)} + ' .tag').textContent}})""")
                 if drawn["turn"] or "any mail? — hello" not in drawn["said"] or drawn["mark"] != "\u275d":
                     return fail(f"a chat turn's rows were not its answer's notice alone: {drawn}")
+            else:
+                drawn = cdp.evaluate(f"""({{panels: [...document.querySelectorAll('#stream .kind-panel')]
+                  .filter(r => r.textContent.includes('Why the sky')).length,
+                  notice: document.querySelector({json.dumps(row)}).dataset.notice,
+                  mark: document.querySelector({json.dumps(row)} + ' .tag').textContent}})""")
+                if drawn != {"panels": 0, "notice": "research", "mark": "\u25a3"}:
+                    return fail(f"a finished research run was not one ▣ notice: {drawn}")
             landed = cdp.evaluate(dblclick_row(row))
             holds = cdp.evaluate(f"""window.CockpitLayout.pages.filter(p => p.items.some(
               it => it.surface === {json.dumps(surface)})).map(p => p.id)""")

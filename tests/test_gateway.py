@@ -1657,17 +1657,6 @@ async def test_a_past_morning_leaves_the_mail_out(monkeypatch):
     assert seen == [{"past": date(2026, 10, 7)}]
 
 
-async def test_the_self_compact_setting_round_trips_over_the_socket():
-    asked = await ask_over_the_socket({"type": "compact"})
-    assert asked["value"] == {"on": True, "tokens": 170_000}
-    answer = await ask_over_the_socket({"type": "compact.set", "on": False, "tokens": 180_000})
-    assert (answer["name"], answer["value"]) == ("compact.state", {"on": False, "tokens": 180_000})
-    asked = await ask_over_the_socket({"type": "compact"})
-    assert asked["value"] == {"on": False, "tokens": 180_000}
-    refused = await ask_over_the_socket({"type": "compact.set", "on": True, "tokens": "lots"})
-    assert "whole number" in refused["value"]["error"]
-
-
 async def test_the_soft_shutdown_round_trips_over_the_socket():
     asked = await ask_over_the_socket({"type": "packup"})
     assert asked["value"]["at"] is None
@@ -1684,7 +1673,7 @@ async def test_the_soft_shutdown_round_trips_over_the_socket():
 # because a kind demoted to `OWNER` would otherwise just drop out of the enumeration.
 GUARDED = (
     "addons.change", "addons.run", "brief", "brief.edit", "brief.model", "brief.switch", "cap", "ceiling.set", "chat.mode", "clearance", "clearance.cancel", "clearance.cost",
-    "clearance.queue", "clearance.remove", "clearance.reset", "clearance.set", "clearance.estimate.cost", "clearance.estimate.start", "compact.set", "day", "dial", "fresh.set",
+    "clearance.queue", "clearance.remove", "clearance.reset", "clearance.set", "clearance.estimate.cost", "clearance.estimate.start", "day", "dial", "fresh.set",
     "dnd.set", "focus.set",
     "companions.install", "health.act", "health.clean", "health.read", "health.set", "health.space", "health.tell", "held.answer", "held.read", "inbox", "inbox.about", "inbox.done", "inbox.draft", "inbox.open",
     "inbox.prefs", "inbox.redraft", "inbox.reopen", "jobs.add", "jobs.remove", "jobs.start", "jobs.stop",
@@ -1693,7 +1682,7 @@ GUARDED = (
     "memory.archive", "memory.open", "memory.review", "model.select", "morning",
     "notification.open", "notification.seen", "packup.set", "policy.bar", "policy.rule", "privacy.set", "proposals.act",
     "proposals.list", "setup.apply", "setup.auto_update", "setup.box_key", "setup.companions",
-    "shutdown.arm", "shutdown.cancel", "shutdown.schedule", "sharing.set", "stack.check", "stack.down",
+    "shutdown.arm", "shutdown.cancel", "shutdown.schedule", "sharing.set", "sharing.device.revoke", "stack.check", "stack.down",
     "stack.refresh",
     "subscription.limit", "thinking.set", "transcript.delete",
     "tools.set", "tour.say", "tour.state", "transcript.save", "voice.set", "voice.stt", "wake.set", "work",

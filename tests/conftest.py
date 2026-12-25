@@ -204,10 +204,9 @@ def work_summaries_in_tmp(monkeypatch, tmp_path):
 
 
 @pytest.fixture(autouse=True)
-def self_compact_in_tmp(monkeypatch, tmp_path):
-    """The self-compact setting defaults to the owner's Claude Code profile, which his
-    hook reads on every turn's end (self_compact.py): never the owner's."""
-    monkeypatch.setenv("PRONIS_SELF_COMPACT_FILE", str(tmp_path / "self-compact.json"))
+def pack_up_in_tmp(monkeypatch, tmp_path):
+    """The soft shutdown defaults to the owner's Claude Code profile, which his hook reads
+    on every prompt (pack_up.py): never the owner's."""
     monkeypatch.setenv("PRONIS_PACK_UP_FILE", str(tmp_path / "pack-up.json"))
 
 

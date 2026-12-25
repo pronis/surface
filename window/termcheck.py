@@ -73,8 +73,6 @@ PAGE = b"""<!doctype html><html><head><meta charset="utf-8">
 <div id="terminal-launchers"></div>
 <div id="terminal-dirs"></div><div id="terminal-tabs"></div>
 <button id="terminal-save" hidden>save</button><button id="terminal-stop" hidden>stop</button>
-<span id="terminal-compact" hidden><button id="terminal-compact-on"></button>
-<input id="terminal-compact-k"></span>
 <label hidden><select id="terminal-ask-agent"></select></label><button id="terminal-max" hidden></button>
 <div id="terminal-screen"></div>
 <script src="vendor/xterm.js"></script><script src="vendor/xterm-addon-fit.js"></script>

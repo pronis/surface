@@ -152,7 +152,7 @@ async def on_replay(
 async def on_talk_list(
     gw, connection: ServerConnection, client: _Client, message: dict
 ) -> None:
-    await gw.private(connection, "talk.list", lambda: gw.talk_listing(client))
+    gw._background(gw.private(connection, "talk.list", lambda: gw.talk_listing(client)))
 
 
 @handles("talk.new", "talk.open", principal=TALK)

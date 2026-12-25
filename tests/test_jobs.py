@@ -68,7 +68,8 @@ def test_read_lists_jobs_in_running_order_with_their_last_pass(files, tmp_path):
     assert [j["priority"] for j in view["jobs"]] == [0, 0]
     assert view["dream"] == {"dial": "observer", "afk_minutes": 10.0,
                              "spec_search_every_k": 6, "wrap_timeout_s": 120.0,
-                             "max_coding_sessions": 2}
+                             "max_coding_sessions": 2, "min_free_gb": None, "max_load_per_core": None,
+                             "busy_notice_days": None}
 
 
 def overlay(jobs):
@@ -166,6 +167,9 @@ def test_dream_numbers_leave_the_rest_of_dream_toml_alone(files):
         "[operator.gates]\nspec_search_every_k = 3\nafk_minutes = 15.0\n")
     view = save(jobs, dream, {"dream": {"max_coding_sessions": 4}})
     assert view["dream"]["max_coding_sessions"] == 4
+    view = save(jobs, dream, {"dream": {"min_free_gb": 4, "max_load_per_core": 0.3, "busy_notice_days": 2}})
+    assert (view["dream"]["min_free_gb"], view["dream"]["max_load_per_core"],
+            view["dream"]["busy_notice_days"]) == (4.0, 0.3, 2.0)
 
 
 @pytest.mark.parametrize("change", [
@@ -194,6 +198,11 @@ def test_dream_numbers_leave_the_rest_of_dream_toml_alone(files):
     {"dream": {"afk_minutes": True}},
     {"dream": {"max_coding_sessions": 0}},
     {"dream": {"max_coding_sessions": 2.5}},
+    {"dream": {"min_free_gb": 0}},
+    {"dream": {"max_load_per_core": 0}},
+    {"dream": {"max_load_per_core": True}},
+    {"dream": {"busy_notice_days": 0}},
+    {"dream": {"busy_notice_days": True}},
     {"dream": {"spec_search_every_k": 2.5}},
     {"dream": {"dial": "experimental"}},
     {"dream": {"cost_ceiling_usd": 5}},

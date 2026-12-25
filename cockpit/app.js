@@ -138,8 +138,6 @@ useLink(createLink({
     link.send({ type: "health.read" });
     // The Local model panel lists the models in the gateway, so nothing waits for a menu.
     askClearance();
-    // The terminal heading's self-compact threshold (terminal.js), same treatment.
-    link.send({ type: "compact" });
     // The Inbox's threads and the owner's picks; inbox.changed asks again.
     link.send({ type: "inbox" });
     // Whether install.sh ever finished here — asked on open, and again from
@@ -170,9 +168,6 @@ useLink(createLink({
   },
 }));
 
-// The terminal heading's self-compact switch and number (terminal.js), a classic
-// script with no socket of its own; the answer comes back as `pronis:compact`.
-window.setCompact = (on, tokens) => link.send({ type: "compact.set", on, tokens });
 // A terminal tab whose program is missing (terminal.js) ticks the companion app that
 // installs it; the `setup.read` answer opens the companions tab (setup.js).
 window.installCompanion = (id) => {
@@ -409,8 +404,6 @@ function custom(ev) {
     loadReplay(value.sessionId, value.events || []);
   } else if (ev.name === "transcript.list") {
     transcriptList(value);
-  } else if (ev.name === "compact.state") {
-    document.dispatchEvent(new CustomEvent("pronis:compact", { detail: value }));
   } else if (ev.name === "transcript.saved") {
     transcriptSaved(value);
   } else if (ev.name === "transcript.deleted") {

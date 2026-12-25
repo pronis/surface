@@ -1620,6 +1620,7 @@ class Handler(BaseHTTPRequestHandler):
         "/replay.js": "replay.js",
         "/trust.js": "trust.js",
         "/ledger.js": "ledger.js",
+        "/classic.js": "classic.js",
         "/answering.js": "answering.js",
         "/compose.js": "compose.js",
         "/dock.js": "dock.js",

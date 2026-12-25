@@ -1,6 +1,9 @@
 /* The run ledger: one row per run, folded into one redraw. */
 
 import { el, MAX_RUNS, model, node, tokensOf } from "./model.js";
+import { Panel } from "./panel.js";
+
+new Panel("ledger", { refresh: () => {} });
 
 // -- the run ledger ---------------------------------------------------------
 

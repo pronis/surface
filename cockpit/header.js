@@ -6,6 +6,7 @@ import { $, el, THEMES } from "./model.js";
 import { sendQuiet } from "./wire.js";
 import { quietButton } from "./quiet.js";
 import { NAME } from "./name.js";
+import { seam } from "./seam.js";
 
 // The system's name in index.html's static text: an element's `data-tpl-text` / `data-tpl-<attribute>`
 // holds its words with `{name}` and `{lname}` (the brand and the page title are lowercase on purpose).
@@ -538,3 +539,11 @@ new ResizeObserver(queueFit).observe(headControls);
 new MutationObserver((ms) => { if (ms.some((m) => !m.target.classList?.contains("edit-del-page"))) queueFit(); })
   .observe(modes, { childList: true, subtree: true, attributes: true, attributeFilter: ["class"] });
 new MutationObserver(queueFit).observe(document.body, { attributes: true, attributeFilter: ["data-edit"] });
+
+// The header's and the strip's own frames; no section of theirs, so the seam takes them.
+seam.socket.on("dnd.read", (value) => { if (!value.error) quiet.dnd(value.on); });
+seam.socket.on("focus.read", (value) => { if (value.error) quiet.failed(value.error); });
+seam.socket.on("shutdown.read", renderShutdown);
+seam.socket.on("packup.state", renderPackUp);
+seam.socket.on("stack.check", stackChecked);
+seam.socket.on("stack.refresh", stackRefreshed);

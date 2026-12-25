@@ -29,8 +29,10 @@ import { NAME } from "./name.js";
 import { renderMarkdown } from "./reader.js";
 import { libraryFile, mountBlueprintPage } from "./library.js";
 import { seam } from "./seam.js";
+import { Panel } from "./panel.js";
 
 const SURFACE = "marketplace";
+const panel = new Panel(SURFACE, { refresh: () => {} });
 const TABS = ["addons", "companions", "blueprint"];
 let rows = null;      // the last `addons.read` value: { addons: [...] } or { error }
 let clicked = null;   // the addon id the last change was asked for, which the reply's error belongs to
@@ -970,3 +972,5 @@ renderAddons();
 seam.socket.on("library.file", (value) => {
   if (!marketplaceFile(value)) libraryFile(value);
 });
+
+panel.on("addons.read", marketplaceRead);

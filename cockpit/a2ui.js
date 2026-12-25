@@ -1,7 +1,6 @@
 /* a2ui: the generative panels and the custom page, both built from one catalog-driven tree. */
 
 import { CATALOG, el, MAX_PANELS, model, node, text } from "./model.js";
-import { pushRow } from "./stream.js";
 
 // -- a2ui panels (Spec 1's generative-panel channel) -------------------------
 
@@ -100,7 +99,7 @@ function a2uiBuild(value, scope, root) {
 
 /** The text of an a2ui tree's first heading, for its Activity row: the root's
     component is always "panel" or "page", which says nothing. */
-function a2uiTitle(value) {
+export function a2uiTitle(value) {
   if (!value || typeof value !== "object") return "";
   if (value.component === "heading" && value.props && typeof value.props.text === "string") {
     return value.props.text;
@@ -164,13 +163,10 @@ export function a2uiPanel(value, ev) {
   model.panels.unshift(value);
   model.panels.length = Math.min(model.panels.length, MAX_PANELS);
   renderPanels();
-  // A research page arrives with its "Research finished" notice, which is its one Activity line.
-  if (ev.source !== "research") pushRow("panel", "panel", a2uiTitle(value), ev.timestamp);
 }
 
 export function a2uiPage(value, ev) {
   // A whole-page rewrite: the previous page is replaced outright, never merged.
   model.page = value;
   renderPage();
-  pushRow("page", "page", a2uiTitle(value), ev.timestamp);
 }

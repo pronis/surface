@@ -131,6 +131,7 @@ STATIC = {
     "/replay.js": "cockpit/replay.js",
     "/trust.js": "cockpit/trust.js",
     "/ledger.js": "cockpit/ledger.js",
+    "/classic.js": "cockpit/classic.js",
     "/answering.js": "cockpit/answering.js",
     "/compose.js": "cockpit/compose.js",
     "/dock.js": "cockpit/dock.js",

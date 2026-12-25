@@ -8,6 +8,10 @@ import { HELD_NOTICE, watchHeld } from "./approvals.js";
 import { noticesSeen, showTopNotice } from "./dock.js";
 import { stackNotice } from "./notice-stack.js";
 import { seam } from "./seam.js";
+import { Panel } from "./panel.js";
+import { a2uiPage, a2uiPanel, a2uiTitle } from "./a2ui.js";
+
+new Panel("activity", { refresh: () => {} });
 
 // -- the activity stream ----------------------------------------------------
 
@@ -514,4 +518,18 @@ seam.socket.on("notification", (value, ev) => {
   notificationRead(value, ev);
   // A reply's notice (gateway `_announce_reply`) landing while the cockpit is on screen was read here.
   if (value.open?.talk && (value.app === NAME || value.app === "HAI OS") && !ev.replay) noticesSeen();
+});
+
+// The a2ui panels and page are drawn by a2ui.js, which panel.js imports: their Panels and frames sit
+// here instead, where a Panel can be built, and each frame's Activity row follows its drawing.
+const panels = new Panel("panels", { refresh: () => {} });
+const page = new Panel("page", { refresh: () => {} });
+panels.on("a2ui.panel", (value, ev) => {
+  a2uiPanel(value, ev);
+  // A research page arrives with its "Research finished" notice, which is its one Activity line.
+  if (ev.source !== "research") pushRow("panel", "panel", a2uiTitle(value), ev.timestamp);
+});
+page.on("a2ui.page", (value, ev) => {
+  a2uiPage(value, ev);
+  pushRow("page", "page", a2uiTitle(value), ev.timestamp);
 });

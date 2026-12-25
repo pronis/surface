@@ -29,9 +29,9 @@ import { initInbox, inboxChanged } from "./inbox.js";
 import { seamFrame, seamOpened, seamType } from "./seam.js";
 import "./overlay.js";
 import "./addons.js";
-import { marketplaceAsk, marketplaceRead, marketplaceRun, renderApps } from "./marketplace.js";
+import { marketplaceAsk } from "./marketplace.js";
 import { initGate } from "./gate.js";
-import { askTour, tourState } from "./tour.js";
+import { askTour } from "./tour.js";
 import { initProposals } from "./proposals.js";
 import { briefAsk, initMorning, readJournal } from "./morning.js";
 import { qs, GATEWAY, MAX_CHAT, STOPPED_REPLY, $, el, model, applyPatch, tokensOf } from "./model.js";
@@ -41,12 +41,13 @@ import {
   msgNodes, transcriptReset, addBubble, appendBubble, stopControls,
   talkReplyOpened, talkReplyClosed, setSpeaking, toolCallStarted, toolCallArgs, toolCallDone, saidSoFar,
 } from "./compose.js";
+import "./classic.js"; // the board and terminal sections, the layout and compact frames
 import "./answering.js"; // its models.list listener arms on load
 import { ledgerRow, renderLedger, ingestActivity } from "./ledger.js";
 import { renderTrust } from "./trust.js";
 import { renderReplaySessions } from "./replay.js";
 import { renderStrip, loadDoctor } from "./health.js";
-import { followCompanions, renderSetup, setupFinished, setupRunUpdate } from "./setup.js";
+import { followCompanions, renderSetup } from "./setup.js";
 import { renderHistory, askHistory } from "./history.js";
 import "./library.js"; // its listeners arm on load
 import { initTailnet } from "./tailnet.js";
@@ -56,9 +57,9 @@ import { renderApprovals } from "./approvals.js";
 import { pushRow, amend } from "./stream.js";
 import { renderSenses } from "./senses.js";
 import "./microphone.js"; // its listeners and buttons arm on load
-import { checksCleaned, checksRead, checksSaved, checksSpace, checksTold, initChecks } from "./checks.js";
-import { loadCatalog, a2uiNode, renderPanels, renderPage, a2uiPanel, a2uiPage } from "./a2ui.js";
-import { renderShutdown, renderPackUp, quiet, renderGpu, stackChecked, stackRefreshed } from "./header.js";
+import { initChecks } from "./checks.js";
+import { loadCatalog, a2uiNode, renderPanels, renderPage } from "./a2ui.js";
+import { quiet, renderGpu } from "./header.js";
 
 // The face itself reacts to raw AG-UI events (thinking on RUN_STARTED, working
 // while a tool call is open, ...); the mode badge below it mirrors the
@@ -308,7 +309,7 @@ function handle(ev) {
       break;
     }
     case "CUSTOM":
-      custom(ev);
+      seamFrame(ev.name, ev.value || {}, ev); // every core frame has its own module's listener; an installed addon's too
       break;
     case "gpu.state": // gpu.py: the card's power state and who holds it; resent on connect
       renderGpu(ev);
@@ -325,58 +326,6 @@ function handle(ev) {
     default:
       seamType(ev); // a frame an installed addon named (Messages' unread count)
       break;
-  }
-}
-
-function custom(ev) {
-  const value = ev.value || {};
-  if (ev.name?.startsWith("layout.")) {
-    // layout.js holds the document and every placement decision; this file
-    // holds the socket. The frame crosses between them as an event rather
-    // than as a second connection of its own, the way pronis:note already does
-    // in the other direction.
-    document.dispatchEvent(new CustomEvent("pronis:layout-answer", { detail: { name: ev.name, value } }));
-  } else if (ev.name === "a2ui.panel") {
-    a2uiPanel(value, ev);
-  } else if (ev.name === "a2ui.page") {
-    a2uiPage(value, ev);
-  } else if (ev.name === "dnd.read") {
-    if (!value.error) quiet.dnd(value.on);
-  } else if (ev.name === "focus.read") {
-    if (value.error) quiet.failed(value.error);
-  } else if (ev.name === "shutdown.read") {
-    renderShutdown(value);
-  } else if (ev.name === "packup.state") {
-    renderPackUp(value);
-  } else if (ev.name === "stack.check") {
-    stackChecked(value);
-  } else if (ev.name === "stack.refresh") {
-    stackRefreshed(value);
-  } else if (ev.name === "setup.finished") {
-    setupFinished();
-  } else if (ev.name === "setup.read") {
-    model.setup = value;
-    renderSetup();
-    renderApps();
-  } else if (ev.name === "tour.state") {
-    tourState(value);
-  } else if (ev.name === "addons.read") {
-    marketplaceRead(value);
-  } else if (ev.name === "addons.run") {
-    marketplaceRun(value);
-    setupRunUpdate(value);
-  } else if (ev.name === "health.state") {
-    checksRead(value);
-  } else if (ev.name === "health.saved") {
-    checksSaved(value);
-  } else if (ev.name === "health.told") {
-    checksTold(ev.value);
-  } else if (ev.name === "health.space") {
-    checksSpace(value);
-  } else if (ev.name === "health.cleaned") {
-    checksCleaned(value);
-  } else {
-    seamFrame(ev.name, value, ev); // a frame an installed addon named
   }
 }
 

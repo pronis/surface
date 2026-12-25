@@ -3,7 +3,10 @@
 import { clip, el, model, node } from "./model.js";
 import { link, sendQuiet } from "./wire.js";
 import { seam } from "./seam.js";
+import { Panel } from "./panel.js";
 import { approvalTerminal, fromTerminal, pushRow, rows, setPreview } from "./stream.js";
+
+new Panel("approvals", { refresh: () => {} });
 
 // -- approvals (R1) ---------------------------------------------------------
 

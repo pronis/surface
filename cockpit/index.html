@@ -638,26 +638,28 @@ try {
        page that sends a command line straight into a launch. -->
   <section class="panel terminal-panel" data-surface="terminal" data-category="Coding agents">
     <h2>Terminal <span id="terminal-status" class="count">idle</span>
-      <!-- Right of the status, before the rule: folds the launcher and folder rows
-           away so the screen gets their height (terminal.js fold). -->
-      <button type="button" id="terminal-fold" class="term-max" aria-expanded="true"
-              aria-controls="terminal-launchers terminal-dirs"
-              title="Hide the launchers and folders above the terminal">▾ launchers</button>
-      <!-- Beside the fold: types "resume" into every agent tab sitting done with nothing
-           running (the green dot without a ring; serve.py resume_idle decides which). -->
-      <button type="button" id="terminal-resume" class="term-max" disabled
-              title="Send &quot;resume&quot; to every agent tab that is done and idle">resume idle</button>
-      <!-- Where the next launcher starts (terminal.js dirs()): after the rule, so it
-           takes only the room the status leaves and cuts itself from the left. -->
+      <!-- Where the next launcher starts (terminal.js dirs()): right of the status, before
+           the rule, so it takes only the room the status leaves and cuts itself from the left. -->
       <span id="terminal-here" class="term-here" role="button" tabindex="0"><span></span></span>
       <!-- Which agent a composition notice's "ask" opens (terminal.js paintAsk); shown once
-           the gateway has named two installed launchers that take an ask. Right of the path, left of the ⛶. -->
+           the gateway has named two installed launchers that take an ask. After the rule, left of the ⛶. -->
       <label id="terminal-ask" class="term-ask" hidden
              data-tpl-title="Which agent opens when you double-click a {name} notice to ask about it; only the agents installed here">debug tool<select id="terminal-ask-agent"></select></label>
       <!-- After the heading's rule, left of the "?" (style.css .term-max). -->
       <button type="button" id="terminal-max" class="term-max" aria-pressed="false"
               title="Float this terminal over the cockpit; drag its heading to move it, its corner to resize it; click again to put it back">⛶</button></h2>
-    <div id="terminal-launchers" class="launchers"></div>
+    <!-- Left of the first launcher: folds the launcher and folder rows away so the screen
+         gets their height (terminal.js fold); folded, it moves to the head of the tab row. -->
+    <div class="term-launchrow">
+      <button type="button" id="terminal-fold" class="term-side" aria-expanded="true"
+              aria-controls="terminal-launchers terminal-dirs"
+              title="Hide the launchers and folders above the terminal" aria-label="Hide launchers and folders">
+        <svg viewBox="0 0 10 10" width="10" height="10" aria-hidden="true" fill="none"
+             stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M2 3.5l3 3 3-3"/>
+        </svg></button>
+      <div id="terminal-launchers" class="launchers"></div>
+    </div>
     <!-- The coder launcher's form (coder.js), opened by the "coder" button in the row above
          the way "+" opens its own, and like every launcher it starts in the folder the
          heading shows: a goal for the composition's coding lane (background/coder.py
@@ -699,6 +701,14 @@ try {
          a reload rebuilds this row rather than losing it. The stop button
          acts on whichever tab is showing; it is the only way to end one. -->
     <div class="term-tabrow">
+      <!-- Left of the tabs: types "resume" into every agent tab sitting done with nothing
+           running (the green dot without a ring; serve.py resume_idle decides which). -->
+      <button type="button" id="terminal-resume" class="term-side" disabled
+              title="Send &quot;resume&quot; to every agent tab that is done and idle"
+              aria-label="No idle agent to resume">
+        <svg viewBox="0 0 16 16" width="10" height="10" aria-hidden="true" fill="currentColor">
+          <path d="M5 3.2v9.6l7.6-4.8z"/>
+        </svg><span class="term-side-n"></span></button>
       <div id="terminal-tabs" class="launchers tabs"></div>
       <div class="launchers"><button type="button" id="terminal-save" class="term-save" hidden title="Keep this session in Past sessions under saved">save</button><button type="button" id="terminal-stop" class="term-stop" hidden>stop</button></div>
     </div>

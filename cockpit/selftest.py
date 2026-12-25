@@ -5708,10 +5708,27 @@ def main() -> int:
             missing: read('live', [], [{ part: 'agent launchers' }], []),
             impaired: read('live', [{ part: 'tools' }], [], []),
             down: read('offline', [], [], []) };
+          // The engine's own doctor's advice is amber like a missing program, but it is no
+          // program never installed and no unfinished setup, so the help says what it is.
+          const { doctorChips } = await import('./health.js');
+          const advice = doctorChips({ generated_at: new Date().toISOString(), parts: [
+            { name: 'engine: Security profile', status: 'missing', output: 'No security profile set' },
+            { name: 'engine doctor', status: 'missing', output: 'the engine is older than this doctor' }] });
+          out.adviceChips = advice.map((c) => [c.part, c.advice, c.detail.startsWith(c.part === 'engine doctor'
+            ? 'the engine is older' : 'No security profile')]);
+          read('live', [], advice, []);
+          out.adviceTip = document.getElementById('health').title;
           Object.assign(model, { link: was.link, impaired: was.impaired, missing: was.missing, setupShort: was.short });
           renderLight(); return out; })()""")
+        advice_tip = health.pop("adviceTip", "")
+        advice_chips = health.pop("adviceChips", [])
+        if advice_chips != [["engine: Security profile", True, True], ["engine doctor", True, True]]:
+            return fail(f"the engine's advice rows are not advice chips carrying their advice: {advice_chips!r}")
         if health != {"clean": "ok", "short": "ok", "missing": "ok", "impaired": "bad", "down": "bad"}:
             return fail(f"the title dot is not the interface's health alone: {health!r}")
+        if ("engine advice: engine: Security profile" not in advice_tip or "not installed" in advice_tip
+                or "setup is unfinished" in advice_tip):
+            return fail(f"the dot's help calls the engine's advice a missing program: {advice_tip!r}")
 
         edit_pos = press_pencil(cdp)
         edit_on = cdp.evaluate(EDIT_STATE)
@@ -7749,10 +7766,14 @@ def main() -> int:
             return None
 
         # The panel asks for its rows once a minute, and a row that answer redraws is unarmed:
-        # one landing in here starts the presses over, on a row marked to tell.
+        # one landing in here starts the presses over, on a row marked to tell. The new row
+        # may already hold a warning a press after the redraw armed: a first press after its
+        # pause would act, so the second try waits for that warning to lapse.
         marked = """[...document.querySelectorAll('#jobs-list .job')]
           .find(r => r.querySelector('b').textContent === 'prospect-event')"""
-        for _ in range(2):
+        for attempt in range(2):
+            if attempt:
+                until(lambda: cdp.evaluate(f"{marked}.querySelector('.job-warn') === null"), bool, 10)
             cdp.evaluate(f"void ({marked}.pressed = true)")
             wrong = two_presses()
             if wrong is None or cdp.evaluate(f"{marked}.pressed === true"):

@@ -574,14 +574,46 @@ def _write_state(data, path):
     tmp.replace(target)
 
 
-def write_window_size(size, path=WINDOW_STATE_FILE, scale=None):
+def write_window_size(size, path=WINDOW_STATE_FILE, scale=None, share=None):
     """Persist `size` = (width, height), keeping every other saved key, with the
-    `css_scale` it was dragged at so another screen can rescale it (`fitted_size`)."""
+    `css_scale` it was dragged at (`fitted_size`) and the `share` of the work area's
+    width it took, so another screen gets the same part of itself (`shared_size`)."""
     width, height = size
     state = {**_read_state(path), "width": int(width), "height": int(height)}
     if scale is not None:
         state["scale"] = float(scale)
+    if share is not None:
+        state["share"] = float(share)
     _write_state(state, path)
+
+
+def read_window_share(path=WINDOW_STATE_FILE):
+    """The share of the screen's width the saved size took, or None for a file written
+    before it was kept, or a share that is not a number in (0, 1]."""
+    share = _read_state(path).get("share")
+    if isinstance(share, bool) or not isinstance(share, (int, float)) or not 0 < share <= 1:
+        return None
+    return float(share)
+
+
+def shared_size(size, share, area):
+    """The cockpit on `area` = (width, height): `share` of its width at the aspect of
+    `size`, shrunk whole to fit a shorter screen; None without a share (`fitted_size`)."""
+    if share is None:
+        return None
+    width = area[0] * share
+    height = width * size[1] / size[0]
+    if height > area[1]:
+        width, height = width * area[1] / height, area[1]
+    return round(width), round(height)
+
+
+def shared_inset(inset, share, area):
+    """The (right, top) inset on `area` = (width, height): the same share of it as where the
+    owner dropped the window, or `inset` as it stands (the margin) before any drag."""
+    if share is None:
+        return inset
+    return round(area[0] * share[0]), round(area[1] * share[1])
 
 
 def read_window_scale(path=WINDOW_STATE_FILE):

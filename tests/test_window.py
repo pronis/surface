@@ -327,6 +327,34 @@ def test_a_size_saved_without_its_scale_is_taken_as_it_stands(tmp_path):
     assert window_mod.fitted_size((1400, 900), None, 1.35, (1920, 1080)) == (1400, 900)
 
 
+def test_a_size_dragged_on_the_laptop_keeps_its_share_and_shape_on_the_tv(tmp_path):
+    # 2026-12-25: the cockpit dragged on the laptop opened as a small window in the TV's
+    # corner. Saved as a share of the screen's width and its own aspect, it takes the same
+    # part of any screen, shrunk whole (never squashed) where the screen is too short.
+    path = tmp_path / "window.json"
+    shared.write_window_size((768, 600), path=str(path), share=768 / 1536)
+    share = shared.read_window_share(path=str(path))
+
+    assert share == 0.5
+    assert shared.shared_size((768, 600), share, (1707, 960)) == (854, 667)
+    assert shared.shared_size((768, 600), share, (1536, 960)) == (768, 600)
+    assert shared.shared_size((768, 600), share, (2560, 960)) == (1229, 960)
+    assert shared.shared_size((1400, 900), None, (1707, 960)) is None
+
+
+def test_a_share_outside_zero_to_one_reads_as_none(tmp_path):
+    path = tmp_path / "window.json"
+    for bad in ("0", "1.5", "true", '"half"'):
+        path.write_text(f'{{"width": 1400, "height": 900, "share": {bad}}}', encoding="utf-8")
+        assert shared.read_window_share(path=str(path)) is None, bad
+
+
+def test_a_dragged_corner_keeps_its_place_on_another_screen():
+    """The inset from the top right, dragged on one screen, is the same share of another."""
+    assert shared.shared_inset((16, 16), None, (1707, 960)) == (16, 16)
+    assert shared.shared_inset((16, 16), (0.25, 0.1), (1707, 960)) == (427, 96)
+
+
 def test_a_missing_state_file_reads_as_no_saved_size(tmp_path, capsys):
     # The ordinary case on a box where the grip has never been dragged: this
     # must not stop the window opening, so it comes back as None rather than
@@ -464,8 +492,9 @@ def test_only_the_grips_drag_is_remembered_as_the_cockpit_size(monkeypatch):
     saved = []
     fake = types.SimpleNamespace(
         ui={"level": 1, "full": False, "size": (1886, 1064), "resizing": False},
-        args=types.SimpleNamespace(dashboard_size=(1886, 1064), dashboard_scale=1.0),
-        css_scale=lambda: 1.0, persist_size_soon=saved.append, zoom=lambda _w: None,
+        args=types.SimpleNamespace(dashboard_size=(1886, 1064), dashboard_scale=1.0, dashboard_share=None),
+        css_scale=lambda: 1.0, persist_size_soon=lambda size, _share: saved.append(size), zoom=lambda _w: None,
+        workarea=lambda: (0, 38, 2800, 990),
     )
     Placement.on_configure(fake, None, types.SimpleNamespace(width=480, height=320))
     assert fake.ui["size"] == (480, 320)  # the window's real size is still followed
@@ -474,6 +503,7 @@ def test_only_the_grips_drag_is_remembered_as_the_cockpit_size(monkeypatch):
     fake.ui["resizing"] = True
     Placement.on_configure(fake, None, types.SimpleNamespace(width=1400, height=900))
     assert fake.args.dashboard_size == (1400, 900) and saved == [(1400, 900)]
+    assert fake.args.dashboard_share == 0.5
 
 
 def test_the_closed_orb_follows_the_screen_it_closes_on(monkeypatch):

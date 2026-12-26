@@ -236,7 +236,7 @@ async def switch_talk(gw, client: _Client, message: dict) -> dict:
     gw._talk_at = time.monotonic()  # a talk just opened gets its whole quiet time
     await gw.emit([event(AG.MESSAGES_SNAPSHOT, gw.translator.session_id,
                            messages=list(gw.state.messages))])
-    return gw.talk_listing(client)
+    return {**gw.talk_listing(client), "opened": talk_id}  # `current` may have moved on during the await
 
 
 async def note_talk(gw, talk_id: str, text: str) -> None:
@@ -255,10 +255,12 @@ async def note_talk(gw, talk_id: str, text: str) -> None:
 REPORT_PREFIX = "code-"
 
 
-async def say_in_talk(gw, talk_id: str, message_id: str, text: str) -> None:
+async def say_in_talk(gw, talk_id: str, message_id: str, text: str, meta: dict | None = None) -> None:
     """A whole assistant message added to a talk outside any turn (a coding run's result),
-    so the next turn carries it to the model. A talk no longer live is marked unread."""
+    so the next turn carries it to the model. A talk no longer live is marked unread.
+    `meta` is kept with the talk it is said in, live or not, never with whichever is live now."""
     if talk_id == gw._talk_id:
+        gw._talk_meta.update(meta or {})
         thread = gw.translator.session_id
         # One `emit`: the three land under one lock, so no turn's frame falls between them.
         await gw.emit([event(AG.TEXT_MESSAGE_START, thread, messageId=message_id, role="assistant"),
@@ -267,7 +269,11 @@ async def say_in_talk(gw, talk_id: str, message_id: str, text: str) -> None:
         gw._talk_at = time.monotonic()
         _save_talk(gw)
         return
-    _append_saved(talk_id, {"id": message_id, "role": "assistant", "content": text}, {"unread": True})
+    message = {"id": message_id, "role": "assistant", "content": text}
+    if meta and not talks._path(talk_id).exists():  # a talk just made and left live before it was said in
+        talks.save(talk_id, [message], {"unread": True, **meta})
+        return
+    _append_saved(talk_id, message, {"unread": True, **(meta or {})})
 
 
 def _append_saved(talk_id: str, message: dict, meta: dict | None = None) -> None:

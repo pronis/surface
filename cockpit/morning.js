@@ -1607,7 +1607,8 @@ function renderSwap(label) {
 // Only a text that was really written counts: a waiting line, an error or a job that is off
 // is `quiet`.
 const TALK_LABELS = ["reflection", "direction"];
-let talkWaiting = false; // a request is out: its answer is the talk.list that follows
+let talkWaiting = ""; // the press whose answer is awaited ("part:date"): the talk.list that names it ends the wait
+let talkTimer = null;
 let talkFailure = ""; // the gateway's refusal, shown beside the button until the next paint
 
 // The part a box shows now. A swapped text sits in the phase's box today and on its own
@@ -1645,15 +1646,21 @@ function talkAboutIt(label) {
     return paintTalk();
   }
   talkFailure = "";
-  talkWaiting = true;
+  talkWaiting = `${part}:${viewDate || ""}`;
+  // An older gateway drops a message it does not know, so no answer would ever come.
+  clearTimeout(talkTimer);
+  talkTimer = setTimeout(() => talkAnswered({ error: "The box did not answer: update it, or try again" }, true), JOURNAL_ANSWER_MS);
   paintTalk();
   document.dispatchEvent(new CustomEvent("pronis:jump", { detail: { surface: "talk" } }));
   requestAnimationFrame(() => $("compose-input")?.focus());
 }
 // talk.about answers as talk.list, the Talk page's own listing (an `error` when refused).
-function talkAnswered(value) {
-  if (!talkWaiting) return;
-  talkWaiting = false;
+function talkAnswered(value, timedOut = false) {
+  // Only this press's answer ends the wait: the talk.list the page asks for on its own
+  // (opening a talk, deleting one) does not. A refusal names no press, so it ends it too.
+  if (!talkWaiting || !(timedOut || value?.error || value?.about === talkWaiting)) return;
+  clearTimeout(talkTimer);
+  talkWaiting = "";
   talkFailure = value && value.error ? String(value.error) : "";
   paintTalk();
 }
@@ -2046,7 +2053,7 @@ export function initMorning(sendFn) {
   $("direction-edit").onclick = () => editBrief("direction");
   $("reflection-edit").onclick = () => editBrief("reflection");
   for (const label of TALK_LABELS) $(`${label}-talk`).onclick = () => talkAboutIt(label);
-  seam.socket.on("talk.list", talkAnswered);
+  seam.socket.on("talk.list", (value) => talkAnswered(value));
   for (const label of ["direction", "reflection"]) {
     $(`${label}-ok`).onclick = () => finishEdit(true);
     $(`${label}-cancel`).onclick = () => finishEdit(false);

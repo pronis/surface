@@ -15,6 +15,7 @@ import os
 import shlex
 import struct
 import sys
+from datetime import datetime
 from pathlib import Path
 
 import pytest
@@ -411,6 +412,9 @@ def _kept_home(monkeypatch, tmp_path) -> None:
     """The brief's cache and the day's journal note, both under tmp: never the owner's own."""
     monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
     monkeypatch.setenv("PRONIS_JOURNAL_DIR", str(tmp_path / "Daily Journal"))
+    # The week and the evening are read from "now": a Monday morning, so every test day is past.
+    monkeypatch.setattr(speech_area, "datetime", type("Pinned", (datetime,), {
+        "now": classmethod(lambda cls, tz=None: datetime(2026, 12, 21, 9, 0, tzinfo=tz))}))
 
 
 class _Sock:
@@ -838,3 +842,50 @@ async def test_the_wake_phrase_is_editable_kept_and_read_by_the_wake_service(tmp
         await gateway.set_wake(_Client(COCKPIT), {"quiet_s": False})
     with pytest.raises(PermissionError):
         await gateway.set_wake(_Client(), {"phrase": "ok computer"})
+
+
+async def test_the_name_and_mark_go_on_the_talk_opened_even_if_another_becomes_live(tmp_path, monkeypatch):
+    """`switch_talk` awaits after setting the live talk: if another talk is made live in that
+    gap, the review's name and secret mark still land on the talk that holds the review."""
+    from surface import brief, talks
+
+    _kept_home(monkeypatch, tmp_path)
+    brief._store("2026-12-20", "dusk", "A long day.")
+    gateway, _ = speaking_gateway(tmp_path, monkeypatch)
+    real_emit, swapped = gateway.emit, []
+
+    async def emit_then_swap(events):
+        await real_emit(events)
+        if not swapped:  # the first emit is switch_talk's own snapshot
+            swapped.append(gateway._talk_id)
+            gateway._talk_id, gateway._talk_meta = talks.new_id(), {}
+
+    monkeypatch.setattr(gateway, "emit", emit_then_swap)
+    await _about(gateway, part="dusk", date="2026-12-20")
+    saved = talks.load(swapped[0])
+    assert saved["secret"] is True and saved["name"] == "Evening reflection, 2026-12-20"
+    assert gateway._talk_meta == {}, "the other talk's mark was written onto"
+
+
+async def test_two_presses_while_the_talk_is_opening_open_one_talk(tmp_path, monkeypatch):
+    from surface import brief, talks
+
+    _kept_home(monkeypatch, tmp_path)
+    brief._store("2026-12-20", "dusk", "A long day.")
+    gateway, _ = speaking_gateway(tmp_path, monkeypatch)
+    first, second = await asyncio.gather(_about(gateway, part="dusk", date="2026-12-20"),
+                                         _about(gateway, part="dusk", date="2026-12-20"))
+    assert len(list((tmp_path / "talks").glob("*.json"))) == 1
+    assert all("error" not in s.sent[0] for s in (first, second))
+    assert first.sent[0]["current"] == second.sent[0]["current"] == gateway._talk_id
+    assert [m["content"] for m in talks.load(gateway._talk_id)["messages"]] == ["Evening reflection, 2026-12-20\n\nA long day."]
+
+
+async def test_the_answer_names_the_press_it_answers(tmp_path, monkeypatch):
+    from surface import brief
+
+    _kept_home(monkeypatch, tmp_path)
+    brief._store("2026-12-20", "dusk", "A long day.")
+    gateway, _ = speaking_gateway(tmp_path, monkeypatch)
+    sock = await _about(gateway, part="dusk", date="2026-12-20")
+    assert sock.sent[0]["about"] == "dusk:2026-12-20"

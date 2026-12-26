@@ -10796,8 +10796,14 @@ def main() -> int:
                 if (direction_talk["aria"] != "false" or direction_talk["seen"] is not True
                         or TALK_ABOUT != [{"type": "talk.about", "part": "chats"}]):
                     return fail(f"Talk about it in the direction box did not ask about Needs you: {direction_talk}, {TALK_ABOUT}")
+                # A talk.list that is not the answer to this press (the page asks for one itself) leaves it held.
                 send_frame(PAGE_SOCKET[0], json.dumps({"type": "CUSTOM", "name": "talk.list",
                            "value": TALK_LIST}).encode(), mask=False)
+                time.sleep(0.3)
+                if cdp.evaluate(TALK_STATE % "direction")["aria"] != "true":
+                    return fail(f"an unrelated talk.list ended the wait for Talk about it: {cdp.evaluate(TALK_STATE % 'direction')}")
+                send_frame(PAGE_SOCKET[0], json.dumps({"type": "CUSTOM", "name": "talk.list",
+                           "value": {**TALK_LIST, "about": "chats:"}}).encode(), mask=False)
                 until(lambda: cdp.evaluate(TALK_STATE % "direction"), lambda v: v["aria"] == "false", 5)
                 cdp.evaluate("document.querySelector('#modes button[data-mode=\"morning\"]').click()")
                 until(lambda: cdp.evaluate("document.body.dataset.mode"), lambda m: m == "morning", 5)
@@ -11374,6 +11380,14 @@ def main() -> int:
                          lambda v: "nothing to talk about" in v["why"], 5)
         if answered["aria"] != "false" or "nothing to talk about" not in answered["why"]:
             return fail(f"Talk about it did not come back, with the refusal beside it, after the answer: {answered}")
+        # An older gateway never answers: the wait ends by itself and says what to do.
+        cdp.evaluate("document.getElementById('reflection-talk').click()")
+        until(lambda: cdp.evaluate(TALK_STATE % "reflection"), lambda v: v["aria"] == "true", 5)
+        silent = until(lambda: cdp.evaluate(TALK_STATE % "reflection"), lambda v: v["aria"] == "false", 15)
+        if "did not answer" not in silent["why"]:
+            return fail(f"Talk about it stayed held with no answer, or gave no reason: {silent}")
+        cdp.evaluate("document.querySelector('#modes button[data-mode=\"morning\"]').click()")
+        until(lambda: cdp.evaluate("document.body.dataset.mode"), lambda m: m == "morning", 5)
         cdp.evaluate("document.getElementById('reflection-edit').click()")
         opened = until(lambda: box_of("reflection"), bool, 5)
         if opened != BRIEF["dusk"]["text"]:

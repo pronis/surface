@@ -130,16 +130,25 @@ async def on_talk_about(
     kept-home path): the texts rest on his chats, mail, commits and notes, so a cloud pick
     answers on this computer. Answered as `talk.list`, like `talk.new`, so a refusal (nothing
     kept, a reply still coming) reads in the Talk page's status."""
+    openings = gw.__dict__.setdefault("_review_openings", {})
+
+    async def open_review(part: str, title: str, shown: str, text: str) -> None:
+        # `switch_talk` awaits after it sets the live talk: the name, the mark and the message
+        # go on the id it returned, never on `gw._talk_id` read afterwards.
+        talk_id = (await switch_talk(gw, client, {"type": "talk.new"}))["opened"]
+        await say_in_talk(gw, talk_id, f"review-{part}-{shown}-{uuid.uuid4().hex[:6]}",
+                          f"{title}\n\n{text}", {"name": title, "secret": True})
+
     async def seed() -> dict:
         name, shown, text = kept_review(message.get("part"), message.get("date"))
-        title = f"{name}, {shown}"
-        await switch_talk(gw, client, {"type": "talk.new"})
-        talk_id = gw._talk_id  # no await between: nothing else can have switched talks yet
-        gw._talk_meta["name"] = title
-        gw._talk_meta["secret"] = True
-        await say_in_talk(gw, talk_id, f"review-{message['part']}-{shown}-{uuid.uuid4().hex[:6]}",
-                          f"{title}\n\n{text}")
-        return gw.talk_listing(client)
+        part = message["part"]
+        key = (part, shown)
+        # A second press while the first talk is still opening joins it, never opens another.
+        if key not in openings:
+            task = openings[key] = asyncio.ensure_future(open_review(part, f"{name}, {shown}", shown, text))
+            task.add_done_callback(lambda _: openings.pop(key, None))
+        await asyncio.shield(openings[key])
+        return {**gw.talk_listing(client), "about": f"{part}:{message.get('date') or ''}"}
 
     await gw.private_async(connection, "talk.list", seed)
 

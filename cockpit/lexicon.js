@@ -4,8 +4,8 @@
    docs/lexicon.md). A word is marked at its first use under each heading only (a section being the
    text under one heading, or the whole page when it has none): one underline per idea, not a page
    of dotted text. A marked word is a focusable span whose `title` is "word" and its definition on
-   the next line, so tip.js draws it: on hover, on keyboard focus (aria-describedby names the tip,
-   Escape hides it), and on a tap (its click handler). A word the lexicon flags `mark: no` (box,
+   the next line, so tip.js draws it: on hover, on keyboard focus (aria-describedby names the word's own hidden
+   description, Escape hides the tip), and on a tap (its click handler). A word the lexicon flags `mark: no` (box,
    door: the everyday sense dominates prose) is never marked.
 
    Marking runs on the DOM a page has already been rendered into, never on its source, and skips
@@ -19,7 +19,8 @@ let byForm = new Map();
 // Code, links, headings and controls keep their own meaning; a term already marked is left alone.
 // `#lexicon` is the handbook's own lexicon section, which defines the words rather than uses them.
 const SKIP = "code, pre, a, h1, h2, h3, h4, h5, h6, button, kbd, summary, input, textarea, select,"
-  + " label, option, script, style, svg, [contenteditable], [role=button], #lexicon, .term";
+  + " label, option, script, style, svg, [contenteditable], [role=button], #lexicon, .term,"
+  + " details:not([open]) > :not(summary)";
 const HEADING = /^H[1-6]$/;
 
 const escape = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
@@ -45,6 +46,22 @@ export function lexiconRead(list) {
   pattern = alternatives.length
     ? new RegExp(`(?<![\\p{L}\\p{N}_-])(?:${alternatives.join("|")})(?![\\p{L}\\p{N}_-])`, "gu") : null;
 }
+
+/* Each entry has one hidden description element, outside any page's text, which its words point at:
+   #tip holds only the last text it showed, so it cannot be what a screen reader is sent to. */
+const describe = (entry) => {
+  let box = document.getElementById("lex-defs");
+  if (!box) {
+    box = document.createElement("div");
+    box.id = "lex-defs";
+    box.hidden = true;
+    document.body.append(box);
+  }
+  const id = `lex-def-${words.indexOf(entry)}`;
+  const note = document.getElementById(id) ?? box.appendChild(Object.assign(document.createElement("p"), { id }));
+  note.textContent = entry.text;
+  return id;
+};
 
 const entryOf = (found) => byForm.get(found) ?? byForm.get(lower(found));
 
@@ -87,7 +104,7 @@ export function markTerms(host, skip = "") {
       span.tabIndex = 0;
       span.title = `${entry.term}\n${entry.text}`;
       span.dataset.term = entry.term;
-      span.setAttribute("aria-describedby", "tip");
+      span.setAttribute("aria-describedby", describe(entry));
       span.textContent = m[0];
       out.append(span);
       at = m.index + m[0].length;
@@ -99,3 +116,8 @@ export function markTerms(host, skip = "") {
   }
   return marked;
 }
+
+// A closed <details> body keeps its words for later: opening it marks them, so they still get a first use.
+document.addEventListener("toggle", (e) => {
+  if (e.target.matches?.("details[open]")) markTerms(e.target.closest("#reader-body") ?? e.target);
+}, true);

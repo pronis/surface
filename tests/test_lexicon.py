@@ -74,3 +74,9 @@ def test_the_index_carries_the_terms_and_survives_their_absence(tmp_path, monkey
 def test_the_lexicon_page_is_a_documentation_page_under_the_box_hub():
     entry = library.BY_ID["lexicon"]
     assert (entry.relative, entry.hub, entry.tab) == ("docs/lexicon.md", "the-box", library.DOCUMENTATION)
+
+
+@pytest.mark.parametrize("bracket", ["mark: no", "Mark: No", "MARK:NO", "mark :  no", "boxes; Mark: No"])
+def test_the_flag_reads_in_any_case_and_spacing(bracket):
+    assert lexicon.brackets(bracket)[1] is False
+    assert "mark" not in " ".join(lexicon.brackets(bracket)[0]).lower()

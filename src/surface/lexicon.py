@@ -27,7 +27,7 @@ def brackets(text: str | None) -> tuple[list[str], bool]:
     forms, mark = [], True
     for part in (text or "").split(";"):
         part = part.strip()
-        if part.replace(" ", "") == "mark:no":
+        if re.sub(r"\s", "", part).lower() == "mark:no":
             mark = False
         elif part:
             forms = [f.strip() for f in part.split(",") if f.strip()]

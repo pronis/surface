@@ -5162,8 +5162,12 @@ def main() -> int:
             return fail(f"hovering a lexicon word did not show its definition: {shown!r}")
         shot.with_name("cockpit-library-lexicon.png").write_bytes(
             base64.b64decode(cdp.call("Page.captureScreenshot", format="png")["data"]))
-        if cdp.evaluate("document.querySelector('#reader-body .term').getAttribute('aria-describedby')") != "tip":
-            return fail("a lexicon word does not name the tip that describes it")
+        described = cdp.evaluate(
+            "(() => { const t = document.querySelector('#reader-body .term');"
+            " const d = document.getElementById(t.getAttribute('aria-describedby'));"
+            " return d ? {text: d.textContent, hidden: !!d.closest('[hidden]')} : null; })()")
+        if described != {"text": "The assistant's own program.", "hidden": True}:
+            return fail(f"a lexicon word does not point at its own hidden description: {described}")
         cdp.key("Escape", "Escape")
         if until(lambda: cdp.evaluate("!document.getElementById('tip')?.classList.contains('on')"),
                  lambda v: v is True, 3) is not True:
@@ -5173,11 +5177,12 @@ def main() -> int:
             "(async () => { const m = await import('/lexicon.js'); const h = document.createElement('div');"
             " h.innerHTML = '<p>One bullet and another bullet.</p><h2>Next</h2><p>A bullet again.</p>"
             "<label>bullet</label><div contenteditable>bullet</div><div role=button>bullet</div>"
-            "<svg><text>bullet</text></svg><h2>Third</h2><p>Bullet once more.</p>';"
+            "<svg><text>bullet</text></svg><h2>Third</h2><p>Bullet once more.</p>"
+            "<h2>Fourth</h2><details><summary>More</summary><p>bullet shut</p></details><p>A bullet in view.</p>';"
             " m.markTerms(h); const first = [...h.querySelectorAll('.term')].map((t) => t.textContent);"
             " m.markTerms(h);"
             " return {first, again: h.querySelectorAll('.term').length, text: h.textContent}; })()")
-        if once.get("first") != ["bullet", "bullet", "Bullet"] or once.get("again") != 3:
+        if once.get("first") != ["bullet", "bullet", "Bullet", "bullet"] or once.get("again") != 4:
             return fail(f"the lexicon did not mark once per heading, repeatably: {once}")
         cdp.call("Input.dispatchMouseEvent", type="mouseMoved", x=2, y=2)
         until(lambda: cdp.evaluate("!document.getElementById('tip')?.classList.contains('on')"),
@@ -5188,6 +5193,13 @@ def main() -> int:
             bool, 3)
         if tapped != shown:
             return fail(f"tapping a lexicon word did not show its definition: {tapped!r}")
+        # A second touch tap on the word whose definition is showing closes it again.
+        closed = cdp.evaluate(
+            "(() => { const t = document.querySelector('#reader-body .term');"
+            " t.dispatchEvent(new PointerEvent('pointerdown', {bubbles: true, pointerType: 'touch'}));"
+            " t.click(); return document.getElementById('tip').classList.contains('on'); })()")
+        if closed is not False:
+            return fail("a second tap on a lexicon word did not close its definition")
         cdp.call("Input.dispatchMouseEvent", type="mouseMoved", x=2, y=2)
         shot.with_name("cockpit-library-file.png").write_bytes(
             base64.b64decode(cdp.call("Page.captureScreenshot", format="png")["data"]))

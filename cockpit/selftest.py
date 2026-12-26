@@ -11274,7 +11274,8 @@ def main() -> int:
         # (aria-disabled, never `disabled`), and the reason is what describes it.
         idle = cdp.evaluate(TALK_STATE % "reflection")
         if (idle["disabled"] is not False or idle["aria"] != "true" or idle["tabbable"] is not True
-                or "no review to talk about" not in idle["why"] or idle["title"] != ""):
+                or idle["why"] != "There is no review to talk about yet: it is still being written, or it could not be written."
+                or idle["title"] != ""):
             return fail(f"Talk about it was offered with no review written, or without its reason: {idle}")
         cdp.evaluate("document.getElementById('reflection-again').click()")
         until(lambda: [a.get("force") for a in BRIEF_ASKS], lambda f: True in f, 5)
@@ -11776,6 +11777,10 @@ def main() -> int:
                 or past["day"] != ["Work", "pronis: 1 commit, 1 file +2 −0"]
                 or past["agenda"] != ["Past standup"]):
             return fail(f"previous did not show yesterday as it was stored: {past}")
+        # Nothing is being written for a past day, so its reason must not say it is still coming.
+        past_why = cdp.evaluate(TALK_STATE % "direction")
+        if (past_why["aria"] != "true" or past_why["why"] != "Nothing was kept for that day, so there is nothing to talk about."):
+            return fail(f"a past day with nothing kept gave the wrong reason on Talk about it: {past_why}")
         if (YESTERDAY[:4] not in past["label"] or str(int(YESTERDAY[8:])) not in past["label"]
                 or past["label"] == "Today"):
             return fail(f"the page does not say which day it is on: {past['label']!r}")

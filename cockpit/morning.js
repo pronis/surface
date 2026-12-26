@@ -1620,7 +1620,10 @@ function whyNoTalk(label) {
   const box = $(label);
   const quiet = box.classList.contains("quiet") || $(`${label}-text`).parentElement.classList.contains("quiet")
     || $(`${label}-text`).textContent.trim() === "";
-  return quiet ? "There is no review to talk about yet: it is still being written, or could not be" : "";
+  if (!quiet) return "";
+  // Nothing is written for a past day, so it never says the text is still coming.
+  return viewDate ? "Nothing was kept for that day, so there is nothing to talk about."
+    : "There is no review to talk about yet: it is still being written, or it could not be written.";
 }
 function paintTalk() {
   for (const label of TALK_LABELS) {

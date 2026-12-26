@@ -230,6 +230,31 @@ async def test_a_failed_budget_poll_yields_nothing_and_retries(tmp_path):
         await gen.aclose()
 
 
+@pytest.mark.parametrize("stream", [False, True])
+@pytest.mark.parametrize("code, phrase", [
+    ("model_consent_denied", "denied"),
+    ("model_consent_expired", "expired"),
+    ("model_consent_no_approver", "no approver is configured"),
+    ("model_consent_unavailable", "could not confirm"),
+])
+async def test_chat_consent_failure_uses_safe_actionable_text(stream, code, phrase):
+    def engine(request):
+        data = {"error": {"code": code, "message": "never-echo-upstream", "status": 403}}
+        return (httpx.Response(200, text=f"data: {json.dumps(data)}\n\n") if stream
+                else httpx.Response(409, json=data))
+
+    gen = sources.chat_frames(Config(tokens={"gateway": TOKEN}),
+                              {"model": "model-a", "messages": []},
+                              transport=httpx.MockTransport(engine))
+    with pytest.raises(RuntimeError, match=phrase) as exc:
+        _ = [frame async for frame in gen]
+    text = str(exc.value)
+    assert ("new card" if code.endswith("expired") else "your devices") in text
+    assert "HTTP" not in text and "never-echo" not in text
+    assert "blocked this send" in text.lower()
+    assert "stayed on your devices" not in text.lower()
+
+
 async def test_a_chat_turn_carries_the_model_the_engine_says_it_is_running():
     # `/v1/chat/completions` lists model as required and 422s without it, and a
     # 422 here is invisible in the cockpit: the compose box clears, no reply

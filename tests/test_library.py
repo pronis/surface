@@ -553,6 +553,18 @@ def test_a_link_opens_a_tracked_doc_the_list_does_not_name_read_only(box):
         library.write("docs/windows.md", "# changed\n")
 
 
+def test_private_send_help_opens_without_replacing_approvals_help(box):
+    page = box / "surface/docs/window-options.md"
+    page.parent.mkdir(parents=True)
+    page.write_text("# Window options\n\n## When a model asks for private data\n")
+    guides = entries(library.index(), library.HOW_TO)
+    assert "private-send" in guides
+    help_page = library.read("private-send")
+    assert help_page["rel"] == "surface/docs/window-options.md"
+    assert help_page["text"] == page.read_text()
+    assert [e.relative for e in library.MANIFEST if "approvals" in e.panels] == ["docs/trust.md"]
+
+
 def test_a_link_to_a_listed_doc_opens_its_entry(box):
     _track(box, "docs/terminal.md")
 

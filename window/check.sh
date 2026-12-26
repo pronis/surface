@@ -49,6 +49,8 @@ sub window xvfb-run -a -n 110 -s "-screen 0 1280x900x24 -extension GLX" python3 
 # The cockpit page staying loaded, and seeing itself hidden, while the window is
 # closed to the orb (keepcheck.py).
 sub keep env XVFB_FROM=150 ./keepcheck.sh
+# Private-send preview and decision buttons at both scales.
+sub consent xvfb-run -a -n 130 -s "-screen 0 1280x900x24 -extension GLX" python3 consentcheck.py
 # The window's mini orb, stays-put and minimise options (optionscheck.py).
 sub options env XVFB_FROM=170 ./optionscheck.sh
 # A notification's app brought forward by a KWin script (kwinfocuscheck.sh).
@@ -64,7 +66,7 @@ sub download env XVFB_FROM=210 ./downloadcheck.sh
 sub paste env XVFB_FROM=230 ./pastecheck.sh
 wait
 failed=""
-for name in music window keep options kwinfocus kwinplace term download paste; do
+for name in music window keep consent options kwinfocus kwinplace term download paste; do
   [ -f "$out/$name.log" ] || continue
   cat "$out/$name.log"
   [ "$(cat "$out/$name.rc" 2>/dev/null)" = 0 ] || failed="$failed $name"

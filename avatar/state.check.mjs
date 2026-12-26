@@ -2,10 +2,140 @@
 // through `window.setAvatarState` and nothing else, so a fake window is the
 // whole harness. Run by check.sh before it starts a browser.
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 
 const seen = [];
 globalThis.window = { setAvatarState: (m) => seen.push(m) };
-const { createAvatarBridge } = await import("./state.js");
+const { createAvatarBridge, modelConsent } = await import("./state.js");
+
+// The cockpit and orb must agree, even with a pre-inventory engine.
+{
+  const tool = "send_to_model";
+  const args = { model: "shared/ola/model-a", scope: "turn", has_images: false, warning: "hidden", review: {
+    total: 4, tools: 1, messages: [
+      { position: 2, role: "user", chars: 30, matches: { email: 2, hidden: 1 } },
+      { position: 3, role: "assistant", chars: 8, calls: 1, partial: true },
+      { position: 4, role: "tool", source: "vault_read", chars: 13 },
+    ],
+  } };
+  const taint = "user_private, pii, secret, hidden";
+  const card = modelConsent({ payload: { tool, taint, arguments: JSON.stringify(args), preview: "hidden" } });
+  assert.match(card.what, /private data/i);
+  assert.equal(card.approve, "Send private data");
+  assert.deepEqual(card.message.split("\n").slice(0, 3), [
+    `Outside your devices → ${args.model}`,
+    "3 messages shown of 4",
+    "Same model and privacy flags for the rest of this turn.",
+  ]);
+  for (const phrase of ["outside your devices", args.model, "same model", "rest of this turn",
+    "private material", "personal information", "possible secret", "other", "3 of 4",
+    "#2 user", "30 chars", "email ×2", "#3 assistant", "1 tool call", "partial",
+    "#4 tool", "vault_read", "13 chars", "1 tool definition"]) {
+    assert.ok(card.message.toLowerCase().includes(phrase), phrase);
+  }
+  assert.doesNotMatch(JSON.stringify(card), /hidden/);
+  const pictured = modelConsent({ tool, arguments: {
+    ...args, scope: "request", has_images: true,
+  } }).message;
+  assert.match(pictured, /^Outside your devices → recipient not pinned/);
+  assert.match(pictured, /this request only.*images.*different model/i);
+  assert.ok(!pictured.includes(args.model));
+  assert.doesNotMatch(pictured, /rest of this turn/);
+  const legacyPicture = modelConsent({ tool, arguments: {
+    ...args, has_images: undefined, review: { total: 1, messages: [
+      { position: 1, role: "user", chars: 30, images: 1 },
+    ] },
+  } }).message;
+  assert.match(legacyPicture, /recipient not pinned/);
+  assert.match(legacyPicture, /duration unavailable/i);
+  assert.match(legacyPicture, /1 image/);
+  assert.ok(!legacyPicture.includes(args.model));
+  assert.doesNotMatch(legacyPicture, /rest of this turn|this request only/i);
+  const legacyPartial = modelConsent({ tool, arguments: { ...args, has_images: undefined } }).message;
+  assert.doesNotMatch(legacyPartial, /rest of this turn/);
+  const scoped = modelConsent({ tool, arguments: { ...args, scope: "turn", review: {
+    total: 3, tools: 1, messages: [
+      { position: 1, role: "tool", source: "setup_log", chars: 90, matches: { secret: 2 } },
+      { position: 2, role: "tool", source: "system_status", chars: 10, matches: { email: 1 } },
+      { position: 3, role: "tool", source: "arbitrary_source", chars: 13 },
+    ],
+  } } });
+  assert.equal(scoped.message.split("\n")[1], "3 messages · setup_log · possible secret ×2");
+  for (const phrase of ["setup_log", "system_status", "possible secret ×2", "possible email ×1",
+    "outside your devices", "rest of this turn", "privacy flags", "ask again",
+    "private data may go undetected"]) {
+    assert.ok(scoped.message.toLowerCase().includes(phrase), phrase);
+  }
+  assert.doesNotMatch(scoped.message, /arbitrary_source|hidden/);
+  const summary = messages => modelConsent({ tool, taint, arguments: {
+    ...args, review: { total: messages.length, messages },
+  } }).message.split("\n")[1];
+  assert.equal(summary([{ position: 1, role: "tool", source: "unreviewed", chars: 2,
+    matches: { secret: "not a count", __arbitrary: 3 }, text: "not shown" }]), "1 message");
+  const long = summary([{ position: 1, role: "tool", source: "calendar_get_events_today", chars: 2,
+    matches: { pii: Number.MAX_SAFE_INTEGER } }]);
+  assert.ok(long.startsWith("1 message · calendar_get_events_today") && long.length <= 64);
+  assert.match(summary([{ position: 1, role: "tool", source: "setup_log", chars: 2 },
+    { position: 2, role: "user", chars: 3, matches: { secret: 1 } }]), /^(?!.*setup_log.*secret)/);
+  for (const model of ["any-shared", "shared", "any", "shared/any", null]) {
+    const dynamic = modelConsent({ tool, arguments: { ...args, scope: "request", model } });
+    assert.match(dynamic.message, /this request only/i);
+    assert.match(dynamic.message, /not pinned|may change/i);
+    assert.doesNotMatch(dynamic.message, /rest of this turn/);
+  }
+  assert.doesNotMatch(modelConsent({ tool, arguments: { ...args, scope: "turn", model: "any" } })
+    .message, /rest of this turn/);
+  for (const model of ["shared/box/model:latest", "shared/box/qwen2.5:7b-instruct-q4_K_M"]) {
+    const tagged = modelConsent({ tool, arguments: { ...args, model } });
+    assert.ok(tagged.message.includes(model));
+    assert.match(tagged.message, /rest of this turn/);
+    const image = modelConsent({ tool, arguments: { ...args, model, has_images: true, scope: "request" } });
+    assert.match(image.message, /This request only/);
+    assert.doesNotMatch(image.message, /rest of this turn/);
+  }
+  for (const suffix of ["model:", ":latest", "model:a:b", "any:latest", "model:private.host",
+    "model:token-hidden", `model:AKIA${"0".repeat(16)}`, `model:ASIA${"0".repeat(16)}_test`,
+    `model:${"a".repeat(59)}`, "model:1\n"]) {
+    const model = `shared/box/${suffix}`;
+    const hidden = modelConsent({ tool, arguments: { ...args, model } });
+    assert.ok(!hidden.message.includes(model));
+    assert.doesNotMatch(hidden.message, /rest of this turn/);
+  }
+  const legacy = { tool, taint: "pii", arguments: "{'model': 'shared/ola/model-a'}" };
+  assert.match(modelConsent(legacy).message, /shared\/ola\/model-a/);
+  assert.match(modelConsent(legacy).message, /unavailable/);
+  assert.doesNotMatch(modelConsent(legacy).message, /rest of this turn/);
+  assert.match(modelConsent(legacy).message.split("\n")[1], /Message details unavailable/);
+  assert.doesNotMatch(modelConsent(legacy).message, /Scroll/);
+  assert.match(modelConsent({ tool, arguments: { model: "shared/ola/task-model" } }).message, /task-model/);
+  assert.doesNotMatch(modelConsent({ tool, arguments: { model: "hf_hidden" } }).message, /hidden/);
+  const destination = model => modelConsent({ ...legacy, arguments: `{'model': '${model}'}` }).message;
+  const shared = "shared/demo-tiiny/Qwen4-35B-A3B-Uncensored";
+  assert.ok(destination(shared).includes(shared));
+  for (const id of ["private-workstation.local", "shared/private-workstation.local/model-a",
+    "unrecognized/model-a", "shared/demo-host/private-host.local",
+    `shared/demo-host/AKIA${"0".repeat(16)}`, `shared/demo-host/xoxb-${"0".repeat(16)}`]) {
+    const unsafe = modelConsent({ tool, arguments: { ...args, model: id } });
+    assert.ok(!unsafe.message.includes(id), "an unsupported destination must stay hidden");
+    assert.doesNotMatch(unsafe.message, /rest of this turn/);
+  }
+  for (const id of ["bearer:syntheticsecret", "secret:syntheticsecret", "apiKey:syntheticsecret",
+                    "C:/Users/hidden", "home/hidden/config", "shared/192.0.2.1/model",
+                    "shared/000-00-0000", "202.555.0100", "0000-0000-0000-0000", "0000000000000000"]) {
+    assert.ok(!destination(id).includes(id));
+  }
+  const description = `Allow execution of tool '${tool}' with args ${legacy.arguments}? [taint: pii]`;
+  assert.deepEqual(modelConsent({ description }), modelConsent(legacy));
+  assert.equal(modelConsent({ tool: "shell_exec", taint, description }), null);
+  assert.doesNotMatch(JSON.stringify(modelConsent({ tool, arguments: { model: "https://hidden" },
+    taint: ["__proto__", "hidden"] })), /hidden|__proto__/);
+}
+
+// Inspect the cockpit's button copy here; the offline avatar harness has no
+// cockpit DOM or generated name.js. Scope belongs to the vetted card text.
+const approvals = readFileSync(new URL("../cockpit/approvals.js", import.meta.url), "utf8");
+assert.match(approvals, /b\.title[^\n]+"Approve private data sharing"\s*:\s*"Do not send"/,
+  "the tooltip must not promise a longer approval than the card describes");
 
 const delta = (mode) => ({ type: "STATE_DELTA", delta: [{ path: "/avatar/mode", value: mode }] });
 const last = () => seen[seen.length - 1];

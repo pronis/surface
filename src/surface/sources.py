@@ -410,7 +410,8 @@ async def resolve_approval(
     POST, same as any other approvals-UI caller. `message` rides a denial only:
     it is what the asking agent is told to do instead. Sent as the cockpit, never
     under `openjarvis_key`: only the owner's socket reaches this, and the engine
-    lets only `cockpit` approve an always-ask tool, since agent children hold `surface`.
+    checks the named `cockpit` principal for always-ask tools and private model
+    consent. Agent children hold `surface`, not the owner's approval token.
     """
     if decision not in ("approve", "deny"):
         raise ValueError(f"unknown approval decision: {decision!r}")
@@ -1078,6 +1079,22 @@ async def talk_kind(picked: str) -> str:
 
 
 _CHAT_FAILURES = {
+    "model_consent_denied": (
+        "Sharing was denied, so we blocked this send. "
+        "To continue, use a model on your devices."
+    ),
+    "model_consent_expired": (
+        "Approval expired, so we blocked this send. "
+        "Start a new turn and answer the new card if you still want to share it."
+    ),
+    "model_consent_no_approver": (
+        "We blocked this send because no approver is configured. "
+        "Use a model on your devices or check security.always_ask_approvers in the engine settings."
+    ),
+    "model_consent_unavailable": (
+        "We could not confirm sharing, so we blocked this send. "
+        "Use a model on your devices or try again to request approval."
+    ),
     "read_timeout": "The request timed out waiting for the model. Try again later.",
     "queue_timeout": "The model queue timed out. Try again later.",
     "owner_busy": "The shared model is busy. Try again later.",

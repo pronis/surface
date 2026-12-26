@@ -83,7 +83,12 @@ const rowOf = (o, group) => ({
 const boxOf = (id) => (/^(?:shared|box)\/([^/]+)\//.exec(id || "") || [])[1];
 const lastPart = (id) => String(id).split("/").pop();
 /** A loaded entry's short name: context's own name for it, else the id's last part. */
-const shortName = (info, i) => ((info.names || []).length === info.loaded.length ? info.names[i] : lastPart(info.loaded[i]));
+const shortName = (info, i) => {
+  if ((info.names || []).length === info.loaded.length) return info.names[i];
+  // A gateway that sends no names: an own computer's id ends in "local", which the rows call this computer.
+  const last = lastPart(info.loaded[i]);
+  return last === "local" ? GROUP_NAME.local : last;
+};
 const SHORT = { none: "nothing loaded", down: "not answering", off: "not shared", fault: "not usable" };
 function boxTruth(id) {
   const info = now[boxOf(id)];
@@ -92,7 +97,11 @@ function boxTruth(id) {
   // Qualified ids, exactly as the picker's rows name them: a suffix match took a model of
   // another box of the same node for this one.
   if (loaded.includes(id)) return { state: "match", full: "" };
-  if (info.state === "ok") return { state: "other", full: info.text, short: shortName({ ...info, loaded }, 0) };
+  // An "ok" naming nothing is a box with nothing loaded, never a note that reads "undefined".
+  if (info.state === "ok" && !loaded.length) return { state: "none", full: info.text, short: SHORT.none };
+  if (info.state === "ok") {
+    return { state: "other", full: info.text, short: shortName({ ...info, loaded }, 0), more: loaded.length - 1 };
+  }
   return { state: info.state, full: info.text, short: SHORT[info.state] || info.text };
 }
 
@@ -229,7 +238,7 @@ function refresh(m) {
   // The header hides the dot unless the box's truth is on it; a mismatch or a fault warns.
   if (truth.state) ui.dot.dataset.box = truth.state; else delete ui.dot.dataset.box;
   // The loaded model's name shrinks first inside the note; its verdict word never does.
-  ui.now.replaceChildren(...(truth.short ? [node("span", truth.short), ...(truth.state === "other" ? [node("span", " loaded")] : [])] : []));
+  ui.now.replaceChildren(...(truth.short ? [node("span", truth.short), ...(truth.state === "other" ? [node("span", `${truth.more ? ` +${truth.more}` : ""} loaded`)] : [])] : []));
   ui.now.hidden = !truth.short;
   ui.now.dataset.state = truth.state;
   ui.wrap.dataset.note = truth.short ? "1" : "";
@@ -238,6 +247,7 @@ function refresh(m) {
   if (ui.owned) ui.wrap.hidden = select.hidden;
   const label = select.getAttribute("aria-label") || select.title || "model";
   ui.btn.setAttribute("aria-label", `${label}: ${text}${note ? `, ${note}` : ""}`);
+  if (ui.list) ui.list.setAttribute("aria-label", ui.btn.getAttribute("aria-label"));
   ui.btn.title = note ? [select.title, note].filter(Boolean).join(" · ") : select.title;
   if (m.open) {
     const sig = JSON.stringify(m.rows) + select.value;
@@ -417,7 +427,10 @@ function renderList(m) {
     const chosen = live.find((r) => r.id === m.select.value && r.group !== "power");
     m.active = chosen ? chosen.id : live[0] ? live[0].id : "";
   }
-  list.replaceChildren();
+  // The groups scroll in a body of their own; the Talk limit sits below it, never over a row.
+  const body = node("div");
+  body.className = "model-body";
+  list.replaceChildren(body);
   let group = null, box = null;
   shown.forEach((r, n) => {
     if (r.group !== group || !box) {
@@ -448,7 +461,7 @@ function renderList(m) {
         box.append(head);
         paintGroupNow(box, listedIds(m, group));
       }
-      list.append(box);
+      (group === "limit" ? list : body).append(box);
     }
     const row = node("div");
     row.className = "model-row";
@@ -492,7 +505,7 @@ function renderList(m) {
   if (!shown.length) {
     const none = node("div", "no model matches");
     none.className = "model-none";
-    list.append(none);
+    body.append(none);
   }
   input.setAttribute("aria-activedescendant", "");
   place(m);

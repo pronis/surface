@@ -566,6 +566,19 @@ BOX_NOW_FRAMES = {
     "/selftest/box-now-down": {"tiiny": {"state": "down", "loaded": [],
                                          "text": "not answering; is it plugged in?"}},
     "/selftest/box-now-same": {"tiiny": SHARED_VIEW["now"]["tiiny"]},
+    "/selftest/box-now-off": {"tiiny": {"state": "off", "text": "blocked by privacy mode", "loaded": []}},
+    "/selftest/box-now-fault": {"tiiny": {"state": "fault", "text": "no key yet; paste it in Setup",
+                                           "loaded": []}},
+    # One model whose name is far wider than the picker, and two models loaded at once.
+    "/selftest/box-now-long": {"tiiny": {"state": "ok", "text": "loaded now: Qwen3-14B-Instruct-Extended-Context-Preview-Release-Q4_K_M-Final",
+                                          "loaded": ["box/tiiny/Qwen/Qwen3-14B-Instruct-Extended-Context-Preview-Release-Q4_K_M-Final"], "names": ["Qwen3-14B-Instruct-Extended-Context-Preview-Release-Q4_K_M-Final"]}},
+    "/selftest/box-now-several": {"tiiny": {"state": "ok", "text": "loaded now: Nemo-4B, Qwen3-14B",
+                                             "loaded": ["box/tiiny/Nemo-4B", "box/tiiny/Qwen/Qwen3-14B"],
+                                             "names": ["Nemo-4B", "Qwen3-14B"]}},
+    # An older gateway sends no `names`, and an "ok" that names nothing must not print "undefined".
+    "/selftest/box-now-nonames": {"tiiny": {"state": "ok", "text": "loaded now: Qwen3-14B",
+                                             "loaded": ["box/tiiny/Qwen/Qwen3-14B"]}},
+    "/selftest/box-now-empty-ok": {"tiiny": {"state": "ok", "text": "loaded now: ", "loaded": []}},
 }
 #: The clearance section's fake (handlers/clearance.py): the rows the three tools would
 #: print for the made-up models above, changed by clearance.set/reset the way capabilities.py would.
@@ -6886,21 +6899,34 @@ def main() -> int:
         # The three closed states, measured at the header's tightest fit step: the note is whole
         # (never clipped) and the dot says ready, warning or down. The step is forced and read in
         # one synchronous call, so no refit lands between.
-        probe_js = ("(() => { const h = document.querySelector('header'), was = h.dataset.tight;"
-                    " h.dataset.tight = '7';"
+        def probe_js(step):
+            return ("(() => { const h = document.querySelector('header'), was = h.dataset.tight;"
+                    f" const step = {step}; if (step) h.dataset.tight = String(step); else delete h.dataset.tight;"
                     " const b = document.querySelector('.model-btn'), n = b.querySelector('.model-now'),"
-                    " d = b.querySelector('.model-dot');"
+                    " d = b.querySelector('.model-dot'), pick = b.closest('.model-pick');"
                     " const out = {note: n.hidden ? '' : n.textContent, gap: n.children.length > 1 ? (() => { const t = n.children[1].firstChild, r = document.createRange(); r.setStart(t, 0); r.setEnd(t, t.length); const all = r.getBoundingClientRect().width; r.setStart(t, 1); return all - r.getBoundingClientRect().width; })() : 0, dot: d.dataset.state + '/' + (d.dataset.box || ''),"
-                    " dotShown: getComputedStyle(d).display !== 'none',"
+                    " dotShown: getComputedStyle(d).display !== 'none', dotColor: getComputedStyle(d).backgroundColor,"
                     " clipped: [...n.children].some(c => c.scrollWidth > c.clientWidth)"
                     " || n.scrollWidth > n.clientWidth, width: b.getBoundingClientRect().width,"
-                    " tone: getComputedStyle(n).color};"
+                    " pick: pick.getBoundingClientRect().width, tone: getComputedStyle(n).color,"
+                    " cut: n.children.length ? n.children[0].scrollWidth > n.children[0].clientWidth : false,"
+                    " ellipsis: n.children.length ? getComputedStyle(n.children[0]).textOverflow : '',"
+                    " verdictWhole: n.children.length > 1 ? n.children[1].scrollWidth <= n.children[1].clientWidth"
+                    " && n.children[1].getBoundingClientRect().width >= n.children[1].scrollWidth - 1 : true};"
                     " if (was === undefined) delete h.dataset.tight; else h.dataset.tight = was; return out; })()")
-        states = {}
-        for path in ("same", "other", "down"):
+
+        long_name = "Qwen3-14B-Instruct-Extended-Context-Preview-Release-Q4_K_M-Final"
+        # What the note reads once each frame has landed: waiting for it, never for "changed",
+        # so a frame that lands late is not read as the one before.
+        said = {"same": "", "other": "Qwen3-14B loaded", "down": "not answering", "off": "not shared",
+                "fault": "not usable", "none": "nothing loaded", "long": f"{long_name} loaded",
+                "several": "Nemo-4B +1 loaded", "nonames": "Qwen3-14B loaded", "empty-ok": "nothing loaded"}
+
+        def closed_state(path, step=7):
             relay("/selftest/box-now-" + path)
-            until(lambda: cdp.evaluate(truth_js), lambda v, path=path: (v == "") == (path == "same"), 3)
-            states[path] = cdp.evaluate(probe_js)
+            until(lambda: cdp.evaluate(truth_js), lambda v: v == said[path], 3)
+            return cdp.evaluate(probe_js(step))
+        states = {path: closed_state(path) for path in ("same", "other", "down", "off", "fault", "none")}
         match, other, down = states["same"], states["other"], states["down"]
         if (match["note"] != "" or match["dot"] != "loaded/match" or not match["dotShown"]
                 or other["note"] != "Qwen3-14B loaded" or not other["gap"] >= 2 or not other["dot"].endswith("/other")
@@ -6908,6 +6934,70 @@ def main() -> int:
                 or not down["dot"].endswith("/down") or down["clipped"] or other["tone"] != down["tone"]
                 or other["tone"] == match["tone"]):
             return fail(f"the closed button's three states at the tightest step: {states}")
+        # The dot's own colour, not only its dataset: amber for a mismatch, down and fault, the
+        # ready green for a match, and the same amber as the note beside it.
+        amber = other["dotColor"]
+        if (down["dotColor"] != amber or states["fault"]["dotColor"] != amber
+                or match["dotColor"] == amber or amber in ("rgba(0, 0, 0, 0)", "transparent")
+                or amber != other["tone"]):
+            return fail(f"the closed button's dot colours: match {match['dotColor']}, other {amber},"
+                        f" down {down['dotColor']}, fault {states['fault']['dotColor']}, tone {other['tone']}")
+        if states["off"]["note"] != "not shared" or states["fault"]["note"] != "not usable" \
+                or states["none"]["note"] != "nothing loaded":
+            return fail(f"the closed button's words for off, fault and none: {states}")
+        # The picker widens when it carries the line, at the wide steps as at the tight one.
+        wide = [closed_state("other", step)["pick"] for step in (0, 1)]
+        relay("/selftest/box-now-same")
+        until(lambda: cdp.evaluate(truth_js), lambda v: v == "", 3)
+        plain = cdp.evaluate(probe_js(0))["pick"]
+        if wide != [176, 176] or other["pick"] != 150 or plain >= 176:
+            return fail(f"the picker's width with the note: steps 0 and 1 {wide}, step 7 {other['pick']},"
+                        f" without the note {plain}")
+        # A name wider than the picker shortens with an ellipsis; its verdict word stays whole.
+        long = closed_state("long")
+        if (long["note"] != said["long"]
+                or not long["cut"] or long["ellipsis"] != "ellipsis" or not long["verdictWhole"]):
+            return fail(f"a long loaded name does not shorten with its verdict whole: {long}")
+        # Several loaded: the first named, the count after it.
+        several = closed_state("several")
+        if several["note"] != "Nemo-4B +1 loaded" or not several["verdictWhole"]:
+            return fail(f"two models loaded do not read as the first plus a count: {several}")
+        # An older gateway sends no names, and an "ok" with nothing loaded says so.
+        nonames = closed_state("nonames")
+        empty = closed_state("empty-ok")
+        if nonames["note"] != "Qwen3-14B loaded" or empty["note"] != "nothing loaded" \
+                or "undefined" in nonames["note"] + empty["note"]:
+            return fail(f"no names or nothing loaded: {nonames['note']!r} {empty['note']!r}")
+        # The note on, the header fits at every step the window's width walks through.
+        relay("/selftest/box-now-other")
+        until(lambda: cdp.evaluate(truth_js), bool, 3)
+        fit_js = ("new Promise(r => requestAnimationFrame(() => requestAnimationFrame(() => {"
+                  " const h = document.querySelector('header'), p = document.querySelector('.model-pick'),"
+                  " c = document.querySelector('#head-controls').getBoundingClientRect(),"
+                  " pr = p.getBoundingClientRect(), step = h.dataset.tight || '0',"
+                  " left = document.getElementById('modes').getBoundingClientRect().right,"
+                  " title = h.querySelector('h1').getBoundingClientRect().right;"
+                  " r({step, over: h.scrollWidth - h.clientWidth, off: Math.max(pr.right, c.right) - innerWidth,"
+                  " crowd: (step < 5 ? left : title) + 8 - c.left,"
+                  " pick: Math.round(pr.width), note: !document.querySelector('.model-now').hidden}); })))")
+        walked = {}
+        for width in range(1500, 560, -20):
+            cdp.call("Emulation.setDeviceMetricsOverride", width=width, height=800, deviceScaleFactor=1,
+                     mobile=False)
+            # A refit lands a frame or two after a resize: wait for the header to settle, so a
+            # step that stays crowded is the one reported.
+            seen_fit = until(lambda: cdp.evaluate(fit_js), lambda v: v["note"] and v["crowd"] <= 0 and v["over"] <= 0, 2)
+            walked[width] = seen_fit
+        cdp.call("Emulation.clearDeviceMetricsOverride")
+        steps_seen = sorted({v["step"] for v in walked.values()})
+        overflow = {w: v for w, v in walked.items() if v["over"] > 0 or v["off"] > 0 or v["crowd"] > 0}
+        print(f"header with the note, steps walked: {steps_seen}", flush=True)
+        # Past the two widest steps the picker narrows to 150px, at every step that carries the note.
+        wrong_pick = {w: v["pick"] for w, v in walked.items() if v["pick"] != (176 if v["step"] in "01" else 150)}
+        if wrong_pick:
+            return fail(f"the picker with the note is not 176px at steps 0-1 and 150px after: {wrong_pick}")
+        if overflow or not {"3", "6"} <= set(steps_seen):
+            return fail(f"the header overflows with the note on (or the walk missed steps {steps_seen}): {overflow}")
         relay("/selftest/box-now-other")
         until(lambda: cdp.evaluate(truth_js), bool, 3)
 
@@ -6923,6 +7013,10 @@ def main() -> int:
                 "height": box[3] - max(box[1], 0), "scale": 2})["data"]))
             print(f"shot picker  {what} ({path})", flush=True)
 
+        for path in ("none", "down", "off", "fault", "several", "long"):
+            relay("/selftest/box-now-" + path)
+            until(lambda: cdp.evaluate(truth_js), lambda v, path=path: v == said[path], 3)
+            picker_shot(f"cockpit-selftest-picker-closed-{path}.png", f"closed, {path}")
         relay("/selftest/box-now-same")
         until(lambda: cdp.evaluate(truth_js), lambda v: v == "", 3)
         picker_shot("cockpit-selftest-picker-closed-match.png", "closed, the pick is what the box runs")
@@ -6945,7 +7039,23 @@ def main() -> int:
         picker_shot("cockpit-selftest-picker-open.png", "open, the box heading says what is loaded")
         relay("/selftest/box-now-other")
         moved = until(lambda: cdp.evaluate(head_js), lambda v: v == ["loaded now: Qwen3-14B"], 5)
+        picker_shot("cockpit-selftest-picker-open-other.png", "open, the heading names an unlisted loaded model")
         kept = cdp.evaluate("document.querySelector('.model-menu .model-row').dataset.kept")
+        # The open listbox's label follows the state too, and a long name wraps between the heading's
+        # words, never inside one.
+        label_js = "document.querySelector('.model-menu [role=listbox]').getAttribute('aria-label')"
+        listbox_label = cdp.evaluate(label_js)
+        relay("/selftest/box-now-long")
+        until(lambda: cdp.evaluate(head_js), lambda v: bool(v) and "Preview" in v[0], 5)
+        pieces = cdp.evaluate("[...document.querySelectorAll('.model-menu .model-group-now > span')]"
+                              ".map(e => [e.textContent, e.getClientRects().length])")
+        if len(pieces) != 2 or any(n != 1 for _, n in pieces):
+            return fail(f"the heading breaks a loaded name inside itself: {pieces}")
+        relay("/selftest/box-now-same")
+        until(lambda: cdp.evaluate(head_js), lambda v: v == [], 5)
+        label_same = cdp.evaluate(label_js)
+        if "loaded now: Qwen3-14B" not in listbox_label or "loaded now" in label_same:
+            return fail(f"the open listbox's label is stale: {listbox_label!r} then {label_same!r}")
         relay("/selftest/box-now-same")
         until(lambda: cdp.evaluate(head_js), lambda v: v == [], 5)
         cdp.key("Escape", "Escape")
@@ -6990,16 +7100,23 @@ def main() -> int:
         local_note = until(lambda: cdp.evaluate(truth_js), lambda v: v == "", 3)
         pick_in("#model-select", "shared/mine/box/tiiny/Q")
         box_note = until(lambda: cdp.evaluate(truth_js), bool, 3)
-        pick_in("#model-select", tiiny)
+        # An older gateway sends no `names`: the own computer reads as the rows call it.
+        cdp.evaluate(feed_own % json.dumps([
+            mine, {"mine": {"state": "ok", "text": "loaded now: local", "loaded": ["shared/mine/local"]}}]))
+        old_note = until(lambda: cdp.evaluate(truth_js), lambda v: v == "this computer loaded", 3)
         cdp.evaluate(feed_own % json.dumps([SHARED_VIEW["options"], SHARED_VIEW["now"]]))
-        if local_note != "" or box_note != "Mine loaded":
-            return fail(f"an own computer's picks: {local_note!r}, {box_note!r}")
+        pick_in("#model-select", tiiny)
+        if local_note != "" or box_note != "Mine loaded" or old_note != "this computer loaded":
+            return fail(f"an own computer's picks: {local_note!r}, {box_note!r}, {old_note!r}")
         # The Talk limit: four rows of one choice at the foot of the menu, reached by keys, one
         # press sending `ceiling.set` and leaving the pick alone; the models it rules out stay
         # listed, greyed, each with its reason on the row.
         limit_js = ("[...document.querySelectorAll('.model-menu .model-row')]"
                     ".filter(r => ['No limit', 'No cloud', 'Paid cloud', 'Subscription']"
                     ".includes(r.textContent) && r.dataset.id.startsWith('limit:'))")
+        until(lambda: cdp.evaluate(f"{btn_js}.disabled"), lambda v: v is False, 5)
+        rect = cdp.evaluate(f"(() => {{ const r = {btn_js}.getBoundingClientRect();"
+                            " return [r.left + r.width / 2, r.top + r.height / 2]; })()")
         cdp.click(*rect)
         until(lambda: cdp.evaluate(menu_js), bool, 5)
         rows = cdp.evaluate(f"{limit_js}.map(r => [r.dataset.id, r.getAttribute('aria-selected')])")
@@ -7013,6 +7130,7 @@ def main() -> int:
                             " && document.elementFromPoint(b.x + 20, b.y + b.height / 2).closest('.model-row') === r; })")
         if seen != [True] * 4:
             return fail(f"the Talk limit is not in view when the menu opens: {seen}")
+        picker_shot("cockpit-selftest-picker-limit.png", "open, the Talk limit under the list")
         note = cdp.evaluate("(document.querySelector('.model-menu .model-note') || {}).textContent")
         if not note or "web search" not in note:
             return fail(f"the Talk limit does not say it limits models, not web search: {note!r}")
@@ -7042,6 +7160,23 @@ def main() -> int:
         now = cdp.evaluate(f"{limit_js}.map(r => r.getAttribute('aria-selected'))")
         if now != ["false", "true", "false", "false"]:
             return fail(f"the chosen Talk limit is not the row marked: {now}")
+        # The Talk limit covers no heading and no row, at the top of the list and at its end: the
+        # groups scroll above it, every one reachable.
+        cover_js = (
+            "(() => { const body = document.querySelector('.model-menu .model-body'),"
+            " foot = document.querySelector('.model-list > [data-group=\"limit\"]').getBoundingClientRect(),"
+            " out = {}; const look = (at) => { body.scrollTop = at === 'end' ? body.scrollHeight : 0;"
+            " const v = body.getBoundingClientRect(); const items = [...body.querySelectorAll('.model-group, .model-row')];"
+            " out[at] = {items: items.length, last: items[items.length - 1].getBoundingClientRect().bottom <= v.bottom + 1,"
+            " overlap: foot.top < v.bottom - 1 && foot.bottom > v.top + 1,"
+            " covered: items.filter(e => { const b = e.getBoundingClientRect(), x = b.x + 20,"
+            " y = Math.min(Math.max(b.y + b.height / 2, v.top + 1), v.bottom - 1);"
+            " return b.bottom > v.top && b.top < v.bottom && document.elementFromPoint(x, y).closest('[data-group=limit]'); }).length}; };"
+            " look('top'); look('end'); body.scrollTop = 0; return out; })()")
+        covers = cdp.evaluate(cover_js)
+        if (not covers["top"]["items"] or covers["top"]["overlap"] or covers["end"]["overlap"]
+                or covers["top"]["covered"] or covers["end"]["covered"] or not covers["end"]["last"]):
+            return fail(f"the Talk limit covers a heading or a row, or the list's end is unreachable: {covers}")
         # The limit sits flush on the list's foot, on a desk and on a phone: a row scrolling
         # under it showed a sliver of itself below it on a phone.
         flush_js = (

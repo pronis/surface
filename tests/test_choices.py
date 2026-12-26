@@ -790,8 +790,7 @@ def _gone(reason, box="tiiny"):
 def test_the_box_says_which_model_is_loaded_even_when_the_pick_is_another():
     now = choices.box_now([_box("Qwen/Qwen3-8B", False), _box("Qwen/Qwen3-14B", True)])
     assert now == {"tiiny": {"state": "ok", "text": "loaded now: Qwen3-14B",
-                             "loaded": ["box/tiiny/Qwen/Qwen3-14B"],
-                                 "names": ["Qwen3-14B"]}}
+                             "loaded": ["box/tiiny/Qwen/Qwen3-14B"], "names": ["Qwen3-14B"]}}
 
 
 def test_a_box_with_nothing_loaded_says_so():

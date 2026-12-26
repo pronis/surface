@@ -178,6 +178,14 @@ def leg(st, cdp) -> str | None:
     if not st.until(lambda: cdp.evaluate(LENT), bool, 10):
         return "the switched-on addon's panel did not come back into its details"
     cdp.evaluate("window.pronisPanels.close('marketplace')")
+    # A catalogue read landing after the close (a run's last poll) redraws the details, still the shown view
+    # inside the closed Marketplace: the panel must stay on the grid.
+    cdp.evaluate("window.__detail = document.querySelector('#market-addons .market-detail')")
+    st.send_frame(st.PAGE_SOCKET[0], json.dumps({"type": "CUSTOM", "name": "addons.read",
+                  "value": {"addons": st.current_rows()}}).encode(), mask=False)
+    st.until(lambda: cdp.evaluate("document.querySelector('#market-addons .market-detail') !== window.__detail"), bool, 5)
+    if cdp.evaluate("!!document.querySelector('.market-own > section[data-surface=radar]')"):
+        return "a catalogue read after the Marketplace closed took the panel into its hidden details"
 
     # -- (b) a switch-on puts the new panel on the last page where it fits, and it is saved ---------------
     for words, doc, new_page in (("room", room, False), ("full", full, True)):

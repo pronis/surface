@@ -593,7 +593,8 @@ function returnPanels() {
  *  panels already lent where they are and adds only one mounted since (just switched on), so a poll neither
  *  moves nor reopens them. */
 function borrowPanels(addon, box) {
-  if (!addon.enabled) return;
+  // A redraw of the details inside a closed Marketplace (a run's last poll) must not take panels off the grid.
+  if (!addon.enabled || !box.checkVisibility()) return;
   if (lentTo !== addon.id) { returnPanels(); own = node("div", "market-own"); lentTo = addon.id; }
   for (const surface of window.CockpitAddons?.surfacesOf(addon.id) || []) {
     const section = document.querySelector(`#grid > section[data-surface="${CSS.escape(surface)}"]`);

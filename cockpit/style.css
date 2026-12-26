@@ -1941,6 +1941,11 @@ html[data-mode="light"] .market { --sel: #0b8576; --sel-rgb: 11, 133, 118; --sel
 .market-title { grid-area: title; display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; min-width: 0; }
 .market-title h3 { flex: 0 1 auto; margin: 0; font-size: var(--fs-5); letter-spacing: var(--track-tight); }
 .market-detail > .market-error { margin: 0; }
+/* The addon's own panels, borrowed from the grid (marketplace.js borrowPanels): full width above its page, as tall as
+   their content up to a share of the window, so the page below stays one scroll away on a phone too. */
+.market-own { display: flex; flex-direction: column; gap: 10px; }
+.market-own > .panel { position: relative; width: auto; min-height: 9rem; max-height: min(60vh, 32rem); }
+.market-placed { margin: 0; color: var(--dim); font-size: var(--fs-2); }
 /* The page reads beside the picture and facts; one column when the overlay is narrow. */
 .market-cols {
   display: grid; grid-template-columns: minmax(260px, 380px) minmax(0, 1fr); grid-template-areas: "side title" "side page";

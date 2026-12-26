@@ -24,6 +24,7 @@
    welcome tour's Marketplace steps (tour.js); it never opens by itself. */
 
 import { model, node } from "./model.js";
+import { takeOut, putBack } from "./overlay.js";
 import { sendQuiet } from "./wire.js";
 import { NAME } from "./name.js";
 import { renderMarkdown } from "./reader.js";
@@ -568,6 +569,44 @@ function appProblem(option) {
   return line;
 }
 
+// An installed, switched-on addon's own grid panels live in its details while they are open, moved
+// there (a script holds the node) and put back exactly where they were on every redraw and close.
+let borrowed = [];  // { section, held }
+const placedAt = new Map();  // addon id -> where its panel was put when it was switched on
+
+function returnPanels() {
+  for (const { section, held } of borrowed) putBack(held, section);
+  borrowed = [];
+}
+
+/** Move the addon's grid panels into `box`, above its documentation; a panel the box already showed
+ *  before this redraw is not told to open again, so a poll does not refetch it. */
+function borrowPanels(addon, box, before) {
+  if (!addon.enabled) return;
+  const own = node("div", "market-own");
+  for (const surface of window.CockpitAddons?.surfacesOf(addon.id) || []) {
+    const section = document.querySelector(`#grid > section[data-surface="${CSS.escape(surface)}"]`);
+    if (!section) continue;  // not mounted (its script failed: the page shows as before), or on top of the screen
+    borrowed.push({ section, held: takeOut(section) });
+    own.append(section);
+    // Not bubbling: the Marketplace's own listener for this event would read it as the Marketplace opening.
+    if (!before.has(surface)) section.dispatchEvent(new CustomEvent("pronis:panel-open", { detail: { surface } }));
+  }
+  if (placedAt.has(addon.id)) own.prepend(node("p", "market-placed", placedAt.get(addon.id)));
+  if (own.children.length) box.querySelector(".market-cols").before(own);
+}
+
+/** The addon's panels are on the grid now (it was just switched on): mount any the page has not, give each
+ *  one no page names a place, and say where it went. Edit mode is the person's own hand on the layout, so
+ *  it places nothing then. */
+async function placeSwitchedOn(id) {
+  const added = await window.CockpitAddons?.load();
+  const name = rows?.addons?.find((a) => a.id === id)?.name || id;
+  const pages = added?.length ? window.CockpitLayout.placeUnplaced(added, name) : [];
+  if (pages.length) placedAt.set(id, `Added to the page ${pages.join(", ")}.`);
+  renderAddons();
+}
+
 function openDetail(id) {
   detail = id;
   pages.delete(id);  // each opening reads the page as it is on disk now
@@ -605,6 +644,8 @@ function renderAll() {
 function renderAddons() {
   const box = $("market-addons");
   if (!box) return;
+  const shown = new Set(borrowed.map(({ section }) => section.dataset.surface));
+  returnPanels();  // before any replaceChildren drops the details that hold them
   if (!rows) { box.replaceChildren(node("p", "market-empty", "Reading the catalogue…")); return; }
   if (rows.error && !rows.addons) { box.replaceChildren(node("p", "market-error", rows.error)); return; }
   if (!rows.addons.length) { box.replaceChildren(node("p", "market-empty", "No addons in the catalogue yet.")); return; }
@@ -613,8 +654,10 @@ function renderAddons() {
   const had = document.activeElement?.closest?.("#market-addons") ? document.activeElement : null;
   const where = had && { id: had.closest("[data-card]")?.dataset.card, cls: had.classList[0],
     key: had.dataset.get || had.dataset.later };
-  if (open) box.replaceChildren(addonDetails(open, rows.error && open.id === clicked ? rows.error : null));
-  else {
+  if (open) {
+    box.replaceChildren(addonDetails(open, rows.error && open.id === clicked ? rows.error : null));
+    borrowPanels(open, box, shown);
+  } else {
     const grid = node("div", "market-grid");
     grid.append(...rows.addons.map((a) => addonCard(a, rows.error && a.id === clicked ? rows.error : null)));
     box.replaceChildren(grid);
@@ -781,7 +824,13 @@ export function marketplaceRun(value) {
     if (kind === "addons" && state === "done" && clicked) {
       switched.add(clicked);
       // Only a switch-on that finished offers its companions; a turn-off or a failed run withdraws them.
-      if (switching?.id === clicked && switching.enabling) offered.add(clicked); else offered.delete(clicked);
+      if (switching?.id === clicked && switching.enabling) {
+        offered.add(clicked);
+        placeSwitchedOn(clicked);
+      } else {
+        offered.delete(clicked);
+        placedAt.delete(clicked);
+      }
     }
     // The setup card's switch says "turning on…" until its run ends; the re-read below redraws it.
     if (kind === "addons" && /turning (on|off)…$/.test(model.setupNote)) {
@@ -964,6 +1013,10 @@ $("market-addons")?.closest("section")?.addEventListener("pronis:panel-open", ()
   marketplaceAsk();
   showTab(pending ?? "addons");
   pending = null;
+});
+// The Marketplace closing (Esc, Close, a tour) hands the panels back; the next draw would too, but may not come.
+$("market-addons")?.closest("section")?.addEventListener("pronis:panel-close", (e) => {
+  if (e.target === e.currentTarget) returnPanels();
 });
 showTab("addons");
 renderAddons();

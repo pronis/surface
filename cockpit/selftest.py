@@ -36,6 +36,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent / "src"))
 
+import selftest_addon_panels  # noqa: E402
 import selftest_checks  # noqa: E402
 
 from surface.pronis_env import env as read_env  # noqa: E402
@@ -15547,6 +15548,11 @@ def main() -> int:
         dismiss_setup(cdp)  # its card floats over senses, the panel this shot is for
         moved_shot = shot.with_name("cockpit-moved-lines.png")
         moved_shot.write_bytes(base64.b64decode(cdp.call("Page.captureScreenshot", format="png")["data"]))
+
+        if trouble := selftest_addon_panels.leg(sys.modules[__name__], cdp):
+            return fail(f"Addon panels: {trouble}")
+        print("ok addonpanel an addon's panel shows in its Marketplace details and goes back, a switch-on places it "
+              "on the last page (or a new one), a page that names it is left alone, and the placement survives a reload")
 
         if trouble := selftest_checks.leg(
                 cdp, until, f"http://127.0.0.1:{PORT}/index.html?gw=ws://127.0.0.1:{PORT}/ws&token=selftest&mode=cockpit",

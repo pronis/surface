@@ -14,9 +14,10 @@ Intro with an example entry in `- **word** (forms) — text.` form.
 
 ## Sharing
 
-- **door** (doors) — A narrow listener that checks requests. [Sharing](sharing.md)
+- **door** (doors; mark: no) — A narrow listener that checks requests. [Sharing](sharing.md)
 - **Talk** — The panel for a conversation.
 - **lend** (lent, lending) — To let friends use the loaded model.
+- **senses** (mark: no) — What it notices.
 - not an entry, just a bullet
 """
 
@@ -25,10 +26,19 @@ def test_an_entry_reads_as_term_forms_and_definition(tmp_path):
     path = tmp_path / "lexicon.md"
     path.write_text(SOURCE)
     got = lexicon.terms(path)
-    assert [t["term"] for t in got] == ["door", "Talk", "lend"]
-    assert got[0] == {"term": "door", "forms": ["doors"], "text": "A narrow listener that checks requests."}
-    assert got[1]["forms"] == []
+    assert [t["term"] for t in got] == ["door", "Talk", "lend", "senses"]
+    assert got[0] == {"term": "door", "forms": ["doors"], "mark": False,
+                      "text": "A narrow listener that checks requests."}
+    assert got[1]["forms"] == [] and got[1]["mark"] is True
     assert got[2]["forms"] == ["lent", "lending"]
+
+
+def test_a_flag_alone_leaves_no_forms_and_is_not_a_form(tmp_path):
+    path = tmp_path / "lexicon.md"
+    path.write_text(SOURCE)
+    senses = lexicon.terms(path)[-1]
+    assert (senses["forms"], senses["mark"]) == ([], False)
+    assert lexicon.brackets("lent, lending") == (["lent", "lending"], True)
 
 
 def test_the_intro_line_that_shows_the_format_is_not_an_entry(tmp_path):
@@ -58,7 +68,7 @@ def test_the_index_carries_the_terms_and_survives_their_absence(tmp_path, monkey
     assert library.index()["lexicon"] == []
     (tmp_path / "docs").mkdir()
     (tmp_path / "docs" / "lexicon.md").write_text(SOURCE)
-    assert [t["term"] for t in library.index()["lexicon"]] == ["door", "Talk", "lend"]
+    assert [t["term"] for t in library.index()["lexicon"]] == ["door", "Talk", "lend", "senses"]
 
 
 def test_the_lexicon_page_is_a_documentation_page_under_the_box_hub():

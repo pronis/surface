@@ -1,26 +1,36 @@
 /* The lexicon: the words Pronis uses in its own sense, marked wherever the library draws a page.
 
    The gateway sends the list with the library index (`lexicon`, read from the composition's
-   docs/lexicon.md). A marked word is a focusable span whose `title` is "word" and its definition
-   on the next line, so tip.js draws it: on hover, on keyboard focus, and on a tap (its click
-   handler). Marking runs on the DOM a page has already been rendered into, never on its source,
-   so it cannot land inside code, a link, a heading or a button: those subtrees are skipped. */
+   docs/lexicon.md). A word is marked at its first use under each heading only (a section being the
+   text under one heading, or the whole page when it has none): one underline per idea, not a page
+   of dotted text. A marked word is a focusable span whose `title` is "word" and its definition on
+   the next line, so tip.js draws it: on hover, on keyboard focus (aria-describedby names the tip,
+   Escape hides it), and on a tap (its click handler). A word the lexicon flags `mark: no` (box,
+   door: the everyday sense dominates prose) is never marked.
+
+   Marking runs on the DOM a page has already been rendered into, never on its source, and skips
+   code, links, headings, controls, editable text and any SVG (a span inside <text> makes the
+   label vanish), so it cannot damage them. */
 
 let words = [];
 let pattern = null;
 let byForm = new Map();
 
 // Code, links, headings and controls keep their own meaning; a term already marked is left alone.
-const SKIP = "code, pre, a, h1, h2, h3, h4, h5, h6, button, kbd, summary, input, textarea, select, .term";
+// `#lexicon` is the handbook's own lexicon section, which defines the words rather than uses them.
+const SKIP = "code, pre, a, h1, h2, h3, h4, h5, h6, button, kbd, summary, input, textarea, select,"
+  + " label, option, script, style, svg, [contenteditable], [role=button], #lexicon, .term";
+const HEADING = /^H[1-6]$/;
 
 const escape = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const lower = (s) => s.charAt(0).toLowerCase() + s.slice(1);
 
-/* The index's `lexicon` list: [{term, forms, text}]. A form that starts lowercase also matches
-   its capital (a sentence's first word); one that starts with a capital (Talk, Morning) matches
-   as written, so "talk" the verb stays unmarked. */
+/* The index's `lexicon` list: [{term, forms, text, mark}]. A form that starts lowercase also
+   matches its capital (a sentence's first word); one that starts with a capital (Talk, Morning)
+   matches as written and only in mid-sentence (after a lowercase word), so "talk" the verb and
+   "Talk to us" starting a sentence stay unmarked. */
 export function lexiconRead(list) {
-  words = Array.isArray(list) ? list : [];
+  words = (Array.isArray(list) ? list : []).filter((entry) => entry.mark !== false);
   byForm = new Map();
   const alternatives = [];
   for (const entry of words) {
@@ -28,7 +38,7 @@ export function lexiconRead(list) {
       byForm.set(form, entry);
       const head = form.charAt(0);
       alternatives.push(head === head.toLowerCase() && head !== head.toUpperCase()
-        ? `[${head}${head.toUpperCase()}]${escape(form.slice(1))}` : escape(form));
+        ? `[${head}${head.toUpperCase()}]${escape(form.slice(1))}` : `(?<=\\p{Ll} )${escape(form)}`);
     }
   }
   alternatives.sort((a, b) => b.length - a.length);
@@ -38,31 +48,46 @@ export function lexiconRead(list) {
 
 const entryOf = (found) => byForm.get(found) ?? byForm.get(lower(found));
 
-/* Mark every occurrence under `host`; `skip` names a subtree to leave plain (the lexicon page
-   itself, and the handbook's lexicon section, which define the words rather than use them). */
+/* Mark the first use of each word under every heading of `host`; `skip` names one more subtree to
+   leave plain. Safe to run again on the same host (a page open before the index arrived): the
+   spans already there count as the section's first use. Returns how many words it marked. */
 export function markTerms(host, skip = "") {
   if (!pattern || !host) return 0;
   const blocked = skip ? `${SKIP}, ${skip}` : SKIP;
   const nodes = [];
-  const walk = document.createTreeWalker(host, NodeFilter.SHOW_TEXT, {
-    acceptNode: (n) => (n.parentElement && !n.parentElement.closest(blocked)
-      && n.nodeValue.trim() ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_REJECT),
+  const walk = document.createTreeWalker(host, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT, {
+    acceptNode: (n) => {
+      if (n.nodeType === Node.ELEMENT_NODE) {
+        return HEADING.test(n.tagName) || n.matches(".term") ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_SKIP;
+      }
+      return n.parentElement && !n.parentElement.closest(blocked) && n.nodeValue.trim()
+        ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_REJECT;
+    },
   });
   for (let n = walk.nextNode(); n; n = walk.nextNode()) nodes.push(n);
   let marked = 0;
+  let seen = new Set();
   for (const node of nodes) {
+    if (node.nodeType === Node.ELEMENT_NODE) {
+      if (node.matches(".term")) seen.add(byForm.get(node.dataset.term) ?? node.dataset.term);
+      else seen = new Set();
+      continue;
+    }
     const text = node.nodeValue;
     pattern.lastIndex = 0;
     const out = document.createDocumentFragment();
     let at = 0;
     for (let m = pattern.exec(text); m; m = pattern.exec(text)) {
       const entry = entryOf(m[0]);
-      if (!entry) continue;
+      if (!entry || seen.has(entry)) continue;
+      seen.add(entry);
       out.append(text.slice(at, m.index));
       const span = document.createElement("span");
       span.className = "term";
       span.tabIndex = 0;
       span.title = `${entry.term}\n${entry.text}`;
+      span.dataset.term = entry.term;
+      span.setAttribute("aria-describedby", "tip");
       span.textContent = m[0];
       out.append(span);
       at = m.index + m[0].length;

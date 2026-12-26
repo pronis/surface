@@ -760,9 +760,13 @@ LIBRARY_INDEX = {"tabs": [
     # Fixture words for the lexicon marks: "bullet" is prose in a list item, "backend" is prose in
     # a paragraph and part of a code span, "memory" only ever appears inside code.
     "lexicon": [
-        {"term": "bullet", "forms": ["bullets"], "text": "One line of a list."},
-        {"term": "backend", "forms": [], "text": "The program that answers a model call."},
-        {"term": "memory", "forms": [], "text": "What the box keeps between chats."},
+        {"term": "bullet", "forms": ["bullets"], "text": "One line of a list.", "mark": True},
+        {"term": "backend", "forms": [], "text": "The program that answers a model call.", "mark": True},
+        {"term": "memory", "forms": [], "text": "What the box keeps between chats.", "mark": True},
+        # In the handbook fixture's diagram label and prose; "box" is flagged `mark: no` and never marked.
+        {"term": "engine", "forms": [], "text": "The assistant's own program.", "mark": True},
+        {"term": "Talk", "forms": [], "text": "The panel for a conversation.", "mark": True},
+        {"term": "box", "forms": ["boxes"], "text": "One computer running it.", "mark": False},
     ]}
 # The blueprint as the gateway sends it: kind "blueprint", its JSON as the text. The real data, so the
 # drawing, the inspector's library links and Ask an AI's Markdown are the ones the owner gets.
@@ -783,8 +787,9 @@ HANDBOOK_VIEW = {
             '<section id="what" data-label="What it is"><h2>What HAI OS is</h2>'
             '<p onclick="window.__hostile = 1">A box that works for its owner. <a data-doc="soul">SOUL.md</a> is its constitution.</p>'
             '<script>window.__hostile = 1</script></section>'
-            '<section id="parts" data-label="The parts"><h2>The parts</h2><p>Each part has a job.</p></section>'
-            '<section id="rules" data-label="The rules"><h2>The rules</h2><p>Hard stops come first.</p></section>'
+            '<section id="parts" data-label="The parts"><h2>The parts</h2><p>Each part has a job. The engine runs it, and the engine remembers it. This box is one.</p>'
+            '<figure><svg viewBox="0 0 200 40" role="img" aria-label="The parts"><text x="10" y="24">Engine</text></svg></figure></section>'
+            '<section id="rules" data-label="The rules"><h2>The rules</h2><p>Hard stops come first. Open the Talk panel, which the engine answers. Talk to us.</p></section>'
             '</article>',
 }
 PROSPECT_VIEW = {
@@ -5032,6 +5037,20 @@ def main() -> int:
         # The file came off a disk: its script and handler attribute are rebuilt away, never reaching the DOM.
         if intro["hostile"] or intro["ran"]:
             return fail(f"markup outside the page's vocabulary reached the cockpit: {intro}")
+        # The lexicon marks the handbook too: a word's first use under each heading, never the diagram's
+        # own label (a span inside SVG <text> makes it vanish), never a word flagged `mark: no`, and
+        # "Talk" only in mid-sentence.
+        hand = cdp.evaluate(
+            "(() => { const r = document.querySelector('#reader-body .doc-page article.doc');"
+            " const label = r.querySelector('svg text');"
+            " return {terms: [...r.querySelectorAll('.term')].map((t) => t.textContent),"
+            " inSvg: r.querySelectorAll('svg .term, svg span').length,"
+            " label: label.textContent, drawn: label.getBBox().width > 10,"
+            " text: r.textContent.includes('This box is one.')}; })()")
+        if hand.get("terms") != ["engine", "Talk", "engine"] or hand.get("inSvg"):
+            return fail(f"the handbook's words were not marked once per heading, outside the diagram: {hand}")
+        if hand.get("label") != "Engine" or not hand.get("drawn") or not hand.get("text"):
+            return fail(f"marking the handbook changed a diagram label or its text: {hand}")
         if "click" not in (cdp.evaluate("(b => b.title || b.dataset.tip)(document.querySelector('#link .brand'))") or ""):
             return fail("the hai title does not say it opens anything")
         missed = click_real(cdp, "#reader-body .doc-page a[data-doc=soul]", "SOUL.md")
@@ -5128,7 +5147,7 @@ def main() -> int:
             " inCode: r.querySelectorAll('code .term, .md-inline .term, h2 .term').length,"
             " focusable: [...r.querySelectorAll('.term')].every((t) => t.tabIndex === 0),"
             " code: [...r.querySelectorAll('.md-p .md-inline')].map((c) => c.textContent)}; })()")
-        if marks.get("words") != ["backend", "bullet"] or marks.get("inCode") or not marks.get("focusable"):
+        if marks.get("words") != ["engine", "backend", "bullet"] or marks.get("inCode") or not marks.get("focusable"):
             return fail(f"the lexicon's words were not marked in prose only: {marks}")
         if marks.get("code") != ["[memory] default_backend"]:
             return fail(f"marking a word changed the text of a code span: {marks}")
@@ -5139,10 +5158,27 @@ def main() -> int:
         shown = until(lambda: cdp.evaluate(
             "(() => { const t = document.getElementById('tip');"
             " return t && t.classList.contains('on') ? t.textContent : ''; })()"), bool, 3)
-        if shown != "backend\nThe program that answers a model call.":
+        if shown != "engine\nThe assistant's own program.":
             return fail(f"hovering a lexicon word did not show its definition: {shown!r}")
         shot.with_name("cockpit-library-lexicon.png").write_bytes(
             base64.b64decode(cdp.call("Page.captureScreenshot", format="png")["data"]))
+        if cdp.evaluate("document.querySelector('#reader-body .term').getAttribute('aria-describedby')") != "tip":
+            return fail("a lexicon word does not name the tip that describes it")
+        cdp.key("Escape", "Escape")
+        if until(lambda: cdp.evaluate("!document.getElementById('tip')?.classList.contains('on')"),
+                 lambda v: v is True, 3) is not True:
+            return fail("Escape did not hide a lexicon word's definition")
+        # Marking is per heading, skips controls and editable text, and is safe to run twice.
+        once = cdp.evaluate(
+            "(async () => { const m = await import('/lexicon.js'); const h = document.createElement('div');"
+            " h.innerHTML = '<p>One bullet and another bullet.</p><h2>Next</h2><p>A bullet again.</p>"
+            "<label>bullet</label><div contenteditable>bullet</div><div role=button>bullet</div>"
+            "<svg><text>bullet</text></svg><h2>Third</h2><p>Bullet once more.</p>';"
+            " m.markTerms(h); const first = [...h.querySelectorAll('.term')].map((t) => t.textContent);"
+            " m.markTerms(h);"
+            " return {first, again: h.querySelectorAll('.term').length, text: h.textContent}; })()")
+        if once.get("first") != ["bullet", "bullet", "Bullet"] or once.get("again") != 3:
+            return fail(f"the lexicon did not mark once per heading, repeatably: {once}")
         cdp.call("Input.dispatchMouseEvent", type="mouseMoved", x=2, y=2)
         until(lambda: cdp.evaluate("!document.getElementById('tip')?.classList.contains('on')"),
               lambda v: v is True, 3)

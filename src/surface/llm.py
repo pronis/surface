@@ -206,7 +206,10 @@ def complete(token: str, system: str, user: str, *, max_tokens: int, local_extra
              timeout: float, settings: bool = False, parent: str = "surface",
              local_only: bool = False, waited_on: bool = False, sleep=time.sleep) -> str:
     """`waited_on`: a person asked from elsewhere (a chat on their phone) and waits for this, so
-    an empty desk does not make it background work."""
+    an empty desk does not make it background work.
+
+    The cloud-tier path sends no `x-pronis-kind`: it goes through `coder.py --ask`, which runs
+    the tier with `kind=None`, and context never checks a cloud tier for clearance."""
     global _refusal
     _refusal = None  # this call's own answer decides, whichever path it takes
     chosen = pick(settings=settings)

@@ -160,6 +160,7 @@ def leg(st, cdp) -> str | None:
     if not ok(st.until(lambda: cdp.evaluate(back), ok, 5)):
         return f"a panel lent while the page changed was not hidden in its place on a page without it: {cdp.evaluate(back)}"
     cdp.evaluate(f"window.CockpitLayout.switchTo({json.dumps(start)})")
+    cdp.evaluate(REMEMBER)  # drawn since the first snapshot: its place now is what the switch-off must restore
     open_details()
     st.until(lambda: cdp.evaluate(LENT), bool, 10)
     if why := switch(False):

@@ -6447,6 +6447,13 @@ def main() -> int:
             return fail(f"dragging {drag_top} below the last job: slid {marked}, order {placed} at the drop"
                         f" and {dropped} after the answer, list top {rest_top} then {dropped_top},"
                         f" sent {jobs_frames[-1].get('change')}")
+        # The drop's answer repaints the list after the drop moved the row, and puts the dream
+        # numbers back above the first dream job: rows read before it lands sit higher by then,
+        # and the drag back aimed at their old place dropped one row short.
+        first_dream = next(j for j in want if j.startswith("dream-"))
+        until(lambda: cdp.evaluate("""(() => { let n = document.querySelector('#jobs-list > .job-dream');
+          while (n && !n.matches('.job')) n = n.nextElementSibling;
+          return n?.dataset.job ?? null; })()"""), lambda j: j == first_dream, 5)
         spots = grips()
         cdp.drag(*spots[drag_top][:2], 0, spots[want[0]][2] + 4 - spots[drag_top][1])
         dropped = until(lambda: cdp.evaluate(drag_names), lambda ids: ids == drag_order, 5)

@@ -27,14 +27,16 @@
     const pages = window.CockpitLayout.pages;
     // The strip's buttons, in the layout document's own order — this file
     // carries no list of mode names any more, only how to turn one into UI.
-    const buttons = pages.map((p, i) => {
+    const stripButton = (p, i) => {
       const b = mkEl("button");
       b.dataset.mode = p.id;
       b.append(mkEl("kbd", { text: String(i + 1) }), p.title);
       b.title = window.CockpitLayout.pageDescription(p);
-      nav.insertBefore(b, paletteOpenBtn);
+      // Before edit.js's "+" when it is on the strip, so a page added later still sits among the pages.
+      nav.insertBefore(b, nav.querySelector(".edit-page-add") || paletteOpenBtn);
       return b;
-    });
+    };
+    const buttons = pages.map(stripButton);
 
     function apply(mode) {
       if (!pages.some((p) => p.id === mode)) mode = pages[0].id;
@@ -45,6 +47,17 @@
       window.pronisStore.set(KEY, mode); // blocked storage: a session-only choice
     }
     window.CockpitLayout.switchTo = apply; // edit.js's way in, for the pages it adds and removes
+
+    /** A new last page and its button on the strip, not shown; edit.js's "+" and the Marketplace's placement both add one. */
+    window.CockpitLayout.addPage = (title = "Untitled") => {
+      // Lowercase-alphanumeric by construction (Date.now/Math.random in base
+      // 36), so it already satisfies layout.py's ID pattern with no escaping.
+      const id = `page-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+      const page = { id, title: title.slice(0, 64), rows: 12, cellHeight: 38, items: [] };
+      pages.push(page);
+      stripButton(page, pages.length - 1).addEventListener("click", () => apply(id));
+      return page;
+    };
 
     // Jump to a surface: stay if the current page carries it, else the first
     // page that does, then flash it so the eye lands.

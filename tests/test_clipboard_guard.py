@@ -9,10 +9,13 @@ from __future__ import annotations
 
 import asyncio
 import importlib.util
+import io
 import os
 import shutil
 import stat
+import sys
 import tempfile
+import time
 from pathlib import Path
 
 import pytest
@@ -219,21 +222,184 @@ async def test_the_other_clipboard_programs_go_through_the_same_guard(gateway, d
         assert (await pane(prog, *args))[0] == 1, prog
 
 
-def test_the_parsers_read_the_shapes_programs_use():
-    spec = importlib.util.spec_from_file_location("clipshim", SHIM)
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    assert mod.parse_xclip(["-selection", "clipboard", "-t", "image/png", "-o"]) == ("read", "clipboard", "image/png", None)
-    assert mod.parse_xclip(["-selection", "primary", "-o"]) == ("read", "primary", "", None)
-    assert mod.parse_xclip(["-display", ":0", "-o"])[0] == "read"
-    assert mod.parse_xsel(["-b", "-o"]) == ("read", "clipboard", "", None)
-    assert mod.parse_wl_paste(["--list-types"]) == ("read", "clipboard", "TARGETS", None)
-    assert mod.parse_wl_paste(["-p", "-n"])[:2] == ("read", "primary")
-    assert mod.parse_wl_copy(["--type", "text/plain", "hi", "there"]) == ("write", "clipboard", "text/plain", b"hi there")
-
-
 async def test_a_bad_request_never_reaches_a_program(gateway, desktop):
     clipboard.report(object(), True)
     assert clipboard.run({"op": "delete"}) == {"error": "not a clipboard request"}
     assert clipboard.run({"op": "read", "selection": "../etc"}) == {"error": "not a clipboard request"}
     assert clipboard.run({"op": "write", "data": "!!"}) == {"error": "data is not base64"}
+
+
+# B2: the real xclip forks a child that owns the selection and keeps the stdout it inherited.
+
+async def test_a_write_returns_at_once_though_xclip_leaves_a_daemon_holding_stdout(gateway, desktop, monkeypatch):
+    fork = desktop.parent / "bin" / "xclip"
+    fork.write_text(FAKE_XCLIP.replace('cat > "$f";', 'cat > "$f"; sleep 3 &'))
+    clipboard.report(object(), True)
+    began = time.monotonic()
+    code, _, err = await pane("xclip", "-selection", "clipboard", stdin=b"hello")
+    assert (code, err) == (0, b""), err
+    assert time.monotonic() - began < 1.5
+    assert (desktop / "clipboard.text").read_bytes() == b"hello"
+
+
+# B3: the command lines programs really send, each through the parser to the request it means.
+
+def _shim():
+    spec = importlib.util.spec_from_file_location("clipshim", SHIM)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def _parse(monkeypatch, tool, args, stdin=b"", tty=False):
+    mod = _shim()
+    fake = io.TextIOWrapper(io.BytesIO(stdin))
+    fake.isatty = lambda: tty  # type: ignore[method-assign]
+    monkeypatch.setattr(sys, "stdin", fake)
+    return getattr(mod, f"parse_{tool}")(args)
+
+
+REAL_COMMAND_LINES = [
+    # Claude Code: copy a selection, paste an image
+    ("xclip", ["-selection", "clipboard", "-t", "image/png", "-o"], ("read", "clipboard", "image/png", None, False)),
+    ("xclip", ["-selection", "clipboard", "-t", "TARGETS", "-o"], ("read", "clipboard", "TARGETS", None, False)),
+    ("xclip", ["-selection", "clipboard"], ("write", "clipboard", "", b"in", False)),
+    ("wl-copy", [], ("write", "clipboard", "", b"in", False)),
+    ("wl-paste", ["--list-types"], ("read", "clipboard", "TARGETS", None, False)),
+    ("wl-paste", ["--type", "image/png"], ("read", "clipboard", "image/png", None, False)),
+    # neovim's xclip, xsel and wl-copy providers
+    ("xclip", ["-quiet", "-i", "-selection", "clipboard"], ("write", "clipboard", "", b"in", False)),
+    ("xclip", ["-o", "-selection", "clipboard"], ("read", "clipboard", "", None, False)),
+    ("xsel", ["--nodetach", "-i", "-b"], ("write", "clipboard", "", b"in", False)),
+    ("xsel", ["-o", "-b"], ("read", "clipboard", "", None, False)),
+    ("wl-copy", ["--foreground", "--type", "text/plain"], ("write", "clipboard", "text/plain", b"in", False)),
+    ("wl-paste", ["--no-newline"], ("read", "clipboard", "", None, True)),
+    # tmux-yank and shell aliases
+    ("xclip", ["-sel", "clip"], ("write", "clipboard", "", b"in", False)),
+    ("xclip", ["-sel", "c", "-o"], ("read", "clipboard", "", None, False)),
+    ("xclip", ["-selection", "p", "-i"], ("write", "primary", "", b"in", False)),
+    ("xclip", ["-se", "c", "-o"], ("read", "clipboard", "", None, False)),
+    ("xclip", ["-selection", "secondary", "-o"], ("read", "secondary", "", None, False)),
+    ("xclip", ["-i"], ("write", "primary", "", b"in", False)),
+    ("xsel", ["-ib"], ("write", "clipboard", "", b"in", False)),
+    ("xsel", ["-ob"], ("read", "clipboard", "", None, False)),
+    ("xsel", ["-bi"], ("write", "clipboard", "", b"in", False)),
+    ("xsel", ["-bo"], ("read", "clipboard", "", None, False)),
+    ("xsel", ["--clipboard", "--input"], ("write", "clipboard", "", b"in", False)),
+    ("xsel", ["-b", "-c"], ("write", "clipboard", "", b"", False)),
+    ("wl-copy", ["-n", "--", "-dash first\n"], ("write", "clipboard", "", b"-dash first", False)),
+    ("wl-copy", ["--primary", "two", "words"], ("write", "primary", "", b"two words", False)),
+    ("wl-paste", ["-p"], ("read", "primary", "", None, False)),
+]
+
+
+def test_the_command_lines_programs_send_mean_what_they_do_there(monkeypatch):
+    assert len(REAL_COMMAND_LINES) > 20
+    for tool, args, want in REAL_COMMAND_LINES:
+        name = tool.replace("-", "_")
+        got = _parse(monkeypatch, name, args, stdin=b"in")
+        assert got == want, (tool, args)
+
+
+def test_xsel_with_neither_input_nor_output_follows_stdin(monkeypatch):
+    assert _parse(monkeypatch, "xsel", ["-b"], stdin=b"piped", tty=False)[0] == "write"
+    assert _parse(monkeypatch, "xsel", ["-b"], tty=True)[0] == "read"
+
+
+def test_what_the_shim_cannot_do_it_says_instead_of_doing_something_else(monkeypatch):
+    for tool, args in (("xsel", ["-ab"]), ("wl_paste", ["--watch", "cat"])):
+        with pytest.raises(Exception, match="not carried"):
+            _parse(monkeypatch, tool, args)
+
+
+def test_wl_paste_adds_no_newline_only_when_asked():
+    env = {"WAYLAND_DISPLAY": "wayland-9", "PATH": "/usr/bin:/bin"}
+    monkey = shutil.which
+    try:
+        shutil.which = lambda prog, path=None: "/bin/" + prog  # type: ignore[assignment]
+        assert "--no-newline" not in clipboard._tool("read", "clipboard", "", env)
+        assert "--no-newline" in clipboard._tool("read", "clipboard", "", env, no_newline=True)
+    finally:
+        shutil.which = monkey
+
+
+# N1, N2: the socket and its directory.
+
+async def test_the_socket_is_never_wider_than_owner_only_and_the_umask_comes_back(desktop):
+    before = os.umask(0o022)
+    try:
+        server = await clipboard.serve_shims()
+        assert stat.S_IMODE(clipboard.socket_path().stat().st_mode) == 0o600
+        assert os.umask(0o022) == 0o022
+    finally:
+        os.umask(before)
+        server.close()
+        await server.wait_closed()
+
+
+async def test_a_directory_that_is_not_ours_or_is_open_is_refused(tmp_path, monkeypatch):
+    wide = tmp_path / "wide"
+    wide.mkdir(mode=0o755)
+    wide.chmod(0o755)
+    monkeypatch.setenv("PRONIS_CLIPBOARD_SOCKET", str(wide / "s.sock"))
+    with pytest.raises(PermissionError):
+        await clipboard.serve_shims()
+    real = tmp_path / "real"
+    real.mkdir(mode=0o700)
+    (tmp_path / "link").symlink_to(real)
+    monkeypatch.setenv("PRONIS_CLIPBOARD_SOCKET", str(tmp_path / "link" / "s.sock"))
+    with pytest.raises(PermissionError):
+        await clipboard.serve_shims()
+
+
+async def test_a_symlink_at_the_socket_path_is_replaced_never_followed(tmp_path, monkeypatch):
+    private = tmp_path / "run"
+    private.mkdir(mode=0o700)
+    victim = tmp_path / "victim"
+    victim.write_text("keep me")
+    (private / "s.sock").symlink_to(victim)
+    monkeypatch.setenv("PRONIS_CLIPBOARD_SOCKET", str(private / "s.sock"))
+    server = await clipboard.serve_shims()
+    try:
+        assert victim.read_text() == "keep me"
+        assert (private / "s.sock").is_socket() and not (private / "s.sock").is_symlink()
+    finally:
+        server.close()
+        await server.wait_closed()
+
+
+# N6: size.
+
+async def test_a_request_over_the_limit_is_answered_with_a_clear_error(gateway, desktop, monkeypatch):
+    monkeypatch.setattr(clipboard, "MAX_BYTES", 1024)
+    clipboard.report(object(), True)
+    server = await clipboard.serve_shims()  # a server built with the small limit
+    try:
+        code, _, err = await pane("xclip", "-selection", "clipboard", stdin=b"x" * 4096)
+    finally:
+        server.close()
+        await server.wait_closed()
+    assert code == 1 and b"too much for the clipboard" in err, err
+    assert not (desktop / "clipboard.text").exists()
+
+
+def test_decoded_data_over_the_limit_is_refused_by_run(monkeypatch):
+    monkeypatch.setattr(clipboard, "MAX_BYTES", 8)
+    import base64
+    reply = clipboard.run({"op": "write", "data": base64.b64encode(b"123456789").decode()})
+    assert "too much for the clipboard" in reply["error"]
+
+
+# N7: a loop of refusals is one line a while.
+
+def test_a_loop_of_refusals_is_one_line_per_window_with_the_count(caplog, monkeypatch):
+    told: list[str] = []
+    monkeypatch.setattr(clipboard, "_on_refusal", told.append)
+    monkeypatch.setattr(clipboard, "_last_refusal", None)
+    monkeypatch.setattr(clipboard, "_refusals", 0)
+    req = {"op": "read", "selection": "clipboard"}
+    for t in (0.0, 1.0, 2.0):
+        clipboard._refuse(req, now=t)
+    clipboard._refuse(req, now=11.0)
+    assert len(told) == 2 and "3 times" in told[1] and "times" not in told[0], told
+    assert caplog.text.count("refused a pane's") == 2

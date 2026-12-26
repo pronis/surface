@@ -318,6 +318,18 @@ def main() -> int:
         check(copied == b"fixture-selection-text",
               f"a drag in Claude Code's shape landed on the clipboard: {clipboard()!r}")
 
+        # The shim as a program in a pane runs it (no display, the socket only): the real xclip
+        # forks a daemon that holds the stdout it inherited, so a write that waits for it takes
+        # the gateway's whole timeout and exits 1 (measured with this xclip on Xvfb).
+        shim_env = {"PATH": os.environ["PATH"], "PRONIS_CLIPBOARD_SOCKET": os.environ["PRONIS_CLIPBOARD_SOCKET"]}
+        began = time.monotonic()
+        done = subprocess.run([str(terminal_clipboard.SHIM_DIR / "xclip"), "-selection", "clipboard", "-i"],
+                              input=b"written-by-the-shim", env=shim_env, capture_output=True, timeout=10)
+        took = time.monotonic() - began
+        check(done.returncode == 0 and took < 1,
+              f"a write through the shim exits 0 in under a second: rc={done.returncode} {took:.2f}s {done.stderr!r}")
+        check(clipboard() == b"written-by-the-shim", f"and it reached the clipboard: {clipboard()!r}")
+
         # Shift+drag is the terminal's own selection past a program that owns
         # the mouse; Ctrl+Shift+C copies it. The fixture's first row reads
         # "FULLSCREEN READY", which is where this drag runs.

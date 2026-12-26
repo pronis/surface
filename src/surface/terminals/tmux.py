@@ -949,7 +949,9 @@ def _create_session(
         _carry_old_names()
         if not _panes_see_display():
             for var in DESKTOP_VARS:  # a server older than the guard holds them globally
-                _tmux("set-environment", "-g", "-r", var)
+                gone = _tmux("set-environment", "-g", "-r", var)
+                if gone.returncode != 0:
+                    logger.warning("tmux: could not drop %s from the server's environment: %s", var, gone.stderr.strip())
     result = _tmux(
         "new-session", "-d", "-s", name, "-x", str(cols), "-y", str(rows), "-c", cwd,
         *pane_env,

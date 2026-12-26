@@ -11,6 +11,7 @@ Exit 1 with a line on stderr when refused, as the real tools do for a clipboard 
 from __future__ import annotations
 
 import base64
+import getopt
 import json
 import os
 import socket
@@ -20,75 +21,127 @@ TIMEOUT_S = 8.0
 CHUNK = 65536
 
 
-def parse_xclip(args: list[str]) -> tuple[str, str, str, bytes | None]:
-    op, selection, mime, files, i = "write", "clipboard", "", [], 0
-    tail = False
+Parsed = tuple[str, str, str, bytes | None, bool]  # op, selection, mime, data, no_newline
+
+
+class Unsupported(Exception):
+    """An option that changes what the clipboard holds in a way the shim does not carry out."""
+
+
+def _selection(word: str) -> str:
+    """xclip, like the real tool, reads the first letter: `c`, `clip`, `p`, `prim`, `s`, `sec`."""
+    return {"c": "clipboard", "p": "primary", "s": "secondary"}.get(word[:1].lower(), "primary")
+
+
+def _xclip_option(a: str, names: tuple[str, ...], least: int) -> bool:
+    """xclip takes any unique prefix of its single-dash long options (`-sel`, `-se`, `-selection`)."""
+    return len(a) >= least + 1 and a[0] == "-" and any(n.startswith(a[1:]) for n in names) and a[1:] != ""
+
+
+def parse_xclip(args: list[str]) -> Parsed:
+    # xclip's default selection is PRIMARY and its default mode is input, as the real tool's.
+    op, selection, mime, files, i, tail = "write", "primary", "", [], 0, False
     while i < len(args):
         a = args[i]
         if tail or not a.startswith("-") or a == "-":
             files.append(a)
-        elif a in ("-o", "-out"):
-            op = "read"
-        elif a in ("-i", "-in"):
-            op = "write"
-        elif a in ("-selection", "-sel") and i + 1 < len(args):
-            selection, i = args[i + 1], i + 1
-        elif a in ("-t", "-target") and i + 1 < len(args):
-            mime, i = args[i + 1], i + 1
-        elif a in ("-display", "-d", "-loops", "-l") and i + 1 < len(args):
-            i += 1
         elif a == "--":
             tail = True
-        i += 1
-    return op, selection, mime, _stdin_or(files) if op == "write" else None
-
-
-def parse_xsel(args: list[str]) -> tuple[str, str, str, bytes | None]:
-    op, selection = "read", "primary"
-    for a in args:
-        if a in ("-b", "--clipboard"):
-            selection = "clipboard"
-        elif a in ("-s", "--secondary"):
-            selection = "secondary"
-        elif a in ("-p", "--primary"):
-            selection = "primary"
-        elif a in ("-i", "--input", "-a", "--append"):
-            op = "write"
-        elif a in ("-o", "--output"):
+        elif a in ("-o", "-out") or (len(a) > 2 and "-out".startswith(a)):
             op = "read"
-        elif a in ("-c", "--clear", "-d", "--delete"):
-            return "write", selection, "", b""
-    return op, selection, "", _stdin_or([]) if op == "write" else None
-
-
-def parse_wl_copy(args: list[str]) -> tuple[str, str, str, bytes | None]:
-    selection, mime, text, i = "clipboard", "", [], 0
-    while i < len(args):
-        a = args[i]
-        if a in ("-p", "--primary"):
-            selection = "primary"
-        elif a in ("-t", "--type") and i + 1 < len(args):
+        elif a in ("-i", "-in") or (len(a) > 2 and "-in".startswith(a)):
+            op = "write"
+        elif _xclip_option(a, ("selection",), 2) and i + 1 < len(args):
+            selection, i = _selection(args[i + 1]), i + 1
+        elif _xclip_option(a, ("target",), 1) and i + 1 < len(args):
             mime, i = args[i + 1], i + 1
-        elif a in ("-c", "--clear"):
-            return "write", selection, "", b""
-        elif not a.startswith("-"):
-            text.append(a)
+        elif a in ("-d", "-display", "-l", "-loops") and i + 1 < len(args):
+            i += 1
         i += 1
-    return "write", selection, mime, " ".join(text).encode() if text else sys.stdin.buffer.read()
+    return op, selection, mime, _stdin_or(files) if op == "write" else None, False
 
 
-def parse_wl_paste(args: list[str]) -> tuple[str, str, str, bytes | None]:
-    selection, mime, i = "clipboard", "", 0
+def parse_xsel(args: list[str]) -> Parsed:
+    op, selection, mode = "", "primary", ""
+    i = 0
     while i < len(args):
         a = args[i]
-        if a in ("-p", "--primary"):
+        i += 1
+        if a == "--":
+            break
+        if a.startswith("--"):
+            word = a[2:].split("=")[0]
+            names = {"clipboard": "b", "secondary": "s", "primary": "p", "input": "i", "output": "o", "append": "a",
+                     "clear": "c", "delete": "d", "exchange": "x"}
+            hit = [k for k in names if k.startswith(word)]
+            letters = names[hit[0]] if len(hit) == 1 else ""
+            if word in ("display", "logfile", "selectionTimeout") and "=" not in a:
+                i += 1
+        elif a.startswith("-") and a != "-":
+            letters = a[1:]
+            if letters[-1:] in ("t", "l"):  # -t and -l take the next word
+                i += 1
+        else:
+            continue
+        for c in letters:
+            if c == "b":
+                selection = "clipboard"
+            elif c == "s":
+                selection = "secondary"
+            elif c == "p":
+                selection = "primary"
+            elif c in ("i", "o", "c", "d"):
+                mode = c
+            elif c == "a":
+                raise Unsupported("append (-a) is not carried by the clipboard shim")
+    if mode in ("c", "d"):
+        return "write", selection, "", b"", False
+    # With neither -i nor -o xsel writes when stdin is a pipe or a file, and reads on a terminal.
+    op = "read" if mode == "o" else "write" if mode == "i" else ("read" if sys.stdin.isatty() else "write")
+    return op, selection, "", _stdin_or([]) if op == "write" else None, False
+
+
+def _wl_options(args: list[str], short: str, long: list[str]) -> tuple[list[tuple[str, str]], list[str]]:
+    try:
+        return getopt.gnu_getopt(args, short, long)
+    except getopt.GetoptError as exc:
+        raise Unsupported(str(exc)) from exc
+
+
+def parse_wl_copy(args: list[str]) -> Parsed:
+    opts, rest = _wl_options(args, "pnofct:s:", ["primary", "trim-newline", "paste-once", "foreground",
+                                                  "clear", "type=", "seat="])
+    selection, mime, trim = "clipboard", "", False
+    for flag, value in opts:
+        if flag in ("-p", "--primary"):
             selection = "primary"
-        elif a in ("-t", "--type") and i + 1 < len(args):
-            mime, i = args[i + 1], i + 1
-        elif a in ("-l", "--list-types"):
+        elif flag in ("-t", "--type"):
+            mime = value
+        elif flag in ("-n", "--trim-newline"):
+            trim = True
+        elif flag in ("-c", "--clear"):
+            return "write", selection, "", b"", False
+    data = " ".join(rest).encode() if rest else sys.stdin.buffer.read()
+    if trim:
+        data = data.removesuffix(b"\n")
+    return "write", selection, mime, data, False
+
+
+def parse_wl_paste(args: list[str]) -> Parsed:
+    opts, _ = _wl_options(args, "npt:lws:", ["no-newline", "primary", "type=", "list-types", "watch", "seat="])
+    selection, mime, trim = "clipboard", "", False
+    for flag, value in opts:
+        if flag in ("-p", "--primary"):
+            selection = "primary"
+        elif flag in ("-t", "--type"):
+            mime = value
+        elif flag in ("-l", "--list-types"):
             mime = "TARGETS"
-        i += 1
-    return "read", selection, mime, None
+        elif flag in ("-n", "--no-newline"):
+            trim = True
+        elif flag in ("-w", "--watch"):
+            raise Unsupported("--watch is not carried by the clipboard shim")
+    return "read", selection, mime, None, trim
 
 
 PARSERS = {"xclip": parse_xclip, "xsel": parse_xsel, "wl-copy": parse_wl_copy, "wl-paste": parse_wl_paste}
@@ -127,8 +180,12 @@ def main(argv: list[str]) -> int:
     if name not in PARSERS:
         print(f"clipshim: run as one of {', '.join(PARSERS)}", file=sys.stderr)
         return 2
-    op, selection, mime, data = PARSERS[name](argv[1:])
-    reply = ask({"op": op, "selection": selection, "mime": mime,
+    try:
+        op, selection, mime, data, no_newline = PARSERS[name](argv[1:])
+    except Unsupported as exc:
+        print(f"{name}: {exc}", file=sys.stderr)
+        return 2
+    reply = ask({"op": op, "selection": selection, "mime": mime, "no_newline": no_newline,
                  "data": base64.b64encode(data).decode() if data is not None else ""})
     if not reply.get("ok"):
         print(f"{name}: {reply.get('error', 'refused')}", file=sys.stderr)

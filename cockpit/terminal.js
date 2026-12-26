@@ -245,11 +245,21 @@
   // is read here, at every write: a program in a background tab does not get
   // the clipboard, and the refusal is said once on the status chip and logged
   // by the gateway, never kept to be replayed when the window is next focused.
+  // At most one chip and one log line per tab every REFUSAL_EVERY_MS, with the count since:
+  // a program that loops on OSC 52 must not flood the status chip or the gateway's log.
+  const REFUSAL_EVERY_MS = 10000;
+  let lastRefusal = -Infinity;
+  let refusals = 0;
   function copyText(text, via = "a copy") {
     if (!text) return;
     if (!document.hasFocus()) {
-      flash(`${via} refused: the cockpit window is not in focus`, true);
-      sendCtl({ refused: via });
+      refusals += 1;
+      if (performance.now() - lastRefusal < REFUSAL_EVERY_MS) return;
+      const times = refusals > 1 ? ` (${refusals} times)` : "";
+      lastRefusal = performance.now();
+      refusals = 0;
+      flash(`${via} refused${times}: the cockpit window is not in focus`, true);
+      sendCtl({ refused: `${via}${times}` });
       return;
     }
     const fallback = () => {

@@ -551,7 +551,10 @@ SHARED_VIEW = {"options": [
     "load": {"ada-box": {"models": [{"id": "Tiny-Model-1B", "loaded": True},
                                     {"id": "Small-Model-2B", "loaded": False}],
                          "waiting": 2, "busy_until": SHARED_BUSY_UNTIL.isoformat()}},
-    "boxes": [{"name": "tiiny", "url": "http://172.16.7.177", "keyed": False}]}
+    "boxes": [{"name": "tiiny", "url": "http://172.16.7.177", "keyed": False}],
+    # choices.box_now's shape: what each box says is loaded, bo-box did not answer
+    "now": {"tiiny": {"state": "ok", "text": "loaded now: Qwen3-8B", "loaded": ["Qwen/Qwen3-8B"]},
+            "bo-box": {"state": "down", "text": "not answering: offline", "loaded": []}}}
 #: The clearance section's fake (handlers/clearance.py): the rows the three tools would
 #: print for the made-up models above, changed by clearance.set/reset the way capabilities.py would.
 clearance_frames: list[dict] = []
@@ -6854,6 +6857,31 @@ def main() -> int:
                        lambda v: v == [True, True], 5)
         if closed != [True, True] or model_frames:
             return fail(f"Escape did not close the menu onto its button quietly: {closed} {model_frames}")
+        # The box's truth sits beside the pick: nothing while the pick is what the box runs, what
+        # runs there instead when it is not, and that the box is not answering when it is not.
+        truth_js = ("(() => { const e = document.querySelector('.model-btn .model-now');"
+                    " return e.hidden ? '' : e.textContent; })()")
+        feed = json.dumps([SHARED_VIEW["options"], SHARED_VIEW["now"]])
+        swap = ("(async () => { const m = await import('./model-select.js');"
+                " const [o, n] = %s; n.tiiny = %s; m.feedShared(o, n); return true; })()")
+        seen = [cdp.evaluate(truth_js)]
+        for word in ({"state": "ok", "text": "loaded now: Qwen3-14B", "loaded": ["Qwen/Qwen3-14B"]},
+                     {"state": "none", "text": "nothing loaded now", "loaded": []},
+                     {"state": "down", "text": "not answering: not plugged in", "loaded": []}):
+            cdp.evaluate(swap % (feed, json.dumps(word)))
+            seen.append(cdp.evaluate(truth_js))
+        cdp.evaluate(swap % (feed, json.dumps(SHARED_VIEW["now"]["tiiny"])))
+        seen.append(cdp.evaluate(truth_js))
+        if seen != ["", "loaded now: Qwen3-14B", "nothing loaded now",
+                    "not answering: not plugged in", ""]:
+            return fail(f"the pick does not say what its box runs: {seen}")
+        cdp.click(*rect)
+        until(lambda: cdp.evaluate(menu_js), bool, 5)
+        head = cdp.evaluate("[...document.querySelectorAll('.model-menu .model-group-now')]"
+                            ".map(e => e.textContent)")
+        cdp.key("Escape", "Escape")
+        if head != ["loaded now: Qwen3-8B"]:
+            return fail(f"the box's group does not say what is loaded on it: {head}")
         # The Talk limit: four rows of one choice at the foot of the menu, reached by keys, one
         # press sending `ceiling.set` and leaving the pick alone; the models it rules out stay
         # listed, greyed, each with its reason on the row.

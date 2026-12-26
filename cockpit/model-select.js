@@ -30,6 +30,9 @@ let store = {};
 // The friends' models and the owner's own boxes' (gateway models.shared), asked only when the
 // header menu opens and kept between lists so a repaint does not drop them.
 let shared = [];
+// What each box of the owner's and each friend's box says is loaded now (gateway models.shared
+// `now`, choices.box_now): {name: {state: ok|none|down, text, loaded: [id]}}.
+let now = {};
 // The Talk limit (gateway models.list `ceiling`): {value, friends, choices:[{id,label}]}, or null;
 // `friends` is false when privacy mode keeps friends' computers out.
 let limit = null;
@@ -72,6 +75,17 @@ const rowOf = (o, group) => ({
   rest_until: o.rest_until || 0, waiting: o.waiting || 0,
   held_until: o.held_until || 0, gap_waiting: o.gap_waiting || 0,
 });
+
+/** The truth about the box the pick is on, set beside the pick: "" while the pick is what the box
+ *  runs (or the box said nothing), else what runs there instead or that it does not answer. */
+const nowNote = (id) => {
+  const m = /^(?:shared|box)\/([^/]+)\/(.*)$/.exec(id || "");
+  const info = m && now[m[1]];
+  if (!info) return "";
+  if (info.state === "down") return info.text;
+  if (/(^|\/)local$/.test(m[2]) || info.loaded.some((x) => m[2] === x || m[2].endsWith("/" + x))) return "";
+  return info.text;
+};
 
 /** A box group's state, for its header: a bench cell holding the box and the friends waiting
  * for the gap after it, the rest left counting down, and who waits it out. */
@@ -177,6 +191,10 @@ function refresh(m) {
   const text = row ? row.label : (select.selectedOptions[0] || {}).textContent || "";
   ui.name.textContent = text;
   ui.dot.dataset.state = (row && row.state) || "";
+  const note = nowNote(select.value);
+  ui.now.textContent = note;
+  ui.now.hidden = !note;
+  ui.now.dataset.state = note ? (now[(/^(?:shared|box)\/([^/]+)\//.exec(select.value) || [])[1]] || {}).state || "" : "";
   ui.btn.disabled = select.disabled;
   ui.btn.hidden = select.hidden;
   if (ui.owned) ui.wrap.hidden = select.hidden;
@@ -184,7 +202,7 @@ function refresh(m) {
   ui.btn.setAttribute("aria-label", `${label}: ${text}`);
   ui.btn.title = select.title;
   if (m.open) {
-    const sig = JSON.stringify(m.rows) + select.value;
+    const sig = JSON.stringify(m.rows) + JSON.stringify(now) + select.value;
     if (sig !== m.sig) renderList(m);
   }
 }
@@ -214,12 +232,15 @@ function adopt(m) {
   dot.className = "model-dot";
   const name = node("span");
   name.className = "model-name";
-  btn.append(dot, name);
+  const note = node("span");
+  note.className = "model-now";
+  note.hidden = true;
+  btn.append(dot, name, note);
   select.after(btn);
   select.dataset.drawn = "";
   select.tabIndex = -1;
   select.setAttribute("aria-hidden", "true");
-  m.ui = { wrap, btn, dot, name, owned, menu: null };
+  m.ui = { wrap, btn, dot, name, now: note, owned, menu: null };
   btn.onclick = () => (m.open ? close(m, true) : open(m));
   btn.onkeydown = (ev) => {
     if (ev.key === "ArrowDown" || ev.key === "ArrowUp") { ev.preventDefault(); open(m); }
@@ -351,7 +372,7 @@ function pick(m, id) {
 function renderList(m) {
   const { list, input } = m.ui;
   const shown = visible(m);
-  m.sig = JSON.stringify(m.rows) + m.select.value;
+  m.sig = JSON.stringify(m.rows) + JSON.stringify(now) + m.select.value;
   const live = shown.filter((r) => !r.disabled);
   if (!live.some((r) => r.id === m.active)) {
     const chosen = live.find((r) => r.id === m.select.value && r.group !== "power");
@@ -376,6 +397,12 @@ function renderList(m) {
           state.title = "Bench running: a benchmark task holds this box; a friend who picked another "
             + "model waits for the gap before its next task. Resting: the box cools down between requests.";
           head.append(state);
+        }
+        if (now[group]) {
+          const truth = node("span", now[group].text);
+          truth.className = "model-group-now";
+          truth.dataset.state = now[group].state;
+          head.append(truth);
         }
         if (group === "limit") {
           const note = node("span", LIMIT_NOTE);
@@ -560,9 +587,11 @@ export function feedModels(choices, ceiling) {
 
 /** The friends' models for the pickers that mount with `shared: true`. A list equal to the
  *  one shown repaints nothing, so an open menu is not rebuilt under the pointer. */
-export function feedShared(options) {
+export function feedShared(options, truth) {
   const next = Array.isArray(options) ? options : [];
-  if (JSON.stringify(next) === JSON.stringify(shared)) return;
+  const words = truth && typeof truth === "object" ? truth : {};
+  if (JSON.stringify([next, words]) === JSON.stringify([shared, now])) return;
   shared = next;
+  now = words;
   for (const m of mounted) if (m.opts.shared && m.select.isConnected) paint(m);
 }

@@ -376,6 +376,56 @@ def box_rest(options: list[dict], queue: dict, now: float) -> list[dict]:
     return out
 
 
+def box_now(listed: list[dict]) -> dict[str, dict]:
+    """What is loaded right now on each box of the owner's and each friend's box that said, for
+    the picker to set beside the pick: `{name: {"state", "text", "loaded"}}`. `state` is `ok`
+    (something loaded; `loaded` its model ids as the box lists them), `none` (up, nothing
+    loaded) or `down` (not answering; `text` carries its reason). Never blank: a name absent
+    from the map is a friend whose door sends no `pronis_load`, which says nothing either way."""
+    seen: dict[str, dict] = {}
+    for entry in listed:
+        lent, remote = _lent(entry), _remote(entry)
+        if lent.get("any"):
+            continue
+        ident = str(entry.get("id") or "")
+        box = seen.setdefault(remote, {"up": False, "ids": [], "names": [], "why": "", "known": False})
+        if not lent.get("available"):
+            box["why"] = str(lent.get("reason") or "shares nothing right now")
+            continue
+        box["up"] = True
+        own = "pronis_shared" in entry and lent.get("own")
+        if own or "pronis_box" in entry:
+            box["known"] = True
+            if not lent.get("loaded"):
+                continue
+            if ident.endswith("/local"):  # the computer's own answer, no row of its own to match
+                if lent.get("label"):
+                    box["names"].append(str(lent["label"]))
+                continue
+            rest = ident.removeprefix(SHARED + remote + "/").removeprefix(BOX)
+            model = rest.split("/", 1)[-1]  # drop the box's name
+            box["ids"].append(model)
+            box["names"].append(model.rsplit("/", 1)[-1])
+        else:  # a friend's model: only their door's `pronis_load` says whether it is the loaded one
+            word = _load_word(entry.get("pronis_load"))
+            if "loaded" in word:
+                box["known"] = True
+                if word["loaded"]:
+                    model = ident.removeprefix(SHARED + remote + "/")
+                    box["ids"].append(model)
+                    box["names"].append(model)
+    out: dict[str, dict] = {}
+    for remote, box in seen.items():
+        if box["names"] or box["ids"]:
+            names = ", ".join(dict.fromkeys(box["names"]))
+            out[remote] = {"state": "ok", "text": f"loaded now: {names}", "loaded": box["ids"]}
+        elif box["up"] and box["known"]:
+            out[remote] = {"state": "none", "text": "nothing loaded now", "loaded": []}
+        elif not box["up"]:
+            out[remote] = {"state": "down", "text": f"not answering: {box['why']}", "loaded": []}
+    return out
+
+
 def shared_load(listed: list[dict]) -> dict[str, dict]:
     """What each friend's box says it is doing, for the Sharing panel's friend rows: its
     models (`loaded` marking the one running now), how many wait on the box and, only when the

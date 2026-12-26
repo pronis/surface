@@ -308,13 +308,16 @@ export function modelsList(value) {
     // A pick on a box or a friend's box is only in the list the menu fetches as it opens; asked
     // then, it rebuilt the open menu under the pointer and the pick slid to another row.
     const picked = (value.choices && value.choices.header && value.choices.header.selected) || "";
-    if (!sharedAsked && /^(shared|box)\//.test(picked)) {
-      sharedAsked = true;
+    if (Date.now() - sharedAsked > SHARED_REFRESH_MS && /^(shared|box)\//.test(picked)) {
+      sharedAsked = Date.now();
       sendQuiet({ type: "models.shared" });
     }
   }
 }
-let sharedAsked = false;
+// What is loaded on the picked box changes under a pick (a job, a friend, the box's own app), so
+// the answer is asked again, quietly, as often as this while the pick is on a box.
+const SHARED_REFRESH_MS = 30000;
+let sharedAsked = 0;
 // A reload while context restarts got one failed answer and showed the pick as a lone
 // fallback row until the menu was opened (2026-11-08); a box pick asks again until it lands.
 const SHARED_RETRY_MS = 3000;
@@ -324,7 +327,7 @@ let sharedRetries = 0;
 /** CUSTOM models.shared: the friends' models the menu can pick. Why one is missing is the
  *  Sharing panel's to say (sharing.js remoteStatus), never a greyed row here (D.90). */
 export function sharedList(value) {
-  feedShared(value.error ? [] : value.options);
+  feedShared(value.error ? [] : value.options, value.error ? {} : value.now);
   if (!value.error) {
     sharedRetries = 0;
   } else if (/^(shared|box)\//.test(el.modelSelect.value) && sharedRetries < SHARED_RETRIES) {

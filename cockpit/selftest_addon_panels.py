@@ -8,8 +8,10 @@ a layout document it chose, so the last page has room, is full, or already names
 
 from __future__ import annotations
 
+import base64
 import copy
 import json
+import tempfile
 import time
 from pathlib import Path
 
@@ -108,6 +110,9 @@ def leg(st, cdp) -> str | None:
     again = cdp.evaluate(LENT)
     if not again or again["opened"] != "1":
         return f"a redraw of the details lost the panel or told it to open again: {again}"
+    # For the eye: the details with the addon's own panel above its page.
+    (Path(tempfile.gettempdir()) / "cockpit-selftest-addon-details.png").write_bytes(
+        base64.b64decode(cdp.call("Page.captureScreenshot", format="png")["data"]))
     cdp.evaluate("document.querySelector('#market-addons .market-back').click()")
     if not st.until(lambda: cdp.evaluate(HOME), bool, 5):
         return "closing the details did not put the panel back in the grid exactly where it was"

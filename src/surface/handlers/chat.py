@@ -255,10 +255,14 @@ async def note_talk(gw, talk_id: str, text: str) -> None:
 REPORT_PREFIX = "code-"
 
 
-async def say_in_talk(gw, talk_id: str, message_id: str, text: str, meta: dict | None = None) -> None:
+async def say_in_talk(gw, talk_id: str, message_id: str, text: str, meta: dict | None = None,
+                        create: bool = False) -> None:
     """A whole assistant message added to a talk outside any turn (a coding run's result),
     so the next turn carries it to the model. A talk no longer live is marked unread.
-    `meta` is kept with the talk it is said in, live or not, never with whichever is live now."""
+    `meta` is kept with the talk it is said in, live or not, never with whichever is live now.
+    `create` writes a talk that was opened and left live before anything was said in it (an empty
+    talk has no file yet, so none can have been trashed); without it a missing file drops the
+    line, as `_append_saved` logs."""
     if talk_id == gw._talk_id:
         gw._talk_meta.update(meta or {})
         thread = gw.translator.session_id
@@ -270,8 +274,8 @@ async def say_in_talk(gw, talk_id: str, message_id: str, text: str, meta: dict |
         _save_talk(gw)
         return
     message = {"id": message_id, "role": "assistant", "content": text}
-    if meta and not talks._path(talk_id).exists():  # a talk just made and left live before it was said in
-        talks.save(talk_id, [message], {"unread": True, **meta})
+    if create and not talks._path(talk_id).exists():
+        talks.save(talk_id, [message], {"unread": True, **(meta or {})})
         return
     _append_saved(talk_id, message, {"unread": True, **(meta or {})})
 

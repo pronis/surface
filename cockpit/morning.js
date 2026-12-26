@@ -1607,7 +1607,8 @@ function renderSwap(label) {
 // Only a text that was really written counts: a waiting line, an error or a job that is off
 // is `quiet`.
 const TALK_LABELS = ["reflection", "direction"];
-let talkWaiting = ""; // the press whose answer is awaited ("part:date"): the talk.list that names it ends the wait
+let talkKey = ""; // the last press ("part:date"): the talk.list that names it is its answer, even after the timeout
+let talkWaiting = false; // a press is out and unanswered: the button is held
 let talkTimer = null;
 let talkFailure = ""; // the gateway's refusal, shown beside the button until the next paint
 
@@ -1646,22 +1647,29 @@ function talkAboutIt(label) {
     return paintTalk();
   }
   talkFailure = "";
-  talkWaiting = `${part}:${viewDate || ""}`;
+  talkKey = `${part}:${viewDate || ""}`;
+  talkWaiting = true;
   // An older gateway drops a message it does not know, so no answer would ever come.
   clearTimeout(talkTimer);
-  talkTimer = setTimeout(() => talkAnswered({ error: "The box did not answer: update it, or try again" }, true), JOURNAL_ANSWER_MS);
+  talkTimer = setTimeout(() => {
+    // The key stays, so a slow answer still lands and clears this line.
+    talkWaiting = false;
+    talkFailure = "The box did not answer: update it, or try again";
+    paintTalk();
+  }, JOURNAL_ANSWER_MS);
   paintTalk();
   document.dispatchEvent(new CustomEvent("pronis:jump", { detail: { surface: "talk" } }));
   requestAnimationFrame(() => $("compose-input")?.focus());
 }
 // talk.about answers as talk.list, the Talk page's own listing (an `error` when refused).
-function talkAnswered(value, timedOut = false) {
-  // Only this press's answer ends the wait: the talk.list the page asks for on its own
-  // (opening a talk, deleting one) does not. A refusal names no press, so it ends it too.
-  if (!talkWaiting || !(timedOut || value?.error || value?.about === talkWaiting)) return;
+function talkAnswered(value) {
+  // Only this press's answer counts: the gateway names it in `about`, on a refusal too, so the
+  // talk.list the page asks for on its own (or a failed delete) neither ends the wait nor shows.
+  if (!talkKey || value?.about !== talkKey) return;
   clearTimeout(talkTimer);
-  talkWaiting = "";
-  talkFailure = value && value.error ? String(value.error) : "";
+  talkKey = "";
+  talkWaiting = false;
+  talkFailure = value.error ? String(value.error) : "";
   paintTalk();
 }
 
@@ -2053,7 +2061,7 @@ export function initMorning(sendFn) {
   $("direction-edit").onclick = () => editBrief("direction");
   $("reflection-edit").onclick = () => editBrief("reflection");
   for (const label of TALK_LABELS) $(`${label}-talk`).onclick = () => talkAboutIt(label);
-  seam.socket.on("talk.list", (value) => talkAnswered(value));
+  seam.socket.on("talk.list", talkAnswered);
   for (const label of ["direction", "reflection"]) {
     $(`${label}-ok`).onclick = () => finishEdit(true);
     $(`${label}-cancel`).onclick = () => finishEdit(false);

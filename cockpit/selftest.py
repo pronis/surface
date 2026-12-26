@@ -11371,9 +11371,16 @@ def main() -> int:
             lambda st: st[1] == "compose-input", 5)
         if landed[1] != "compose-input":
             return fail(f"Talk about it did not leave the Talk input focused: {landed}")
+        # An error that is not this press's answer (a failed talk.delete) leaves it held.
+        send_frame(PAGE_SOCKET[0], json.dumps({"type": "CUSTOM", "name": "talk.list",
+                   "value": {"error": "no talk x"}}).encode(), mask=False)
+        time.sleep(0.3)
+        if cdp.evaluate(TALK_STATE % "reflection")["aria"] != "true":
+            return fail("a failed talk.delete ended the wait for Talk about it")
         # The gateway's refusal comes back as talk.list {error}: the button is free again and says why.
         send_frame(PAGE_SOCKET[0], json.dumps({"type": "CUSTOM", "name": "talk.list",
-                   "value": {"error": "no evening reflection was kept for today: nothing to talk about"}}).encode(), mask=False)
+                   "value": {"error": "no evening reflection was kept for today: nothing to talk about",
+                             "about": "dusk:"}}).encode(), mask=False)
         cdp.evaluate("document.querySelector('#modes button[data-mode=\"morning\"]').click()")
         until(lambda: cdp.evaluate("document.body.dataset.mode"), lambda m: m == "morning", 5)
         answered = until(lambda: cdp.evaluate(TALK_STATE % "reflection"),
@@ -11388,6 +11395,12 @@ def main() -> int:
             return fail(f"Talk about it stayed held with no answer, or gave no reason: {silent}")
         cdp.evaluate("document.querySelector('#modes button[data-mode=\"morning\"]').click()")
         until(lambda: cdp.evaluate("document.body.dataset.mode"), lambda m: m == "morning", 5)
+        # The answer that comes after the timeout still lands and clears the line.
+        send_frame(PAGE_SOCKET[0], json.dumps({"type": "CUSTOM", "name": "talk.list",
+                   "value": {**TALK_LIST, "about": "dusk:"}}).encode(), mask=False)
+        late = until(lambda: cdp.evaluate(TALK_STATE % "reflection"), lambda v: v["why"] == "", 5)
+        if late["why"] != "":
+            return fail(f"a late answer did not clear the did-not-answer line: {late}")
         cdp.evaluate("document.getElementById('reflection-edit').click()")
         opened = until(lambda: box_of("reflection"), bool, 5)
         if opened != BRIEF["dusk"]["text"]:

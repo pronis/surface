@@ -316,6 +316,8 @@ class Gateway:
         self._talk_id = talks.new_id()
         # The live talk's file metadata (`local_only`, `agent_id`, `source`), kept across saves.
         self._talk_meta: dict = {}
+        # Reviews being opened as talks ((part, day) -> task), so a second press joins the first.
+        self._review_openings: dict = {}
         # Under "best", each talk's last answer from /v1/route, which its next turn names so
         # the talk stays on that model while it can (best.resolve).
         self._best_last: dict[str, dict] = {}

@@ -889,3 +889,50 @@ async def test_the_answer_names_the_press_it_answers(tmp_path, monkeypatch):
     gateway, _ = speaking_gateway(tmp_path, monkeypatch)
     sock = await _about(gateway, part="dusk", date="2026-12-20")
     assert sock.sent[0]["about"] == "dusk:2026-12-20"
+
+
+async def test_a_press_after_the_opening_finished_opens_a_second_talk(tmp_path, monkeypatch):
+    from surface import brief
+
+    _kept_home(monkeypatch, tmp_path)
+    brief._store("2026-12-20", "dusk", "A long day.")
+    gateway, _ = speaking_gateway(tmp_path, monkeypatch)
+    await _about(gateway, part="dusk", date="2026-12-20")
+    await _about(gateway, part="dusk", date="2026-12-20")
+    assert len(list((tmp_path / "talks").glob("*.json"))) == 2
+
+
+async def test_a_review_that_failed_to_open_can_be_pressed_again(tmp_path, monkeypatch):
+    from surface import brief
+
+    _kept_home(monkeypatch, tmp_path)
+    brief._store("2026-12-20", "dusk", "A long day.")
+    gateway, _ = speaking_gateway(tmp_path, monkeypatch)
+    real = speech_area.say_in_talk
+
+    async def fail_once(*args, **kwargs):
+        monkeypatch.setattr(speech_area, "say_in_talk", real)
+        raise RuntimeError("the disk is full")
+
+    monkeypatch.setattr(speech_area, "say_in_talk", fail_once)
+    failed = await _about(gateway, part="dusk", date="2026-12-20")
+    assert failed.sent[0] == {"error": "the disk is full", "about": "dusk:2026-12-20"}
+    retried = await _about(gateway, part="dusk", date="2026-12-20")
+    assert "error" not in retried.sent[0]
+    assert retried.sent[0]["about"] == "dusk:2026-12-20"
+
+
+async def test_a_refusal_names_the_press_it_answers(tmp_path, monkeypatch):
+    gateway, _ = speaking_gateway(tmp_path, monkeypatch)
+    sock = await _about(gateway, part="nope", date="2026-12-20")
+    assert "error" in sock.sent[0] and sock.sent[0]["about"] == "nope:2026-12-20"
+
+
+async def test_a_line_for_a_talk_that_is_gone_is_dropped_not_recreated(tmp_path, monkeypatch):
+    from surface import talks
+    from surface.handlers.chat import say_in_talk
+
+    gateway, _ = speaking_gateway(tmp_path, monkeypatch)
+    gone = talks.new_id()
+    await say_in_talk(gateway, gone, "m1", "late", {"name": "x", "secret": True})
+    assert not (tmp_path / "talks" / f"{gone}.json").exists()

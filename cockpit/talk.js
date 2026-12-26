@@ -9,6 +9,10 @@
      -> {"type":"talk.list"}           <- CUSTOM talk.list {current, talks:[{id,title,updated,count,answering?}]}
                                           (also sent unasked when a chat's @jarvis turn starts or ends)
      -> {"type":"talk.new"}            <- MESSAGES_SNAPSHOT (broadcast), then CUSTOM talk.list
+                                          (also carrying {opened}: the id it made, which `current`
+                                          may have moved on from)
+     -> {"type":"talk.about",part,date?} <- as talk.new, carrying {about:"part:date"} (also on its
+                                          {error}), so morning.js ends its wait on its own press
      -> {"type":"talk.open","id":...}  <- the same two
      -> {"type":"talk.delete","id":...} <- CUSTOM talk.list, the talk gone to the Trash; the one
                                            on screen is first replaced as by talk.new

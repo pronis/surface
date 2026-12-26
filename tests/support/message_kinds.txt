@@ -122,5 +122,6 @@ clearance.cancel
 clearance.remove
 clearance.estimate.cost
 clearance.estimate.start
+talk.about
 tour.say
 tour.state

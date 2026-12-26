@@ -24,7 +24,7 @@ from surface import sources, voice
 from surface.agui import EventType as AG
 from surface.agui import event
 from surface.handlers import COCKPIT_ONLY, OWNER, handles
-from surface.handlers.chat import ask_in_talk, say_in_talk
+from surface.handlers.chat import ask_in_talk, say_in_talk, switch_talk
 from surface.pronis_env import env as read_env
 
 if TYPE_CHECKING:
@@ -86,6 +86,34 @@ async def on_tour_say(
     await say_in_talk(gw, gw._talk_id, message_id, text)
     if message.get("speak") is True:
         await say_aloud(gw, text)
+
+
+#: A review said into a new talk (`talk.about`): `review-` and the page's own suffix.
+REVIEW_ID = re.compile(r"review-[a-z0-9-]{1,60}")
+REVIEW_MAX_CHARS = 12000
+
+
+@handles("talk.about", principal=COCKPIT_ONLY)
+async def on_talk_about(
+    gw, connection: ServerConnection, client: _Client, message: dict
+) -> None:
+    """The Morning page's "Talk about it" (cockpit/morning.js): a new talk that opens with
+    the evening review as the box's own message, so the owner's first line is a question
+    about it and nothing reaches a model before he writes it. Answered as `talk.list`, like
+    `talk.new`, so a refusal (a reply is still coming) reads in the Talk page's status."""
+    text, message_id, name = message.get("text"), message.get("id"), message.get("talk")
+    if not (isinstance(text, str) and text.strip() and len(text) <= REVIEW_MAX_CHARS
+            and isinstance(message_id, str) and REVIEW_ID.fullmatch(message_id)):
+        return
+
+    async def seed() -> dict:
+        await switch_talk(gw, client, {"type": "talk.new"})
+        if isinstance(name, str) and name.strip() and len(name) <= TALK_NAME_CHARS:
+            gw._talk_meta["name"] = " ".join(name.split())
+        await say_in_talk(gw, gw._talk_id, message_id, text)
+        return gw.talk_listing(client)
+
+    await gw.private_async(connection, "talk.list", seed)
 
 
 def tour_marker() -> Path:

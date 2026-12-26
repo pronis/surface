@@ -407,6 +407,49 @@ async def test_a_malformed_tour_step_writes_nothing(tmp_path, monkeypatch, messa
     assert list((tmp_path / "talks").glob("*.json")) == [] and said(log) == []
 
 
+async def test_a_review_opens_a_new_talk_carrying_it_and_asks_no_model(tmp_path, monkeypatch):
+    """"Talk about it" on the Morning page: the review becomes the box's first message in a
+    new talk named for it, the talk before it is kept, and no turn starts."""
+    from surface import talks
+
+    gateway, log = speaking_gateway(tmp_path, monkeypatch)
+    gateway._voice = "off"
+    await gateway._on_client_message(None, _Client(COCKPIT), json.dumps(
+        {"type": "tour.say", "id": "tour-before", "text": "An earlier talk."}))
+    before = gateway._talk_id
+    sent: list[dict] = []
+
+    class Socket:
+        async def send(self, frame: str) -> None:
+            sent.append(json.loads(frame)["value"])
+
+    await gateway._on_client_message(Socket(), _Client(COCKPIT), json.dumps(
+        {"type": "talk.about", "id": "review-2026-12-26-ab12", "text": "Evening reflection\n\nA long day.",
+         "talk": "Evening review, 2026-12-26"}))
+
+    assert gateway._talk_id != before and talks.load(before)["messages"][0]["id"] == "tour-before"
+    saved = talks.load(gateway._talk_id)
+    assert [(m["id"], m["role"], m["content"]) for m in saved["messages"]] == [
+        ("review-2026-12-26-ab12", "assistant", "Evening reflection\n\nA long day.")]
+    assert saved["title"] == "Evening review, 2026-12-26"
+    assert sent and "error" not in sent[0] and gateway._turn is None and said(log) == []
+
+
+@pytest.mark.parametrize("message", [
+    {"id": "review-x", "text": "  "},
+    {"id": "review-x", "text": "x" * 12001},
+    {"id": "tour-x", "text": "a review"},
+    {"id": "review-X Y", "text": "a review"},
+    {"text": "a review"},
+])
+async def test_a_malformed_review_opens_no_talk(tmp_path, monkeypatch, message):
+    gateway, _ = speaking_gateway(tmp_path, monkeypatch)
+    before = gateway._talk_id
+    await gateway._on_client_message(None, _Client(COCKPIT), json.dumps({"type": "talk.about", **message}))
+    await asyncio.sleep(0.1)
+    assert gateway._talk_id == before and list((tmp_path / "talks").glob("*.json")) == []
+
+
 async def test_the_tour_cue_stays_until_taken_or_dismissed_once_per_box(tmp_path, monkeypatch):
     """Every cockpit asks on connect; the cue lights until one of them says it was taken or
     dismissed, and stays done for every later page."""

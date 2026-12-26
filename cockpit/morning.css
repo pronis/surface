@@ -192,6 +192,7 @@ body[data-phase="dusk"] .phase-moon, body:not([data-phase="dusk"]) .phase-sun { 
 }
 .brief-week:hover, .brief-week:focus-visible { color: var(--accent); }
 .brief-week[hidden] { display: none; }
+.brief-week:disabled { opacity: .5; cursor: default; color: var(--dim); }
 .brief-week[aria-pressed="true"] { color: var(--accent); border-color: var(--accent); }
 .brief-switch { display: block; margin-top: 4px; font-size: var(--fs-1); color: var(--dim); }
 .brief-switch[hidden] { display: none; }

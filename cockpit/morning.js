@@ -68,6 +68,9 @@
      <- CUSTOM memory.archived {moved, restored, ...memory.reviewed} | {error}
    Fact text is untrusted: textContent only.
 
+   "Talk about it" under the evening review: a new talk that opens with that text as the box's message:
+     -> {"type":"talk.about", id:"review-<day>-<x>", talk:<title>, text}   <- CUSTOM talk.list (handlers/speech.py)
+
    The local model writes one short text per part per day (src/surface/brief.py):
      -> {"type":"brief", part:"dawn"|"dusk"|"chats"|"conduct"|"week", force?}
      <- CUSTOM brief.read {part, date, text?, error?, off?, quote?:{text, author, work}}
@@ -1547,6 +1550,7 @@ function renderPast() {
   showEdit("direction");
   showEdit("reflection");
   if (swap) renderSwap(SWAPS[swap].side);
+  paintTalk();
 }
 
 function askExtra(part, force = false) {
@@ -1591,6 +1595,33 @@ function renderSwap(label) {
     if (!waiting && value.chats && document.activeElement !== count) count.value = value.chats;
   }
   $("direction-quote").hidden = true;
+  paintTalk();
+}
+
+// "Talk about it": what the reflection box shows (the evening reflection, or the Week, Needs
+// you or How you chatted text swapped into its place) goes into a new Talk. Only a text that was
+// really written counts: a waiting line, an error or a job that is off is `quiet`.
+function reviewTitle() {
+  const kept = swap && (!viewDate || SWAPS[swap].side === "reflection");
+  return `${kept ? SWAPS[swap].what : "Evening reflection"}, ${viewDate || localDate()}`;
+}
+function paintTalk() {
+  const b = $("reflection-talk");
+  const has = !$("reflection").classList.contains("quiet") && !$("reflection-text").parentElement.classList.contains("quiet") && $("reflection-text").textContent.trim() !== "";
+  b.disabled = !has;
+  b.title = has ? "Open a new talk that starts with this text, to ask about it. Nothing is sent to a model until you write"
+    : "There is no review to talk about yet: it is still being written, or could not be";
+}
+function talkAboutIt() {
+  const text = $("reflection-text").textContent.trim();
+  const title = reviewTitle();
+  const id = `review-${viewDate || localDate()}-${Math.random().toString(36).slice(2, 8)}`;
+  if (!text || !ask("talk.about", { id, talk: title, text: `${title}\n\n${text}` })) {
+    $("reflection-talk").title = "The gateway is not connected: try again once it is";
+    return;
+  }
+  document.dispatchEvent(new CustomEvent("pronis:jump", { detail: { surface: "talk" } }));
+  requestAnimationFrame(() => $("compose-input")?.focus());
 }
 
 function renderGenerated() {
@@ -1628,6 +1659,7 @@ function renderGenerated() {
     $("quote-text").textContent = quote.text;
     $("quote-by").textContent = `${quote.author}, ${quote.work}`;
   }
+  paintTalk();
 }
 
 // The text being rewritten, put back if the gateway refuses the edit.
@@ -1979,6 +2011,7 @@ export function initMorning(sendFn) {
   }
   $("direction-edit").onclick = () => editBrief("direction");
   $("reflection-edit").onclick = () => editBrief("reflection");
+  $("reflection-talk").onclick = talkAboutIt;
   for (const label of ["direction", "reflection"]) {
     $(`${label}-ok`).onclick = () => finishEdit(true);
     $(`${label}-cancel`).onclick = () => finishEdit(false);

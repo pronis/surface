@@ -1685,7 +1685,7 @@ GUARDED = (
     "shutdown.arm", "shutdown.cancel", "shutdown.schedule", "sharing.set", "sharing.device.revoke", "stack.check", "stack.down",
     "stack.refresh",
     "subscription.limit", "thinking.set", "transcript.delete",
-    "tools.set", "tour.say", "tour.state", "transcript.save", "voice.set", "voice.stt", "wake.set", "work",
+    "tools.set", "talk.about", "tour.say", "tour.state", "transcript.save", "voice.set", "voice.stt", "wake.set", "work",
 )
 
 

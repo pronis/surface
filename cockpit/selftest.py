@@ -323,6 +323,8 @@ TOUR_STATES: list[dict] = []
 TOUR_DONE: list[bool] = [True]
 #: Every `tour.say` the page sent (tour.js): a tour step written into the live talk.
 TOUR_FRAMES: list[dict] = []
+#: Every `talk.about` the page sent (morning.js): the review a new talk is to open with.
+TALK_ABOUT: list[dict] = []
 #: Every `library.share` and `library.reveal` the fake gateway received; SHARE_ANSWERS holds the
 #: `library.shared` values it hands out in turn (an empty list answers with a saved path).
 SHARE_FRAMES: list[dict] = []
@@ -2080,6 +2082,9 @@ class Handler(BaseHTTPRequestHandler):
                 continue
             if message.get("type") == "tour.say":
                 TOUR_FRAMES.append(message)
+                continue
+            if message.get("type") == "talk.about":
+                TALK_ABOUT.append(message)
                 continue
             if message.get("type") == "tour.state":
                 TOUR_STATES.append(message)
@@ -11246,6 +11251,11 @@ def main() -> int:
                            " it now, or turn on the work-summary job in Background.",
                    "again": True, "title": "Write it now", "edit": True}:
             return fail(f"a reflection whose job is off did not say so beside its ↻: {off}")
+        # With nothing written to talk about, the button is off and its title says why.
+        idle = cdp.evaluate("(() => { const b = document.getElementById('reflection-talk');"
+                            " return [b.disabled, b.title]; })()")
+        if idle[0] is not True or "no review to talk about" not in idle[1]:
+            return fail(f"Talk about it was offered with no review written: {idle}")
         cdp.evaluate("document.getElementById('reflection-again').click()")
         until(lambda: [a.get("force") for a in BRIEF_ASKS], lambda f: True in f, 5)
         if True not in [a.get("force") for a in BRIEF_ASKS]:
@@ -11306,6 +11316,32 @@ def main() -> int:
             got = tip_of(sel)
             if got != tip:
                 return fail(f"hovering {sel} showed {got!r}, not {tip!r}")
+        # Talk about it: a keyboard press sends the review's text to the gateway as a new talk's
+        # opening message, the Talk page comes up and its input has the focus; nothing is asked of a model.
+        cdp.evaluate("document.getElementById('reflection-talk').focus()")
+        if not cdp.evaluate("document.getElementById('reflection-talk').matches(':focus-visible, :focus')"):
+            return fail("Talk about it cannot take the keyboard focus")
+        row = cdp.evaluate(OVERLAPPING % json.dumps("#reflection-talk, #reflection-edit, #reflection-again, #reflection-week, #reflection-conduct"))
+        if not row or row["seen"] < 5 or row["out"]:
+            return fail(f"Talk about it overlaps the reflection's buttons: {row}")
+        want = "Talk about it"
+        got = tip_of("#reflection-talk")
+        if "new talk" not in got or cdp.evaluate("document.getElementById('reflection-talk').textContent") != want:
+            return fail(f"Talk about it is not labelled or explained on hover: {got!r}")
+        TALK_ABOUT.clear()
+        cdp.evaluate("document.getElementById('reflection-talk').click()")
+        until(lambda: len(TALK_ABOUT), lambda n: n >= 1, 5)
+        if (len(TALK_ABOUT) != 1 or not TALK_ABOUT[0]["text"].endswith("\n\n" + BRIEF["dusk"]["text"])
+                or not TALK_ABOUT[0]["text"].startswith("Evening reflection, ")
+                or not TALK_ABOUT[0]["id"].startswith("review-") or TALK_ABOUT[0]["talk"] != TALK_ABOUT[0]["text"].split("\n")[0]):
+            return fail(f"Talk about it did not send the review as a new talk: {TALK_ABOUT}")
+        landed = until(lambda: cdp.evaluate(
+            "[document.body.dataset.mode, document.activeElement && document.activeElement.id]"),
+            lambda st: st[1] == "compose-input", 5)
+        if landed[1] != "compose-input":
+            return fail(f"Talk about it did not leave the Talk input focused: {landed}")
+        cdp.evaluate("document.querySelector('#modes button[data-mode=\"morning\"]').click()")
+        until(lambda: cdp.evaluate("document.body.dataset.mode"), lambda m: m == "morning", 5)
         cdp.evaluate("document.getElementById('reflection-edit').click()")
         opened = until(lambda: box_of("reflection"), bool, 5)
         if opened != BRIEF["dusk"]["text"]:

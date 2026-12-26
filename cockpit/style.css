@@ -490,7 +490,9 @@ body[data-edit] #head-win { color: var(--accent); border-color: rgba(var(--teal)
 .model-btn:focus-visible { outline: 0; }
 .model-btn:disabled { cursor: default; }
 .model-now { flex: none; max-width: 55%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--dim); font-size: 11px; }
-.model-now[data-state="down"], .model-group-now[data-state="down"] { color: var(--warn, var(--accent)); }
+.model-now[data-state="down"], .model-group-now[data-state="down"],
+.model-now[data-state="fault"], .model-group-now[data-state="fault"] { color: var(--warn, var(--accent)); }
+.model-now[data-state="off"], .model-group-now[data-state="off"] { opacity: .7; }
 .model-group-now { margin-left: 8px; letter-spacing: normal; text-transform: none; }
 .model-name { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 /* One dot says what a model is doing: green running or loaded, blue busy, hollow idle, fainter

@@ -376,12 +376,22 @@ def box_rest(options: list[dict], queue: dict, now: float) -> list[dict]:
     return out
 
 
+#: A reason a box is not answering as context writes it (boxes.py `gone`, remotes.py `_ask`): only
+#: these mean the box cannot be reached. Anything else it says is shown as written, not as a fault
+#: of the link.
+_UNREACHABLE = ("not answering", "offline", "did not answer in time")
+#: A friend who chose not to lend, or privacy mode on this side: neither is a fault.
+_QUIET = ("blocked by privacy mode", "shares no model right now")
+
+
 def box_now(listed: list[dict]) -> dict[str, dict]:
     """What is loaded right now on each box of the owner's and each friend's box that said, for
     the picker to set beside the pick: `{name: {"state", "text", "loaded"}}`. `state` is `ok`
-    (something loaded; `loaded` its model ids as the box lists them), `none` (up, nothing
-    loaded) or `down` (not answering; `text` carries its reason). Never blank: a name absent
-    from the map is a friend whose door sends no `pronis_load`, which says nothing either way."""
+    (something loaded; `loaded` the qualified ids of the loaded entries, as the picker's rows
+    name them), `none` (up, nothing loaded), `down` (not answering), `off` (privacy mode, or a
+    friend sharing nothing) or `fault` (up but not usable: a key missing or refused, no chat
+    model, an answer that is no list). `text` is context's own reason for the last three. A name
+    absent from the map is a friend whose door sends no `pronis_load`, which says nothing."""
     seen: dict[str, dict] = {}
     for entry in listed:
         lent, remote = _lent(entry), _remote(entry)
@@ -398,31 +408,30 @@ def box_now(listed: list[dict]) -> dict[str, dict]:
             box["known"] = True
             if not lent.get("loaded"):
                 continue
-            if ident.endswith("/local"):  # the computer's own answer, no row of its own to match
+            box["ids"].append(ident)
+            if ident.endswith("/local"):  # the computer's own answer, named by its label
                 if lent.get("label"):
                     box["names"].append(str(lent["label"]))
                 continue
-            rest = ident.removeprefix(SHARED + remote + "/").removeprefix(BOX)
-            model = rest.split("/", 1)[-1]  # drop the box's name
-            box["ids"].append(model)
-            box["names"].append(model.rsplit("/", 1)[-1])
+            box["names"].append(ident.rsplit("/", 1)[-1])
         else:  # a friend's model: only their door's `pronis_load` says whether it is the loaded one
             word = _load_word(entry.get("pronis_load"))
             if "loaded" in word:
                 box["known"] = True
                 if word["loaded"]:
-                    model = ident.removeprefix(SHARED + remote + "/")
-                    box["ids"].append(model)
-                    box["names"].append(model)
+                    box["ids"].append(ident)
+                    box["names"].append(ident.removeprefix(SHARED + remote + "/"))
     out: dict[str, dict] = {}
     for remote, box in seen.items():
-        if box["names"] or box["ids"]:
+        if box["ids"]:
             names = ", ".join(dict.fromkeys(box["names"]))
             out[remote] = {"state": "ok", "text": f"loaded now: {names}", "loaded": box["ids"]}
         elif box["up"] and box["known"]:
             out[remote] = {"state": "none", "text": "nothing loaded now", "loaded": []}
         elif not box["up"]:
-            out[remote] = {"state": "down", "text": f"not answering: {box['why']}", "loaded": []}
+            why = box["why"]
+            state = ("down" if why.startswith(_UNREACHABLE) else "off" if why in _QUIET else "fault")
+            out[remote] = {"state": state, "text": why, "loaded": []}
     return out
 
 

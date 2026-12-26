@@ -790,7 +790,7 @@ def _gone(reason, box="tiiny"):
 def test_the_box_says_which_model_is_loaded_even_when_the_pick_is_another():
     now = choices.box_now([_box("Qwen/Qwen3-8B", False), _box("Qwen/Qwen3-14B", True)])
     assert now == {"tiiny": {"state": "ok", "text": "loaded now: Qwen3-14B",
-                             "loaded": ["Qwen/Qwen3-14B"]}}
+                             "loaded": ["box/tiiny/Qwen/Qwen3-14B"]}}
 
 
 def test_a_box_with_nothing_loaded_says_so():
@@ -798,10 +798,30 @@ def test_a_box_with_nothing_loaded_says_so():
     assert now == {"tiiny": {"state": "none", "text": "nothing loaded now", "loaded": []}}
 
 
-def test_a_box_that_does_not_answer_says_why_in_place_of_a_blank():
-    now = choices.box_now([_gone("not answering; is it plugged in?")])
-    assert now == {"tiiny": {"state": "down", "text": "not answering: not answering; is it plugged in?",
-                             "loaded": []}}
+# Every reason context writes for a box or friend that offers nothing (boxes.py `gone`, remotes.py
+# `_ask`), copied as written, with what the picker should call it.
+REASONS = [
+    ("not answering; is it plugged in?", "down"),
+    ("offline (that box is off, or Tailscale is off on this one)", "down"),
+    ("did not answer in time", "down"),
+    ("blocked by privacy mode", "off"),
+    ("shares no model right now", "off"),
+    ("no key yet; paste it in Setup", "fault"),
+    ("its key was refused; paste it again in Setup", "fault"),
+    ("has no chat model installed", "fault"),
+    ("lists no model", "fault"),
+    ("answered with something that is not a model list", "fault"),
+    ("is starting up or locked; give it a few minutes, then run `tiiny login` in a terminal", "fault"),
+]
+
+
+@pytest.mark.parametrize(("reason", "state"), REASONS)
+def test_a_box_that_offers_nothing_says_context_s_reason_as_written(reason, state):
+    box = choices.box_now([_gone(reason)])
+    friend = choices.box_now([{"id": "shared/ada", "owned_by": "ada",
+                               "pronis_shared": {"remote": "ada", "available": False, "reason": reason}}])
+    assert box == {"tiiny": {"state": state, "text": reason, "loaded": []}}
+    assert friend == {"ada": {"state": state, "text": reason, "loaded": []}}
 
 
 def test_an_own_computer_names_its_box_model_and_its_own_answer():
@@ -814,7 +834,8 @@ def test_an_own_computer_names_its_box_model_and_its_own_answer():
          "pronis_shared": {"remote": "hai", "own": True, "available": True, "loaded": False}},
     ]
     assert choices.box_now(listed)["hai"] == {
-        "state": "ok", "text": "loaded now: Nemo-4B, Qwen3-8B", "loaded": ["Qwen/Qwen3-8B"]}
+        "state": "ok", "text": "loaded now: Nemo-4B, Qwen3-8B",
+        "loaded": ["shared/hai/local", "shared/hai/box/tiiny/Qwen/Qwen3-8B"]}
 
 
 def test_a_friends_box_is_read_from_its_load_word_and_is_silent_without_one():
@@ -822,7 +843,8 @@ def test_a_friends_box_is_read_from_its_load_word_and_is_silent_without_one():
                                     "pronis_shared": {"remote": "ada", "available": True}, **load}
     now = choices.box_now([friend("Tiny-1B", pronis_load={"loaded": True, "waiting": 0}),
                            friend("Small-2B", pronis_load={"loaded": False, "waiting": 0})])
-    assert now == {"ada": {"state": "ok", "text": "loaded now: Tiny-1B", "loaded": ["Tiny-1B"]}}
+    assert now == {"ada": {"state": "ok", "text": "loaded now: Tiny-1B",
+                           "loaded": ["shared/ada/Tiny-1B"]}}
     assert choices.box_now([friend("Tiny-1B")]) == {}  # an older door: no word, no guess
 
 

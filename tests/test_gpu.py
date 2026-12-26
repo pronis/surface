@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import io
 import os
 from pathlib import Path
@@ -246,7 +247,7 @@ async def test_the_gpu_frame_carries_the_box_only_when_one_is_configured(monkeyp
 
     async def listed(cfg, *, boxes=False):
         calls.append(boxes)  # the boxes plugged in here alone: never a friend's, on a poll
-        return [{"id": "box/tiiny/Qwen", "pronis_box": {"box": "tiiny", "available": True, "loaded": True}}]
+        return [{"id": "box/tiiny/Qwen", "owned_by": "tiiny", "pronis_box": {"box": "tiiny", "available": True, "loaded": True}}]
 
     gw = Gateway(config())
     monkeypatch.setattr(gw._gpu, "read", lambda *a, **k: {"type": "gpu.state", "card": "absent"})
@@ -262,6 +263,8 @@ async def test_the_gpu_frame_carries_the_box_only_when_one_is_configured(monkeyp
     await gw.gpu_once()
     assert gw._gpu_frame["box"] == [
         {"name": "tiiny", "state": "running", "text": "tiiny: Qwen loaded", "models": ["Qwen"]}]
+    assert gw._gpu_frame["box_now"] == {"tiiny": {"state": "ok", "text": "loaded now: Qwen",
+                                                  "loaded": ["box/tiiny/Qwen"]}}
     await gw.gpu_once()
     assert calls == [True]  # not asked again inside the interval
     # Whether it is serving is asked every tick, unlike the list.
@@ -290,3 +293,47 @@ def test_now_says_how_long_each_holder_has_kept_the_card(tmp_path):
     (sysfs / "devices/pci0000:00" / PCI / "power/runtime_status").write_text("suspended\n")
     assert gpu.now(False, sysfs=sysfs, proc=tmp_path / "proc") == {
         "card": "suspended", "busy": False, "holders": []}
+
+
+async def test_what_a_box_has_loaded_is_pushed_once_when_it_changes(monkeypatch, tmp_path):
+    import json
+
+    from surface import boxes as gateway_boxes
+    from surface import sources
+    from surface.config import COCKPIT
+    from surface.gateway import Gateway, _Client
+    from tests.test_models import config
+
+    async def working():
+        return set()
+
+    monkeypatch.setattr(gateway_boxes, "working", working)
+    answer = [[{"id": "box/tiiny/Qwen", "owned_by": "tiiny", "pronis_box": {"box": "tiiny", "available": True, "loaded": True}}]]
+
+    async def listed(cfg, *, boxes=False):
+        return answer[0]
+
+    gw = Gateway(config())
+    monkeypatch.setattr(gw._gpu, "read", lambda *a, **k: {"type": "gpu.state", "card": "absent"})
+    monkeypatch.setattr(gpu, "card", lambda *a: ("absent", None))
+    monkeypatch.setattr(sources, "shared_models", listed)
+    (tmp_path / "boxes.json").write_text(json.dumps({"boxes": {"tiiny": {"url": "http://x"}}}))
+    monkeypatch.setenv("PRONIS_BOXES_FILE", str(tmp_path / "boxes.json"))
+    cockpit = _Client(COCKPIT)
+    gw._clients.add(cockpit)
+    await gw.gpu_once()
+    await gw._box_task
+    cockpit.queue = asyncio.Queue()  # the card's own first frame is not what is asked here
+    assert await gw.gpu_once() is True
+    first = cockpit.queue.get_nowait()
+    assert first["box_now"]["tiiny"]["text"] == "loaded now: Qwen"
+    assert await gw.gpu_once() is False and cockpit.queue.empty()  # unchanged: nothing sent
+
+    answer[0] = [{"id": "box/tiiny/Qwen", "owned_by": "tiiny", "pronis_box": {"box": "tiiny", "available": True, "loaded": False}},
+                 {"id": "box/tiiny/Llama", "owned_by": "tiiny", "pronis_box": {"box": "tiiny", "available": True, "loaded": True}}]
+    gw._box_at = 0.0  # the poll is due again
+    await gw.gpu_once()
+    await gw._box_task
+    assert await gw.gpu_once() is True
+    assert cockpit.queue.get_nowait()["box_now"]["tiiny"]["text"] == "loaded now: Llama"
+    assert await gw.gpu_once() is False and cockpit.queue.empty()

@@ -9,6 +9,7 @@ import { mountBlueprint } from "./blueprint.js";
 import { renderPage } from "./docpage.js";
 import { blueprintDocument, shareButton, standalone } from "./share.js";
 import { seam } from "./seam.js";
+import { lexiconRead, markTerms } from "./lexicon.js";
 
 // A note is read here rather than handed to Obsidian: snapshot.js draws the
 // vault tile with no socket of its own (it must render with the gateway down),
@@ -140,6 +141,7 @@ export function memoryOpened(value) {
 
 export function libraryIndexRead(value) {
   libraryIndex = value.error ? null : value;
+  if (!value.error) lexiconRead(value.lexicon);
   if (!value.error) docButtons(value);
   if (libraryWanted) {
     libraryWanted = false;
@@ -176,10 +178,13 @@ export function libraryFile(value) {
       if (value.kind === "blueprint") readerBlueprint(host, value);
       else if (value.kind === "html") {
         if (renderDocPage(host, value.text, value.id)) share = shareButton(value.id, () => handbookDocument(value));
+        markTerms(host, "#lexicon");
       } else {
         // A hub's links to the enabled addons' pages are drawn under it, never saved into it.
         renderMarkdown(host, value.text + (value.addons || ""), value.rel ?? null);
         outline(host);
+        // The lexicon page defines its words; marking them there would underline every entry.
+        if (value.id !== "lexicon") markTerms(host);
       }
       // A document opened from a link is read-only: it has no save path.
       readerBack(host, () => back(value.id), value.editable === false ? undefined : edit, trail.length > 0,

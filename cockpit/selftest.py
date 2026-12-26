@@ -756,7 +756,14 @@ LIBRARY_INDEX = {"tabs": [
             {"id": "claude", "title": "CLAUDE.md", "blurb": "The composition", "editable": True},
         ]},
     ]},
-]}
+],
+    # Fixture words for the lexicon marks: "bullet" is prose in a list item, "backend" is prose in
+    # a paragraph and part of a code span, "memory" only ever appears inside code.
+    "lexicon": [
+        {"term": "bullet", "forms": ["bullets"], "text": "One line of a list."},
+        {"term": "backend", "forms": [], "text": "The program that answers a model call."},
+        {"term": "memory", "forms": [], "text": "What the box keeps between chats."},
+    ]}
 # The blueprint as the gateway sends it: kind "blueprint", its JSON as the text. The real data, so the
 # drawing, the inspector's library links and Ask an AI's Markdown are the ones the owner gets.
 BLUEPRINT_JSON = HERE.parents[1] / "docs" / "blueprint.json"
@@ -1613,7 +1620,7 @@ class Handler(BaseHTTPRequestHandler):
         "/tailnet.js": "tailnet.js",
         "/sharing.js": "sharing.js",
         "/clearance.js": "clearance.js",
-        "/library.js": "library.js",
+        "/library.js": "library.js", "/lexicon.js": "lexicon.js",
         "/history.js": "history.js",
         "/setup.js": "setup.js",
         "/health.js": "health.js",
@@ -5113,6 +5120,39 @@ def main() -> int:
             return fail(f"the reader's prose does not fill its width: {read_only}")
         if not read_only.get("back"):
             return fail("a file opened from the library with no way back to it")
+        # The lexicon's words carry their definition: marked in prose, never inside code, and the
+        # definition is drawn on hover and on a tap.
+        marks = cdp.evaluate(
+            "(() => { const r = document.getElementById('reader-body');"
+            " return {words: [...r.querySelectorAll('.term')].map((t) => t.textContent),"
+            " inCode: r.querySelectorAll('code .term, .md-inline .term, h2 .term').length,"
+            " focusable: [...r.querySelectorAll('.term')].every((t) => t.tabIndex === 0),"
+            " code: [...r.querySelectorAll('.md-p .md-inline')].map((c) => c.textContent)}; })()")
+        if marks.get("words") != ["backend", "bullet"] or marks.get("inCode") or not marks.get("focusable"):
+            return fail(f"the lexicon's words were not marked in prose only: {marks}")
+        if marks.get("code") != ["[memory] default_backend"]:
+            return fail(f"marking a word changed the text of a code span: {marks}")
+        where = cdp.evaluate(
+            "(() => { const r = document.querySelector('#reader-body .term').getBoundingClientRect();"
+            " return {x: r.left + r.width / 2, y: r.top + r.height / 2}; })()")
+        cdp.call("Input.dispatchMouseEvent", type="mouseMoved", x=where["x"], y=where["y"])
+        shown = until(lambda: cdp.evaluate(
+            "(() => { const t = document.getElementById('tip');"
+            " return t && t.classList.contains('on') ? t.textContent : ''; })()"), bool, 3)
+        if shown != "backend\nThe program that answers a model call.":
+            return fail(f"hovering a lexicon word did not show its definition: {shown!r}")
+        shot.with_name("cockpit-library-lexicon.png").write_bytes(
+            base64.b64decode(cdp.call("Page.captureScreenshot", format="png")["data"]))
+        cdp.call("Input.dispatchMouseEvent", type="mouseMoved", x=2, y=2)
+        until(lambda: cdp.evaluate("!document.getElementById('tip')?.classList.contains('on')"),
+              lambda v: v is True, 3)
+        cdp.click(where["x"], where["y"])
+        tapped = until(lambda: cdp.evaluate(
+            "document.getElementById('tip')?.classList.contains('on') ? document.getElementById('tip').textContent : ''"),
+            bool, 3)
+        if tapped != shown:
+            return fail(f"tapping a lexicon word did not show its definition: {tapped!r}")
+        cdp.call("Input.dispatchMouseEvent", type="mouseMoved", x=2, y=2)
         shot.with_name("cockpit-library-file.png").write_bytes(
             base64.b64decode(cdp.call("Page.captureScreenshot", format="png")["data"]))
         missed = cdp.evaluate(library_click_expr("#reader .reader-bar .reader-back", "Edit"))

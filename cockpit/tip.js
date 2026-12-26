@@ -86,6 +86,13 @@
   document.addEventListener("focusout", (e) => {
     if (host?.contains(e.target) && !host.contains(e.relatedTarget)) release();
   });
+  // A tap has no hover to wait out: a lexicon word (lexicon.js) shows its definition on the click.
+  document.addEventListener("click", (e) => {
+    const word = e.target.closest?.(".term");
+    if (!word) return;
+    take(word, 0);
+    if (host === word) { clearTimeout(timer); show(); }
+  });
   // Acting on the element or moving the page dismisses the help, as a native one does.
   for (const type of ["pointerdown", "keydown", "wheel"]) document.addEventListener(type, hide, true);
   addEventListener("blur", release);

@@ -27,6 +27,7 @@ import { model, node } from "./model.js";
 import { sendQuiet } from "./wire.js";
 import { NAME } from "./name.js";
 import { renderMarkdown } from "./reader.js";
+import { markTerms } from "./lexicon.js";
 import { libraryFile, mountBlueprintPage } from "./library.js";
 import { seam } from "./seam.js";
 import { Panel } from "./panel.js";
@@ -415,6 +416,7 @@ function addonPage(addon) {
     box.append(node("p", "market-error", got.error));
   } else {
     renderMarkdown(box, got.text);
+    markTerms(box);
     // The page's own "# Title" repeats the name the details already head the text with.
     if (box.firstElementChild?.matches("h2.md-h")) box.firstElementChild.remove();
   }

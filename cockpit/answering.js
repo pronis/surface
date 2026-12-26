@@ -324,7 +324,7 @@ let sharedRetries = 0;
 /** CUSTOM models.shared: the friends' models the menu can pick. Why one is missing is the
  *  Sharing panel's to say (sharing.js remoteStatus), never a greyed row here (D.90). */
 export function sharedList(value) {
-  feedShared(value.error ? [] : value.options);
+  feedShared(value.error ? [] : value.options, value.error ? undefined : value.now);
   if (!value.error) {
     sharedRetries = 0;
   } else if (/^(shared|box)\//.test(el.modelSelect.value) && sharedRetries < SHARED_RETRIES) {

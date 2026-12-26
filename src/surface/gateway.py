@@ -221,6 +221,7 @@ class Gateway:
         self._gpu_frame: dict | None = None
         # The dot's box rows (boxes.summary), refreshed off the poll: context asks the box.
         self._box_rows: list[dict] = []
+        self._box_now: dict[str, dict] = {}  # what each plugged-in box has loaded (choices.box_now)
         self._box_at = 0.0
         # When the pick last changed: a box list asked before it may predate the load it made.
         self._pick_at = 0.0
@@ -1062,7 +1063,7 @@ class Gateway:
                 r["state"] == "running" for r in self._box_rows) else set()
             frame = {**frame, "box": [
                 {**r, "busy": True, "text": r["text"] + ", working"} if r["name"] in busy else r
-                for r in self._box_rows]}
+                for r in self._box_rows], "box_now": self._box_now}
         if frame == self._gpu_frame:
             return False
         self._gpu_frame = frame
@@ -1079,6 +1080,7 @@ class Gateway:
         """Start a refresh of the box rows when due; nothing is fetched with no box configured."""
         if not boxes.names():
             self._box_rows = []
+            self._box_now = {}
             return
         now = time.monotonic()
         if (self._box_task and not self._box_task.done()) or now - self._box_at < self.BOX_EVERY_S:
@@ -1099,6 +1101,11 @@ class Gateway:
                     await asyncio.sleep(self.BOX_RETRY_S)
         before = self._effective_pick()
         self._box_rows = boxes.summary(listed)
+        # The picker's "loaded now", from the same poll: the frame pushes it to every cockpit once,
+        # when it changed. A list that did not come reads every box as not answering, like the dot.
+        self._box_now = choices.box_now(listed) if listed is not None else {
+            n: {"state": "down", "text": "not answering; is it plugged in?", "loaded": []}
+            for n in boxes.names()}
         self._follow_box(asked_at)
         if self._effective_pick() != before:
             await self._push_menu()

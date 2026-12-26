@@ -551,7 +551,22 @@ SHARED_VIEW = {"options": [
     "load": {"ada-box": {"models": [{"id": "Tiny-Model-1B", "loaded": True},
                                     {"id": "Small-Model-2B", "loaded": False}],
                          "waiting": 2, "busy_until": SHARED_BUSY_UNTIL.isoformat()}},
-    "boxes": [{"name": "tiiny", "url": "http://172.16.7.177", "keyed": False}]}
+    "boxes": [{"name": "tiiny", "url": "http://172.16.7.177", "keyed": False}],
+    # choices.box_now's shape: what each box says is loaded, bo-box did not answer
+    "now": {"tiiny": {"state": "ok", "text": "loaded now: Qwen3-8B", "loaded": ["box/tiiny/Qwen/Qwen3-8B"]},
+            "ada-box": {"state": "ok", "text": "loaded now: Tiny-Model-1B",
+                        "loaded": ["shared/ada-box/Tiny-Model-1B"]},
+            "bo-box": {"state": "down", "loaded": [], "text":
+                       "offline (that box is off, or Tailscale is off on this one)"}}}
+#: gpu.state frames the gateway's box poll sends (`box_now`), relayed to the page's socket.
+BOX_NOW_FRAMES = {
+    "/selftest/box-now-other": {"tiiny": {"state": "ok", "text": "loaded now: Qwen3-14B",
+                                          "loaded": ["box/tiiny/Qwen/Qwen3-14B"]}},
+    "/selftest/box-now-none": {"tiiny": {"state": "none", "text": "nothing loaded now", "loaded": []}},
+    "/selftest/box-now-down": {"tiiny": {"state": "down", "loaded": [],
+                                         "text": "not answering; is it plugged in?"}},
+    "/selftest/box-now-same": {"tiiny": SHARED_VIEW["now"]["tiiny"]},
+}
 #: The clearance section's fake (handlers/clearance.py): the rows the three tools would
 #: print for the made-up models above, changed by clearance.set/reset the way capabilities.py would.
 clearance_frames: list[dict] = []
@@ -2870,6 +2885,8 @@ RELAYED = {
     "/selftest/voice-toggle": {"type": "CUSTOM", "name": "voice.toggle", "value": {}},
     "/selftest/speaking-on": {"type": "CUSTOM", "name": "voice.speaking", "value": {"on": True}},
     "/selftest/speaking-off": {"type": "CUSTOM", "name": "voice.speaking", "value": {"on": False}},
+    **{path: {"type": "gpu.state", "card": "absent", "holders": [], "box_now": now}
+       for path, now in BOX_NOW_FRAMES.items()},
 }
 
 
@@ -6854,6 +6871,129 @@ def main() -> int:
                        lambda v: v == [True, True], 5)
         if closed != [True, True] or model_frames:
             return fail(f"Escape did not close the menu onto its button quietly: {closed} {model_frames}")
+        # The box's truth sits beside the pick: nothing while the pick is what the box runs, what
+        # runs there instead when it is not, and that the box is not answering when it is not.
+        truth_js = ("(() => { const e = document.querySelector('.model-btn .model-now');"
+                    " return e.hidden ? '' : e.textContent; })()")
+        seen = [cdp.evaluate(truth_js)]
+        # Each word arrives as the gateway's gpu.state frame does, through the page's socket.
+        for path in ("other", "none", "down", "same"):
+            relay("/selftest/box-now-" + path)
+            seen.append(until(lambda: cdp.evaluate(truth_js),
+                              lambda v, last=seen[-1]: v != last, 3))
+        if seen != ["", "Qwen3-14B loaded", "nothing loaded", "not answering", ""]:
+            return fail(f"the pick does not say what its box runs: {seen}")
+        # The three closed states, measured at the header's tightest fit step: the note is whole
+        # (never clipped) and the dot says ready, warning or down. The step is forced and read in
+        # one synchronous call, so no refit lands between.
+        probe_js = ("(() => { const h = document.querySelector('header'), was = h.dataset.tight;"
+                    " h.dataset.tight = '7';"
+                    " const b = document.querySelector('.model-btn'), n = b.querySelector('.model-now'),"
+                    " d = b.querySelector('.model-dot');"
+                    " const out = {note: n.hidden ? '' : n.textContent, gap: n.children.length > 1 ? (() => { const t = n.children[1].firstChild, r = document.createRange(); r.setStart(t, 0); r.setEnd(t, t.length); const all = r.getBoundingClientRect().width; r.setStart(t, 1); return all - r.getBoundingClientRect().width; })() : 0, dot: d.dataset.state + '/' + (d.dataset.box || ''),"
+                    " dotShown: getComputedStyle(d).display !== 'none',"
+                    " clipped: [...n.children].some(c => c.scrollWidth > c.clientWidth)"
+                    " || n.scrollWidth > n.clientWidth, width: b.getBoundingClientRect().width,"
+                    " tone: getComputedStyle(n).color};"
+                    " if (was === undefined) delete h.dataset.tight; else h.dataset.tight = was; return out; })()")
+        states = {}
+        for path in ("same", "other", "down"):
+            relay("/selftest/box-now-" + path)
+            until(lambda: cdp.evaluate(truth_js), lambda v, path=path: (v == "") == (path == "same"), 3)
+            states[path] = cdp.evaluate(probe_js)
+        match, other, down = states["same"], states["other"], states["down"]
+        if (match["note"] != "" or match["dot"] != "loaded/match" or not match["dotShown"]
+                or other["note"] != "Qwen3-14B loaded" or not other["gap"] >= 2 or not other["dot"].endswith("/other")
+                or not other["dotShown"] or other["clipped"] or down["note"] != "not answering"
+                or not down["dot"].endswith("/down") or down["clipped"] or other["tone"] != down["tone"]
+                or other["tone"] == match["tone"]):
+            return fail(f"the closed button's three states at the tightest step: {states}")
+        relay("/selftest/box-now-other")
+        until(lambda: cdp.evaluate(truth_js), bool, 3)
+
+        def picker_shot(name, what):
+            box = cdp.evaluate(f"(() => {{ const a = {btn_js}.getBoundingClientRect();"
+                               " const m = document.querySelector('.model-menu');"
+                               " const b = m ? m.getBoundingClientRect() : a;"
+                               " return [Math.min(a.left, b.left) - 16, a.top - 12,"
+                               " Math.max(a.right, b.right) + 16, Math.max(a.bottom, b.bottom) + 12]; })()")
+            path = shot.with_name(name)
+            path.write_bytes(base64.b64decode(cdp.call("Page.captureScreenshot", format="png", clip={
+                "x": max(box[0], 0), "y": max(box[1], 0), "width": box[2] - max(box[0], 0),
+                "height": box[3] - max(box[1], 0), "scale": 2})["data"]))
+            print(f"shot picker  {what} ({path})", flush=True)
+
+        relay("/selftest/box-now-same")
+        until(lambda: cdp.evaluate(truth_js), lambda v: v == "", 3)
+        picker_shot("cockpit-selftest-picker-closed-match.png", "closed, the pick is what the box runs")
+        relay("/selftest/box-now-other")
+        until(lambda: cdp.evaluate(truth_js), bool, 3)
+        picker_shot("cockpit-selftest-picker-closed.png", "closed, the box runs another model")
+        label = cdp.evaluate("[document.querySelector('.model-btn').getAttribute('aria-label'),"
+                             " document.querySelector('.model-btn').title]")
+        if not all("loaded now: Qwen3-14B" in word for word in label):
+            return fail(f"the button's label and title leave out what runs there: {label}")
+        relay("/selftest/box-now-same")
+        # An open menu keeps its rows when only the truth changed: the heading is set in place.
+        cdp.click(*rect)
+        until(lambda: cdp.evaluate(menu_js), bool, 5)
+        head_js = ("[...document.querySelectorAll('.model-menu .model-group-now')]"
+                   ".map(e => e.textContent)")
+        # The loaded model is a row of the menu: the heading does not repeat it.
+        head = until(lambda: cdp.evaluate(head_js), lambda v: v == [], 5)
+        cdp.evaluate("document.querySelector('.model-menu .model-row').dataset.kept = '1'")
+        picker_shot("cockpit-selftest-picker-open.png", "open, the box heading says what is loaded")
+        relay("/selftest/box-now-other")
+        moved = until(lambda: cdp.evaluate(head_js), lambda v: v == ["loaded now: Qwen3-14B"], 5)
+        kept = cdp.evaluate("document.querySelector('.model-menu .model-row').dataset.kept")
+        relay("/selftest/box-now-same")
+        until(lambda: cdp.evaluate(head_js), lambda v: v == [], 5)
+        cdp.key("Escape", "Escape")
+        if head != [] or moved != ["loaded now: Qwen3-14B"] or kept != "1":
+            return fail(f"the box's group does not say what is loaded, in place: {head} {moved} {kept}")
+        # A friend's box and the owner's own computer, picked: the same word beside the pick, and a
+        # failed models.shared read leaves it standing instead of blanking it.
+        friend = "shared/ada-box/Tiny-Model-1B"
+        pick_in("#model-select", friend)
+        shown = until(lambda: cdp.evaluate(truth_js), lambda v: v == "", 3)
+        until(lambda: cdp.evaluate(f"{btn_js}.disabled"), lambda v: v is False, 5)
+        rect = cdp.evaluate(f"(() => {{ const r = {btn_js}.getBoundingClientRect();"
+                            " return [r.left + r.width / 2, r.top + r.height / 2]; })()")
+        SHARED_VIEW["now"]["ada-box"] = {"state": "ok", "text": "loaded now: Small-Model-2B",
+                                         "loaded": ["shared/ada-box/Small-Model-2B"],
+                                         "names": ["Small-Model-2B"]}
+        cdp.click(*rect)  # opening the menu asks models.shared, the friends' only route
+        until(lambda: cdp.evaluate(menu_js), bool, 5)
+        swapped = until(lambda: cdp.evaluate(truth_js), bool, 5)
+        cdp.key("Escape", "Escape")
+        shared_failures[0] = 1
+        cdp.click(*rect)
+        until(lambda: cdp.evaluate(menu_js), bool, 5)
+        until(lambda: shared_failures[0] == 0, bool, 5)
+        kept_note = cdp.evaluate(truth_js)
+        cdp.key("Escape", "Escape")
+        SHARED_VIEW["now"]["ada-box"] = {"state": "ok", "text": "loaded now: Tiny-Model-1B",
+                                         "loaded": [friend]}
+        if shown != "" or swapped != "Small-Model-2B loaded" or kept_note != swapped:
+            return fail(f"a friend's pick: {shown!r} then {swapped!r} then, on a failed read, {kept_note!r}"
+                        f" asks={len(sharing_frames)}")
+        mine = [
+            {"id": "shared/mine/local", "label": "mine", "kind": "shared", "group": "mine", "meta": "",
+             "hint": "", "modes": ["completion"]},
+            {"id": "shared/mine/box/tiiny/Q", "label": "Q", "kind": "shared", "group": "mine",
+             "meta": "", "hint": "", "modes": ["completion"]}]
+        feed_own = ("(async () => { const m = await import('./model-select.js');"
+                    " const [o, n] = %s; m.feedShared(o, n); return true; })()")
+        cdp.evaluate(feed_own % json.dumps([
+            mine, {"mine": {"state": "ok", "text": "loaded now: Mine", "loaded": ["shared/mine/local"], "names": ["Mine"]}}]))
+        pick_in("#model-select", "shared/mine/local")
+        local_note = until(lambda: cdp.evaluate(truth_js), lambda v: v == "", 3)
+        pick_in("#model-select", "shared/mine/box/tiiny/Q")
+        box_note = until(lambda: cdp.evaluate(truth_js), bool, 3)
+        pick_in("#model-select", tiiny)
+        cdp.evaluate(feed_own % json.dumps([SHARED_VIEW["options"], SHARED_VIEW["now"]]))
+        if local_note != "" or box_note != "Mine loaded":
+            return fail(f"an own computer's picks: {local_note!r}, {box_note!r}")
         # The Talk limit: four rows of one choice at the foot of the menu, reached by keys, one
         # press sending `ceiling.set` and leaving the pick alone; the models it rules out stay
         # listed, greyed, each with its reason on the row.

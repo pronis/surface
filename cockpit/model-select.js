@@ -30,6 +30,9 @@ let store = {};
 // The friends' models and the owner's own boxes' (gateway models.shared), asked only when the
 // header menu opens and kept between lists so a repaint does not drop them.
 let shared = [];
+// What each box of the owner's and each friend's box says is loaded now (gateway models.shared
+// `now`, choices.box_now): {name: {state: ok|none|down, text, loaded: [id]}}.
+let now = {};
 // The Talk limit (gateway models.list `ceiling`): {value, friends, choices:[{id,label}]}, or null;
 // `friends` is false when privacy mode keeps friends' computers out.
 let limit = null;
@@ -72,6 +75,50 @@ const rowOf = (o, group) => ({
   rest_until: o.rest_until || 0, waiting: o.waiting || 0,
   held_until: o.held_until || 0, gap_waiting: o.gap_waiting || 0,
 });
+
+/** The truth about the box the pick is on, as the closed button shows it: `{state, note}`.
+ *  `state` is "match" (the pick is what the box runs: no note, a ready dot), "other" (the box runs
+ *  another model, which a use of the pick evicts), or the box's own state (none, down, off,
+ *  fault) with a short note; "" when the box said nothing. The full sentence goes in the title. */
+const boxOf = (id) => (/^(?:shared|box)\/([^/]+)\//.exec(id || "") || [])[1];
+const lastPart = (id) => String(id).split("/").pop();
+/** A loaded entry's short name: context's own name for it, else the id's last part. */
+const shortName = (info, i) => ((info.names || []).length === info.loaded.length ? info.names[i] : lastPart(info.loaded[i]));
+const SHORT = { none: "nothing loaded", down: "not answering", off: "not shared", fault: "not usable" };
+function boxTruth(id) {
+  const info = now[boxOf(id)];
+  if (!info) return { state: "", full: "" };
+  const loaded = info.loaded || [];
+  // Qualified ids, exactly as the picker's rows name them: a suffix match took a model of
+  // another box of the same node for this one.
+  if (loaded.includes(id)) return { state: "match", full: "" };
+  if (info.state === "ok") return { state: "other", full: info.text, short: shortName({ ...info, loaded }, 0) };
+  return { state: info.state, full: info.text, short: SHORT[info.state] || info.text };
+}
+
+/** The box state in one group's heading, set in place: a poll that only changed what a box has
+ *  loaded must not rebuild the menu under the pointer. A loaded model is named only when the menu
+ *  lists no row for it (one not offered for this use); a listed one already shows "loaded". */
+function paintGroupNow(box, listed) {
+  const head = box.querySelector(".model-group");
+  if (!head) return;
+  const info = now[box.dataset.group];
+  let span = head.querySelector(".model-group-now");
+  const loaded = (info && info.loaded) || [];
+  const hidden = loaded.map((id, i) => [id, shortName({ ...info, loaded }, i)]).filter(([id]) => !listed.has(id));
+  const words = !info ? [] : info.state !== "ok" ? [info.text] : hidden.length ? ["loaded now:", ...hidden.map(([, n]) => n)] : [];
+  if (!words.length) { if (span) span.remove(); return; }
+  if (!span) {
+    span = node("span");
+    span.className = "model-group-now";
+    head.append(span);
+  }
+  // One item per span, never broken inside: the line wraps between them.
+  span.replaceChildren(...words.flatMap((w, i) => (i ? [" "] : []).concat(node("span", w))));
+  span.dataset.state = info.state;
+}
+const listedIds = (m, group) => new Set(m.rows.filter((r) => r.group === group).map((r) => r.id));
+const paintNow = (m) => m.ui.list.querySelectorAll("[data-group]").forEach((b) => paintGroupNow(b, listedIds(m, b.dataset.group)));
 
 /** A box group's state, for its header: a bench cell holding the box and the friends waiting
  * for the gap after it, the rest left counting down, and who waits it out. */
@@ -176,16 +223,26 @@ function refresh(m) {
   const row = m.rows.find((r) => r.id === select.value && r.group !== "power");
   const text = row ? row.label : (select.selectedOptions[0] || {}).textContent || "";
   ui.name.textContent = text;
-  ui.dot.dataset.state = (row && row.state) || "";
+  const truth = boxTruth(select.value);
+  const note = truth.full;
+  ui.dot.dataset.state = truth.state === "match" ? "loaded" : (row && row.state) || "";
+  // The header hides the dot unless the box's truth is on it; a mismatch or a fault warns.
+  if (truth.state) ui.dot.dataset.box = truth.state; else delete ui.dot.dataset.box;
+  // The loaded model's name shrinks first inside the note; its verdict word never does.
+  ui.now.replaceChildren(...(truth.short ? [node("span", truth.short), ...(truth.state === "other" ? [node("span", " loaded")] : [])] : []));
+  ui.now.hidden = !truth.short;
+  ui.now.dataset.state = truth.state;
+  ui.wrap.dataset.note = truth.short ? "1" : "";
   ui.btn.disabled = select.disabled;
   ui.btn.hidden = select.hidden;
   if (ui.owned) ui.wrap.hidden = select.hidden;
   const label = select.getAttribute("aria-label") || select.title || "model";
-  ui.btn.setAttribute("aria-label", `${label}: ${text}`);
-  ui.btn.title = select.title;
+  ui.btn.setAttribute("aria-label", `${label}: ${text}${note ? `, ${note}` : ""}`);
+  ui.btn.title = note ? [select.title, note].filter(Boolean).join(" · ") : select.title;
   if (m.open) {
     const sig = JSON.stringify(m.rows) + select.value;
     if (sig !== m.sig) renderList(m);
+    else paintNow(m);
   }
 }
 
@@ -214,12 +271,15 @@ function adopt(m) {
   dot.className = "model-dot";
   const name = node("span");
   name.className = "model-name";
-  btn.append(dot, name);
+  const note = node("span");
+  note.className = "model-now";
+  note.hidden = true;
+  btn.append(dot, name, note);
   select.after(btn);
   select.dataset.drawn = "";
   select.tabIndex = -1;
   select.setAttribute("aria-hidden", "true");
-  m.ui = { wrap, btn, dot, name, owned, menu: null };
+  m.ui = { wrap, btn, dot, name, now: note, owned, menu: null };
   btn.onclick = () => (m.open ? close(m, true) : open(m));
   btn.onkeydown = (ev) => {
     if (ev.key === "ArrowDown" || ev.key === "ArrowUp") { ev.preventDefault(); open(m); }
@@ -386,6 +446,7 @@ function renderList(m) {
         box.dataset.group = group;
         box.setAttribute("aria-label", group === "limit" ? `${name}: ${LIMIT_NOTE}. ${friendsNote()}` : name);
         box.append(head);
+        paintGroupNow(box, listedIds(m, group));
       }
       list.append(box);
     }
@@ -560,9 +621,23 @@ export function feedModels(choices, ceiling) {
 
 /** The friends' models for the pickers that mount with `shared: true`. A list equal to the
  *  one shown repaints nothing, so an open menu is not rebuilt under the pointer. */
-export function feedShared(options) {
+export function feedShared(options, truth) {
   const next = Array.isArray(options) ? options : [];
-  if (JSON.stringify(next) === JSON.stringify(shared)) return;
+  // No `truth` (a failed read, an older gateway) keeps what was known: a blank would say nothing.
+  const words = truth && typeof truth === "object" ? truth : now;
+  if (JSON.stringify([next, words]) === JSON.stringify([shared, now])) return;
   shared = next;
+  now = words;
   for (const m of mounted) if (m.opts.shared && m.select.isConnected) paint(m);
+}
+
+// The gateway's box poll (gpu.state `box_now`) sent last, so a frame that only repeats it, sent
+// for another reason, does not undo a fresher answer the menu fetched meanwhile.
+let polled = "";
+/** What each plugged-in box has loaded, from the gateway's 30 s poll: merged over what is known. */
+export function feedBoxNow(truth) {
+  if (!truth || typeof truth !== "object" || JSON.stringify(truth) === polled) return;
+  polled = JSON.stringify(truth);
+  now = { ...now, ...truth };
+  for (const m of mounted) if (m.select.isConnected) refresh(m);
 }

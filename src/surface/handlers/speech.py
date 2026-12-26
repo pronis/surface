@@ -11,6 +11,7 @@ import json
 import logging
 import os
 import re
+import sqlite3
 import tempfile
 from collections import deque
 from pathlib import Path
@@ -134,11 +135,16 @@ async def first_steps(gw) -> None:
     except OSError as exc:
         logger.warning("first steps not offered: %s cannot be written (%s)", marker, exc)
         return
-    await gw._announce(
-        "Put this computer in order",
-        "Little risk as it is; a tidy disk, known jobs and a checked backup bring it close to none. "
-        "Double-click to go through it step by step with your agent.",
-        quiet=True, key="first-steps")
+    try:
+        await gw._announce(
+            "Put this computer in order",
+            "Little risk as it is; a tidy disk, known jobs and a checked backup bring it close to none. "
+            "Double-click to go through it step by step with your agent.",
+            quiet=True, key="first-steps")
+    except (OSError, sqlite3.Error) as exc:
+        # Not stored, so not seen: the next cockpit start offers it again.
+        marker.unlink(missing_ok=True)
+        logger.warning("first steps not offered, will retry on the next start: %s", exc)
 
 
 async def say_aloud(gw, text: str) -> None:

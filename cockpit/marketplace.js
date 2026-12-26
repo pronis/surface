@@ -572,26 +572,38 @@ function appProblem(option) {
 // An installed, switched-on addon's own grid panels live in its details while they are open, moved
 // there (a script holds the node) and put back exactly where they were on every redraw and close.
 let borrowed = [];  // { section, held }
+let own = null;      // the box holding them, kept across redraws of the same details
+let lentTo = null;   // the addon whose details hold them
 const placedAt = new Map();  // addon id -> where its panel was put when it was switched on
+let shownPage = null;
+document.addEventListener("pronis:layout", (e) => { shownPage = e.detail.current.id; });
 
 function returnPanels() {
+  const any = borrowed.length > 0;
   for (const { section, held } of borrowed) putBack(held, section);
   borrowed = [];
+  own = null;
+  lentTo = null;
+  // The page shown may have changed while they were lent (a shortcut, the tour): each panel goes back to where
+  // that page puts it, not where it stood when it was taken.
+  if (any && shownPage) window.CockpitLayout.showPage(shownPage);
 }
 
-/** Move the addon's grid panels into `box`, above its documentation; a panel the box already showed
- *  before this redraw is not told to open again, so a poll does not refetch it. */
-function borrowPanels(addon, box, before) {
+/** Move the addon's grid panels into `box`, above its documentation. A redraw of the same details keeps the
+ *  panels already lent where they are and adds only one mounted since (just switched on), so a poll neither
+ *  moves nor reopens them. */
+function borrowPanels(addon, box) {
   if (!addon.enabled) return;
-  const own = node("div", "market-own");
+  if (lentTo !== addon.id) { returnPanels(); own = node("div", "market-own"); lentTo = addon.id; }
   for (const surface of window.CockpitAddons?.surfacesOf(addon.id) || []) {
     const section = document.querySelector(`#grid > section[data-surface="${CSS.escape(surface)}"]`);
-    if (!section) continue;  // not mounted (its script failed: the page shows as before), or on top of the screen
+    if (!section) continue;  // already lent, not mounted (its script failed), or on top of the screen
     borrowed.push({ section, held: takeOut(section) });
     own.append(section);
     // Not bubbling: the Marketplace's own listener for this event would read it as the Marketplace opening.
-    if (!before.has(surface)) section.dispatchEvent(new CustomEvent("pronis:panel-open", { detail: { surface } }));
+    section.dispatchEvent(new CustomEvent("pronis:panel-open", { detail: { surface } }));
   }
+  own.querySelector(":scope > .market-placed")?.remove();
   if (placedAt.has(addon.id)) own.prepend(node("p", "market-placed", placedAt.get(addon.id)));
   if (own.children.length) box.querySelector(".market-cols").before(own);
 }
@@ -644,8 +656,8 @@ function renderAll() {
 function renderAddons() {
   const box = $("market-addons");
   if (!box) return;
-  const shown = new Set(borrowed.map(({ section }) => section.dataset.surface));
-  returnPanels();  // before any replaceChildren drops the details that hold them
+  // Lent panels go back unless the same details are drawn again, which keep them (borrowPanels).
+  if (lentTo !== rows?.addons?.find((a) => a.id === detail && a.enabled)?.id) returnPanels();
   if (!rows) { box.replaceChildren(node("p", "market-empty", "Reading the catalogue…")); return; }
   if (rows.error && !rows.addons) { box.replaceChildren(node("p", "market-error", rows.error)); return; }
   if (!rows.addons.length) { box.replaceChildren(node("p", "market-empty", "No addons in the catalogue yet.")); return; }
@@ -656,7 +668,7 @@ function renderAddons() {
     key: had.dataset.get || had.dataset.later };
   if (open) {
     box.replaceChildren(addonDetails(open, rows.error && open.id === clicked ? rows.error : null));
-    borrowPanels(open, box, shown);
+    borrowPanels(open, box);
   } else {
     const grid = node("div", "market-grid");
     grid.append(...rows.addons.map((a) => addonCard(a, rows.error && a.id === clicked ? rows.error : null)));

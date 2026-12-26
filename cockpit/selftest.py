@@ -5178,12 +5178,34 @@ def main() -> int:
             " h.innerHTML = '<p>One bullet and another bullet.</p><h2>Next</h2><p>A bullet again.</p>"
             "<label>bullet</label><div contenteditable>bullet</div><div role=button>bullet</div>"
             "<svg><text>bullet</text></svg><h2>Third</h2><p>Bullet once more.</p>"
-            "<h2>Fourth</h2><details><summary>More</summary><p>bullet shut</p></details><p>A bullet in view.</p>';"
+            "<h2>Fourth</h2><p>A bullet in view.</p><details id=shut><summary>More</summary>"
+            "<h3>Inside</h3><p>bullet shut</p></details><p>bullet after the details.</p>';"
             " m.markTerms(h); const first = [...h.querySelectorAll('.term')].map((t) => t.textContent);"
             " m.markTerms(h);"
-            " return {first, again: h.querySelectorAll('.term').length, text: h.textContent}; })()")
-        if once.get("first") != ["bullet", "bullet", "Bullet", "bullet"] or once.get("again") != 4:
-            return fail(f"the lexicon did not mark once per heading, repeatably: {once}")
+            " const inShut = h.querySelectorAll('#shut .term').length;"
+            " const fourth = [...h.querySelectorAll('.term')].filter((t) => t.closest('p')?.textContent.includes('in view')).length;"
+            " return {first, again: h.querySelectorAll('.term').length, inShut, fourth,"
+            " after: [...h.querySelectorAll('.term')].some((t) => t.closest('p')?.textContent.includes('after the details'))}; })()")
+        # Where the marks are: none in the closed details, one in the visible bullet, and a heading
+        # inside the closed body does not start a new section for the text after it.
+        if (once.get("first") != ["bullet", "bullet", "Bullet", "bullet"] or once.get("again") != 4
+                or once.get("inShut") != 0 or once.get("fourth") != 1 or once.get("after")):
+            return fail(f"the lexicon did not mark once per heading, repeatably, skipping a closed details: {once}")
+        # Opening a details inside a marked host marks its words; one outside every marked host (a chat
+        # tool call, the inbox) stays untouched.
+        opened = cdp.evaluate(
+            "(async () => { const m = await import('/lexicon.js'); const h = document.createElement('div');"
+            " h.innerHTML = '<p>Plain text.</p><details id=late><summary>More</summary><p>A bullet inside.</p></details>';"
+            " document.body.append(h); m.markTerms(h); const before = h.querySelectorAll('#late .term').length;"
+            " const tool = document.createElement('div');"
+            " tool.innerHTML = '<details class=msg-tool><summary>tool</summary><p>A bullet in a tool call.</p></details>';"
+            " document.body.append(tool);"
+            " const toggled = (d) => new Promise((go) => { d.addEventListener('toggle', () => setTimeout(go, 50), {once: true}); d.open = true; });"
+            " await toggled(h.querySelector('#late')); await toggled(tool.firstChild);"
+            " const r = {before, after: h.querySelectorAll('#late .term').length, tool: tool.querySelectorAll('.term').length};"
+            " h.remove(); tool.remove(); return r; })()")
+        if opened != {"before": 0, "after": 1, "tool": 0}:
+            return fail(f"opening a details did not mark inside a marked host only: {opened}")
         cdp.call("Input.dispatchMouseEvent", type="mouseMoved", x=2, y=2)
         until(lambda: cdp.evaluate("!document.getElementById('tip')?.classList.contains('on')"),
               lambda v: v is True, 3)

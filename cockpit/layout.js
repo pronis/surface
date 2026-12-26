@@ -256,6 +256,7 @@ window.CockpitLayout = { doc: null, pages: [], showPage: () => {}, save: () => {
     for (const item of page.items) {
       const el = surfaceEl(item.surface);
       if (!el) continue; // a stale surface name in the JSON must not blank the rest of the page
+      if (el.closest(".market-own")) continue; // lent to an addon's Marketplace details: it goes back to this place when they close
       el.hidden = false;
       if (el.classList.contains("band")) bandText(el, item);
       put(el, item);
@@ -278,6 +279,55 @@ window.CockpitLayout = { doc: null, pages: [], showPage: () => {}, save: () => {
   window.CockpitLayout.showPage = showPage;
   // overlay.js gives a panel it lifts on top of the screen the same heading-stays body.
   window.CockpitLayout.bodied = bodied;
+
+  // The size a panel nobody sized is given: edit.js's "up to 4x4" cap, one copy.
+  const MAX_SPAN = 4;
+
+  /** The first free w x h rectangle on a page, scanning rows top to bottom and columns left to right, as {x, y};
+      null when none fits. `rows` is how deep the page may go: a fitting page's own row count, and for a long
+      page (rows 0) as far as its deepest item plus the new panel, so a long page always has room below. */
+  function freeSpot(items, columns, w, h, rows) {
+    const depth = items.reduce((deepest, it) => Math.max(deepest, it.y + it.h), 0);
+    const limit = rows || depth + h;
+    const taken = (x, y) => items.some((it) => x >= it.x && x < it.x + it.w && y >= it.y && y < it.y + it.h);
+    for (let y = 0; y + h <= limit; y++) {
+      for (let x = 0; x + w <= columns; x++) {
+        let free = true;
+        for (let dy = 0; dy < h && free; dy++) for (let dx = 0; dx < w && free; dx++) free = !taken(x + dx, y + dy);
+        if (free) return { x, y };
+      }
+    }
+    return null;
+  }
+
+  /** Give each of `surfaces` that no page names a place: the last page where a free rectangle fits, else a new
+      last page titled `title`. Saved, and the current page drawn again when it took one. Edit mode is the person's
+      own hand on the layout, so nothing is placed while it runs. Returns the titles of the pages used (none when
+      nothing was placed). */
+  function placeUnplaced(surfaces, title) {
+    if (document.body.dataset.edit || !doc) return [];
+    const named = new Set(doc.pages.flatMap((p) => p.items.map((it) => it.surface)));
+    const used = [];
+    let redraw = false;
+    for (const surface of surfaces) {
+      if (named.has(surface) || !surfaceEl(surface)) continue;
+      let page = doc.pages[doc.pages.length - 1];
+      let spot = page && freeSpot(page.items, doc.columns || 12, MAX_SPAN, MAX_SPAN, page.rows);
+      if (!spot) {
+        page = window.CockpitLayout.addPage(title);
+        spot = { x: 0, y: 0 };
+      }
+      page.items.push({ surface, ...spot, w: MAX_SPAN, h: MAX_SPAN });
+      named.add(surface);
+      if (!used.includes(page.title)) used.push(page.title);
+      redraw ||= page === current;
+    }
+    if (!used.length) return used;
+    if (redraw) showPage(current.id);
+    window.CockpitLayout.save();
+    return used;
+  }
+  Object.assign(window.CockpitLayout, { MAX_SPAN, freeSpot, placeUnplaced });
 
   // GridStack runs only while the layout is being edited: placing a page's
   // panels through makeWidget cost 100-160ms in WebKitGTK (loadtime.py) on every

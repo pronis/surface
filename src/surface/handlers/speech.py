@@ -12,7 +12,9 @@ import logging
 import os
 import re
 import tempfile
+import uuid
 from collections import deque
+from datetime import datetime
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -20,11 +22,11 @@ import httpx
 from websockets.asyncio.server import ServerConnection
 from websockets.exceptions import ConnectionClosed
 
-from surface import sources, voice
+from surface import brief, day, sources, voice, week
 from surface.agui import EventType as AG
 from surface.agui import event
 from surface.handlers import COCKPIT_ONLY, OWNER, handles
-from surface.handlers.chat import ask_in_talk, say_in_talk
+from surface.handlers.chat import ask_in_talk, say_in_talk, switch_talk
 from surface.pronis_env import env as read_env
 
 if TYPE_CHECKING:
@@ -86,6 +88,69 @@ async def on_tour_say(
     await say_in_talk(gw, gw._talk_id, message_id, text)
     if message.get("speak") is True:
         await say_aloud(gw, text)
+
+
+#: What the Morning page can open a talk about, and how the talk is named. Each text is one the
+#: box wrote or kept itself: the page names the part and the day, never the words.
+REVIEW_PARTS = {"dawn": "Morning direction", "dusk": "Evening reflection",
+                "week": "The week review", "chats": "Needs you", "conduct": "How you chatted"}
+
+
+def kept_review(part: object, when: object) -> tuple[str, str, str]:
+    """(name, day, text) of a part's kept text, read from the brief's own store (the one the
+    owner's edits are written to), never asked of a model. ValueError says what is missing."""
+    if not isinstance(part, str) or part not in REVIEW_PARTS:
+        raise ValueError(f"there is no review called {part!r} to talk about")
+    found = day.parse_date(when)
+    now = datetime.now().astimezone()
+    if part == "week":
+        key = f"week-{week.monday(now, found):%Y-%m-%d}"
+        text = (brief.cached(key).get("week") or {}).get("text")
+        shown = key.removeprefix("week-")
+    else:
+        at = day.noon(found) if found else brief._evening(now) if part == "dusk" else now
+        shown = f"{at:%Y-%m-%d}"
+        if part in brief.CHAT_PARTS:  # the day's note has no section for these
+            text = (brief.cached(shown).get(part) or {}).get("text")
+        else:
+            text = brief.past(part, at).get("text")
+    if not (text and text.strip()):
+        raise ValueError(f"no {REVIEW_PARTS[part].lower()} was kept for {shown}: nothing to talk about")
+    return REVIEW_PARTS[part], shown, text.strip()
+
+
+@handles("talk.about", principal=COCKPIT_ONLY)
+async def on_talk_about(
+    gw, connection: ServerConnection, client: _Client, message: dict
+) -> None:
+    """The Morning page's "Talk about it" (cockpit/morning.js): a new talk that opens with a
+    kept review as the box's own message, so the owner's first line is a question about it and
+    nothing reaches a model before he writes it. The page sends `{part, date}` only: the words
+    are read here, so no page can put words in the box's mouth. The talk is marked secret (the
+    kept-home path): the texts rest on his chats, mail, commits and notes, so a cloud pick
+    answers on this computer. Answered as `talk.list`, like `talk.new`, so a refusal (nothing
+    kept, a reply still coming) reads in the Talk page's status."""
+    openings = gw.__dict__.setdefault("_review_openings", {})
+
+    async def open_review(part: str, title: str, shown: str, text: str) -> None:
+        # `switch_talk` awaits after it sets the live talk: the name, the mark and the message
+        # go on the id it returned, never on `gw._talk_id` read afterwards.
+        talk_id = (await switch_talk(gw, client, {"type": "talk.new"}))["opened"]
+        await say_in_talk(gw, talk_id, f"review-{part}-{shown}-{uuid.uuid4().hex[:6]}",
+                          f"{title}\n\n{text}", {"name": title, "secret": True})
+
+    async def seed() -> dict:
+        name, shown, text = kept_review(message.get("part"), message.get("date"))
+        part = message["part"]
+        key = (part, shown)
+        # A second press while the first talk is still opening joins it, never opens another.
+        if key not in openings:
+            task = openings[key] = asyncio.ensure_future(open_review(part, f"{name}, {shown}", shown, text))
+            task.add_done_callback(lambda _: openings.pop(key, None))
+        await asyncio.shield(openings[key])
+        return {**gw.talk_listing(client), "about": f"{part}:{message.get('date') or ''}"}
+
+    await gw.private_async(connection, "talk.list", seed)
 
 
 def tour_marker() -> Path:

@@ -1091,7 +1091,9 @@ try {
         <button id="direction-conduct" type="button" class="brief-week brief-swap" data-swap="conduct" aria-pressed="false" hidden>How you chatted</button>
         <span id="direction-switch" class="brief-switch" hidden><label title="Unticked, no chat is read for this"><input type="checkbox"> Read my chats for this</label>, the newest <input type="number" min="1" max="50" step="1" aria-label="How many chats to read" title="How many chats, the most recent first; each takes the local model a couple of minutes"> chats</span>
         <select id="direction-model" class="brief-model" title="Which model writes this; takes effect on the next write" aria-label="Model that writes this" hidden></select>
-        <button id="direction-again" type="button" class="brief-again" title="Write it again" aria-label="Write it again" hidden>↻</button></p>
+        <button id="direction-talk" type="button" class="brief-week" aria-disabled="true" aria-describedby="direction-talk-why">Talk about it</button>
+        <button id="direction-again" type="button" class="brief-again" title="Write it again" aria-label="Write it again" hidden>↻</button>
+        <span id="direction-talk-why" class="brief-switch" role="status" hidden></span></p>
     </div>
     <!-- A past day: its direction (left) and reflection (right) are moved in here (morning.js placeBriefs). -->
     <div id="brief-pair" class="brief-pair" hidden></div>
@@ -1117,9 +1119,11 @@ try {
         <button id="reflection-week" type="button" class="brief-week brief-swap" data-swap="week" aria-pressed="false" hidden>Week</button>
         <button id="reflection-chats" type="button" class="brief-week brief-swap" data-swap="chats" aria-pressed="false" hidden>Needs you</button>
         <button id="reflection-conduct" type="button" class="brief-week brief-swap" data-swap="conduct" aria-pressed="false" hidden>How you chatted</button>
+        <button id="reflection-talk" type="button" class="brief-week" aria-disabled="true" aria-describedby="reflection-talk-why">Talk about it</button>
         <span id="reflection-switch" class="brief-switch" hidden><label title="Unticked, no chat is read for this"><input type="checkbox"> Read my chats for this</label>, the newest <input type="number" min="1" max="50" step="1" aria-label="How many chats to read" title="How many chats, the most recent first; each takes the local model a couple of minutes"> chats</span>
         <select id="reflection-model" class="brief-model" title="Which model writes this; takes effect on the next write" aria-label="Model that writes this" hidden></select>
-        <button id="reflection-again" type="button" class="brief-again" title="Write it again" aria-label="Write it again" hidden>↻</button></p>
+        <button id="reflection-again" type="button" class="brief-again" title="Write it again" aria-label="Write it again" hidden>↻</button>
+        <span id="reflection-talk-why" class="brief-switch" role="status" hidden></span></p>
     </div>
     <!-- The day's note (morning.js, day.py): the objective until 17:00, the journal after. -->
     <form id="journal" class="journal">

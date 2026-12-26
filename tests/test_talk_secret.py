@@ -10,8 +10,8 @@ import pytest
 
 from surface import coding, sources, talks
 from surface import gateway as gateway_module
-from surface.config import Config
-from surface.gateway import KEPT_HOME_NOTE, Gateway
+from surface.config import COCKPIT, Config
+from surface.gateway import KEPT_HOME_NOTE, Gateway, _Client
 from surface.handlers import sharing
 
 CONFIG = Config(tokens={"cockpit": "cockpit-token"})
@@ -103,6 +103,32 @@ async def test_a_pick_that_leaves_the_box_answers_here_in_a_secret_talk(monkeypa
     assert "model" not in chat.requests[-1]
     notes = [m for m in talks.load(gateway._talk_id)["messages"] if m["role"] == "note"]
     assert [m["content"] for m in notes] == [KEPT_HOME_NOTE]
+
+
+@pytest.mark.parametrize("part", ["dusk", "chats", "conduct"])
+async def test_a_cloud_pick_in_a_talk_about_a_review_answers_here(monkeypatch, tmp_path, part):
+    """"Talk about it" opens a talk on texts drawn from chats, mail and notes: the owner's
+    question in it, asked under a cloud pick, is answered by the local model."""
+    from surface import brief
+
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    monkeypatch.setenv("PRONIS_JOURNAL_DIR", str(tmp_path / "Daily Journal"))
+    brief._store("2026-12-20", part, "Kept text.")
+    monkeypatch.setattr(coding, "tiers", lambda: TIERS)
+    monkeypatch.setattr(sources, "shared_models", _listed)
+
+    class Socket:
+        async def send(self, frame: str) -> None:
+            pass
+
+    chat = Chat()
+    gateway = Gateway(CONFIG, chat=chat)
+    await gateway._on_client_message(Socket(), _Client(COCKPIT), json.dumps(
+        {"type": "talk.about", "part": part, "date": "2026-12-20"}))
+    assert talks.load(gateway._talk_id)["messages"][0]["content"].endswith("Kept text.")
+    gateway._pick = "cloud:chat"
+    await gateway.run_chat({"messages": ASKED})
+    assert "model" not in chat.requests[-1]
 
 
 @pytest.mark.parametrize("pick,secret", [("cloud:chat", False), ("tier:opus", False),

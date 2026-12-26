@@ -151,12 +151,15 @@ def leg(st, cdp) -> str | None:
       return s && !s.hidden && s.getAttribute("gs-x"); })()"""), bool, 5)
     if placed != "8":
         return f"a panel lent while the page changed was not back in its place on its own page: x {placed!r}"
-    # Back on the page it started from: hidden again in its place in the grid (a panel once drawn keeps its
-    # placement style while hidden, so the first snapshot's style no longer applies).
+    # On a page without it again: hidden, in its own place in the grid, nothing left in the details.
+    cdp.evaluate(f"window.CockpitLayout.switchTo({json.dumps(pages[1])})")
+    back = """(() => { const r = window.__radar, s = document.querySelector('section[data-surface="radar"]');
+      return { same: s === r.s, grid: s.parentNode === r.parent, hidden: s.hidden,
+        lent: !!document.querySelector(".market-own > section"), mode: document.body.dataset.mode }; })()"""
+    ok = lambda v: v and v["same"] and v["grid"] and v["hidden"] and not v["lent"]  # noqa: E731
+    if not ok(st.until(lambda: cdp.evaluate(back), ok, 5)):
+        return f"a panel lent while the page changed was not hidden in its place on a page without it: {cdp.evaluate(back)}"
     cdp.evaluate(f"window.CockpitLayout.switchTo({json.dumps(start)})")
-    if not st.until(lambda: cdp.evaluate("""(() => { const r = window.__radar, s = document.querySelector('section[data-surface="radar"]');
-      return s === r.s && s.parentNode === r.parent && s.hidden && !document.querySelector(".market-own > section"); })()"""), bool, 5):
-        return "a panel lent while the page changed was not hidden in its place once its first page showed again"
     open_details()
     st.until(lambda: cdp.evaluate(LENT), bool, 10)
     if why := switch(False):

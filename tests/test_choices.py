@@ -405,6 +405,31 @@ def test_any_other_refusal_stays_a_plain_failure(monkeypatch, status, body):
     assert llm.exit_status(1) == 1
 
 
+def test_a_stale_refusal_never_outlives_a_call_that_took_another_path(monkeypatch):
+    monkeypatch.delenv(llm.JOB_ENV, raising=False)
+    monkeypatch.setenv(llm.KIND_ENV, "human")
+    monkeypatch.setattr(coding, "tiers", lambda argv=None: TIERS)
+    # The cloud lane never reaches context, so an earlier refusal in the process is not its answer.
+    choices.write_pick("morning", "tier:haiku")
+    _refuse(monkeypatch)
+    with pytest.raises(httpx.HTTPStatusError):
+        complete()
+    monkeypatch.setattr(llm, "ask", lambda tier, prompt, *, parent: {"text": "tier answer"})
+    assert complete(settings=True, parent="morning") == "tier answer"
+    assert llm.exit_status(1) == 1
+    # Nor does a call that never got an HTTP answer at all.
+    _refuse(monkeypatch)
+    with pytest.raises(httpx.HTTPStatusError):
+        complete()
+
+    def down(url, **kw):
+        raise httpx.ConnectError("no route")
+    monkeypatch.setattr(llm.httpx, "post", down)
+    with pytest.raises(httpx.ConnectError):
+        complete(sleep=lambda s: None)
+    assert llm.exit_status(1) == 1
+
+
 def test_a_chat_outside_a_job_never_waits_on_a_refusal(monkeypatch):
     monkeypatch.delenv(llm.JOB_ENV, raising=False)
     monkeypatch.delenv(llm.KIND_ENV, raising=False)

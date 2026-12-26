@@ -97,6 +97,8 @@ def main() -> int:
         png = fh.read()
 
     manager = WebKit2.UserContentManager()
+    asked = []  # connected first: the window's own handler ends the emission
+    manager.connect("script-message-with-reply-received::pronisPaste", lambda *_: asked.append(1))
     add_image_paste(manager)
     win = Gtk.Window()
     view = WebKit2.WebView(user_content_manager=manager)
@@ -108,17 +110,30 @@ def main() -> int:
     view.load_html(PAGE, "http://127.0.0.1/")
     check(until(lambda: loaded), "the page loaded")
     view.grab_focus()
-    # The paste script ignores a window that is not in focus (the clipboard is out of reach of
-    # a background window), and this virtual display has no window manager to give it focus.
-    focus = Gdk.Event.new(Gdk.EventType.FOCUS_CHANGE)
-    focus.focus_change.window, focus.focus_change.in_, focus.focus_change.send_event = win.get_window(), 1, 1
-    win.event(focus)
-    check(until(lambda: js("document.hasFocus()") is True, 10), "the window is in focus for the paste")
+
+    def set_focus(into):
+        """The page's focus, as a window manager would give it: this virtual display has none."""
+        event = Gdk.Event.new(Gdk.EventType.FOCUS_CHANGE)
+        event.focus_change.window, event.focus_change.in_, event.focus_change.send_event = win.get_window(), into, 1
+        win.event(event)
+        if into:
+            view.grab_focus()
+            js("document.getElementById('e').focus() || 1")
+        return until(lambda: js("document.hasFocus()") is bool(into), 10)
 
     check(js("typeof (window.webkit && window.webkit.messageHandlers.pronisPaste)") == "undefined",
           "the page itself cannot ask the window for the clipboard")
 
+    # An image on the clipboard while the window is out of focus: the paste script must not ask
+    # the window for it (a background window cannot read what was copied elsewhere).
+    check(set_focus(0), "the window is out of focus")
     set_clipboard(shot, "image")
+    paste()
+    until(lambda: asked or [g for g in js("window.got") if not g["trusted"]], 3)
+    check(not asked and not [g for g in js("window.got") if not g["trusted"]],
+          f"an unfocused window's paste never reads the clipboard image (asked {len(asked)}x)")
+    check(set_focus(1), "the window is in focus again")
+
     t0 = GLib.get_monotonic_time()
     paste()
     got = until(lambda: [g for g in js("window.got") if g["files"]], 20) or js("window.got")

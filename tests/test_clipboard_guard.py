@@ -353,6 +353,42 @@ async def test_a_directory_that_is_not_ours_or_is_open_is_refused(tmp_path, monk
         await clipboard.serve_shims()
 
 
+async def test_a_socket_that_cannot_be_narrowed_is_not_left_listening(tmp_path, monkeypatch):
+    private = tmp_path / "run"
+    private.mkdir(mode=0o700)
+    monkeypatch.setenv("PRONIS_CLIPBOARD_SOCKET", str(private / "s.sock"))
+    closed = []
+    real = asyncio.start_unix_server
+
+    async def spy(*args, **kwargs):
+        server = await real(*args, **kwargs)
+        server.close = lambda close=server.close: (closed.append(1), close())[1]
+        return server
+
+    def refuse(self, mode):
+        raise PermissionError("no chmod")
+
+    monkeypatch.setattr(asyncio, "start_unix_server", spy)
+    monkeypatch.setattr(Path, "chmod", refuse)
+    with pytest.raises(PermissionError):
+        await clipboard.serve_shims()
+    assert closed
+
+
+async def test_a_notice_that_cannot_be_shown_does_not_stop_the_gateway(tmp_path, monkeypatch, caplog):
+    wide = tmp_path / "wide"
+    wide.mkdir()
+    wide.chmod(0o755)
+    monkeypatch.setenv("PRONIS_CLIPBOARD_SOCKET", str(wide / "s.sock"))
+
+    async def broken(why):
+        raise RuntimeError("no activity feed")
+
+    async with clipboard.shims(None, broken) as server:
+        assert server is None  # reached the body: the gateway serves on
+    assert "could not be shown" in caplog.text
+
+
 async def test_a_symlink_at_the_socket_path_is_replaced_never_followed(tmp_path, monkeypatch):
     private = tmp_path / "run"
     private.mkdir(mode=0o700)
@@ -506,6 +542,33 @@ def test_a_slow_systemctl_does_not_stretch_a_request_past_its_budget(tmp_path, m
     assert time.monotonic() - began < 0.3  # the environment is remembered
 
 
+def test_systemctl_taking_most_of_the_budget_leaves_the_tool_only_the_rest(tmp_path, monkeypatch):
+    # One deadline for the request: a tool given the whole budget again after a slow lookup
+    # would run for lookup + budget.
+    _slow_systemctl_box(tmp_path, monkeypatch)
+    (tmp_path / "bin" / "systemctl").write_text("#!/bin/sh\nsleep 0.6\necho DISPLAY=:fake\n")
+    (tmp_path / "bin" / "xclip").write_text("#!/bin/sh\nexec sleep 5\n")
+    monkeypatch.setattr(clipboard, "TOOL_TIMEOUT_S", 1.0)
+    monkeypatch.setattr(terminal_tmux, "DESKTOP_ENV_TIMEOUT_S", 3.0)
+    began = time.monotonic()
+    reply = clipboard.run({"op": "read", "selection": "clipboard"})
+    took = time.monotonic() - began
+    assert "error" in reply, reply
+    assert took < clipboard.TOOL_TIMEOUT_S + 0.3, took
+
+
+def test_an_empty_selection_keeps_the_remembered_desktop_a_lost_display_forgets_it(tmp_path, monkeypatch):
+    _slow_systemctl_box(tmp_path, monkeypatch)
+    clipboard._desktop()
+    xclip = tmp_path / "bin" / "xclip"
+    xclip.write_text("#!/bin/sh\necho 'Error: target STRING not available' >&2\nexit 1\n")
+    assert "error" in clipboard.run({"op": "read", "selection": "clipboard"})
+    assert clipboard._desktop_cache is not None
+    xclip.write_text("#!/bin/sh\necho \"Error: Can't open display: :fake\" >&2\nexit 1\n")
+    assert "error" in clipboard.run({"op": "read", "selection": "clipboard"})
+    assert clipboard._desktop_cache is None
+
+
 def test_the_shim_waits_longer_than_the_gateway_ever_works():
     # read the request (TOOL_TIMEOUT_S) then run the tool (TOOL_TIMEOUT_S)
     assert _shim().TIMEOUT_S > 2 * clipboard.TOOL_TIMEOUT_S
@@ -542,6 +605,34 @@ def test_options_that_change_the_clipboard_another_way_exit_2_never_write(capsys
                        ("xclip", ["-f"]), ("xclip", ["-filter"])):
         assert mod.main([f"/x/{name}", *args]) == 2, (name, args)
         assert "not carried" in capsys.readouterr().err, (name, args)
+
+
+def test_xclip_takes_any_unambiguous_prefix_as_the_real_one_does(capsys, monkeypatch):
+    mod = _shim()
+    monkeypatch.setattr(mod, "ask", lambda request: pytest.fail(f"asked the gateway: {request}"))
+    monkeypatch.setattr(sys, "stdin", io.TextIOWrapper(io.BytesIO(b"x")))
+    for flag in ("-he", "-hel", "-vers", "-versi"):
+        assert mod.main(["/x/xclip", flag]) == 0, flag
+        assert capsys.readouterr().out.strip(), flag
+    # -disp takes :0 as its value, so ":0" is not an input file; -di likewise
+    for flag in ("-di", "-disp", "-display"):
+        assert _parse(monkeypatch, "xclip", [flag, ":0", "-o"])[0] == "read", flag
+        assert _parse(monkeypatch, "xclip", [flag, ":0"], stdin=b"in")[3] == b"in", flag
+    assert _parse(monkeypatch, "xclip", ["-ou"])[0] == "read"
+    assert _parse(monkeypatch, "xclip", ["-selec", "c", "-o"])[1] == "clipboard"
+    with pytest.raises(Exception, match="not carried"):  # the shim is loaded afresh per _shim()
+        _parse(monkeypatch, "xclip", ["-fil"])
+
+
+def test_xclip_o_r_trims_the_last_newline_of_what_it_prints(monkeypatch, desktop):
+    assert _parse(monkeypatch, "xclip", ["-o", "-r"])[4] is True
+    assert _parse(monkeypatch, "xclip", ["-o"])[4] is False
+    import base64
+    (desktop / "clipboard.text").write_bytes(b"a\nb\n")
+    reply = clipboard.run({"op": "read", "selection": "clipboard", "no_newline": True})
+    assert base64.b64decode(reply["data"]) == b"a\nb"
+    reply = clipboard.run({"op": "read", "selection": "clipboard"})
+    assert base64.b64decode(reply["data"]) == b"a\nb\n"
 
 
 def test_xclip_rmlastnl_trims_one_newline(monkeypatch):

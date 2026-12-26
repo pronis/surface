@@ -11,13 +11,15 @@ Fails closed: no page connected, a page that reloaded and has not reported yet, 
 stopped reporting (`FOCUS_TTL_S`) and a page that said "blurred" all read as unfocused.
 
 What it stops: a program that uses the normal tools (`xclip`, `xsel`, `wl-copy`, `wl-paste`)
-while the window is not in focus. What it does not stop: terminal programs run as the owner, so
-any program that tries gets around it, by reading the cockpit token and reporting a focus it
-does not have, by finding the display (`XDG_RUNTIME_DIR`'s Wayland socket, the xauth file,
-`/tmp/.X11-unix`, `systemctl --user show-environment`) and talking to it directly. An agent run
-under Claude Code's own sandbox reaches neither the display (`/run/user`, `/tmp/.X11-unix`) nor
-the socket in `XDG_RUNTIME_DIR`, a stronger wall than this one; the fallback socket under
-`/tmp/pronis-<uid>/`, used only where `XDG_RUNTIME_DIR` is unset, it can reach. `tests/test_clipboard_guard.py` runs the guard.
+while the window is not in focus. What it does not stop: terminal programs run as the owner.
+Any of them that tries can get around it, by reading the cockpit token and reporting a focus it
+does not have, or by finding the display (`XDG_RUNTIME_DIR`'s Wayland socket, the xauth file,
+`/tmp/.X11-unix`, `systemctl --user show-environment`) and talking to it directly.
+
+An agent run under Claude Code's own sandbox cannot reach the display (`/run/user`,
+`/tmp/.X11-unix`) nor the socket in `XDG_RUNTIME_DIR`, which is a stronger wall than this one.
+It can reach the fallback socket under `/tmp/pronis-<uid>/`, used only where `XDG_RUNTIME_DIR`
+is unset. `tests/test_clipboard_guard.py` runs the guard.
 """
 
 from __future__ import annotations
@@ -61,6 +63,9 @@ TOOL_TIMEOUT_S = 5.0
 DESKTOP_TTL_S = 30.0
 
 #: The most of a tool's own words that go into an error.
+#: What the real tools say when the display they were given is gone (matched in lower case).
+DISPLAY_LOST = ("can't open display", "cannot open display", "failed to connect to a wayland server",
+                "failed to connect to wayland", "no wayland", "connection refused")
 ERROR_CHARS = 200
 
 #: A refusal is logged and shown to the page this often at most (the count since is in the line).
@@ -170,9 +175,14 @@ def run(request: dict[str, Any]) -> dict[str, Any]:
         _forget_desktop()
         return {"error": f"{argv[0]}: {exc}"}
     if done.returncode != 0:
-        _forget_desktop()
+        # An empty selection is no reason to read the desktop again; a lost display is.
+        if any(w in said.lower() for w in DISPLAY_LOST):
+            _forget_desktop()
         return {"error": f"{argv[0]}: {said or f'found nothing to {op} for {mime or selection}'}"}
-    return {"ok": True, "data": base64.b64encode(done.stdout or b"").decode()}
+    out = done.stdout or b""
+    if op == "read" and argv[0] == "xclip" and request.get("no_newline") is True:
+        out = out.removesuffix(b"\n")  # xclip -r trims on output too; wl-paste -n already did
+    return {"ok": True, "data": base64.b64encode(out).decode()}
 
 
 def _forget_desktop() -> None:
@@ -271,7 +281,12 @@ async def serve_shims(on_refusal: Callable[[str], Any] | None = None) -> asyncio
     # The directory is owner-only and checked, so the socket is reachable by no one else before
     # this narrows it; no process-wide umask is touched for it, the gateway has other threads.
     server = await asyncio.start_unix_server(_answer, str(path), limit=MAX_BYTES * 2)
-    path.chmod(0o600)
+    try:
+        path.chmod(0o600)
+    except OSError:
+        server.close()  # never left listening on a socket that was not narrowed
+        await server.wait_closed()
+        raise
     return server
 
 
@@ -287,7 +302,10 @@ async def shims(
         server = await serve_shims(on_refusal)
     except OSError as exc:
         logger.warning("clipboard: the terminal clipboard is off: %s", exc)
-        await on_failure(f"The terminal clipboard is off for this session, so programs in tabs cannot copy or paste. {exc}")
+        try:
+            await on_failure(f"The terminal clipboard is off for this session, so programs in tabs cannot copy or paste. {exc}")
+        except Exception:  # noqa: BLE001 - a notice that cannot be shown must not stop the gateway
+            logger.exception("clipboard: the notice that the clipboard is off could not be shown")
         server = None
     try:
         yield server

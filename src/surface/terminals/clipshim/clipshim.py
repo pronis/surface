@@ -23,8 +23,8 @@ TIMEOUT_S = 12.0
 CHUNK = 65536
 
 
-HELP = {"xclip": ("-h", "-help"), "xsel": ("-h", "--help"), "wl-copy": ("-h", "--help"), "wl-paste": ("-h", "--help")}
-VERSION = {"xclip": ("-version",), "xsel": ("--version",), "wl-copy": ("-v", "--version"), "wl-paste": ("-v", "--version")}
+HELP = {"xsel": ("-h", "--help"), "wl-copy": ("-h", "--help"), "wl-paste": ("-h", "--help")}
+VERSION = {"xsel": ("--version",), "wl-copy": ("-v", "--version"), "wl-paste": ("-v", "--version")}
 
 
 XSEL_REFUSED = {"a": "append (-a)", "x": "exchange (-x)", "d": "delete (-d)"}
@@ -36,6 +36,10 @@ class Unsupported(Exception):
     """An option that changes what the clipboard holds in a way the shim does not carry out."""
 
 
+class Info(Exception):
+    """Help or version text: printed, exit 0, nothing asked of the gateway."""
+
+
 class Unreadable(Exception):
     """An input file that cannot be read."""
 
@@ -45,9 +49,19 @@ def _selection(word: str) -> str:
     return {"c": "clipboard", "p": "primary", "s": "secondary"}.get(word[:1].lower(), "primary")
 
 
-def _xclip_option(a: str, names: tuple[str, ...], least: int) -> bool:
-    """xclip takes any unique prefix of its single-dash long options (`-sel`, `-se`, `-selection`)."""
-    return len(a) >= least + 1 and a[0] == "-" and any(n.startswith(a[1:]) for n in names) and a[1:] != ""
+#: xclip's options in the order its help lists them: it takes any prefix of one (`-vers`, `-di`,
+#: `-sel`), an exact name first, else the first listed that starts with the word.
+XCLIP_OPTIONS = ("i", "in", "o", "out", "l", "loops", "d", "display", "h", "help", "selection", "noutf8",
+                 "target", "rmlastnl", "version", "silent", "quiet", "verbose", "filter")
+XCLIP_LONG = {"i": "in", "o": "out", "l": "loops", "d": "display", "h": "help"}
+
+
+def _xclip_name(arg: str) -> str:
+    word = arg[1:]
+    if word in XCLIP_OPTIONS:
+        return XCLIP_LONG.get(word, word)
+    hit = next((n for n in XCLIP_OPTIONS if word and n.startswith(word)), "")
+    return XCLIP_LONG.get(hit, hit)
 
 
 def parse_xclip(args: list[str]) -> Parsed:
@@ -59,25 +73,31 @@ def parse_xclip(args: list[str]) -> Parsed:
             files.append(a)
         elif a == "--":
             tail = True
-        elif a in ("-o", "-out") or (len(a) > 2 and "-out".startswith(a)):
-            op = "read"
-        elif a in ("-i", "-in") or (len(a) > 2 and "-in".startswith(a)):
-            op = "write"
-        elif _xclip_option(a, ("selection",), 2) and i + 1 < len(args):
-            selection, i = _selection(args[i + 1]), i + 1
-        elif _xclip_option(a, ("target",), 1) and i + 1 < len(args):
-            mime, i = args[i + 1], i + 1
-        elif a == "-f" or (len(a) > 2 and "-filter".startswith(a)):
-            raise Unsupported("filter (-f) is not carried by the clipboard shim")
-        elif a == "-r" or (len(a) > 2 and "-rmlastnl".startswith(a)):
-            trim = True
-        elif a in ("-d", "-display", "-l", "-loops") and i + 1 < len(args):
-            i += 1
+        else:
+            name = _xclip_name(a)
+            if name in ("in", "out"):
+                op = "write" if name == "in" else "read"
+            elif name == "selection" and i + 1 < len(args):
+                selection, i = _selection(args[i + 1]), i + 1
+            elif name == "target" and i + 1 < len(args):
+                mime, i = args[i + 1], i + 1
+            elif name == "filter":
+                raise Unsupported("filter (-f) is not carried by the clipboard shim")
+            elif name == "rmlastnl":
+                trim = True
+            elif name in ("display", "loops") and i + 1 < len(args):
+                i += 1
+            elif name == "help":
+                raise Info("usage: xclip [copy and paste options]. This is the cockpit's clipboard shim for tabs: "
+                           "it carries only the options programs use to copy and paste, and only while the "
+                           "cockpit window is in focus.")
+            elif name == "version":
+                raise Info("xclip (the cockpit's clipboard shim)")
         i += 1
     data = _stdin_or(files) if op == "write" else None
     if trim and data is not None:
         data = data.removesuffix(b"\n")
-    return op, selection, mime, data, False
+    return op, selection, mime, data, trim and op == "read"
 
 
 def parse_xsel(args: list[str]) -> Parsed:
@@ -203,15 +223,18 @@ def main(argv: list[str]) -> int:
         print(f"clipshim: run as one of {', '.join(PARSERS)}", file=sys.stderr)
         return 2
     flags = argv[1:argv.index("--")] if "--" in argv else argv[1:]
-    if any(a in HELP[name] for a in flags):
+    if any(a in HELP.get(name, ()) for a in flags):
         print(f"usage: {name} [copy and paste options]. This is the cockpit's clipboard shim for tabs: "
               "it carries only the options programs use to copy and paste, and only while the cockpit window is in focus.")
         return 0
-    if any(a in VERSION[name] for a in flags):
+    if any(a in VERSION.get(name, ()) for a in flags):
         print(f"{name} (the cockpit's clipboard shim)")
         return 0
     try:
         op, selection, mime, data, no_newline = PARSERS[name](argv[1:])
+    except Info as exc:
+        print(exc)
+        return 0
     except Unsupported as exc:
         print(f"{name}: {exc}", file=sys.stderr)
         return 2

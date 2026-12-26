@@ -11,6 +11,7 @@ import json
 import logging
 import os
 import re
+import sqlite3
 import tempfile
 from collections import deque
 from pathlib import Path
@@ -110,6 +111,40 @@ async def on_tour_state(
             os.replace(tmp, marker)
         return {"done": marker.exists()}
     await gw.private_async(connection, "tour.state", answer)
+    await first_steps(gw)
+
+
+def first_steps_marker() -> Path:
+    """`PRONIS_FIRST_STEPS_FILE`, else `~/.config/pronis/first-steps-sent`: its existence means
+    the first-steps notice was sent on this box."""
+    return Path(read_env("PRONIS_FIRST_STEPS_FILE") or Path.home() / ".config/pronis/first-steps-sent")
+
+
+async def first_steps(gw) -> None:
+    """Once per box, at the first cockpit start: one quiet Activity line inviting the person to put
+    the computer in order with their agent (docs/how-to/put-your-computer-in-order.md, which its
+    double-click asks the agent to follow, cockpit/stream.js). Marked before it is sent, so two
+    cockpits connecting at once send it once; a marker that cannot be written sends nothing rather
+    than a line on every connect."""
+    marker = first_steps_marker()
+    try:
+        marker.parent.mkdir(parents=True, exist_ok=True)
+        os.close(os.open(marker, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o644))
+    except FileExistsError:
+        return
+    except OSError as exc:
+        logger.warning("first steps not offered: %s cannot be written (%s)", marker, exc)
+        return
+    try:
+        await gw._announce(
+            "Put this computer in order",
+            "Little risk as it is; a tidy disk, known jobs and a checked backup bring it close to none. "
+            "Double-click to go through it step by step with your agent.",
+            quiet=True, key="first-steps")
+    except (OSError, sqlite3.Error) as exc:
+        # Not stored, so not seen: the next cockpit start offers it again.
+        marker.unlink(missing_ok=True)
+        logger.warning("first steps not offered, will retry on the next start: %s", exc)
 
 
 async def say_aloud(gw, text: str) -> None:

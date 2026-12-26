@@ -184,6 +184,13 @@ def state_in_tmp(monkeypatch, tmp_path):
 
 
 @pytest.fixture(autouse=True)
+def tour_markers_in_tmp(monkeypatch, tmp_path):
+    """Every cockpit's `tour.state` reads the tour marker and writes the first-steps one: never the owner's."""
+    monkeypatch.setenv("PRONIS_TOUR_FILE", str(tmp_path / "markers" / "tour-done"))
+    monkeypatch.setenv("PRONIS_FIRST_STEPS_FILE", str(tmp_path / "markers" / "first-steps-sent"))
+
+
+@pytest.fixture(autouse=True)
 def dnd_in_tmp(monkeypatch, tmp_path):
     """The gateway reads do not disturb at start and writes it on a change: never the owner's."""
     monkeypatch.setattr(dnd, "DND_FILE", tmp_path / "state" / "dnd.json")

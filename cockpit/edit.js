@@ -16,7 +16,7 @@
   const G = () => gridEl.gridstack;
 
   const COLUMNS = 12; // layout.py's own grid width; every x/x+w check below mirrors its ceiling.
-  const MAX_SPAN = 4; // "grown to the largest free rectangle up to 4x4" — the owner's own cap on a guessed size.
+  const MAX_SPAN = window.CockpitLayout.MAX_SPAN; // "grown to the largest free rectangle up to 4x4" — the owner's own cap on a guessed size.
   const TEXT_TITLE = 64;      // layout.py's own ceilings for a text box's words.
   const TEXT_SUBTITLE = 160;
   const DESCRIPTION = 240;    // layout.py's ceiling on a panel's description.
@@ -628,19 +628,11 @@
   }
 
   function addPage() {
-    const pages = window.CockpitLayout.pages;
-    // Lowercase-alphanumeric by construction (Date.now/Math.random in base
-    // 36), so it already satisfies layout.py's ID pattern with no escaping.
-    const id = `page-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
-    const page = { id, title: "Untitled", rows: 12, cellHeight: 38, items: [] };
-    pages.push(page);
-    const btn = mkEl("button", { onclick: () => window.CockpitLayout.switchTo(id) });
-    btn.dataset.mode = id;
-    btn.append(mkEl("kbd"), page.title);
+    const page = window.CockpitLayout.addPage();
+    const btn = nav.querySelector(`button[data-mode="${page.id}"]`);
     decorateModeButton(btn);
-    nav.insertBefore(btn, nav.querySelector(".edit-page-add"));
     renumberModeStrip();
-    window.CockpitLayout.switchTo(id);
+    window.CockpitLayout.switchTo(page.id);
     persistNow();
   }
 

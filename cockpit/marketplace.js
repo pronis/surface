@@ -24,6 +24,7 @@
    welcome tour's Marketplace steps (tour.js); it never opens by itself. */
 
 import { model, node } from "./model.js";
+import { takeOut, putBack } from "./overlay.js";
 import { sendQuiet } from "./wire.js";
 import { NAME } from "./name.js";
 import { renderMarkdown } from "./reader.js";
@@ -568,6 +569,57 @@ function appProblem(option) {
   return line;
 }
 
+// An installed, switched-on addon's own grid panels live in its details while they are open, moved
+// there (a script holds the node) and put back exactly where they were on every redraw and close.
+let borrowed = [];  // { section, held }
+let own = null;      // the box holding them, kept across redraws of the same details
+let lentTo = null;   // the addon whose details hold them
+const placedAt = new Map();  // addon id -> where its panel was put when it was switched on
+let shownPage = null;
+document.addEventListener("pronis:layout", (e) => { shownPage = e.detail.current?.id ?? null; });  // none while a layout is first read
+
+function returnPanels() {
+  const any = borrowed.length > 0;
+  for (const { section, held } of borrowed) putBack(held, section);
+  borrowed = [];
+  own = null;
+  lentTo = null;
+  // The page shown may have changed while they were lent (a shortcut, the tour): each panel goes back to where
+  // that page puts it, not where it stood when it was taken.
+  if (any && shownPage) window.CockpitLayout.showPage(shownPage);
+}
+
+/** Move the addon's grid panels into `box`, above its documentation. A redraw of the same details keeps the
+ *  panels already lent where they are and adds only one mounted since (just switched on), so a poll neither
+ *  moves nor reopens them. */
+function borrowPanels(addon, box) {
+  // A redraw of the details inside a closed Marketplace (a run's last poll) must not take panels off the grid.
+  if (!addon.enabled || !box.checkVisibility()) return;
+  if (lentTo !== addon.id) { returnPanels(); own = node("div", "market-own"); lentTo = addon.id; }
+  for (const surface of window.CockpitAddons?.surfacesOf(addon.id) || []) {
+    const section = document.querySelector(`#grid > section[data-surface="${CSS.escape(surface)}"]`);
+    if (!section) continue;  // already lent, not mounted (its script failed), or on top of the screen
+    borrowed.push({ section, held: takeOut(section) });
+    own.append(section);
+    // Not bubbling: the Marketplace's own listener for this event would read it as the Marketplace opening.
+    section.dispatchEvent(new CustomEvent("pronis:panel-open", { detail: { surface } }));
+  }
+  own.querySelector(":scope > .market-placed")?.remove();
+  if (placedAt.has(addon.id)) own.prepend(node("p", "market-placed", placedAt.get(addon.id)));
+  if (own.children.length) box.querySelector(".market-cols").before(own);
+}
+
+/** The addon's panels are on the grid now (it was just switched on): mount any the page has not, give each
+ *  one no page names a place, and say where it went. Edit mode is the person's own hand on the layout, so
+ *  it places nothing then. */
+async function placeSwitchedOn(id) {
+  const added = await window.CockpitAddons?.load();
+  const name = rows?.addons?.find((a) => a.id === id)?.name || id;
+  const pages = added?.length ? window.CockpitLayout.placeUnplaced(added, name) : [];
+  if (pages.length) placedAt.set(id, `Added to the page ${pages.join(", ")}.`);
+  renderAddons();
+}
+
 function openDetail(id) {
   detail = id;
   pages.delete(id);  // each opening reads the page as it is on disk now
@@ -605,6 +657,8 @@ function renderAll() {
 function renderAddons() {
   const box = $("market-addons");
   if (!box) return;
+  // Lent panels go back unless the same details are drawn again, which keep them (borrowPanels).
+  if (lentTo !== rows?.addons?.find((a) => a.id === detail && a.enabled)?.id) returnPanels();
   if (!rows) { box.replaceChildren(node("p", "market-empty", "Reading the catalogue…")); return; }
   if (rows.error && !rows.addons) { box.replaceChildren(node("p", "market-error", rows.error)); return; }
   if (!rows.addons.length) { box.replaceChildren(node("p", "market-empty", "No addons in the catalogue yet.")); return; }
@@ -613,8 +667,10 @@ function renderAddons() {
   const had = document.activeElement?.closest?.("#market-addons") ? document.activeElement : null;
   const where = had && { id: had.closest("[data-card]")?.dataset.card, cls: had.classList[0],
     key: had.dataset.get || had.dataset.later };
-  if (open) box.replaceChildren(addonDetails(open, rows.error && open.id === clicked ? rows.error : null));
-  else {
+  if (open) {
+    box.replaceChildren(addonDetails(open, rows.error && open.id === clicked ? rows.error : null));
+    borrowPanels(open, box);
+  } else {
     const grid = node("div", "market-grid");
     grid.append(...rows.addons.map((a) => addonCard(a, rows.error && a.id === clicked ? rows.error : null)));
     box.replaceChildren(grid);
@@ -781,7 +837,13 @@ export function marketplaceRun(value) {
     if (kind === "addons" && state === "done" && clicked) {
       switched.add(clicked);
       // Only a switch-on that finished offers its companions; a turn-off or a failed run withdraws them.
-      if (switching?.id === clicked && switching.enabling) offered.add(clicked); else offered.delete(clicked);
+      if (switching?.id === clicked && switching.enabling) {
+        offered.add(clicked);
+        placeSwitchedOn(clicked);
+      } else {
+        offered.delete(clicked);
+        placedAt.delete(clicked);
+      }
     }
     // The setup card's switch says "turning on…" until its run ends; the re-read below redraws it.
     if (kind === "addons" && /turning (on|off)…$/.test(model.setupNote)) {
@@ -964,6 +1026,10 @@ $("market-addons")?.closest("section")?.addEventListener("pronis:panel-open", ()
   marketplaceAsk();
   showTab(pending ?? "addons");
   pending = null;
+});
+// The Marketplace closing (Esc, Close, a tour) hands the panels back; the next draw would too, but may not come.
+$("market-addons")?.closest("section")?.addEventListener("pronis:panel-close", (e) => {
+  if (e.target === e.currentTarget) returnPanels();
 });
 showTab("addons");
 renderAddons();

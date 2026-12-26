@@ -325,6 +325,10 @@ TOUR_DONE: list[bool] = [True]
 TOUR_FRAMES: list[dict] = []
 #: Every `talk.about` the page sent (morning.js): the review a new talk is to open with.
 TALK_ABOUT: list[dict] = []
+#: A Talk about it button's state: aria-disabled, the reason it points at, and whether Tab reaches it.
+TALK_STATE = ("(() => { const b = document.getElementById('%s-talk'), w = document.getElementById(b.getAttribute('aria-describedby'));"
+              " return {disabled: b.disabled, aria: b.getAttribute('aria-disabled'), tabbable: b.tabIndex >= 0,"
+              " why: w.hidden ? '' : w.textContent, title: b.title, seen: b.getBoundingClientRect().width > 0}; })()")
 #: Every `library.share` and `library.reveal` the fake gateway received; SHARE_ANSWERS holds the
 #: `library.shared` values it hands out in turn (an empty list answers with a saved path).
 SHARE_FRAMES: list[dict] = []
@@ -10782,6 +10786,21 @@ def main() -> int:
                     or swapped["tick"] != chat or (chat and not swapped["ticked"])
                     or not any(a["part"] == part and not a.get("force") for a in BRIEF_ASKS)):
                 return fail(f"the {part} button did not show its text as plain text: {swapped}")
+            if part == "chats":
+                # Needs you shows in the morning, where the reflection box is hidden: the direction
+                # box carries its own Talk about it, asking for that part.
+                direction_talk = cdp.evaluate(TALK_STATE % "direction")
+                TALK_ABOUT.clear()
+                cdp.evaluate("document.getElementById('direction-talk').click()")
+                until(lambda: len(TALK_ABOUT), lambda n: n >= 1, 5)
+                if (direction_talk["aria"] != "false" or direction_talk["seen"] is not True
+                        or TALK_ABOUT != [{"type": "talk.about", "part": "chats"}]):
+                    return fail(f"Talk about it in the direction box did not ask about Needs you: {direction_talk}, {TALK_ABOUT}")
+                send_frame(PAGE_SOCKET[0], json.dumps({"type": "CUSTOM", "name": "talk.list",
+                           "value": TALK_LIST}).encode(), mask=False)
+                until(lambda: cdp.evaluate(TALK_STATE % "direction"), lambda v: v["aria"] == "false", 5)
+                cdp.evaluate("document.querySelector('#modes button[data-mode=\"morning\"]').click()")
+                until(lambda: cdp.evaluate("document.body.dataset.mode"), lambda m: m == "morning", 5)
         # Unticking stops the reading and says so; ticking it again reads.
         cdp.evaluate("document.getElementById('direction-switch').querySelector('input').click()")
         off = until(lambda: cdp.evaluate(swap_state), lambda v: "off" in v["text"], 5)
@@ -11251,11 +11270,12 @@ def main() -> int:
                            " it now, or turn on the work-summary job in Background.",
                    "again": True, "title": "Write it now", "edit": True}:
             return fail(f"a reflection whose job is off did not say so beside its ↻: {off}")
-        # With nothing written to talk about, the button is off and its title says why.
-        idle = cdp.evaluate("(() => { const b = document.getElementById('reflection-talk');"
-                            " return [b.disabled, b.title]; })()")
-        if idle[0] is not True or "no review to talk about" not in idle[1]:
-            return fail(f"Talk about it was offered with no review written: {idle}")
+        # With nothing written to talk about, the button stays focusable but says it is off
+        # (aria-disabled, never `disabled`), and the reason is what describes it.
+        idle = cdp.evaluate(TALK_STATE % "reflection")
+        if (idle["disabled"] is not False or idle["aria"] != "true" or idle["tabbable"] is not True
+                or "no review to talk about" not in idle["why"] or idle["title"] != ""):
+            return fail(f"Talk about it was offered with no review written, or without its reason: {idle}")
         cdp.evaluate("document.getElementById('reflection-again').click()")
         until(lambda: [a.get("force") for a in BRIEF_ASKS], lambda f: True in f, 5)
         if True not in [a.get("force") for a in BRIEF_ASKS]:
@@ -11316,8 +11336,9 @@ def main() -> int:
             got = tip_of(sel)
             if got != tip:
                 return fail(f"hovering {sel} showed {got!r}, not {tip!r}")
-        # Talk about it: a keyboard press sends the review's text to the gateway as a new talk's
-        # opening message, the Talk page comes up and its input has the focus; nothing is asked of a model.
+        # Talk about it: a keyboard press asks the gateway for a new talk about the part and day
+        # on screen, never carrying the text itself; the Talk page comes up and its input has the
+        # focus; nothing is asked of a model. Until the gateway answers, a second press does nothing.
         cdp.evaluate("document.getElementById('reflection-talk').focus()")
         if not cdp.evaluate("document.getElementById('reflection-talk').matches(':focus-visible, :focus')"):
             return fail("Talk about it cannot take the keyboard focus")
@@ -11331,17 +11352,27 @@ def main() -> int:
         TALK_ABOUT.clear()
         cdp.evaluate("document.getElementById('reflection-talk').click()")
         until(lambda: len(TALK_ABOUT), lambda n: n >= 1, 5)
-        if (len(TALK_ABOUT) != 1 or not TALK_ABOUT[0]["text"].endswith("\n\n" + BRIEF["dusk"]["text"])
-                or not TALK_ABOUT[0]["text"].startswith("Evening reflection, ")
-                or not TALK_ABOUT[0]["id"].startswith("review-") or TALK_ABOUT[0]["talk"] != TALK_ABOUT[0]["text"].split("\n")[0]):
-            return fail(f"Talk about it did not send the review as a new talk: {TALK_ABOUT}")
+        if TALK_ABOUT != [{"type": "talk.about", "part": "dusk"}]:
+            return fail(f"Talk about it did not ask for a new talk about the evening reflection alone: {TALK_ABOUT}")
+        waiting = cdp.evaluate(TALK_STATE % "reflection")
+        cdp.evaluate("document.getElementById('reflection-talk').click()")
+        time.sleep(0.3)
+        if len(TALK_ABOUT) != 1 or waiting["aria"] != "true":
+            return fail(f"Talk about it was not held off while the gateway had not answered: {waiting}, {TALK_ABOUT}")
         landed = until(lambda: cdp.evaluate(
             "[document.body.dataset.mode, document.activeElement && document.activeElement.id]"),
             lambda st: st[1] == "compose-input", 5)
         if landed[1] != "compose-input":
             return fail(f"Talk about it did not leave the Talk input focused: {landed}")
+        # The gateway's refusal comes back as talk.list {error}: the button is free again and says why.
+        send_frame(PAGE_SOCKET[0], json.dumps({"type": "CUSTOM", "name": "talk.list",
+                   "value": {"error": "no evening reflection was kept for today: nothing to talk about"}}).encode(), mask=False)
         cdp.evaluate("document.querySelector('#modes button[data-mode=\"morning\"]').click()")
         until(lambda: cdp.evaluate("document.body.dataset.mode"), lambda m: m == "morning", 5)
+        answered = until(lambda: cdp.evaluate(TALK_STATE % "reflection"),
+                         lambda v: "nothing to talk about" in v["why"], 5)
+        if answered["aria"] != "false" or "nothing to talk about" not in answered["why"]:
+            return fail(f"Talk about it did not come back, with the refusal beside it, after the answer: {answered}")
         cdp.evaluate("document.getElementById('reflection-edit').click()")
         opened = until(lambda: box_of("reflection"), bool, 5)
         if opened != BRIEF["dusk"]["text"]:
@@ -11738,7 +11769,7 @@ def main() -> int:
                 or not past["today_shown"]
                 or not past["direction_shown"] or not past["side"]
                 or past["direction"] != "No morning direction was kept for that day."
-                or past["buttons"] != ["direction-edit", "direction-chats", "reflection-edit", "reflection-week", "reflection-conduct"]
+                or past["buttons"] != ["direction-edit", "direction-chats", "direction-talk", "reflection-edit", "reflection-week", "reflection-conduct", "reflection-talk"]
                 or past["mail_shown"]
                 or past["note"] != PAST_NOTE or past["read_only"]
                 or past["hint"] != "Add to that day's journal"

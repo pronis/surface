@@ -68,8 +68,10 @@
      <- CUSTOM memory.archived {moved, restored, ...memory.reviewed} | {error}
    Fact text is untrusted: textContent only.
 
-   "Talk about it" under the evening review: a new talk that opens with that text as the box's message:
-     -> {"type":"talk.about", id:"review-<day>-<x>", talk:<title>, text}   <- CUSTOM talk.list (handlers/speech.py)
+   "Talk about it" under a review (the direction box and the reflection): a new talk that opens with
+   the text the box kept, which the gateway reads itself, never the page's copy:
+     -> {"type":"talk.about", part:"dawn"|"dusk"|"week"|"chats"|"conduct", date?}
+     <- CUSTOM talk.list (handlers/speech.py), with an `error` when it refused
 
    The local model writes one short text per part per day (src/surface/brief.py):
      -> {"type":"brief", part:"dawn"|"dusk"|"chats"|"conduct"|"week", force?}
@@ -1598,30 +1600,59 @@ function renderSwap(label) {
   paintTalk();
 }
 
-// "Talk about it": what the reflection box shows (the evening reflection, or the Week, Needs
-// you or How you chatted text swapped into its place) goes into a new Talk. Only a text that was
-// really written counts: a waiting line, an error or a job that is off is `quiet`.
-function reviewTitle() {
-  const kept = swap && (!viewDate || SWAPS[swap].side === "reflection");
-  return `${kept ? SWAPS[swap].what : "Evening reflection"}, ${viewDate || localDate()}`;
+// "Talk about it": a button in each brief box opens a new Talk that starts with the text the
+// box shows (the day's direction or evening reflection, or the Week, Needs you or How you
+// chatted text swapped into its place). The page names only the part and the day: the box's
+// words are read again on the gateway, from what it kept, so none can be put in its mouth.
+// Only a text that was really written counts: a waiting line, an error or a job that is off
+// is `quiet`.
+const TALK_LABELS = ["reflection", "direction"];
+let talkWaiting = false; // a request is out: its answer is the talk.list that follows
+let talkFailure = ""; // the gateway's refusal, shown beside the button until the next paint
+
+// The part a box shows now. A swapped text sits in the phase's box today and on its own
+// side on a past day (renderSwap's callers).
+function shownPart(label) {
+  const home = viewDate ? swap && SWAPS[swap].side : phase() === "dusk" ? "reflection" : "direction";
+  return swap && home === label ? swap : label === "reflection" ? "dusk" : "dawn";
+}
+function whyNoTalk(label) {
+  const box = $(label);
+  const quiet = box.classList.contains("quiet") || $(`${label}-text`).parentElement.classList.contains("quiet")
+    || $(`${label}-text`).textContent.trim() === "";
+  return quiet ? "There is no review to talk about yet: it is still being written, or could not be" : "";
 }
 function paintTalk() {
-  const b = $("reflection-talk");
-  const has = !$("reflection").classList.contains("quiet") && !$("reflection-text").parentElement.classList.contains("quiet") && $("reflection-text").textContent.trim() !== "";
-  b.disabled = !has;
-  b.title = has ? "Open a new talk that starts with this text, to ask about it. Nothing is sent to a model until you write"
-    : "There is no review to talk about yet: it is still being written, or could not be";
-}
-function talkAboutIt() {
-  const text = $("reflection-text").textContent.trim();
-  const title = reviewTitle();
-  const id = `review-${viewDate || localDate()}-${Math.random().toString(36).slice(2, 8)}`;
-  if (!text || !ask("talk.about", { id, talk: title, text: `${title}\n\n${text}` })) {
-    $("reflection-talk").title = "The gateway is not connected: try again once it is";
-    return;
+  for (const label of TALK_LABELS) {
+    const b = $(`${label}-talk`);
+    const why = talkWaiting ? "Opening the talk…" : whyNoTalk(label);
+    b.hidden = false; // editBrief hid every button of the block; the repaint after it brings this one back
+    b.setAttribute("aria-disabled", String(!!why));
+    $(`${label}-talk-why`).textContent = why || talkFailure;
+    $(`${label}-talk-why`).hidden = !why && !talkFailure;
+    b.title = why ? "" : "Open a new talk that starts with this text, to ask about it. Nothing is sent to a model until you write";
   }
+}
+function talkAboutIt(label) {
+  // aria-disabled keeps the button focusable, so a press that cannot work is ignored here.
+  if (talkWaiting || whyNoTalk(label)) return;
+  const part = shownPart(label);
+  if (!ask("talk.about", { part, ...(viewDate ? { date: viewDate } : {}) })) {
+    talkFailure = "The gateway is not connected: try again once it is";
+    return paintTalk();
+  }
+  talkFailure = "";
+  talkWaiting = true;
+  paintTalk();
   document.dispatchEvent(new CustomEvent("pronis:jump", { detail: { surface: "talk" } }));
   requestAnimationFrame(() => $("compose-input")?.focus());
+}
+// talk.about answers as talk.list, the Talk page's own listing (an `error` when refused).
+function talkAnswered(value) {
+  if (!talkWaiting) return;
+  talkWaiting = false;
+  talkFailure = value && value.error ? String(value.error) : "";
+  paintTalk();
 }
 
 function renderGenerated() {
@@ -2011,7 +2042,8 @@ export function initMorning(sendFn) {
   }
   $("direction-edit").onclick = () => editBrief("direction");
   $("reflection-edit").onclick = () => editBrief("reflection");
-  $("reflection-talk").onclick = talkAboutIt;
+  for (const label of TALK_LABELS) $(`${label}-talk`).onclick = () => talkAboutIt(label);
+  seam.socket.on("talk.list", talkAnswered);
   for (const label of ["direction", "reflection"]) {
     $(`${label}-ok`).onclick = () => finishEdit(true);
     $(`${label}-cancel`).onclick = () => finishEdit(false);

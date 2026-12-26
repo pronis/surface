@@ -63,3 +63,35 @@ def test_the_job_reports_repositories_and_fails_on_an_error(monkeypatch, capsys,
     monkeypatch.setattr(brief, "work", lambda token: {"repos": {}, "error": "down"})
     assert job.main() == 1
     assert capsys.readouterr().out == "work-summary: down\n"
+
+
+def test_a_run_whose_model_was_not_cleared_exits_waiting_not_failed(monkeypatch, capsys, tmp_path):
+    """The model call is swallowed into an `error` line by every caller (brief, week), so the
+    exit status must come from the call itself, as the runner reads it."""
+    import httpx
+
+    from surface import llm
+
+    (tmp_path / "surface").write_text("surface-secret\n")
+    monkeypatch.setenv("PRONIS_TOKEN_DIR", str(tmp_path))
+    monkeypatch.setenv(llm.KIND_ENV, "human")
+    monkeypatch.setattr(llm, "_refused", False)
+    monkeypatch.delenv(llm.JOB_ENV, raising=False)
+    body = {"error": {"message": "hai-local is not cleared for human work", "code": llm.NOT_CLEARED}}
+    monkeypatch.setattr(llm.httpx, "post", lambda url, **kw: httpx.Response(
+        422, json=body, request=httpx.Request("POST", url)))
+    job = _load()
+
+    def work(token):
+        try:
+            llm.complete(token, "s", "u", max_tokens=1, local_extra={}, timeout=1.0)
+        except httpx.HTTPError as exc:
+            return {"repos": {}, "error": f"the model did not answer ({type(exc).__name__})"}
+
+    monkeypatch.setattr(brief, "work", work)
+    assert job.main() == 75
+    assert "did not answer" in capsys.readouterr().out
+    # The same error from anything else is the failure it always was.
+    monkeypatch.setattr(llm, "_refused", False)
+    monkeypatch.setattr(brief, "work", lambda token: {"repos": {}, "error": "wrong token"})
+    assert job.main() == 1

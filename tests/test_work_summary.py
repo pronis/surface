@@ -1,7 +1,16 @@
 import importlib.util
 from pathlib import Path
 
-from surface import brief, facts, proposals
+import httpx
+import pytest
+
+from surface import brief, day, facts, llm, proposals
+
+# What context answers (`_error` in context/app.py), as test_choices copies it.
+NOT_CLEARED_BODY = {"error": {
+    "message": "hai-local is not cleared for human work; no local model here is cleared for it: "
+               "a cloud tier or a bigger box can take it",
+    "type": "invalid_request_error", "code": "model_not_cleared"}}
 
 SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "work_summary.py"
 
@@ -63,3 +72,43 @@ def test_the_job_reports_repositories_and_fails_on_an_error(monkeypatch, capsys,
     monkeypatch.setattr(brief, "work", lambda token: {"repos": {}, "error": "down"})
     assert job.main() == 1
     assert capsys.readouterr().out == "work-summary: down\n"
+
+
+@pytest.fixture
+def refused(monkeypatch, tmp_path):
+    """A briefing job's world with context refusing every call as not cleared for `human`
+    (its real 422 body); the repositories are the only thing faked."""
+    (tmp_path / "surface").write_text("surface-secret\n")
+    monkeypatch.setenv("PRONIS_TOKEN_DIR", str(tmp_path))
+    monkeypatch.setenv("XDG_STATE_HOME", str(tmp_path / "state"))
+    monkeypatch.setenv("PRONIS_CODE_ROOT", str(tmp_path / "code"))
+    monkeypatch.setenv("PRONIS_JOURNAL_DIR", str(tmp_path / "Daily Journal"))
+    monkeypatch.setenv(llm.KIND_ENV, "human")
+    monkeypatch.delenv(llm.JOB_ENV, raising=False)
+    monkeypatch.setattr(llm, "_refusal", None)
+    monkeypatch.setattr(llm.httpx, "post", lambda url, **kw: httpx.Response(
+        422, json=NOT_CLEARED_BODY, request=httpx.Request("POST", url)))
+    monkeypatch.setattr(day, "commits", lambda root, since, until=None: [
+        {"repo": "r", "subjects": ["feat: a", "fix: b"], "notes": ["", ""],
+         "changed": {"files": 1, "added": 1, "removed": 0}}])
+    return _load()
+
+
+def test_a_briefing_whose_model_was_not_cleared_exits_waiting_through_the_real_brief(refused, capsys):
+    """`brief.work` swallows the call's error into an `error` line, so the exit status has to come
+    from the call itself, as the runner reads it."""
+    assert refused.main() == 75
+    assert "the local model did not answer (HTTPStatusError)" in capsys.readouterr().out
+
+
+def test_a_refusal_in_the_memory_review_waits_too(refused, monkeypatch, capsys):
+    monkeypatch.setattr(brief, "work", lambda token: {"repos": {}})
+    monkeypatch.setattr(brief, "read", lambda token, part: {"cached": True})
+    monkeypatch.setattr(facts, "grade", lambda ask: ask("s", "fact"))
+    assert refused.main() == 75
+    assert "the memory review: HTTPStatusError" in capsys.readouterr().out
+
+
+def test_a_failure_with_no_refusal_behind_it_is_still_a_failure(refused, monkeypatch, capsys):
+    monkeypatch.setattr(brief, "work", lambda token: {"repos": {}, "error": "wrong token"})
+    assert refused.main() == 1

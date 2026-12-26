@@ -27,6 +27,10 @@
    Message text comes from strangers — textContent only, never innerHTML. */
 
 import { copyText } from "./model.js";
+import { Panel } from "./panel.js";
+
+// app.js sends the first inbox request on every socket open, so this Panel has nothing of its own to ask.
+const inbox = new Panel("inbox", { refresh: () => {} });
 
 const $= (id) => document.getElementById(id);
 
@@ -441,3 +445,6 @@ export function inboxChanged(ev) {
   badge(Number(ev.waiting) || 0);
   send({ type: "inbox" });
 }
+
+inbox.on("inbox.read", inboxRead);
+inbox.on("inbox.opened", inboxOpened);

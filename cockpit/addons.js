@@ -5,6 +5,8 @@
    layout and overlay.js see it exactly like a core panel. A box with no addon, or a
    server that does not answer, mounts nothing and the page is unchanged. */
 
+import { Panel } from "./panel.js";
+
 const token = () => window.pronisToken || new URLSearchParams(location.search).get("token") || window.pronisStore?.get("pronis.token") || "";
 const grid = () => document.getElementById("grid");
 
@@ -60,7 +62,7 @@ async function mount(panel) {
   if (panel.html) section.innerHTML = await text(panel.html);
   if (!section.querySelector(":scope > h2")) {
     const h2 = document.createElement("h2");
-    h2.textContent = surface;
+    h2.textContent = panel.title || surface;
     section.prepend(h2);
   }
   // layout.js's renderDoc already ran for the core panels; the sentence is the same lookup.
@@ -78,6 +80,8 @@ async function mount(panel) {
     script.type = "module";
     script.src = panel.js;
     document.body.append(script);
+  } else {
+    new Panel(surface); // no script of its own: its Python's tree is the whole panel
   }
   return surface;
 }

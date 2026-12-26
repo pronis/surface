@@ -27,6 +27,12 @@
 import { $, model } from "./model.js";
 import { renderSharingLine } from "./trust.js";
 import { link, sendQuiet } from "./wire.js";
+import { Panel } from "./panel.js";
+import { sharedList } from "./answering.js";
+import { renderSetup } from "./setup.js";
+
+// app.js sends sharing on every socket open, so this Panel has nothing of its own to ask.
+const sharing = new Panel("sharing", { refresh: () => {} });
 
 const node = (tag, cls, text) => {
   const el = document.createElement(tag);
@@ -550,3 +556,15 @@ export function initSharing() {
   };
   setInterval(() => sendQuiet({ type: "sharing" }), 60000);
 }
+
+sharing.on("sharing.state", sharingState);
+sharing.on("models.shared", (value) => {
+  sharedList(value);
+  remoteStatus(value);
+  // A box plugged in since the page connected is found on menu open: the setup card asks
+  // for its key now, not at the next reload.
+  if (value.boxes && model.setup && !model.setup.error) {
+    model.setup = { ...model.setup, boxes: value.boxes };
+    renderSetup();
+  }
+});

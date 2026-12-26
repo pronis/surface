@@ -27,9 +27,12 @@ import { model, node } from "./model.js";
 import { sendQuiet } from "./wire.js";
 import { NAME } from "./name.js";
 import { renderMarkdown } from "./reader.js";
-import { mountBlueprintPage } from "./library.js";
+import { libraryFile, mountBlueprintPage } from "./library.js";
+import { seam } from "./seam.js";
+import { Panel } from "./panel.js";
 
 const SURFACE = "marketplace";
+const panel = new Panel(SURFACE, { refresh: () => {} });
 const TABS = ["addons", "companions", "blueprint"];
 let rows = null;      // the last `addons.read` value: { addons: [...] } or { error }
 let clicked = null;   // the addon id the last change was asked for, which the reply's error belongs to
@@ -964,3 +967,10 @@ $("market-addons")?.closest("section")?.addEventListener("pronis:panel-open", ()
 });
 showTab("addons");
 renderAddons();
+
+// One listener for both owners of a library file: an addon's blueprint, else the library.
+seam.socket.on("library.file", (value) => {
+  if (!marketplaceFile(value)) libraryFile(value);
+});
+
+panel.on("addons.read", marketplaceRead);

@@ -37,6 +37,10 @@
    Every value is untrusted network input — textContent only, never innerHTML. */
 
 import { mount, tierName } from "./model-select.js";
+import { Panel } from "./panel.js";
+
+// app.js sends the first jobs request on every socket open, so this Panel has nothing of its own to ask.
+const jobs = new Panel("jobs", { refresh: () => {} });
 
 const $ = (id) => document.getElementById(id);
 
@@ -906,3 +910,6 @@ export function jobsSaved(value) {
   }
   jobsRead(value);
 }
+
+jobs.on("jobs.read", jobsRead);
+jobs.on("jobs.saved", jobsSaved);

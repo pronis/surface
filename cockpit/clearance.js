@@ -29,6 +29,7 @@
 
 import { $ } from "./model.js";
 import { link, sendQuiet } from "./wire.js";
+import { seam } from "./seam.js";
 
 const NEEDED_RUNS = 20;
 const SOURCE_WORDS = {
@@ -494,3 +495,5 @@ export function initClearance() {
     if (root && !root.contains(document.activeElement) && ((est && est.state === "running") || tick % 4 === 0)) ask();
   }, 15000);
 }
+
+seam.socket.on("clearance.state", clearanceState);

@@ -24,6 +24,10 @@
    textContent. */
 
 import { openReader, outline, renderMarkdown, shortWhen } from "./reader.js";
+import { Panel } from "./panel.js";
+
+// app.js sends research.list on every socket open, so the Panel's own refresh has nothing to ask.
+const panel = new Panel("research", { refresh: () => {} });
 
 const $ = (id) => document.getElementById(id);
 
@@ -156,7 +160,7 @@ export function initResearch(sendMessage, panelRenderer) {
   });
 }
 
-export function researchList(value) {
+function researchList(value) {
   pages = (value && value.pages) || [];
   renderList();
   if (running) {
@@ -172,11 +176,11 @@ export function researchList(value) {
   }
 }
 
-export function researchRead(value) {
+function researchRead(value) {
   showPage(value);
 }
 
-export function researchStarted(value) {
+function researchStarted(value) {
   // Broadcast, not an answer to this page's own submit: a run the engine
   // started through research's plugin lands here too, and the form has to
   // lock for that one as well — the gateway allows only one run at a time.
@@ -186,13 +190,13 @@ export function researchStarted(value) {
     `${deep ? "Deep research" : "Researching"}: "${(value && value.question) || ""}"…`;
 }
 
-export function researchProgress(value) {
+function researchProgress(value) {
   // Each step as the CLI takes it, under the question line researchStarted wrote.
   if (!value || !value.text) return;
   elements().status.append(document.createElement("br"), value.text);
 }
 
-export function researchDone(value) {
+function researchDone(value) {
   const e = elements();
   if (value && value.slug) {
     // research slugs a page from the question itself, so asking the same
@@ -209,7 +213,14 @@ export function researchDone(value) {
   setBusy(false);
 }
 
-export function researchError(value) {
+function researchError(value) {
   elements().status.textContent = (value && value.error) || "The research run failed.";
   setBusy(false);
 }
+
+panel.on("research.list", researchList);
+panel.on("research.read", researchRead);
+panel.on("research.started", researchStarted);
+panel.on("research.progress", researchProgress);
+panel.on("research.done", researchDone);
+panel.on("research.error", researchError);

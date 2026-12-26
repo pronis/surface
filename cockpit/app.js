@@ -19,51 +19,47 @@
    A2UI itself describes (a type resolved through a client-side catalog) at a
    fraction of the dependency weight — the lighter renderer that still works. */
 
-import { NAME } from "./name.js";
 import { createAvatarBridge } from "./avatar/state.js";
 import { createLink } from "./gateway.js";
-import { initTalk, talkList, talkTurn } from "./talk.js";
-import { initResearch, researchList, researchRead, researchStarted, researchProgress, researchDone, researchError } from "./research.js";
-import { initCoder, codingList, codingStarted, codingDone, codingError } from "./coder.js";
-import { initJobs, jobsRead, jobsSaved } from "./jobs.js";
-import { initInbox, inboxChanged, inboxOpened, inboxRead } from "./inbox.js";
-import { calendarsListed } from "./calendars.js";
-import { calendarFrame } from "./drawer.js";
+import { initTalk, talkTurn } from "./talk.js";
+import { initResearch } from "./research.js";
+import { initCoder } from "./coder.js";
+import { initJobs } from "./jobs.js";
+import { initInbox, inboxChanged } from "./inbox.js";
 import { seamFrame, seamOpened, seamType } from "./seam.js";
 import "./overlay.js";
 import "./addons.js";
-import { marketplaceAsk, marketplaceFile, marketplaceRead, marketplaceRun, renderApps } from "./marketplace.js";
-import { gateRead, initGate } from "./gate.js";
-import { askTour, tourState } from "./tour.js";
-import { initProposals, proposalsRead } from "./proposals.js";
-import { briefAsk, briefRead, dayRead, initMorning, journalSaved, mailConnected, mailRanked, memoryRead,
-  journalRead, morningRead, prospectsRead, readJournal, workRead } from "./morning.js";
+import { marketplaceAsk } from "./marketplace.js";
+import { initGate } from "./gate.js";
+import { askTour } from "./tour.js";
+import { initProposals } from "./proposals.js";
+import { briefAsk, initMorning, readJournal } from "./morning.js";
 import { qs, GATEWAY, MAX_CHAT, STOPPED_REPLY, $, el, model, applyPatch, tokensOf } from "./model.js";
 import { sendQuiet, link, useLink } from "./wire.js";
 import { doing, startDoing, endDoing, noticesSeen, oneLine, showSaid } from "./dock.js";
 import {
-  msgNodes, transcriptReset, addBubble, appendBubble, replyStopped, stopControls,
-  talkReplyOpened, talkReplyClosed, answerMetered, answerRouted, setSpeaking, toolCallStarted, toolCallArgs, toolCallDone, thoughtWritten, modelReading, noteAdded, saidSoFar,
+  msgNodes, transcriptReset, addBubble, appendBubble, stopControls,
+  talkReplyOpened, talkReplyClosed, setSpeaking, toolCallStarted, toolCallArgs, toolCallDone, saidSoFar,
 } from "./compose.js";
-import { modelsList, sharedList } from "./answering.js";
+import "./classic.js"; // the board and terminal sections, the layout frames
+import "./answering.js"; // its models.list listener arms on load
 import { ledgerRow, renderLedger, ingestActivity } from "./ledger.js";
-import { renderTrust, dialSaved, subscriptionSaved, capSaved, privacySaved } from "./trust.js";
-import { renderReplaySessions, loadReplay } from "./replay.js";
+import { renderTrust } from "./trust.js";
+import { renderReplaySessions } from "./replay.js";
 import { renderStrip, loadDoctor } from "./health.js";
-import { followCompanions, renderSetup, setupFinished, setupRunUpdate } from "./setup.js";
-import { renderHistory, askHistory, transcriptList, transcriptSaved, transcriptDeleted, transcriptRead } from "./history.js";
-import { memoryOpened, libraryIndexRead, libraryFile, librarySaved, libraryAsked, noteRead } from "./library.js";
-import { revealed, shared } from "./share.js";
-import { renderTailnet, initTailnet } from "./tailnet.js";
-import { initSharing, remoteStatus, sharingState } from "./sharing.js";
-import { askClearance, clearanceState, initClearance } from "./clearance.js";
-import { renderApprovals, approvalRequested, approvalResolved, heldAnswered, heldMessage, approvalFailed } from "./approvals.js";
-import { pushRow, amend, notificationSeen, notificationRead } from "./stream.js";
-import { renderSenses, senseMessage } from "./senses.js";
-import { checksCleaned, checksRead, checksSaved, checksSpace, checksTold, initChecks } from "./checks.js";
-import { loadCatalog, a2uiNode, renderPanels, renderPage, a2uiPanel, a2uiPage } from "./a2ui.js";
-import { voiceToggle, voicePartial, voiceTranscript, voiceSpeaking, voiceListening } from "./microphone.js";
-import { renderShutdown, renderPackUp, quiet, renderGpu, stackChecked, stackRefreshed } from "./header.js";
+import { followCompanions, renderSetup } from "./setup.js";
+import { renderHistory, askHistory } from "./history.js";
+import "./library.js"; // its listeners arm on load
+import { initTailnet } from "./tailnet.js";
+import { initSharing } from "./sharing.js";
+import { askClearance, initClearance } from "./clearance.js";
+import { renderApprovals } from "./approvals.js";
+import { pushRow, amend } from "./stream.js";
+import { renderSenses } from "./senses.js";
+import "./microphone.js"; // its listeners and buttons arm on load
+import { initChecks } from "./checks.js";
+import { loadCatalog, a2uiNode, renderPanels, renderPage } from "./a2ui.js";
+import { quiet, renderGpu } from "./header.js";
 
 // The face itself reacts to raw AG-UI events (thinking on RUN_STARTED, working
 // while a tool call is open, ...); the mode badge below it mirrors the
@@ -313,7 +309,7 @@ function handle(ev) {
       break;
     }
     case "CUSTOM":
-      custom(ev);
+      seamFrame(ev.name, ev.value || {}, ev); // every core frame has its own module's listener; an installed addon's too
       break;
     case "gpu.state": // gpu.py: the card's power state and who holds it; resent on connect
       renderGpu(ev);
@@ -330,212 +326,6 @@ function handle(ev) {
     default:
       seamType(ev); // a frame an installed addon named (Messages' unread count)
       break;
-  }
-}
-
-function custom(ev) {
-  const value = ev.value || {};
-  if (ev.name === "approval.requested") {
-    approvalRequested(value, ev);
-  } else if (ev.name === "approval.resolved") {
-    approvalResolved(value, ev);
-  } else if (ev.name === "talk.thinking") {
-    thoughtWritten(value);
-  } else if (ev.name === "talk.note") {
-    noteAdded(value.text);
-  } else if (ev.name === "talk.reading") {
-    modelReading(value.reading);
-  } else if (ev.name === "talk.stopped") {
-    replyStopped(value.id);
-  } else if (ev.name === "talk.routed") {
-    answerRouted(value);
-  } else if (ev.name === "talk.meter") {
-    answerMetered(value);
-  } else if (ev.name === "security.event") {
-    pushRow("security", value.event || "security", value, ev.timestamp);
-  } else if (ev.name === "sense.message") {
-    senseMessage(value);
-  } else if (ev.name === "dial.saved") {
-    dialSaved(value);
-  } else if (ev.name === "subscription.saved") {
-    subscriptionSaved(value);
-  } else if (ev.name === "cap.saved") {
-    capSaved(value);
-  } else if (ev.name === "privacy.saved") {
-    privacySaved(value);
-  } else if (ev.name?.startsWith("layout.")) {
-    // layout.js holds the document and every placement decision; this file
-    // holds the socket. The frame crosses between them as an event rather
-    // than as a second connection of its own, the way pronis:note already does
-    // in the other direction.
-    document.dispatchEvent(new CustomEvent("pronis:layout-answer", { detail: { name: ev.name, value } }));
-  } else if (ev.name === "a2ui.panel") {
-    a2uiPanel(value, ev);
-  } else if (ev.name === "a2ui.page") {
-    a2uiPage(value, ev);
-  } else if (ev.name === "held.message") {
-    if (!value.error) heldMessage(value);
-  } else if (ev.name === "held.answered") {
-    heldAnswered(value, ev);
-  } else if (ev.name === "approval.failed") {
-    approvalFailed(value, ev);
-  } else if (ev.name === "voice.toggle") {
-    voiceToggle();
-  } else if (ev.name === "voice.partial") {
-    voicePartial(value);
-  } else if (ev.name === "voice.transcript") {
-    voiceTranscript(value);
-  } else if (ev.name === "voice.speaking") {
-    voiceSpeaking(value);
-  } else if (ev.name === "sense.listening") {
-    voiceListening(value);
-  } else if (ev.name === "notification.seen") {
-    notificationSeen(value, ev);
-  } else if (ev.name === "notification") {
-    notificationRead(value, ev);
-    // A reply's notice (gateway `_announce_reply`) landing while the cockpit is on screen was read here.
-    if (value.open?.talk && (value.app === NAME || value.app === "HAI OS") && !ev.replay) noticesSeen();
-  } else if (ev.name === "models.list") {
-    modelsList(value);
-  } else if (ev.name === "session.list") {
-    model.replaySessions = value.sessions || [];
-    renderReplaySessions();
-  } else if (ev.name === "session.replay") {
-    loadReplay(value.sessionId, value.events || []);
-  } else if (ev.name === "transcript.list") {
-    transcriptList(value);
-  } else if (ev.name === "transcript.saved") {
-    transcriptSaved(value);
-  } else if (ev.name === "transcript.deleted") {
-    transcriptDeleted(value);
-  } else if (ev.name === "transcript.read") {
-    transcriptRead(value);
-  } else if (ev.name === "memory.opened") {
-    memoryOpened(value);
-  } else if (ev.name === "library.index") {
-    libraryIndexRead(value);
-  } else if (ev.name === "library.file") {
-    if (!marketplaceFile(value)) libraryFile(value);
-  } else if (ev.name === "library.saved") {
-    librarySaved(value);
-  } else if (ev.name === "library.asked") {
-    libraryAsked(value);
-  } else if (ev.name === "library.shared") {
-    shared(value);
-  } else if (ev.name === "library.revealed") {
-    revealed(value);
-  } else if (ev.name === "note.read") {
-    noteRead(value);
-  } else if (ev.name === "talk.list") {
-    talkList(value);
-  } else if (ev.name === "research.list") {
-    researchList(value);
-  } else if (ev.name === "research.read") {
-    researchRead(value);
-  } else if (ev.name === "research.started") {
-    researchStarted(value);
-  } else if (ev.name === "research.progress") {
-    researchProgress(value);
-  } else if (ev.name === "research.done") {
-    researchDone(value);
-  } else if (ev.name === "research.error") {
-    researchError(value);
-  } else if (ev.name === "coding.list") {
-    codingList(value);
-  } else if (ev.name === "coding.started") {
-    codingStarted(value);
-  } else if (ev.name === "coding.done") {
-    codingDone(value);
-  } else if (ev.name === "coding.error") {
-    codingError(value);
-  } else if (ev.name === "policy.read") {
-    gateRead(value);
-  } else if (ev.name === "dnd.read") {
-    if (!value.error) quiet.dnd(value.on);
-  } else if (ev.name === "focus.read") {
-    if (value.error) quiet.failed(value.error);
-  } else if (ev.name === "shutdown.read") {
-    renderShutdown(value);
-  } else if (ev.name === "packup.state") {
-    renderPackUp(value);
-  } else if (ev.name === "stack.check") {
-    stackChecked(value);
-  } else if (ev.name === "stack.refresh") {
-    stackRefreshed(value);
-  } else if (ev.name === "models.shared") {
-    sharedList(value);
-    remoteStatus(value);
-    // A box plugged in since the page connected is found on menu open: the setup card asks
-    // for its key now, not at the next reload.
-    if (value.boxes && model.setup && !model.setup.error) {
-      model.setup = { ...model.setup, boxes: value.boxes };
-      renderSetup();
-    }
-  } else if (ev.name === "clearance.state") {
-    clearanceState(value);
-  } else if (ev.name === "sharing.state") {
-    sharingState(value);
-  } else if (ev.name === "tailnet.read") {
-    renderTailnet(value);
-  } else if (ev.name === "setup.finished") {
-    setupFinished();
-  } else if (ev.name === "setup.read") {
-    model.setup = value;
-    renderSetup();
-    renderApps();
-  } else if (ev.name === "tour.state") {
-    tourState(value);
-  } else if (ev.name === "addons.read") {
-    marketplaceRead(value);
-  } else if (ev.name === "addons.run") {
-    marketplaceRun(value);
-    setupRunUpdate(value);
-  } else if (ev.name === "health.state") {
-    checksRead(value);
-  } else if (ev.name === "health.saved") {
-    checksSaved(value);
-  } else if (ev.name === "health.told") {
-    checksTold(ev.value);
-  } else if (ev.name === "health.space") {
-    checksSpace(value);
-  } else if (ev.name === "health.cleaned") {
-    checksCleaned(value);
-  } else if (ev.name === "jobs.read") {
-    jobsRead(value);
-  } else if (ev.name === "jobs.saved") {
-    jobsSaved(value);
-  } else if (ev.name === "inbox.read") {
-    inboxRead(value);
-  } else if (ev.name === "inbox.opened") {
-    inboxOpened(value);
-  } else if (ev.name === "morning.read") {
-    morningRead(value);
-  } else if (ev.name === "calendars.list") {
-    calendarsListed(value);
-  } else if (ev.name === "prospects.read") {
-    prospectsRead(value);
-  } else if (ev.name === "prospects.calendar") {
-    calendarFrame(value);
-  } else if (ev.name === "brief.read") {
-    briefRead(value);
-  } else if (ev.name === "mail.ranked") {
-    mailRanked(value);
-  } else if (ev.name === "mail.connected") {
-    mailConnected(value);
-  } else if (ev.name === "work.read") {
-    workRead(value);
-  } else if (ev.name === "day.read") {
-    dayRead(value);
-  } else if (ev.name === "journal.read") {
-    journalRead(value);
-  } else if (ev.name === "journal.saved") {
-    journalSaved(value);
-  } else if (ev.name === "memory.reviewed" || ev.name === "memory.archived") {
-    memoryRead(value, ev.name === "memory.archived");
-  } else if (ev.name === "proposals.listed") {
-    proposalsRead(value);
-  } else {
-    seamFrame(ev.name, value); // a frame an installed addon named
   }
 }
 

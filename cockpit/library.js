@@ -8,6 +8,7 @@ import { NAME } from "./name.js";
 import { mountBlueprint } from "./blueprint.js";
 import { renderPage } from "./docpage.js";
 import { blueprintDocument, shareButton, standalone } from "./share.js";
+import { seam } from "./seam.js";
 
 // A note is read here rather than handed to Obsidian: snapshot.js draws the
 // vault tile with no socket of its own (it must render with the gateway down),
@@ -262,3 +263,9 @@ export function noteRead(value) {
     outline(host);
   }
 }
+
+seam.socket.on("memory.opened", memoryOpened);
+seam.socket.on("library.index", libraryIndexRead);
+seam.socket.on("library.saved", librarySaved);
+seam.socket.on("library.asked", libraryAsked);
+seam.socket.on("note.read", noteRead);

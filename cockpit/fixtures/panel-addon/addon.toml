@@ -1,0 +1,19 @@
+id = "fixture-counter"
+core_api = 1
+name = "Counter"
+description = "A count with a button: the fixture panelcheck.py and the gate drive through the Panel API."
+slots = ["surface"]
+tier = "community"
+
+[[panels]]
+id = "fixture-counter"
+title = "Counter"
+category = "System"
+
+[[panels]]
+id = "fixture-toggle"
+title = "Toggle"
+category = "System"
+
+[surface]
+handlers = ["fixture_counter", "fixture_toggle"]

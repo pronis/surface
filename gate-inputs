@@ -67,6 +67,8 @@ cockpit src/surface/__init__.py
 cockpit src/surface/agui.py
 cockpit src/surface/layout.py
 cockpit src/surface/name.py
+cockpit src/surface/panels.py
+cockpit src/surface/handlers/__init__.py
 cockpit src/surface/pronis_env.py
 cockpit src/surface/state.py
 cockpit src/surface/translate.py

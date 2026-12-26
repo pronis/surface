@@ -790,7 +790,8 @@ def _gone(reason, box="tiiny"):
 def test_the_box_says_which_model_is_loaded_even_when_the_pick_is_another():
     now = choices.box_now([_box("Qwen/Qwen3-8B", False), _box("Qwen/Qwen3-14B", True)])
     assert now == {"tiiny": {"state": "ok", "text": "loaded now: Qwen3-14B",
-                             "loaded": ["box/tiiny/Qwen/Qwen3-14B"]}}
+                             "loaded": ["box/tiiny/Qwen/Qwen3-14B"],
+                                 "names": ["Qwen3-14B"]}}
 
 
 def test_a_box_with_nothing_loaded_says_so():
@@ -835,7 +836,8 @@ def test_an_own_computer_names_its_box_model_and_its_own_answer():
     ]
     assert choices.box_now(listed)["hai"] == {
         "state": "ok", "text": "loaded now: Nemo-4B, Qwen3-8B",
-        "loaded": ["shared/hai/local", "shared/hai/box/tiiny/Qwen/Qwen3-8B"]}
+        "loaded": ["shared/hai/local", "shared/hai/box/tiiny/Qwen/Qwen3-8B"],
+        "names": ["Nemo-4B", "Qwen3-8B"]}
 
 
 def test_a_friends_box_is_read_from_its_load_word_and_is_silent_without_one():
@@ -844,10 +846,17 @@ def test_a_friends_box_is_read_from_its_load_word_and_is_silent_without_one():
     now = choices.box_now([friend("Tiny-1B", pronis_load={"loaded": True, "waiting": 0}),
                            friend("Small-2B", pronis_load={"loaded": False, "waiting": 0})])
     assert now == {"ada": {"state": "ok", "text": "loaded now: Tiny-1B",
-                           "loaded": ["shared/ada/Tiny-1B"]}}
+                           "loaded": ["shared/ada/Tiny-1B"], "names": ["Tiny-1B"]}}
     assert choices.box_now([friend("Tiny-1B")]) == {}  # an older door: no word, no guess
 
 
 def test_an_unreachable_box_does_not_hide_a_reachable_one():
     now = choices.box_now([_gone("not answering; is it plugged in?", "old"), _box("Q", True)])
     assert now["old"]["state"] == "down" and now["tiiny"]["state"] == "ok"
+
+
+def test_an_own_computer_without_a_label_is_still_named_beside_its_id():
+    listed = [{"id": "shared/hai/local", "pronis_shared": {"remote": "hai", "own": True,
+                                                            "available": True, "loaded": True}}]
+    now = choices.box_now(listed)["hai"]
+    assert now["names"] == ["this computer"] and len(now["names"]) == len(now["loaded"])

@@ -410,8 +410,7 @@ def box_now(listed: list[dict]) -> dict[str, dict]:
                 continue
             box["ids"].append(ident)
             if ident.endswith("/local"):  # the computer's own answer, named by its label
-                if lent.get("label"):
-                    box["names"].append(str(lent["label"]))
+                box["names"].append(str(lent.get("label") or "this computer"))
                 continue
             box["names"].append(ident.rsplit("/", 1)[-1])
         else:  # a friend's model: only their door's `pronis_load` says whether it is the loaded one
@@ -425,7 +424,8 @@ def box_now(listed: list[dict]) -> dict[str, dict]:
     for remote, box in seen.items():
         if box["ids"]:
             names = ", ".join(dict.fromkeys(box["names"]))
-            out[remote] = {"state": "ok", "text": f"loaded now: {names}", "loaded": box["ids"]}
+            out[remote] = {"state": "ok", "text": f"loaded now: {names}",
+                           "loaded": box["ids"], "names": box["names"]}
         elif box["up"] and box["known"]:
             out[remote] = {"state": "none", "text": "nothing loaded now", "loaded": []}
         elif not box["up"]:

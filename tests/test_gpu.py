@@ -264,7 +264,7 @@ async def test_the_gpu_frame_carries_the_box_only_when_one_is_configured(monkeyp
     assert gw._gpu_frame["box"] == [
         {"name": "tiiny", "state": "running", "text": "tiiny: Qwen loaded", "models": ["Qwen"]}]
     assert gw._gpu_frame["box_now"] == {"tiiny": {"state": "ok", "text": "loaded now: Qwen",
-                                                  "loaded": ["box/tiiny/Qwen"]}}
+                                                  "loaded": ["box/tiiny/Qwen"], "names": ["Qwen"]}}
     await gw.gpu_once()
     assert calls == [True]  # not asked again inside the interval
     # Whether it is serving is asked every tick, unlike the list.

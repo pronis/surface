@@ -489,11 +489,27 @@ body[data-edit] #head-win { color: var(--accent); border-color: rgba(var(--teal)
 }
 .model-btn:focus-visible { outline: 0; }
 .model-btn:disabled { cursor: default; }
-.model-now { flex: none; max-width: 55%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--dim); font-size: 11px; }
-.model-now[data-state="down"], .model-group-now[data-state="down"],
-.model-now[data-state="fault"], .model-group-now[data-state="fault"] { color: var(--warn, var(--accent)); }
+/* The box's truth under the pick's name, never beside it: the name and the note do not fight for
+   one line. The note keeps its verdict word whole and lets the loaded model's name give way; the
+   picker is wider while it carries one, so the note is read in full at the header's tightest step. */
+.model-now { grid-area: note; display: flex; min-width: 0; white-space: nowrap; color: var(--dim); font-size: 10px; line-height: 12px; }
+.model-now > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+/* The verdict word keeps its leading space (a flex item drops a collapsed one) and never shrinks. */
+.model-now > span + span { flex: none; white-space: pre; }
+.model-now[data-state="other"], .model-now[data-state="down"], .model-now[data-state="fault"],
+.model-group-now[data-state="down"], .model-group-now[data-state="fault"] { color: var(--warn, var(--accent)); }
 .model-now[data-state="off"], .model-group-now[data-state="off"] { opacity: .7; }
+.model-pick[data-note="1"] { width: 176px; }
+header[data-tight="2"] .model-pick[data-note="1"], header[data-tight="3"] .model-pick[data-note="1"],
+header[data-tight="4"] .model-pick[data-note="1"], header[data-tight="5"] .model-pick[data-note="1"],
+header[data-tight="6"] .model-pick[data-note="1"], header[data-tight="7"] .model-pick[data-note="1"] { width: 150px; }
+.model-pick[data-note="1"] .model-btn {
+  display: grid; grid-template: "dot name" auto "dot note" auto / auto minmax(0, 1fr); column-gap: 8px; align-content: center;
+}
+.model-pick[data-note="1"] .model-dot { grid-area: dot; align-self: center; }
+.model-pick[data-note="1"] .model-name { grid-area: name; line-height: 14px; }
 .model-group-now { margin-left: 8px; letter-spacing: normal; text-transform: none; }
+.model-group-now > span { white-space: nowrap; }
 .model-name { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 /* One dot says what a model is doing: green running or loaded, blue busy, hollow idle, fainter
    when the gateway says nothing. No motion: a still dot is read, a pulsing one is looked at. */
@@ -504,10 +520,13 @@ body[data-edit] #head-win { color: var(--accent); border-color: rgba(var(--teal)
 .model-dot[data-state="running"], .model-dot[data-state="loaded"] {
   background: rgb(var(--green)); border-color: transparent; box-shadow: var(--live); opacity: 1;
 }
+.model-dot[data-box="other"], .model-dot[data-box="down"], .model-dot[data-box="fault"] {
+  background: var(--warn, var(--accent)); border-color: transparent; opacity: 1;
+}
 .model-dot[data-state="busy"] { background: rgb(var(--blue)); border-color: transparent; opacity: 1; }
 .model-dot[data-state="switch"] { visibility: hidden; }
 /* The header's GPU dot beside it already lights for this computer and its box. */
-.head-controls .model-btn .model-dot { display: none; }
+.head-controls .model-btn .model-dot:not([data-box]) { display: none; }
 .model-menu {
   position: fixed; z-index: 60; display: flex; flex-direction: column; padding: 6px;
   background: var(--panel); border: 1px solid var(--hair); border-radius: var(--r);

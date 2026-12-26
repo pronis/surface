@@ -337,20 +337,58 @@ NOT_CLEARED_BODY = {"error": {
     "type": "invalid_request_error", "code": "model_not_cleared"}}
 
 
+NAMED_BODY = {"error": {
+    "message": "box/tiiny/gemma is not cleared for human work; name a model that is, or send it to a "
+               "cloud tier or a bigger box",
+    "type": "invalid_request_error", "code": "model_not_cleared"}}
+
+
 def _refuse(monkeypatch, status=422, body=None):
-    monkeypatch.setattr(llm, "_refused", False)
+    monkeypatch.setattr(llm, "_refusal", None)
     monkeypatch.setattr(llm.httpx, "post", lambda url, **kw: httpx.Response(
         status, json=body or NOT_CLEARED_BODY, request=httpx.Request("POST", url)))
 
 
-def test_a_refusal_as_not_cleared_ends_the_job_in_the_waiting_status(monkeypatch):
+def test_a_refusal_as_not_cleared_ends_the_job_in_the_waiting_status(monkeypatch, capsys):
     monkeypatch.delenv(llm.JOB_ENV, raising=False)
     monkeypatch.setenv(llm.KIND_ENV, "human")
     _refuse(monkeypatch)
     with pytest.raises(httpx.HTTPStatusError):  # callers keep seeing the HTTP error they always did
         complete()
     assert llm.exit_status(1) == llm.NOT_CLEARED_EXIT == 75
+    assert capsys.readouterr().out == ""  # waiting is not a complaint
     assert llm.exit_status(0) == 0  # a run that finished is not made to wait
+
+
+def test_a_refusal_ends_with_the_run_it_belongs_to(monkeypatch):
+    monkeypatch.delenv(llm.JOB_ENV, raising=False)
+    monkeypatch.setenv(llm.KIND_ENV, "human")
+    _refuse(monkeypatch)
+    with pytest.raises(httpx.HTTPStatusError):
+        complete()
+    assert llm.exit_status(1) == 75
+    assert llm.exit_status(1) == 1  # read once: another failure is a plain one
+    _refuse(monkeypatch)
+    with pytest.raises(httpx.HTTPStatusError):
+        complete()
+    Posted(monkeypatch)  # the box is back: the later call answers, the earlier refusal is moot
+    complete()
+    assert llm.exit_status(1) == 1
+
+
+def test_a_model_the_job_names_that_is_not_cleared_fails_with_its_own_status_and_words(monkeypatch, capsys):
+    # The Background panel's pick for a job is a named model: context refuses it outright and
+    # no box coming back changes that, so the job must not wait behind a "box away" notice.
+    monkeypatch.setenv(llm.JOB_ENV, "box/tiiny/gemma")
+    monkeypatch.setenv(llm.KIND_ENV, "human")
+    monkeypatch.setattr(llm, "_box_gone", lambda token, model: False)
+    _refuse(monkeypatch, body=NAMED_BODY)
+    with pytest.raises(httpx.HTTPStatusError):
+        complete()
+    assert llm.exit_status(1) == llm.NOT_CLEARED_NAMED_EXIT == 76
+    assert capsys.readouterr().out == (
+        "box/tiiny/gemma is not cleared for human work: pick another model in the Background panel "
+        "for this job, or clear it in the clearance panel\n")
 
 
 @pytest.mark.parametrize("status, body", [
@@ -360,9 +398,19 @@ def test_a_refusal_as_not_cleared_ends_the_job_in_the_waiting_status(monkeypatch
 ])
 def test_any_other_refusal_stays_a_plain_failure(monkeypatch, status, body):
     monkeypatch.delenv(llm.JOB_ENV, raising=False)
+    monkeypatch.setenv(llm.KIND_ENV, "human")
     _refuse(monkeypatch, status, body)
     with pytest.raises(httpx.HTTPStatusError):
         complete(sleep=lambda s: None)
+    assert llm.exit_status(1) == 1
+
+
+def test_a_chat_outside_a_job_never_waits_on_a_refusal(monkeypatch):
+    monkeypatch.delenv(llm.JOB_ENV, raising=False)
+    monkeypatch.delenv(llm.KIND_ENV, raising=False)
+    _refuse(monkeypatch)
+    with pytest.raises(httpx.HTTPStatusError):
+        complete()
     assert llm.exit_status(1) == 1
 
 

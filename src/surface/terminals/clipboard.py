@@ -62,10 +62,11 @@ TOOL_TIMEOUT_S = 5.0
 #: The desktop's display variables are read from the user manager this seldom, and again after a failure.
 DESKTOP_TTL_S = 30.0
 
+#: What the real tools say when the display they were given is gone (matched in lower case):
+#: xclip and xsel "Error: Can't open display: :0", wl-copy and wl-paste "Failed to connect to a
+#: Wayland server: …".
+DISPLAY_LOST = ("can't open display", "failed to connect to a wayland server")
 #: The most of a tool's own words that go into an error.
-#: What the real tools say when the display they were given is gone (matched in lower case).
-DISPLAY_LOST = ("can't open display", "cannot open display", "failed to connect to a wayland server",
-                "failed to connect to wayland", "no wayland", "connection refused")
 ERROR_CHARS = 200
 
 #: A refusal is logged and shown to the page this often at most (the count since is in the line).

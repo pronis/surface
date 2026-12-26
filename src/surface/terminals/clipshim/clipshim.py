@@ -49,8 +49,8 @@ def _selection(word: str) -> str:
     return {"c": "clipboard", "p": "primary", "s": "secondary"}.get(word[:1].lower(), "primary")
 
 
-#: xclip's options in the order its help lists them: it takes any prefix of one (`-vers`, `-di`,
-#: `-sel`), an exact name first, else the first listed that starts with the word.
+#: xclip's options: it takes an exact name or a prefix only one name starts with (`-vers`, `-di`,
+#: `-sel`); an ambiguous one (`-s`, `-v`, `-ve`, `-ver`) is, to xclip, a file name.
 XCLIP_OPTIONS = ("i", "in", "o", "out", "l", "loops", "d", "display", "h", "help", "selection", "noutf8",
                  "target", "rmlastnl", "version", "silent", "quiet", "verbose", "filter")
 XCLIP_LONG = {"i": "in", "o": "out", "l": "loops", "d": "display", "h": "help"}
@@ -60,8 +60,8 @@ def _xclip_name(arg: str) -> str:
     word = arg[1:]
     if word in XCLIP_OPTIONS:
         return XCLIP_LONG.get(word, word)
-    hit = next((n for n in XCLIP_OPTIONS if word and n.startswith(word)), "")
-    return XCLIP_LONG.get(hit, hit)
+    hits = [n for n in XCLIP_OPTIONS if word and n.startswith(word)]
+    return XCLIP_LONG.get(hits[0], hits[0]) if len(hits) == 1 else ""
 
 
 def parse_xclip(args: list[str]) -> Parsed:
@@ -75,7 +75,9 @@ def parse_xclip(args: list[str]) -> Parsed:
             tail = True
         else:
             name = _xclip_name(a)
-            if name in ("in", "out"):
+            if not name:
+                files.append(a)  # xclip reads an unknown or ambiguous option as an input file
+            elif name in ("in", "out"):
                 op = "write" if name == "in" else "read"
             elif name == "selection" and i + 1 < len(args):
                 selection, i = _selection(args[i + 1]), i + 1

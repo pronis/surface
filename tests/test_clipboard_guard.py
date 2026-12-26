@@ -622,6 +622,9 @@ def test_xclip_takes_any_unambiguous_prefix_as_the_real_one_does(capsys, monkeyp
     assert _parse(monkeypatch, "xclip", ["-selec", "c", "-o"])[1] == "clipboard"
     with pytest.raises(Exception, match="not carried"):  # the shim is loaded afresh per _shim()
         _parse(monkeypatch, "xclip", ["-fil"])
+    # an ambiguous prefix is a file name to xclip: `-s -o` reads, never writes stdin over the clipboard
+    for flag in ("-s", "-v", "-ve", "-ver"):
+        assert _parse(monkeypatch, "xclip", [flag, "-o"])[0] == "read", flag
 
 
 def test_xclip_o_r_trims_the_last_newline_of_what_it_prints(monkeypatch, desktop):

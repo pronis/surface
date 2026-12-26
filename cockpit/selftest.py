@@ -5249,6 +5249,19 @@ def main() -> int:
                 or reread.get("notes") != [["C++", "First."], ["C#", "Second."], ["c#", "Third."]]
                 or reread.get("restored")):
             return fail(f"a re-read lexicon index left stale or clashing words: {reread}")
+        # A box that is not the reader (research, marketplace) drawn before the index arrives: flagged
+        # with nothing marked, then marked once the index lands.
+        early = cdp.evaluate(
+            "(async () => { const m = await import('/lexicon.js'); const orig = " + index + ";"
+            " const h = document.createElement('div'); h.innerHTML = '<p>The backend runs.</p>';"
+            " document.body.append(h); m.lexiconRead([]);"
+            " const marks = m.markTerms(h);"
+            " const before = {flag: h.hasAttribute('data-lexicon'), marks, drawn: h.querySelectorAll('.term').length};"
+            " m.lexiconRead(orig);"
+            " const after = h.querySelectorAll('.term').length; h.remove();"
+            " return {before, after}; })()")
+        if early != {"before": {"flag": True, "marks": 0, "drawn": 0}, "after": 1}:
+            return fail(f"a page drawn before the lexicon index was not marked when it arrived: {early}")
         cdp.call("Input.dispatchMouseEvent", type="mouseMoved", x=2, y=2)
         shot.with_name("cockpit-library-file.png").write_bytes(
             base64.b64decode(cdp.call("Page.captureScreenshot", format="png")["data"]))

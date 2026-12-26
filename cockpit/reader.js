@@ -66,6 +66,7 @@ export function openReader(title, sub, href) {
 export function readerMessage(text) {
   const d = elements();
   d.body.replaceChildren(node("p", "empty", text));
+  delete d.body.dataset.lexicon;
 }
 
 /* An instant for a list row, where the seconds and this year are noise:

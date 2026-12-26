@@ -55,7 +55,7 @@ export function lexiconRead(list) {
   for (const note of [...(document.getElementById("lex-defs")?.children ?? [])]) if (!live.has(note.id)) note.remove();
   for (const span of document.querySelectorAll(".term[data-term]")) {
     const entry = byForm.get(span.dataset.term);
-    if (!entry) { span.replaceWith(span.textContent); continue; }
+    if (!entry) { const at = span.parentNode; span.replaceWith(span.textContent); at.normalize(); continue; }
     span.title = `${entry.term}\n${entry.text}`;
     if (span.dataset.tip) span.dataset.tip = span.title;
     span.setAttribute("aria-describedby", describe(entry));

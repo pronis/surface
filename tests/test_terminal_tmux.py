@@ -298,7 +298,7 @@ async def test_a_fixture_pane_gets_no_display_so_its_xclip_cannot_reach_the_desk
     table = _fixture_table(tmp_path)
     conn, served, _ = await _launched(table, "fullscreen")
     env = await _until(lambda: _env_file(tmp_path, "fullscreen"))
-    assert env.get("DISPLAY") == "" and env.get("WAYLAND_DISPLAY") == "", env
+    assert all(not env.get(n) for n in ("DISPLAY", "WAYLAND_DISPLAY", "XAUTHORITY")), env
     conn.hang_up()
     await served
 

@@ -106,10 +106,21 @@ def leg(st, cdp) -> str | None:
     lent = st.until(lambda: cdp.evaluate(LENT), bool, 10)
     if not lent or lent["opened"] != "1" or not lent["shown"] or not lent["inDetail"] or not lent["above"]:
         return f"opening the addon's details did not show its panel above the page: {lent}"
-    time.sleep(2.5)  # polls redraw the details; the panel must stay, and not be told to open again each time
+    cdp.evaluate("""(() => { window.__closes = 0; document.querySelector('section[data-surface="radar"]')
+      .addEventListener("pronis:panel-close", () => window.__closes++); })()""")
+    # Two catalogue reads redraw the details, as each poll does: the panel must stay, and not be told to open again.
+    for _ in range(2):
+        cdp.evaluate("window.__detail = document.querySelector('#market-addons .market-detail')")
+        st.send_frame(st.PAGE_SOCKET[0], json.dumps({"type": "CUSTOM", "name": "addons.read",
+                      "value": {"addons": st.current_rows()}}).encode(), mask=False)
+        if not st.until(lambda: cdp.evaluate(
+                "document.querySelector('#market-addons .market-detail') !== window.__detail"), bool, 5):
+            return "a catalogue read did not redraw the addon's details, so the redraw check would prove nothing"
     again = cdp.evaluate(LENT)
     if not again or again["opened"] != "1":
         return f"a redraw of the details lost the panel or told it to open again: {again}"
+    if closes := cdp.evaluate("window.__closes"):
+        return f"a redraw of the details handed the panel back and took it again ({closes} closes)"
     # For the eye: the details with the addon's own panel above its page.
     (Path(tempfile.gettempdir()) / "cockpit-selftest-addon-details.png").write_bytes(
         base64.b64decode(cdp.call("Page.captureScreenshot", format="png")["data"]))
@@ -121,6 +132,21 @@ def leg(st, cdp) -> str | None:
     cdp.evaluate("window.pronisPanels.close('marketplace')")
     if not st.until(lambda: cdp.evaluate(HOME), bool, 5):
         return "closing the Marketplace did not put the panel back in the grid exactly where it was"
+    # A page changed while the panel is lent: it goes back hidden there, and shows again on its own page.
+    pages = cdp.evaluate("""(() => { const ps = window.CockpitLayout.pages;
+      const home = ps.find((p) => p.items.some((i) => i.surface === "radar"));
+      const other = ps.find((p) => p !== home); return home && other && [home.id, other.id]; })()""")
+    if not pages:
+        return "the layout has no second page to switch to while the panel is lent"
+    open_details()
+    st.until(lambda: cdp.evaluate(LENT), bool, 10)
+    cdp.evaluate(f"window.CockpitLayout.switchTo({json.dumps(pages[1])})")
+    cdp.evaluate("window.pronisPanels.close('marketplace')")
+    if not st.until(lambda: cdp.evaluate("document.querySelector('#grid > section[data-surface=radar]')?.hidden"), bool, 5):
+        return "a panel lent while the page changed came back showing on a page that does not hold it"
+    cdp.evaluate(f"window.CockpitLayout.switchTo({json.dumps(pages[0])})")
+    if not st.until(lambda: cdp.evaluate(HOME), bool, 5):
+        return "a panel lent while the page changed was not back in its place on its own page"
     open_details()
     st.until(lambda: cdp.evaluate(LENT), bool, 10)
     if why := switch(False):

@@ -2233,6 +2233,8 @@ class Handler(BaseHTTPRequestHandler):
                                 "last_30_days": _USED}
                         if "pick_models" in message:
                             SHARING_VIEW["guests"][message["guest"]]["pick_models"] = message["pick_models"]
+                        if "videos" in message:
+                            SHARING_VIEW["guests"][message["guest"]]["videos"] = message["videos"]
                         SHARING_VIEW["guests"].pop(message.get("remove_guest"), None)
                         if "web" in message:
                             # web_door.change's refusal and the status it would read back
@@ -7268,6 +7270,34 @@ def main() -> int:
                 "document.getElementById('trust-sharing').title"):
             return fail("the Trust panel does not say friends' boxes are in the egress record")
         # A listed guest's cap is edited in place, and "no cap" sends null: no remove and re-add.
+        # The videos tick sends its change; with pick_models ticked it shows ticked and disabled.
+        sharing_frames.clear()
+        videos_js = ("(() => { const i = document.querySelector('#sharing-guests"
+                     " [data-login=\"bo@example.test\"] .sharing-videos input');"
+                     " return [i.checked, i.disabled]; })()")
+        cdp.evaluate("document.querySelector('#sharing-guests [data-login=\"bo@example.test\"]"
+                     " .sharing-videos input').click()")
+        until(lambda: sharing_frames, bool, 5)
+        ticked = until(lambda: cdp.evaluate(videos_js), lambda v: v == [True, False], 5)
+        if sharing_frames != [{"type": "sharing.set", "guest": "bo@example.test", "videos": True}] \
+                or ticked != [True, False]:
+            return fail(f"ticking May make videos sent {sharing_frames}; the tick reads {ticked}")
+        sharing_frames.clear()
+        cdp.evaluate("document.querySelector('#sharing-guests [data-login=\"bo@example.test\"]"
+                     " .sharing-pick input').click()")
+        until(lambda: sharing_frames, bool, 5)
+        forced = until(lambda: cdp.evaluate(videos_js), lambda v: v == [True, True], 5)
+        if forced != [True, True]:
+            return fail(f"with May pick any model ticked, the videos tick reads {forced}")
+        cdp.evaluate("document.querySelector('#sharing-guests [data-login=\"bo@example.test\"]"
+                     " .sharing-videos input').click()")
+        sharing_frames.clear()
+        cdp.evaluate("document.querySelector('#sharing-guests [data-login=\"bo@example.test\"]"
+                     " .sharing-pick input').click()")
+        until(lambda: sharing_frames, bool, 5)
+        back = until(lambda: cdp.evaluate(videos_js), lambda v: v == [True, False], 5)
+        if back != [True, False]:
+            return fail(f"unticking May pick any model did not show the stored videos value: {back}")
         sharing_frames.clear()
         cdp.evaluate("""(() => { const box = document.querySelector(
             '#sharing-guests [data-login="bo@example.test"] .sharing-cap input[type=number]');

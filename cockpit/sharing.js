@@ -3,7 +3,7 @@
    (src/surface/handlers/sharing.py), so the panel only asks and shows what the box answers.
 
      -> {"type":"sharing"}                                   re-asked every minute
-     -> {"type":"sharing.set", on | policy | models | boxes | add_guest + daily_tokens (null: no cap) | guest + pick_models | remove_guest
+     -> {"type":"sharing.set", on | policy | models | boxes | add_guest + daily_tokens (null: no cap) | guest + pick_models | guest + videos | remove_guest
                                | priority | background_yield | background_wait | private_talks | owner_first | owner_swap | max_tokens, max_body_bytes, requests_per_login, guest_turn_after, queue_wait_s
                                | add_remote + url | remove_remote
                                | web: {on | domain, google_client_id, google_client_secret}}
@@ -226,6 +226,25 @@ function pickLine(login, on) {
   return line;
 }
 
+// A friend may make videos; the door lets a friend who may pick any model make them too, so
+// while that is ticked this one shows ticked and disabled, and the stored value returns when it is not.
+function videosLine(login, on, picks) {
+  const line = node("div", "trust-line sharing-videos");
+  const box = document.createElement("input");
+  box.type = "checkbox";
+  box.checked = picks === true || on === true;
+  box.disabled = picks === true;
+  box.setAttribute("aria-label", `${login} may make videos`);
+  box.onchange = () => set({ guest: login, videos: box.checked });
+  const label = node("label", null);
+  label.title = picks === true
+    ? "Picking any model on a box already includes making videos"
+    : "Lets this friend make videos on your computer. Ticking it saves at once; unticking removes it.";
+  label.append(box, " May make videos");
+  line.append(label);
+  return line;
+}
+
 const DEVICE_ARM_MS = 3000;
 // The one Revoke waiting for its second press, and the refusal a revoke answered with.
 let armedDevice = null;
@@ -305,7 +324,7 @@ function renderGuests(state) {
     row.dataset.login = login;
     const who = node("div", "sharing-who");
     who.append(node("code", null, login), capLine(login, guest.daily_tokens),
-      pickLine(login, guest.pick_models));
+      pickLine(login, guest.pick_models), videosLine(login, guest.videos, guest.pick_models));
     const reach = tailnetLine(guest.tailnet, state.reach?.port);
     if (reach) who.append(node("span", "trust-line sharing-tailnet", reach));
     const used = node("div", "trust-line sharing-used");

@@ -15165,7 +15165,7 @@ def main() -> int:
         cdp.evaluate("window.__asked = []")
         send_frame(PAGE_SOCKET[0], json.dumps(
             {"type": "CUSTOM", "name": "notification", "timestamp": time.time(),
-             "value": {"app": "Pronis", "summary": "Put this computer in order",
+             "value": {"app": NAME, "summary": "Put this computer in order",
                        "body": "Double-click to go through it step by step with your agent.",
                        "importance": 1, "key": "first-steps", "quiet": True}}
         ).encode(), mask=False)

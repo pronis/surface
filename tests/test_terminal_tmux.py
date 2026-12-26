@@ -11,6 +11,7 @@ from pathlib import Path
 
 import pytest
 
+from surface.terminals import clipboard as terminal_clipboard
 from surface.terminals import serve as terminal_serve
 from surface.terminals import table as terminal_table
 from surface.terminals import tmux as terminal_tmux
@@ -27,6 +28,8 @@ from tests.support.terminal_kit import (
     _until,
     _wait_for,
 )
+
+REAL_DESKTOP_VARS = terminal_tmux.DESKTOP_VARS  # conftest empties it for every test
 
 pytestmark = pytest.mark.usefixtures("_terminal_state", "_tmux_test_socket")
 
@@ -250,23 +253,65 @@ async def test_a_server_older_than_the_rename_hands_its_settings_on_under_the_ne
         await s
 
 
-async def test_a_pane_gets_the_desktop_the_owner_is_on_now(tmp_path, monkeypatch):
-    """Claude Code copies and reads pasted images through `xclip`, which needs
-    the display. The gateway starts before the desktop exports it, so the pane
-    must get what `_desktop_env` reads at spawn, not the gateway's own boot
-    environment — asserted on a server that was started without it."""
+async def test_a_pane_gets_the_clipboard_shim_and_never_the_display(tmp_path, monkeypatch):
+    """A pane that holds DISPLAY can run `xclip -o` on what was copied in another app while
+    the cockpit is in the background. It gets the shim first on its PATH and the shim's
+    socket instead, on a server started with the display in its own environment too
+    (tmux hands a pane the server's global environment, so that is stripped as well)."""
     table = _fixture_table(tmp_path)
-    monkeypatch.delenv("DISPLAY", raising=False)
-    monkeypatch.setattr(terminal_tmux, "_desktop_env", lambda: {})
+    for name in ("DISPLAY", "WAYLAND_DISPLAY", "XAUTHORITY"):
+        monkeypatch.setenv(name, "leaked-" + name)
+    monkeypatch.setattr(terminal_tmux, "DESKTOP_VARS", REAL_DESKTOP_VARS)
+    monkeypatch.setattr(terminal_tmux, "_desktop_env", lambda: {"DISPLAY": ":77", "XAUTHORITY": "/tmp/xauth-test"})
     first, first_served, _ = await _launched(table, "plain")
-    monkeypatch.setattr(terminal_tmux, "_desktop_env",
-                        lambda: {"DISPLAY": ":77", "XAUTHORITY": "/tmp/xauth-test"})
     conn, served, _ = await _launched(table, "classic")
     env = await _until(lambda: _env_file(tmp_path, "classic"))
-    assert env["DISPLAY"] == ":77" and env["XAUTHORITY"] == "/tmp/xauth-test", env
+    assert (env["DISPLAY"], env["XAUTHORITY"], env["WAYLAND_DISPLAY"]) == ("", "", ""), env
+    assert env["PRONIS_CLIPBOARD_SOCKET"] == str(terminal_clipboard.socket_path()), env
+    path = _pane_path(tmp_path, "classic")
+    assert path.split(os.pathsep)[0] == str(terminal_clipboard.SHIM_DIR), path
     for c, s in ((first, first_served), (conn, served)):
         c.hang_up()
         await s
+
+
+async def test_a_display_the_old_server_will_not_drop_is_warned_about(tmp_path, monkeypatch, caplog):
+    """A server older than the guard holds DISPLAY globally; if tmux refuses to drop it, the owner's log says so."""
+    table = _fixture_table(tmp_path)
+    monkeypatch.setattr(terminal_tmux, "DESKTOP_VARS", REAL_DESKTOP_VARS)
+    first, first_served, _ = await _launched(table, "plain")
+    real = terminal_tmux._tmux
+
+    def refusing(*args, **kwargs):
+        if args[:1] == ("set-environment",):
+            return subprocess.CompletedProcess(args, 1, "", "unknown variable")
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(terminal_tmux, "_tmux", refusing)
+    conn, served, _ = await _launched(table, "classic")
+    assert "could not drop DISPLAY from the server's environment: unknown variable" in caplog.text
+    for c, s in ((first, first_served), (conn, served)):
+        c.hang_up()
+        await s
+
+
+async def test_PRONIS_TAB_DISPLAY_gives_panes_the_desktop_again(tmp_path, monkeypatch):
+    """The documented opt-out for a box that launches GUI programs from a pane: the display
+    is back, the shim is not, and the clipboard guard no longer covers that pane."""
+    table = _fixture_table(tmp_path)
+    monkeypatch.setenv("PRONIS_TAB_DISPLAY", "1")
+    monkeypatch.setattr(terminal_tmux, "_desktop_env", lambda: {"DISPLAY": ":77", "XAUTHORITY": "/tmp/xauth-test"})
+    conn, served, _ = await _launched(table, "classic")
+    env = await _until(lambda: _env_file(tmp_path, "classic"))
+    assert env["DISPLAY"] == ":77" and env["XAUTHORITY"] == "/tmp/xauth-test", env
+    assert env["PRONIS_CLIPBOARD_SOCKET"] == "", env
+    assert str(terminal_clipboard.SHIM_DIR) not in _pane_path(tmp_path, "classic")
+    conn.hang_up()
+    await served
+
+
+def _pane_path(tmp_path, mode) -> str:
+    return (tmp_path / f"{mode}.log.env.path").read_text()
 
 
 def test_the_desktop_is_read_from_the_user_manager_over_the_boot_environment(
@@ -278,6 +323,7 @@ def test_the_desktop_is_read_from_the_user_manager_over_the_boot_environment(
     fake.write_text("#!/bin/sh\necho HOME=/x\necho DISPLAY=:9\necho XAUTHORITY=/tmp/a\n")
     fake.chmod(0o755)
     monkeypatch.setenv("PATH", f"{bin_dir}{os.pathsep}{os.environ['PATH']}")
+    monkeypatch.setattr(terminal_tmux, "DESKTOP_VARS", REAL_DESKTOP_VARS)
     monkeypatch.setenv("DISPLAY", ":0-stale")
     monkeypatch.delenv("WAYLAND_DISPLAY", raising=False)
     assert terminal_tmux._desktop_env() == {"DISPLAY": ":9", "XAUTHORITY": "/tmp/a"}

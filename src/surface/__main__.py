@@ -53,6 +53,8 @@ from surface.sources import (
     resolve_approval,
 )
 from surface.state import feed_cache
+from surface.terminals import clipboard
+from surface.terminals import serve as terminal_serve
 
 
 async def supervised(pump, *, backoff_s: float = 1.0, max_backoff_s: float = 60.0) -> None:
@@ -172,7 +174,10 @@ async def run(config: Config) -> None:
         async for payload in routes[config.notifications_route]():
             await gateway.ingest_bus(payload)
 
-    async with gateway.serve():
+    async with gateway.serve(), clipboard.shims(
+        terminal_serve.clipboard_refused,
+        lambda why: gateway._announce("Terminal clipboard is off", why, urgency=1),
+    ):
         logging.getLogger("surface").info(
             "surface gateway on ws://%s:%s (approvals: %s, notifications: %s)",
             config.host,

@@ -28,7 +28,7 @@ from websockets.exceptions import ConnectionClosed
 
 from surface import desktop, favorites, transcripts
 from surface.pronis_env import env as read_env
-from surface.terminals import records, tmux
+from surface.terminals import clipboard, records, tmux
 from surface.terminals.table import (
     DEFAULT_TABLE,
     TerminalError,
@@ -409,6 +409,23 @@ async def _broadcast_sessions(table: dict[str, dict[str, Any]]) -> None:
             await conn.send(frame)
 
 
+_NOTICES: set[asyncio.Task] = set()
+
+
+def clipboard_refused(text: str) -> None:
+    """A pane's clipboard call was refused: every open page gets the quiet line."""
+    frame = json.dumps({"clipboard_refused": text})
+
+    async def tell() -> None:
+        for conn in list(_CONNECTIONS):
+            with contextlib.suppress(ConnectionClosed, OSError):
+                await conn.send(frame)
+
+    task = asyncio.get_running_loop().create_task(tell())
+    _NOTICES.add(task)
+    task.add_done_callback(_NOTICES.discard)
+
+
 async def _broadcast_launchers(table: dict[str, dict[str, Any]], default_path: Path) -> None:
     # ponytail: every other open tab's own `table` var stays the stale
     # in-memory dict it loaded at connect, so this only refreshes what each
@@ -479,6 +496,15 @@ async def serve(
             except ValueError:
                 continue
             if not isinstance(msg, dict):
+                continue
+
+            if isinstance(msg.get("focus"), bool):
+                # The page's own word on its window, repeated while true (`clipboard.FOCUS_TTL_S`).
+                clipboard.report(connection, msg["focus"])
+                continue
+
+            if isinstance(msg.get("refused"), str):
+                logger.warning("clipboard: the page refused %s, its window is not in focus", msg["refused"][:40])
                 continue
 
             if isinstance(msg.get("cd"), str):
@@ -692,6 +718,7 @@ async def serve(
         watch.cancel()
         await _detach()
         _CONNECTIONS.discard(connection)
+        clipboard.drop(connection)
 
 
 async def _pump(

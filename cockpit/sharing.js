@@ -239,7 +239,7 @@ function videosLine(login, on, picks) {
   const label = node("label", null);
   label.title = picks === true
     ? "Picking any model on a box already includes making videos"
-    : "Lets this friend make videos on your computer. Ticking it saves at once; unticking removes it.";
+    : "Lets this friend make videos on your Tiiny; it works only while the Tiiny is among the boxes you lend them. Ticking it saves at once; unticking removes it.";
   label.append(box, " May make videos");
   line.append(label);
   return line;

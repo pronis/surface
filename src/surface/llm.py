@@ -207,6 +207,8 @@ def complete(token: str, system: str, user: str, *, max_tokens: int, local_extra
              local_only: bool = False, waited_on: bool = False, sleep=time.sleep) -> str:
     """`waited_on`: a person asked from elsewhere (a chat on their phone) and waits for this, so
     an empty desk does not make it background work."""
+    global _refusal
+    _refusal = None  # this call's own answer decides, whichever path it takes
     chosen = pick(settings=settings)
     local = local_name(chosen)
     if local.startswith(choices.BOX) and _box_gone(token, local):
@@ -252,7 +254,6 @@ def complete(token: str, system: str, user: str, *, max_tokens: int, local_extra
         if not _cut(response) or cuts == CUT_TRIES:
             break
         sleep(_wait(response))
-    global _refusal
     _refusal = (local or DEFAULT_MODEL, kind) if kind and _not_cleared(response) else None
     response.raise_for_status()
     return str(response.json()["choices"][0]["message"].get("content") or "")

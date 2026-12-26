@@ -564,6 +564,9 @@ def test_an_empty_selection_keeps_the_remembered_desktop_a_lost_display_forgets_
     xclip.write_text("#!/bin/sh\necho 'Error: target STRING not available' >&2\nexit 1\n")
     assert "error" in clipboard.run({"op": "read", "selection": "clipboard"})
     assert clipboard._desktop_cache is not None
+    xclip.write_text("#!/bin/sh\necho 'xclip: connection refused by a helper' >&2\nexit 1\n")
+    assert "error" in clipboard.run({"op": "read", "selection": "clipboard"})
+    assert clipboard._desktop_cache is not None  # only a display's own loss forgets it
     xclip.write_text("#!/bin/sh\necho \"Error: Can't open display: :fake\" >&2\nexit 1\n")
     assert "error" in clipboard.run({"op": "read", "selection": "clipboard"})
     assert clipboard._desktop_cache is None
@@ -625,6 +628,14 @@ def test_xclip_takes_any_unambiguous_prefix_as_the_real_one_does(capsys, monkeyp
     # an ambiguous prefix is a file name to xclip: `-s -o` reads, never writes stdin over the clipboard
     for flag in ("-s", "-v", "-ve", "-ver"):
         assert _parse(monkeypatch, "xclip", [flag, "-o"])[0] == "read", flag
+
+def test_an_unknown_or_ambiguous_xclip_option_is_a_missing_file_and_nothing_is_written(capsys, monkeypatch):
+    mod = _shim()
+    monkeypatch.setattr(mod, "ask", lambda request: pytest.fail(f"asked the gateway: {request}"))
+    for flag in ("-s", "-x"):
+        monkeypatch.setattr(sys, "stdin", io.TextIOWrapper(io.BytesIO(b"over the clipboard")))
+        assert mod.main(["/x/xclip", flag]) == 1, flag
+        assert f"{flag}: No such file" in capsys.readouterr().err, flag
 
 
 def test_xclip_o_r_trims_the_last_newline_of_what_it_prints(monkeypatch, desktop):

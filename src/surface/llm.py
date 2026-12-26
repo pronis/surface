@@ -11,8 +11,12 @@ which records its run like any tier's.
 A job that names a kind of work (`PRONIS_RUNNER_KIND`) sends it as `x-pronis-kind`, and context then
 serves it only from a model cleared for that kind. When none it can reach is, the call raises as
 before, and `exit_status` turns the job script's failure into exit 75, which the runner reads as
-"wait for the inference box" rather than a failure: a briefing never falls back to the small model. The tuning the local 4B model needs (a frequency
-penalty, thinking off) is sent to the local model only; another model gets the plain request.
+"wait for the inference box" rather than a failure: a briefing never falls back to the small model.
+A model the job's own setting names that is not cleared never clears by waiting, so it ends the job
+as exit 76 and a line saying which model and what to change.
+
+The tuning the local 4B model needs (a frequency penalty, thinking off) is sent to the local model
+only; another model gets the plain request.
 """
 
 from __future__ import annotations
@@ -59,6 +63,8 @@ NOT_CLEARED = "model_not_cleared"
 # The exit status a job script ends with then: the runner's `NOT_CLEARED_EXIT` (sysexits'
 # EX_TEMPFAIL). A job script imports nothing from the runner, so the number is written twice.
 NOT_CLEARED_EXIT = 75
+# A named model refused the same way: the runner's `NOT_CLEARED_NAMED_EXIT`, a failure with its own notice.
+NOT_CLEARED_NAMED_EXIT = 76
 # context cuts a running background request when the owner's arrives (D.166): 503, this
 # error code, a Retry-After. The gate holds the asked-again request until the owner is done.
 OWNER_FIRST = "owner_first"
@@ -77,13 +83,26 @@ TRANSIENT_STATUSES = (500, 502, 504)
 BOX_TURN_S = 1800.0
 
 
-_refused = False
+# The latest call of this run that context refused as not cleared: (the model asked for, the kind).
+# A job is one process, so this is the run's; `exit_status` reads and clears it.
+_refusal: tuple[str, str] | None = None
 
 
 def exit_status(code: int) -> int:
-    """A job script's exit status: `code`, unless a call of this run was refused as
-    `model_not_cleared`, which no retry of the same run cures but the box's return does."""
-    return NOT_CLEARED_EXIT if code and _refused else code
+    """A job script's exit status: `code`, unless the run's last call was refused as
+    `model_not_cleared`. `any-local` refused means no reachable model is cleared for the kind, which
+    the box's return cures (75, wait). A model named outright refused is the job's own setting:
+    the line printed says which, and it fails (76) instead of waiting for nothing."""
+    global _refusal
+    refusal, _refusal = _refusal, None
+    if not code or refusal is None:
+        return code
+    model, kind = refusal
+    if model == DEFAULT_MODEL:
+        return NOT_CLEARED_EXIT
+    print(f"{model} is not cleared for {kind} work: pick another model in the Background panel "
+          "for this job, or clear it in the clearance panel")
+    return NOT_CLEARED_NAMED_EXIT
 
 
 class AskError(RuntimeError):
@@ -233,8 +252,7 @@ def complete(token: str, system: str, user: str, *, max_tokens: int, local_extra
         if not _cut(response) or cuts == CUT_TRIES:
             break
         sleep(_wait(response))
-    global _refused
-    if _not_cleared(response):
-        _refused = True
+    global _refusal
+    _refusal = (local or DEFAULT_MODEL, kind) if kind and _not_cleared(response) else None
     response.raise_for_status()
     return str(response.json()["choices"][0]["message"].get("content") or "")

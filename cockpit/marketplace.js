@@ -576,7 +576,7 @@ let own = null;      // the box holding them, kept across redraws of the same de
 let lentTo = null;   // the addon whose details hold them
 const placedAt = new Map();  // addon id -> where its panel was put when it was switched on
 let shownPage = null;
-document.addEventListener("pronis:layout", (e) => { shownPage = e.detail.current.id; });
+document.addEventListener("pronis:layout", (e) => { shownPage = e.detail.current?.id ?? null; });  // none while a layout is first read
 
 function returnPanels() {
   const any = borrowed.length > 0;

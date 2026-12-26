@@ -27,17 +27,18 @@ function approvalCard(id, value) {
   card.dataset.approval = id;
   const payload = value.payload || {};
   const consent = modelConsent(value);
+  const who = payload.agent || value.agent_name || value.agent || value.agent_id;
+  const risk = value.risk ? "risk: " + value.risk : consent && value.tier && "tier: " + value.tier;
+  const meta = [who || (consent && "Agent not reported"), risk].filter(Boolean).join(" · ");
+  card.append(node("h3", null, consent ? consent.what : String(approvalWhat(value, "action"))),
+              node("p", "meta", meta));
   if (consent) {
     card.classList.add("model-consent");
     const review = node("p", "message", consent.message);
     review.tabIndex = 0;
     review.title = "Scroll to review the messages before deciding";
-    card.append(node("h3", null, consent.what), review);
+    card.append(review);
   } else {
-    card.append(node("h3", null, String(approvalWhat(value, "action"))));
-    const who = payload.agent || value.agent_name || value.agent || value.agent_id;
-    const meta = node("p", "meta", [who, value.risk && "risk: " + value.risk].filter(Boolean).join(" · "));
-    card.append(meta);
     // A chat send's arguments name a text file: the asking hook reads it and says
     // who gets what, and that is what the owner approves, so it is shown whole.
     if (payload.preview) card.append(node("pre", "message", String(payload.preview)));

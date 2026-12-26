@@ -15221,6 +15221,29 @@ def main() -> int:
                         lambda n: n.get("mode") == "coding" and n.get("ids") == ["a-2", "a-1"], 10)
         if floated.get("panel") or floated.get("ids") != ["a-2", "a-1"]:
             return fail(f"coding did not float both approvals, newest first: {floated}")
+        # A consent request can be answered in either location. Never show raw tool details.
+        consent_cards = cdp.evaluate("""(async () => {
+          const {model} = await import('./model.js'), {renderApprovals} = await import('./approvals.js');
+          const id = 'consent-check';
+          const payload = {tool: 'send_to_model', preview: 'hidden-preview', arguments: {model: 'hidden-arg!'}};
+          function read(value) {
+            model.approvals.set(id, value);
+            renderApprovals();
+            return [...document.querySelectorAll('[data-approval="consent-check"]')].map(card => [
+              card.querySelector('.meta')?.textContent, !!card.querySelector('.meta b'),
+              /hidden-preview|hidden-arg/.test(card.textContent), card.querySelector('.approve').textContent]);
+          }
+          try {
+            return [read({payload: {...payload, agent: '<b>atlas</b>'}, risk: 'high'}),
+                    read({payload, tier: 'high'})];
+          } finally {
+            model.approvals.delete(id);
+            renderApprovals();
+          }
+        })()""")
+        if consent_cards != [[[meta, False, False, "Send private data"]] * 2 for meta in
+                             ("<b>atlas</b> · risk: high", "Agent not reported · tier: high")]:
+            return fail(f"private send lost its requester or exposed raw details: {consent_cards}")
         term = until(lambda: cdp.evaluate(TERM_FOCUS), lambda t: bool(t and t.get("x")), 10)
         if not term:
             return fail(f"coding never showed the {live[-1]} terminal to type into")

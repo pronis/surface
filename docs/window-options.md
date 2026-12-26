@@ -6,6 +6,8 @@ The always-on window draws an orb in the corner of the screen. Two controls make
 
 **Send private data?** on the orb, in Approvals or on a floating card asks before sending the reviewed input to a model outside your devices. **Send private data** (green) allows that send. If the card says approval lasts for the rest of this turn, it covers only the same recipient and the same set of privacy flags. Otherwise, check the scope on the card; an unpinned or unrecognized destination cannot get a reusable approval. **Deny** (red) blocks this send. If the destination or message details are unavailable, deny if unsure.
 
+In the cockpit, the line under the question names the requesting agent and shows the risk if supplied. **Agent not reported** means the request did not name an agent. **tier: high** means the engine requires a decision, not that it measured how sensitive the data is.
+
 Scroll the card before deciding. **Flagged this turn** explains the warning, not which individual messages contain private data. **What this request sends** lists the messages in order by position and role, including recognised tool results. The counts cover text and tool arguments; images and tool definitions are counted, not scanned. Pattern matches can overlap, be wrong or miss something. The card shows at most the last 40 messages; a partial scan covers only the first 8,192 text characters of that message. No message text or matched values appear in this list.
 
 If the request includes pictures, a different model may receive it. Approval is for that request only, even when the picture is in an older message outside the list.

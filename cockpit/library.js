@@ -9,6 +9,7 @@ import { mountBlueprint } from "./blueprint.js";
 import { renderPage } from "./docpage.js";
 import { blueprintDocument, shareButton, standalone } from "./share.js";
 import { seam } from "./seam.js";
+import { lexiconRead, markTerms } from "./lexicon.js";
 
 // A note is read here rather than handed to Obsidian: snapshot.js draws the
 // vault tile with no socket of its own (it must render with the gateway down),
@@ -32,6 +33,8 @@ document.addEventListener("pronis:memory-open", (e) => {
 // index of them rather than one file, so nothing else has to know a path.
 let fileEditor = null;
 let libraryIndex = null;
+// The library page or note now open in the reader (null for a list); the lexicon page defines its words, so it is never marked.
+let shownDoc = null;
 // The index is asked for on every socket open (for the panels' doc buttons),
 // so its answer draws the reader only when the face asked for it; `libraryTab`
 // is the tab it opens on (the first when unset).
@@ -47,6 +50,7 @@ function openLibrary(tabId = null) {
   libraryWanted = true;
   libraryTab = tabId;
   const host = openReader(LIBRARY_TITLE, LIBRARY_SUB);
+  shownDoc = null;
   if (libraryIndex) renderLibrary(host, libraryIndex, openGoverning, tabId);
   else readerMessage("Reading what this box runs under…");
   send({ type: "library" });
@@ -140,13 +144,21 @@ export function memoryOpened(value) {
 
 export function libraryIndexRead(value) {
   libraryIndex = value.error ? null : value;
+  if (!value.error) {
+    lexiconRead(value.lexicon);
+    // A page opened before the index arrived was drawn without marks; marking is safe to repeat.
+    if ($("reader")?.open && shownDoc && shownDoc !== "lexicon") markTerms($("reader-body"));
+  }
   if (!value.error) docButtons(value);
   if (libraryWanted) {
     libraryWanted = false;
     // Closed before the index landed: the person left, so it must not pop back open.
     if (!$("reader").open) return;
     if (value.error) readerMessage(value.error);
-    else renderLibrary(openReader(LIBRARY_TITLE, LIBRARY_SUB), value, openGoverning, libraryTab);
+    else {
+      shownDoc = null;
+      renderLibrary(openReader(LIBRARY_TITLE, LIBRARY_SUB), value, openGoverning, libraryTab);
+    }
   }
 }
 
@@ -154,6 +166,7 @@ export function libraryFile(value) {
   if (value.error) readerMessage(value.error);
   else {
     const host = openReader(value.title, value.path);
+    shownDoc = value.id;
     const edit = () => {
       fileEditor = renderEditor(
         host,
@@ -176,10 +189,13 @@ export function libraryFile(value) {
       if (value.kind === "blueprint") readerBlueprint(host, value);
       else if (value.kind === "html") {
         if (renderDocPage(host, value.text, value.id)) share = shareButton(value.id, () => handbookDocument(value));
+        markTerms(host);
       } else {
         // A hub's links to the enabled addons' pages are drawn under it, never saved into it.
         renderMarkdown(host, value.text + (value.addons || ""), value.rel ?? null);
         outline(host);
+        // The lexicon page defines its words; marking them there would underline every entry.
+        if (value.id !== "lexicon") markTerms(host);
       }
       // A document opened from a link is read-only: it has no save path.
       readerBack(host, () => back(value.id), value.editable === false ? undefined : edit, trail.length > 0,
@@ -261,6 +277,8 @@ export function noteRead(value) {
     const host = openReader(value.title, value.path, value.href);
     renderMarkdown(host, value.text);
     outline(host);
+    shownDoc = "note";
+    markTerms(host);
   }
 }
 

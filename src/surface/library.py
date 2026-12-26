@@ -44,7 +44,7 @@ from pathlib import Path
 
 from surface.pronis_env import env as read_env
 
-from . import addon_seam, desktop, facts, mail_picks, prospects, soul, statefile
+from . import addon_seam, desktop, facts, lexicon, mail_picks, prospects, soul, statefile
 from .name import NAME
 
 logger = logging.getLogger(__name__)
@@ -197,6 +197,8 @@ MANIFEST: tuple[Entry, ...] = (
           "DECISIONS.md", DOCUMENTATION, _DOCS),
     Entry("surface", "The surface", "The window, the cockpit, the gateway and what they reach",
           "docs/surface.md", DOCUMENTATION, _DOCS, panels=("panels", "page"), hub="the-box"),
+    Entry("lexicon", "Lexicon", "The words Pronis uses in its own sense, each defined",
+          "docs/lexicon.md", DOCUMENTATION, _DOCS, hub="the-box"),
     Entry("memory-use", f"What {NAME} costs in RAM", "What each part uses, what was fixed, and how to measure it",
           "docs/memory-use.md", DOCUMENTATION, _DOCS, hub="the-box"),
     Entry("marketplace", "The Marketplace", "Browse addons, companion apps and the blueprint; switch and install",
@@ -382,7 +384,8 @@ def index() -> dict:
                 "hub": entry.hub,
             })
         tabs.append({"id": tab, "title": title, "groups": groups})
-    return {"tabs": tabs}
+    # The words the reader marks with their definition; none when the composition has no lexicon.
+    return {"tabs": tabs, "lexicon": lexicon.terms(root() / "docs" / "lexicon.md")}
 
 
 def _entry(entry_id: object) -> Entry:

@@ -85,7 +85,7 @@ async def _leaves_box(model: str, config: Config) -> bool:
             reach = (await asyncio.to_thread(
                 lambda: sharing_area.normalized(sharing_area.read())))["private_talks"]
             listed = {m["id"]: m.get("pronis_shared") or {} for m in await sources.shared_models(config)}
-        except (httpx.HTTPError, ValueError):
+        except (httpx.HTTPError, ValueError, OSError):
             return True
         if model not in listed:
             return True

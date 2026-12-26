@@ -178,9 +178,12 @@ async def test_a_shared_pick_leaves_when_context_cannot_say_whose_it_is(monkeypa
     assert "model" not in chat.requests[-1]
 
 
-async def test_a_broken_sharing_file_keeps_a_private_talk_here(monkeypatch):
+@pytest.mark.parametrize("broken", ["garbled", "unreadable"])
+async def test_a_broken_sharing_file_keeps_a_private_talk_here(monkeypatch, broken):
     monkeypatch.setattr(sources, "shared_models", _listed)
     sharing.path().write_text("[")
+    if broken == "unreadable":
+        monkeypatch.setattr(sharing, "read", lambda: (_ for _ in ()).throw(PermissionError("denied")))
     chat = Chat()
     gateway = Gateway(CONFIG, chat=chat)
     gateway._pick = "shared/hai/local"

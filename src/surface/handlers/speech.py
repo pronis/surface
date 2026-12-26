@@ -155,7 +155,7 @@ async def on_talk_about(
             await asyncio.shield(openings[key])
             return {**gw.talk_listing(client), "about": about}
         except Exception as exc:  # noqa: BLE001 - a bad request must not kill the socket
-            logger.warning("talk.about failed: %s", exc)
+            logger.warning("talk.about failed: %s", exc, exc_info=True)
             return {"error": str(exc), "about": about}
 
     await gw.private_async(connection, "talk.list", seed)

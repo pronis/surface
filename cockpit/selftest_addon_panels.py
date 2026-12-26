@@ -138,6 +138,8 @@ def leg(st, cdp) -> str | None:
       const other = ps.find((p) => p !== home); return home && other && [home.id, other.id]; })()""")
     if not pages:
         return "the layout has no second page to switch to while the panel is lent"
+    start = cdp.evaluate("document.body.dataset.mode")
+    cdp.evaluate(f"window.CockpitLayout.switchTo({json.dumps(pages[0])})")  # lent while it shows on its own page
     open_details()
     st.until(lambda: cdp.evaluate(LENT), bool, 10)
     cdp.evaluate(f"window.CockpitLayout.switchTo({json.dumps(pages[1])})")
@@ -145,8 +147,13 @@ def leg(st, cdp) -> str | None:
     if not st.until(lambda: cdp.evaluate("document.querySelector('#grid > section[data-surface=radar]')?.hidden"), bool, 5):
         return "a panel lent while the page changed came back showing on a page that does not hold it"
     cdp.evaluate(f"window.CockpitLayout.switchTo({json.dumps(pages[0])})")
+    placed = st.until(lambda: cdp.evaluate("""(() => { const s = document.querySelector('#grid > section[data-surface=radar]');
+      return s && !s.hidden && s.getAttribute("gs-x"); })()"""), bool, 5)
+    if placed != "8":
+        return f"a panel lent while the page changed was not back in its place on its own page: x {placed!r}"
+    cdp.evaluate(f"window.CockpitLayout.switchTo({json.dumps(start)})")
     if not st.until(lambda: cdp.evaluate(HOME), bool, 5):
-        return "a panel lent while the page changed was not back in its place on its own page"
+        return "a panel lent while the page changed was not as it was once its first page showed again"
     open_details()
     st.until(lambda: cdp.evaluate(LENT), bool, 10)
     if why := switch(False):

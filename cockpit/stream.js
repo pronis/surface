@@ -286,6 +286,10 @@ function askAbout(value, timestamp) {
   if (String(value.key).startsWith("health:")) {
     return alertAsk({ key: value.key.slice("health:".length), title: value.summary, text: value.body });
   }
+  // The first-steps notice (handlers/speech.py): the steps live on the page, past the 700 characters typed.
+  if (value.key === "first-steps") {
+    return "Follow docs/how-to/put-your-computer-in-order.md step by step with me: survey first, ask before every change.";
+  }
   const job = value.key ? String(value.key).split(":")[0] : "";
   return [
     `Look into this ${NAME} notice${job ? ` from the background job \`${job}\`` : ""} (jobs' code is under background/ in the composition).`,
@@ -503,6 +507,7 @@ export function notificationRead(value, ev) {
     // `notice`, never sent quiet: its quiet is do not disturb, which hides the toast only.
     row._ask = askAbout(value, ev.timestamp);
     row.title = "Double-click to ask about it";
+    if (value.key) row.dataset.noticeKey = value.key; // the welcome tour rings the first-steps line by it
     if (value.tab && String(value.key).startsWith("health:")) {
       row._tab = { name: value.tab, alert: value.key.slice("health:".length) };
       row.title = `Double-click to open ${value.tab} with a message typed in, not sent`;

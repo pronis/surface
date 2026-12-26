@@ -10092,6 +10092,10 @@ def main() -> int:
             return fail(f"the steps that ask for a click are not the ones that should: {pressed}")
         if "Closing to the orb" not in titles:
             return fail(f"inside the window the tour did not say a right click closes it: {titles}")
+        # The first steps are pointed at on the Coding page, where Activity lists their line.
+        if titles[titles.index("Coding") + 1] != "Putting things in order" \
+                or wheres[titles.index("Putting things in order")][0] != "coding":
+            return fail(f"the tour did not point at the first steps on the Coding page: {titles} {wheres}")
         # The last step is Talk, with its two ways out in place of Back and Next; Ask here ends
         # the tour in Talk's box.
         last = on["steps"] - 1
@@ -15155,6 +15159,23 @@ def main() -> int:
                 or "background/" not in ask[1]["prefill"] \
                 or "`bridges-update`" not in ask[1]["prefill"]:
             return fail(f"a target-less notice's double-click did not ask about it: {asked}")
+        # The first-steps notice (handlers/speech.py) types one fixed line naming the how-to page,
+        # never the generic "look into this notice", and carries its key for the tour to ring it.
+        cdp.evaluate("window.__asked = []")
+        send_frame(PAGE_SOCKET[0], json.dumps(
+            {"type": "CUSTOM", "name": "notification", "timestamp": time.time(),
+             "value": {"app": "Pronis", "summary": "Put this computer in order",
+                       "body": "Double-click to go through it step by step with your agent.",
+                       "importance": 1, "key": "first-steps", "quiet": True}}
+        ).encode(), mask=False)
+        first = '#stream [data-notice-key="first-steps"]'
+        until(lambda: cdp.evaluate(f"!!document.querySelector({json.dumps(first)})"), bool, 5)
+        cdp.evaluate(dblclick_row(first))
+        asked = until(lambda: cdp.evaluate("window.__asked"), bool, 5)
+        prefill = asked and asked[0][1].get("prefill", "")
+        if not prefill or "docs/how-to/put-your-computer-in-order.md" not in prefill \
+                or "Look into this" in prefill or len(prefill) > 700:
+            return fail(f"the first-steps notice's double-click did not ask to follow the page: {asked}")
 
         # The agent an ask opens is a setting in the Terminal panel's heading, Claude Code
         # to begin with, or the first installed one when claude is missing (as in this fake):

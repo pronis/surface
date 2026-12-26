@@ -6942,6 +6942,14 @@ def main() -> int:
                 or amber != other["tone"]):
             return fail(f"the closed button's dot colours: match {match['dotColor']}, other {amber},"
                         f" down {down['dotColor']}, fault {states['fault']['dotColor']}, tone {other['tone']}")
+        # Green means loaded on its machine: a box with nothing loaded or not shared gets the
+        # neutral hollow dot even when the pick's own row says running.
+        for name in ("none", "off"):
+            st = states[name]
+            if (st["dotColor"] in (match["dotColor"], amber) or not st["dotShown"]
+                    or not st["dot"].startswith("idle/")):
+                return fail(f"the {name} state's dot is not neutral: {st['dot']} {st['dotColor']}"
+                            f" (match {match['dotColor']}, amber {amber})")
         if states["off"]["note"] != "not shared" or states["fault"]["note"] != "not usable" \
                 or states["none"]["note"] != "nothing loaded":
             return fail(f"the closed button's words for off, fault and none: {states}")
@@ -7028,6 +7036,8 @@ def main() -> int:
         if not all("loaded now: Qwen3-14B" in word for word in label):
             return fail(f"the button's label and title leave out what runs there: {label}")
         relay("/selftest/box-now-same")
+        feed_own = ("(async () => { const m = await import('./model-select.js');"
+                    " const [o, n] = %s; m.feedShared(o, n); return true; })()")
         # An open menu keeps its rows when only the truth changed: the heading is set in place.
         cdp.click(*rect)
         until(lambda: cdp.evaluate(menu_js), bool, 5)
@@ -7039,7 +7049,6 @@ def main() -> int:
         picker_shot("cockpit-selftest-picker-open.png", "open, the box heading says what is loaded")
         relay("/selftest/box-now-other")
         moved = until(lambda: cdp.evaluate(head_js), lambda v: v == ["loaded now: Qwen3-14B"], 5)
-        picker_shot("cockpit-selftest-picker-open-other.png", "open, the heading names an unlisted loaded model")
         kept = cdp.evaluate("document.querySelector('.model-menu .model-row').dataset.kept")
         # The open listbox's label follows the state too, and a long name wraps between the heading's
         # words, never inside one.
@@ -7092,8 +7101,6 @@ def main() -> int:
              "hint": "", "modes": ["completion"]},
             {"id": "shared/mine/box/tiiny/Q", "label": "Q", "kind": "shared", "group": "mine",
              "meta": "", "hint": "", "modes": ["completion"]}]
-        feed_own = ("(async () => { const m = await import('./model-select.js');"
-                    " const [o, n] = %s; m.feedShared(o, n); return true; })()")
         cdp.evaluate(feed_own % json.dumps([
             mine, {"mine": {"state": "ok", "text": "loaded now: Mine", "loaded": ["shared/mine/local"], "names": ["Mine"]}}]))
         pick_in("#model-select", "shared/mine/local")
@@ -7117,6 +7124,15 @@ def main() -> int:
         until(lambda: cdp.evaluate(f"{btn_js}.disabled"), lambda v: v is False, 5)
         rect = cdp.evaluate(f"(() => {{ const r = {btn_js}.getBoundingClientRect();"
                             " return [r.left + r.width / 2, r.top + r.height / 2]; })()")
+        # The box runs another model, as a real gateway reports it: the pick's row is no longer
+        # "loaded", and the heading names the model that is.
+        box_row = SHARED_VIEW["options"][0]
+        was_row = dict(box_row)
+        box_row.update(state="idle", meta="loads on pick", hint="loads on pick")
+        was_now = SHARED_VIEW["now"]["tiiny"]
+        SHARED_VIEW["now"]["tiiny"] = BOX_NOW_FRAMES["/selftest/box-now-other"]["tiiny"]
+        relay("/selftest/box-now-other")
+        until(lambda: cdp.evaluate(truth_js), bool, 3)
         cdp.click(*rect)
         until(lambda: cdp.evaluate(menu_js), bool, 5)
         rows = cdp.evaluate(f"{limit_js}.map(r => [r.dataset.id, r.getAttribute('aria-selected')])")
@@ -7131,6 +7147,27 @@ def main() -> int:
         if seen != [True] * 4:
             return fail(f"the Talk limit is not in view when the menu opens: {seen}")
         picker_shot("cockpit-selftest-picker-limit.png", "open, the Talk limit under the list")
+        tiiny_view = cdp.evaluate(
+            "[[...document.querySelectorAll('.model-menu .model-group-now')].map(e => e.textContent),"
+            " [...document.querySelectorAll('.model-menu .model-row')]"
+            ".filter(r => r.dataset.id === " + json.dumps(box_row["id"]) + ").map(r => r.textContent)]")
+        if tiiny_view != [["loaded now: Qwen3-14B"], ["Qwen3-8Bloads on pick"]]:
+            return fail(f"the open menu contradicts itself about what the box runs: {tiiny_view}")
+        # A rebuild under an open menu (the rows changed) keeps the reader's place in the list.
+        body_js = "document.querySelector('.model-menu .model-body')"
+        cdp.evaluate(f"{body_js}.scrollTop = 40")
+        placed = until(lambda: cdp.evaluate(f"{body_js}.scrollTop"), lambda v: v > 0, 3)
+        shared_again = [SHARED_VIEW["options"][0], {**SHARED_VIEW["options"][1], "meta": "ada-box again"}]
+        cdp.evaluate(feed_own % json.dumps([shared_again, None]))
+        until(lambda: cdp.evaluate("document.querySelector('.model-menu').textContent.includes('ada-box again')"), bool, 3)
+        kept_top = cdp.evaluate(f"{body_js}.scrollTop")
+        cdp.evaluate(feed_own % json.dumps([SHARED_VIEW["options"], None]))
+        if not placed or kept_top != placed:
+            return fail(f"a rebuild put the open list back to the top: {placed} then {kept_top}")
+        box_row.update(was_row)
+        SHARED_VIEW["now"]["tiiny"] = was_now
+        relay("/selftest/box-now-same")
+        until(lambda: cdp.evaluate(truth_js), lambda v: v == "", 3)
         note = cdp.evaluate("(document.querySelector('.model-menu .model-note') || {}).textContent")
         if not note or "web search" not in note:
             return fail(f"the Talk limit does not say it limits models, not web search: {note!r}")
@@ -7218,6 +7255,22 @@ def main() -> int:
         cdp.call("Emulation.clearDeviceMetricsOverride")
         if any(not isinstance(g, list) or abs(g[0]) > 1 or g[1] > 8 for g in gaps):
             return fail(f"the Talk limit is not flush on the list's foot (desk, phone): {gaps}")
+        # A short window: the filter and the Talk limit take their height first, and the list
+        # keeps at least two rows to scroll.
+        cdp.call("Emulation.setDeviceMetricsOverride", width=1280, height=230, deviceScaleFactor=1,
+                 mobile=False)
+        at = until(lambda: cdp.evaluate(f"(() => {{ const r = {btn_js}.getBoundingClientRect();"
+                                        " return r.width ? [r.left + r.width / 2, r.top + r.height / 2] : null; })()"),
+                   bool, 5)
+        cdp.click(*at)
+        until(lambda: cdp.evaluate(menu_js), bool, 5)
+        short_body = until(lambda: cdp.evaluate("document.querySelector('.model-menu .model-body').clientHeight"),
+                           lambda v: v > 0, 3)
+        cdp.key("Escape", "Escape")
+        until(lambda: cdp.evaluate("!document.querySelector('.model-menu')"), bool, 5)
+        cdp.call("Emulation.clearDeviceMetricsOverride")
+        if not short_body or short_body < 50:
+            return fail(f"the list has no room for two rows in a short window: {short_body}px")
         MODELS_VIEW["ceiling"]["value"] = "none"
         for o in _HEADER_OPTS:
             o.pop("limited", None)

@@ -234,7 +234,8 @@ function refresh(m) {
   ui.name.textContent = text;
   const truth = boxTruth(select.value);
   const note = truth.full;
-  ui.dot.dataset.state = truth.state === "match" ? "loaded" : (row && row.state) || "";
+  // Green says "loaded on its machine": once the box is read, only a match gets it.
+  ui.dot.dataset.state = truth.state ? (truth.state === "match" ? "loaded" : "idle") : (row && row.state) || "";
   // The header hides the dot unless the box's truth is on it; a mismatch or a fault warns.
   if (truth.state) ui.dot.dataset.box = truth.state; else delete ui.dot.dataset.box;
   // The loaded model's name shrinks first inside the note; its verdict word never does.
@@ -430,6 +431,8 @@ function renderList(m) {
   // The groups scroll in a body of their own; the Talk limit sits below it, never over a row.
   const body = node("div");
   body.className = "model-body";
+  const before = list.querySelector(".model-body");
+  const top = before ? before.scrollTop : 0;
   list.replaceChildren(body);
   let group = null, box = null;
   shown.forEach((r, n) => {
@@ -509,7 +512,10 @@ function renderList(m) {
   }
   input.setAttribute("aria-activedescendant", "");
   place(m);
-  mark(m, true);
+  body.scrollTop = top; // a rebuild under an open menu keeps the reader's place
+  const moved = m.lastActive !== m.active;
+  m.lastActive = m.active;
+  mark(m, !before || moved);
 }
 
 /** Show which row is active: the highlight and `aria-activedescendant`; the card is hidden
@@ -586,13 +592,20 @@ function place(m) {
   left = Math.max(EDGE, Math.min(left, window.innerWidth - EDGE - width));
   menu.style.width = `${width}px`;
   menu.style.left = `${left}px`;
+  // Measuring uncapped lets the body grow to its full height, which clamps its scroll to 0.
+  const body = menu.querySelector(".model-body"), kept = body ? body.scrollTop : 0;
   menu.style.maxHeight = "none";
   list.style.maxHeight = "none";
   const need = Math.min(menu.scrollHeight, MENU_H);
   const below = window.innerHeight - r.bottom - GAP - EDGE, above = r.top - GAP - EDGE;
   const down = below >= need || below >= above;
-  const room = Math.max(120, Math.min(MENU_H, down ? below : above));
+  // Never so short that the scrolling body loses its rows: the filter and the Talk limit take
+  // their height first, and two rows must stay.
+  const rowH = (menu.querySelector(".model-row") || {}).offsetHeight || 30;
+  const floor = Math.max(120, menu.scrollHeight - (body ? body.scrollHeight : 0) + 2 * rowH);
+  const room = Math.max(floor, Math.min(MENU_H, down ? below : above));
   menu.style.maxHeight = `${room}px`;
+  if (body) body.scrollTop = kept;
   if (down) { menu.style.top = `${r.bottom + GAP}px`; menu.style.bottom = "auto"; }
   else { menu.style.bottom = `${window.innerHeight - r.top + GAP}px`; menu.style.top = "auto"; }
   menu.dataset.side = down ? "below" : "above";

@@ -44,17 +44,35 @@ export function lexiconRead(list) {
         ? `[${head}${head.toUpperCase()}]${escape(form.slice(1))}` : `(?<=\\p{Ll} )${escape(form)}`);
     }
   }
-  // An entry that left the index loses its description; the others are rewritten when next used.
-  const live = new Set(words.map(defId));
+  ids = new Map();
+  for (const [at, entry] of words.entries()) {
+    const slug = `lex-def-${entry.term.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`;
+    ids.set(entry, [...ids.values()].includes(slug) ? `${slug}-${at}` : slug);
+  }
+  // Words already drawn follow the new index: one whose entry is gone is plain text again, the rest
+  // take the entry's current definition. Descriptions of entries that left the index go too.
+  const live = new Set(ids.values());
   for (const note of [...(document.getElementById("lex-defs")?.children ?? [])]) if (!live.has(note.id)) note.remove();
+  for (const span of document.querySelectorAll(".term[data-term]")) {
+    const entry = byForm.get(span.dataset.term);
+    if (!entry) { span.replaceWith(span.textContent); continue; }
+    span.title = `${entry.term}\n${entry.text}`;
+    if (span.dataset.tip) span.dataset.tip = span.title;
+    span.setAttribute("aria-describedby", describe(entry));
+  }
   alternatives.sort((a, b) => b.length - a.length);
   pattern = alternatives.length
     ? new RegExp(`(?<![\\p{L}\\p{N}_-])(?:${alternatives.join("|")})(?![\\p{L}\\p{N}_-])`, "gu") : null;
+  // Pages drawn before the index arrived (or under an older one) are marked now.
+  for (const host of document.querySelectorAll("[data-lexicon]")) markTerms(host);
 }
 
 /* Each entry has one hidden description element, outside any page's text, which its words point at:
    #tip holds only the last text it showed, so it cannot be what a screen reader is sent to. */
-const defId = (entry) => `lex-def-${entry.term.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`;
+// One id per entry: the term's slug, or its place in the list when another term slugs the same
+// (case, punctuation, a non-ASCII name), so a description is never written over another's.
+let ids = new Map();
+const defId = (entry) => ids.get(entry);
 const describe = (entry) => {
   let box = document.getElementById("lex-defs");
   if (!box) {
@@ -75,8 +93,10 @@ const entryOf = (found) => byForm.get(found) ?? byForm.get(lower(found));
    leave plain. Safe to run again on the same host (a page open before the index arrived): the
    spans already there count as the section's first use. Returns how many words it marked. */
 export function markTerms(host, skip = "") {
-  if (!pattern || !host) return 0;
+  if (!host) return 0;
+  // Flagged even before the index arrives: lexiconRead then marks every flagged host.
   host.dataset.lexicon = "";
+  if (!pattern) return 0;
   const blocked = skip ? `${SKIP}, ${skip}` : SKIP;
   const nodes = [];
   const walk = document.createTreeWalker(host, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT, {

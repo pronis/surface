@@ -5222,6 +5222,33 @@ def main() -> int:
             " t.click(); return document.getElementById('tip').classList.contains('on'); })()")
         if closed is not False:
             return fail("a second tap on a lexicon word did not close its definition")
+        # A re-read index reaches words already drawn: a changed definition is refreshed, a dropped
+        # entry is plain text again with nothing pointing at its removed description, and terms that
+        # slug alike keep their own descriptions. The real index is read again at the end.
+        index = json.dumps(LIBRARY_INDEX["lexicon"])
+        reread = cdp.evaluate(
+            "(async () => { const m = await import('/lexicon.js'); const orig = " + index + ";"
+            " const t = document.querySelector('#reader-body .term'); const name = t.dataset.term;"
+            " const dangling = () => [...document.querySelectorAll('.term')]"
+            ".filter((s) => !document.getElementById(s.getAttribute('aria-describedby'))).length;"
+            " m.lexiconRead(orig.map((e) => e.term === name ? {...e, text: 'Changed.'} : e));"
+            " const changed = {title: t.title === name + '\\nChanged.', note: document.getElementById(t.getAttribute('aria-describedby'))?.textContent};"
+            " m.lexiconRead(orig.filter((e) => e.term !== name));"
+            " const dropped = {connected: t.isConnected, dangling: dangling(),"
+            " spans: [...document.querySelectorAll('.term')].filter((s) => s.dataset.term === name).length};"
+            " const h = document.createElement('div'); h.innerHTML = '<p>See C++ and a C# and a c# here.</p>';"
+            " document.body.append(h);"
+            " m.lexiconRead([{term: 'C++', forms: [], text: 'First.', mark: true},"
+            " {term: 'C#', forms: [], text: 'Second.', mark: true}, {term: 'c#', forms: [], text: 'Third.', mark: true}]);"
+            " m.markTerms(h);"
+            " const notes = [...h.querySelectorAll('.term')].map((s) => [s.textContent, document.getElementById(s.getAttribute('aria-describedby'))?.textContent]);"
+            " h.remove(); m.lexiconRead(orig);"
+            " return {changed, dropped, notes, restored: dangling()}; })()")
+        if (reread.get("changed") != {"title": True, "note": "Changed."}
+                or reread.get("dropped") != {"connected": False, "dangling": 0, "spans": 0}
+                or reread.get("notes") != [["C++", "First."], ["C#", "Second."], ["c#", "Third."]]
+                or reread.get("restored")):
+            return fail(f"a re-read lexicon index left stale or clashing words: {reread}")
         cdp.call("Input.dispatchMouseEvent", type="mouseMoved", x=2, y=2)
         shot.with_name("cockpit-library-file.png").write_bytes(
             base64.b64decode(cdp.call("Page.captureScreenshot", format="png")["data"]))
@@ -5265,6 +5292,17 @@ def main() -> int:
         back = until(lambda: cdp.evaluate(LIBRARY_OPEN), lambda v: bool(v and v.get("rows")), 5)
         if not back or back.get("active") != ["Instructions"] or "SOUL.md" not in back["rows"]:
             return fail(f"back from CLAUDE.md did not return to the Instructions tab: {back}")
+        # The reader showed a page whose words were marked a moment ago; what it shows now is not that
+        # page, so a details opened in it (a chat's turn fold, a mail) marks nothing.
+        stale = cdp.evaluate(
+            "(async () => { const body = document.getElementById('reader-body');"
+            " const d = document.createElement('details'); d.innerHTML = '<summary>s</summary><p>A bullet.</p>';"
+            " body.append(d);"
+            " await new Promise((go) => { d.addEventListener('toggle', () => setTimeout(go, 50), {once: true}); d.open = true; });"
+            " const r = {flag: body.hasAttribute('data-lexicon'), marks: d.querySelectorAll('.term').length};"
+            " d.remove(); return r; })()")
+        if stale != {"flag": False, "marks": 0}:
+            return fail(f"the reader kept the lexicon flag of the page before it: {stale}")
 
         missed = cdp.evaluate(library_click_expr("#reader .reader-row", "SOUL.md"))
         if missed:

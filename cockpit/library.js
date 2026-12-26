@@ -34,7 +34,6 @@ document.addEventListener("pronis:memory-open", (e) => {
 let fileEditor = null;
 let libraryIndex = null;
 // The library page or note now open in the reader (null for a list); the lexicon page defines its words, so it is never marked.
-let shownDoc = null;
 // The index is asked for on every socket open (for the panels' doc buttons),
 // so its answer draws the reader only when the face asked for it; `libraryTab`
 // is the tab it opens on (the first when unset).
@@ -50,7 +49,6 @@ function openLibrary(tabId = null) {
   libraryWanted = true;
   libraryTab = tabId;
   const host = openReader(LIBRARY_TITLE, LIBRARY_SUB);
-  shownDoc = null;
   if (libraryIndex) renderLibrary(host, libraryIndex, openGoverning, tabId);
   else readerMessage("Reading what this box runs under…");
   send({ type: "library" });
@@ -146,8 +144,6 @@ export function libraryIndexRead(value) {
   libraryIndex = value.error ? null : value;
   if (!value.error) {
     lexiconRead(value.lexicon);
-    // A page opened before the index arrived was drawn without marks; marking is safe to repeat.
-    if ($("reader")?.open && shownDoc && shownDoc !== "lexicon") markTerms($("reader-body"));
   }
   if (!value.error) docButtons(value);
   if (libraryWanted) {
@@ -156,7 +152,6 @@ export function libraryIndexRead(value) {
     if (!$("reader").open) return;
     if (value.error) readerMessage(value.error);
     else {
-      shownDoc = null;
       renderLibrary(openReader(LIBRARY_TITLE, LIBRARY_SUB), value, openGoverning, libraryTab);
     }
   }
@@ -166,7 +161,6 @@ export function libraryFile(value) {
   if (value.error) readerMessage(value.error);
   else {
     const host = openReader(value.title, value.path);
-    shownDoc = value.id;
     const edit = () => {
       fileEditor = renderEditor(
         host,
@@ -277,7 +271,6 @@ export function noteRead(value) {
     const host = openReader(value.title, value.path, value.href);
     renderMarkdown(host, value.text);
     outline(host);
-    shownDoc = "note";
     markTerms(host);
   }
 }

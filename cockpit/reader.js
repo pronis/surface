@@ -52,6 +52,8 @@ export function openReader(title, sub, href) {
   d.open.hidden = !href;
   if (href) d.open.href = href;
   d.body.replaceChildren();
+  // Marking was for the page that was here; a details opened in the next one is not a page of words.
+  delete d.body.dataset.lexicon;
   d.root.querySelector(".reader-head > .reader-nav")?.remove();
   // Only a page fills the window (renderDocPage); anything opened after it is
   // back to the overlay.

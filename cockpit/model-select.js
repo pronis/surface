@@ -599,16 +599,17 @@ function place(m) {
   const need = Math.min(menu.scrollHeight, MENU_H);
   const below = window.innerHeight - r.bottom - GAP - EDGE, above = r.top - GAP - EDGE;
   const down = below >= need || below >= above;
-  // Never so short that the scrolling body loses its rows: the filter and the Talk limit take
-  // their height first, and two rows must stay.
-  const rowH = (menu.querySelector(".model-row") || {}).offsetHeight || 30;
-  const floor = Math.max(120, menu.scrollHeight - (body ? body.scrollHeight : 0) + 2 * rowH);
-  const room = Math.max(floor, Math.min(MENU_H, down ? below : above));
-  menu.style.maxHeight = `${room}px`;
+  // The scrolling body gives way first, so the filter and the Talk limit stay whole. Where
+  // neither side of the button has room even for them, the menu covers the button instead: a
+  // fixed menu cut off by the window cannot be scrolled to.
+  const chrome = menu.scrollHeight - (body ? body.scrollHeight : 0) + 2;
+  const over = (down ? below : above) < chrome;
+  menu.style.maxHeight = `${over ? Math.max(0, window.innerHeight - 2 * EDGE) : Math.min(MENU_H, down ? below : above)}px`;
   if (body) body.scrollTop = kept;
-  if (down) { menu.style.top = `${r.bottom + GAP}px`; menu.style.bottom = "auto"; }
+  if (over) { menu.style.top = `${EDGE}px`; menu.style.bottom = "auto"; }
+  else if (down) { menu.style.top = `${r.bottom + GAP}px`; menu.style.bottom = "auto"; }
   else { menu.style.bottom = `${window.innerHeight - r.top + GAP}px`; menu.style.top = "auto"; }
-  menu.dataset.side = down ? "below" : "above";
+  menu.dataset.side = over ? "over" : down ? "below" : "above";
 }
 
 /** Fill `select` for `consumer`. `opts`: `auto` (label of an empty first choice), `selected`

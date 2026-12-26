@@ -7255,22 +7255,28 @@ def main() -> int:
         cdp.call("Emulation.clearDeviceMetricsOverride")
         if any(not isinstance(g, list) or abs(g[0]) > 1 or g[1] > 8 for g in gaps):
             return fail(f"the Talk limit is not flush on the list's foot (desk, phone): {gaps}")
-        # A short window: the filter and the Talk limit take their height first, and the list
-        # keeps at least two rows to scroll.
-        cdp.call("Emulation.setDeviceMetricsOverride", width=1280, height=230, deviceScaleFactor=1,
-                 mobile=False)
-        at = until(lambda: cdp.evaluate(f"(() => {{ const r = {btn_js}.getBoundingClientRect();"
-                                        " return r.width ? [r.left + r.width / 2, r.top + r.height / 2] : null; })()"),
-                   bool, 5)
-        cdp.click(*at)
-        until(lambda: cdp.evaluate(menu_js), bool, 5)
-        short_body = until(lambda: cdp.evaluate("document.querySelector('.model-menu .model-body').clientHeight"),
-                           lambda v: v > 0, 3)
-        cdp.key("Escape", "Escape")
-        until(lambda: cdp.evaluate("!document.querySelector('.model-menu')"), bool, 5)
-        cdp.call("Emulation.clearDeviceMetricsOverride")
-        if not short_body or short_body < 50:
-            return fail(f"the list has no room for two rows in a short window: {short_body}px")
+        # A short window: the menu is fixed, so nothing of it may lie past the window's foot. The
+        # list gives way first; the filter and the Talk limit stay whole.
+        reach_js = ("(() => { const m = document.querySelector('.model-menu'), f = m.querySelector('.model-filter'),"
+                    " l = m.querySelector('[data-group=limit]').getBoundingClientRect(),"
+                    " b = m.getBoundingClientRect(), i = f.getBoundingClientRect();"
+                    " return {menu: [b.top, b.bottom], limit: [l.top, l.bottom], filter: [i.top, i.bottom],"
+                    " h: innerHeight}; })()")
+        for height in (230, 180):
+            cdp.call("Emulation.setDeviceMetricsOverride", width=1280, height=height, deviceScaleFactor=1,
+                     mobile=False)
+            at = until(lambda: cdp.evaluate(f"(() => {{ const r = {btn_js}.getBoundingClientRect();"
+                                            " return r.width ? [r.left + r.width / 2, r.top + r.height / 2] : null; })()"),
+                       bool, 5)
+            cdp.click(*at)
+            until(lambda: cdp.evaluate(menu_js), bool, 5)
+            reach = until(lambda: cdp.evaluate(reach_js), lambda v: v["menu"][1] > 0, 3)
+            cdp.key("Escape", "Escape")
+            until(lambda: cdp.evaluate("!document.querySelector('.model-menu')"), bool, 5)
+            cdp.call("Emulation.clearDeviceMetricsOverride")
+            if (reach["menu"][0] < 0 or reach["menu"][1] > reach["h"] or reach["limit"][1] > reach["h"]
+                    or reach["filter"][0] < 0):
+                return fail(f"in a {height}px window part of the menu lies off the window: {reach}")
         MODELS_VIEW["ceiling"]["value"] = "none"
         for o in _HEADER_OPTS:
             o.pop("limited", None)

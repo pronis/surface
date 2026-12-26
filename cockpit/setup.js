@@ -309,7 +309,7 @@ export function renderSetup() {
     tick.onchange = () => {
       if (!sendQuiet({ type: "setup.auto_update", on: tick.checked })) tick.checked = !tick.checked;
     };
-    row.append(tick, node("span", null, "Update automatically from now on"));
+    row.append(tick, node("span", null, "Update automatically"));
     el.setup.append(row);
   }
   if (settling && !model.setupRunning) {

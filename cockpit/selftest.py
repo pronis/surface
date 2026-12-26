@@ -11166,7 +11166,9 @@ def main() -> int:
         if OBJECTIVE_SAVES != [aim] or JOURNAL_SAVES or "objective" not in objective[0]:
             return fail(f"the morning's objective did not reach the gateway as its own section: "
                         f"{OBJECTIVE_SAVES} {JOURNAL_SAVES} {objective}")
-        cdp.evaluate("localStorage.setItem('pronis.phase', 'dusk')")
+        # The page re-reads the pin once a minute or when it returns to view; the test returns it now.
+        cdp.evaluate("localStorage.setItem('pronis.phase', 'dusk');"
+                     " document.dispatchEvent(new Event('visibilitychange'))")
         dusk = until(lambda: cdp.evaluate(
             "(() => ({rows: [...document.querySelectorAll('#day-list .mail-row .mail-from')]"
             "  .map((r) => r.textContent),"
@@ -11231,6 +11233,15 @@ def main() -> int:
                                ".filter((b) => !b.hidden).map((b) => b.id)")
         if evening != ["reflection-week", "reflection-chats", "reflection-conduct"]:
             return fail(f"the evening does not offer Week, Needs you and How you chatted: {evening}")
+        # Hidden, the clock sleeps; shown again, it redraws at once.
+        resumed = cdp.evaluate(
+            "(() => { const c = document.getElementById('dawn-clock'); const hide = (h) => {"
+            " Object.defineProperty(document, 'hidden', {configurable: true, get: () => h});"
+            " document.dispatchEvent(new Event('visibilitychange')); };"
+            " c.textContent = 'xx:xx'; hide(true); const asleep = c.textContent;"
+            " hide(false); const back = c.textContent; delete document.hidden; return [asleep, back]; })()")
+        if resumed[0] != "xx:xx" or not re.fullmatch(r"\d\d:\d\d", resumed[1]):
+            return fail(f"the clock did not sleep while hidden and redraw on return: {resumed}")
         asks = [(a["part"], a.get("force")) for a in BRIEF_ASKS]
         if ("dawn", False) not in asks or ("dusk", False) not in asks:
             return fail(f"the page did not ask the gateway for each part's text: {BRIEF_ASKS}")
@@ -12199,7 +12210,8 @@ def main() -> int:
                          "this run (seen)": 1}:
             return fail(f"a repeated notice took two rows, or a closed card dimmed "
                         f"another run's row: {collapsed}")
-        cdp.evaluate("localStorage.setItem('pronis.phase', 'dawn')")
+        cdp.evaluate("localStorage.setItem('pronis.phase', 'dawn');"
+                     " document.dispatchEvent(new Event('visibilitychange'))")
         # Back to the morning within a tick, so the shots after this one are the
         # dawn page and not the evening still waiting for the clock to turn it.
         # 10 s: the page is still replaying the reconnect above, and under a
@@ -14075,9 +14087,11 @@ def main() -> int:
                 cdp.click(moon_on["x"], moon_on["y"])
                 moon_off = until(lambda js=moon_js: cdp.evaluate(js), lambda v: v["phase"] == "dawn", 5)
                 cdp.evaluate("(() => { const h = new Date().getHours();"
-                             " localStorage.setItem('pronis.phase', h >= 17 || h < 4 ? 'dusk' : 'dawn'); })()")
+                             " localStorage.setItem('pronis.phase', h >= 17 || h < 4 ? 'dusk' : 'dawn');"
+                             " document.dispatchEvent(new Event('visibilitychange')); })()")
                 pin_left = until_none(lambda: cdp.evaluate("localStorage.getItem('pronis.phase')"), 5)
-                cdp.evaluate("localStorage.setItem('pronis.phase', 'dawn')")
+                cdp.evaluate("localStorage.setItem('pronis.phase', 'dawn');"
+                     " document.dispatchEvent(new Event('visibilitychange'))")
                 phase_now = until(lambda: cdp.evaluate("document.body.dataset.phase"),
                                   lambda v: v == "dawn", 10)
                 if ((moon_was["phase"], moon_was["title"], moon_on["phase"], moon_on["title"],

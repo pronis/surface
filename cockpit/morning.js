@@ -499,6 +499,14 @@ function tick() {
   if (document.body.dataset.phase !== phase()) applyPhase();
 }
 
+// The clock shows no seconds, so the next tick is the next minute; a hidden page (window closed to the orb) ticks not at all.
+let tickTimer = 0;
+function scheduleTick() {
+  clearTimeout(tickTimer);
+  if (document.hidden) return;
+  tickTimer = setTimeout(() => { tick(); scheduleTick(); }, 60000 - (Date.now() % 60000) + 50);
+}
+
 function typeGreeting() {
   const el = $("dawn-hello");
   const text = greeting(last?.owner);
@@ -2053,7 +2061,9 @@ export function initMorning(sendFn) {
   // A page opened while the window plays: show it playing, not stopped.
   if (host) tell({ state: true });
   tick();
-  setInterval(tick, 1000);
+  scheduleTick();
+  // The timer sleeps while hidden; coming back (also after a suspend) redraws at once.
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) tick(); scheduleTick(); });
   setInterval(() => {
     // A past day is stored and does not change: only today is read again.
     if (viewDate) return;

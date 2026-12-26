@@ -326,8 +326,8 @@ def main() -> int:
         done = subprocess.run([str(terminal_clipboard.SHIM_DIR / "xclip"), "-selection", "clipboard", "-i"],
                               input=b"written-by-the-shim", env=shim_env, capture_output=True, timeout=10)
         took = time.monotonic() - began
-        check(done.returncode == 0 and took < 1,
-              f"a write through the shim exits 0 in under a second: rc={done.returncode} {took:.2f}s {done.stderr!r}")
+        check(done.returncode == 0 and took < 3,
+              f"a write through the shim exits 0 inside seconds, not the gateway timeout: rc={done.returncode} {took:.2f}s {done.stderr!r}")
         check(clipboard() == b"written-by-the-shim", f"and it reached the clipboard: {clipboard()!r}")
 
         # Shift+drag is the terminal's own selection past a program that owns

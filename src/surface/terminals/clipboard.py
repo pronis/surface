@@ -15,8 +15,9 @@ while the window is not in focus. What it does not stop: terminal programs run a
 any program that tries gets around it, by reading the cockpit token and reporting a focus it
 does not have, by finding the display (`XDG_RUNTIME_DIR`'s Wayland socket, the xauth file,
 `/tmp/.X11-unix`, `systemctl --user show-environment`) and talking to it directly. An agent run
-under Claude Code's own sandbox reaches neither the display nor this gateway, which is a
-stronger wall than this one. `tests/test_clipboard_guard.py` runs the guard.
+under Claude Code's own sandbox reaches neither the display (`/run/user`, `/tmp/.X11-unix`) nor
+the socket in `XDG_RUNTIME_DIR`, a stronger wall than this one; the fallback socket under
+`/tmp/pronis-<uid>/`, used only where `XDG_RUNTIME_DIR` is unset, it can reach. `tests/test_clipboard_guard.py` runs the guard.
 """
 
 from __future__ import annotations
@@ -30,8 +31,9 @@ import os
 import shutil
 import stat
 import subprocess
+import tempfile
 import time
-from collections.abc import Callable
+from collections.abc import AsyncIterator, Callable
 from pathlib import Path
 from typing import Any
 
@@ -50,8 +52,16 @@ FOCUS_TTL_S = 6.0
 #: The most a shim may hand over (the paste limit in `serve.py`, plus headroom for text).
 MAX_BYTES = 16 * 2**20
 
-#: One tool call's budget: a selection owner that never answers must not hold the shim.
+#: One request's whole budget, the desktop lookup included: a selection owner that never
+#: answers must not hold the shim. The shim waits longer than the gateway's worst case,
+#: a request read plus this (`clipshim.TIMEOUT_S`), so it never gives up on a write that lands.
 TOOL_TIMEOUT_S = 5.0
+
+#: The desktop's display variables are read from the user manager this seldom, and again after a failure.
+DESKTOP_TTL_S = 30.0
+
+#: The most of a tool's own words that go into an error.
+ERROR_CHARS = 200
 
 #: A refusal is logged and shown to the page this often at most (the count since is in the line).
 REFUSAL_EVERY_S = 10.0
@@ -62,8 +72,12 @@ SELECTIONS = ("clipboard", "primary", "secondary")
 _focused: dict[Any, float] = {}
 #: Hears each refusal (the page's quiet line); set by `serve_shims`' caller.
 _on_refusal: Callable[[str], Any] | None = None
-_refusals = 0
-_last_refusal: float | None = None
+#: Per kind ("read", "write"): refusals not yet told, when one was last told, and the timer that tells the rest.
+_refusals: dict[str, int] = {}
+_last_refusal: dict[str, float] = {}
+_flushes: dict[str, asyncio.TimerHandle] = {}
+#: (read at, the environment): `systemctl --user show-environment` is not run per request.
+_desktop_cache: tuple[float, dict[str, str]] | None = None
 
 
 def report(connection: Any, focused: bool, now: float | None = None) -> None:
@@ -93,9 +107,13 @@ def socket_path() -> Path:
 
 
 def _desktop() -> dict[str, str]:
+    global _desktop_cache
     from surface.terminals.tmux import _desktop_env  # not at import: tmux imports this package
 
-    return {**os.environ, **_desktop_env()}
+    now = time.monotonic()
+    if _desktop_cache is None or now - _desktop_cache[0] > DESKTOP_TTL_S:
+        _desktop_cache = (now, {**os.environ, **_desktop_env()})
+    return _desktop_cache[1]
 
 
 def _tool(op: str, selection: str, mime: str, env: dict[str, str], no_newline: bool = False) -> list[str] | None:
@@ -130,39 +148,70 @@ def run(request: dict[str, Any]) -> dict[str, Any]:
         return {"error": "data is not base64"}
     if len(data) > MAX_BYTES:
         return {"error": f"more than {MAX_BYTES // 2**20} MiB is too much for the clipboard"}
+    deadline = time.monotonic() + TOOL_TIMEOUT_S
     env = _desktop()
     argv = _tool(op, selection, mime, env, request.get("no_newline") is True)
     if argv is None:
+        _forget_desktop()  # the display may have come up since it was read
         return {"error": "this computer has no clipboard program for the desktop"}
     try:
         # A write must not hold a pipe: xclip (and wl-copy) fork a child that owns the selection
-        # and keeps the stdout they inherited, so `run` would wait out its timeout and fail.
-        done = subprocess.run(
-            argv, input=data if op == "write" else None, env=env,
-            stdout=subprocess.DEVNULL if op == "write" else subprocess.PIPE,
-            stderr=subprocess.DEVNULL, timeout=TOOL_TIMEOUT_S, check=False,
-        )
+        # and keeps the stdout and stderr they inherited, so `run` would wait out its timeout
+        # and fail. A file holds the tool's words without that.
+        with tempfile.TemporaryFile() as words:
+            done = subprocess.run(
+                argv, input=data if op == "write" else None, env=env,
+                stdout=subprocess.DEVNULL if op == "write" else subprocess.PIPE,
+                stderr=words, timeout=max(0.1, deadline - time.monotonic()), check=False,
+            )
+            words.seek(0)
+            said = words.read(ERROR_CHARS).decode(errors="replace").strip()
     except (OSError, subprocess.SubprocessError) as exc:
+        _forget_desktop()
         return {"error": f"{argv[0]}: {exc}"}
     if done.returncode != 0:
-        return {"error": f"{argv[0]} found nothing to {op} for {mime or selection}"}
+        _forget_desktop()
+        return {"error": f"{argv[0]}: {said or f'found nothing to {op} for {mime or selection}'}"}
     return {"ok": True, "data": base64.b64encode(done.stdout or b"").decode()}
 
 
-def _refuse(request: dict[str, Any], now: float | None = None) -> None:
-    """Log and announce a refusal, at most once per `REFUSAL_EVERY_S`, with the count since:
-    a program that loops on `xclip -o` must not flood the log or the page."""
-    global _refusals, _last_refusal
-    now = time.monotonic() if now is None else now
-    _refusals += 1
-    if _last_refusal is not None and now - _last_refusal < REFUSAL_EVERY_S:
-        return
-    what = f"{request.get('op')} {request.get('mime') or request.get('selection') or ''}".strip()
-    times = f" ({_refusals} times)" if _refusals > 1 else ""
-    _refusals, _last_refusal = 0, now
-    logger.warning("clipboard: refused a pane's %s%s, the cockpit window is not in focus", what, times)
+def _forget_desktop() -> None:
+    global _desktop_cache
+    _desktop_cache = None
+
+
+def _tell_refusals(kind: str, what: str, now: float, counted_now: bool) -> None:
+    """`counted_now`: the refusal being told is itself among the count, so it is not "more"."""
+    count = _refusals.pop(kind, 0) - counted_now
+    _last_refusal[kind] = now
+    more = f" ({count} more)" if count > 0 else ""
+    logger.warning("clipboard: refused a pane's %s%s, the cockpit window is not in focus", what, more)
     if _on_refusal:
-        _on_refusal(f"a pane's clipboard {what} refused{times}: window not in focus")
+        _on_refusal(f"a pane's clipboard {what} refused{more}: window not in focus")
+
+
+def _refuse(request: dict[str, Any], now: float | None = None) -> None:
+    """Log and announce a refusal, at most once per `REFUSAL_EVERY_S` for reads and again for
+    writes, then the count that followed when that window ends: a program that loops on
+    `xclip -o` must not flood the log or the page, nor leave the loop unreported."""
+    now = time.monotonic() if now is None else now
+    kind = "write" if request.get("op") == "write" else "read"
+    what = f"{request.get('op')} {request.get('mime') or request.get('selection') or ''}".strip()
+    _refusals[kind] = _refusals.get(kind, 0) + 1
+    since = now - _last_refusal[kind] if kind in _last_refusal else REFUSAL_EVERY_S
+    if since >= REFUSAL_EVERY_S:
+        _tell_refusals(kind, what, now, True)
+        return
+    if kind not in _flushes:
+        with contextlib.suppress(RuntimeError):  # no loop: nothing to time it, the next window tells
+            loop = asyncio.get_running_loop()
+
+            def later() -> None:
+                _flushes.pop(kind, None)
+                if _refusals.get(kind, 0) > 0:
+                    _tell_refusals(kind, what, time.monotonic(), False)
+
+            _flushes[kind] = loop.call_later(REFUSAL_EVERY_S - since, later)
 
 
 async def _read_request(reader: asyncio.StreamReader) -> dict[str, Any]:
@@ -219,9 +268,30 @@ async def serve_shims(on_refusal: Callable[[str], Any] | None = None) -> asyncio
     # unlink() removes a symlink itself, never what it points at; only a stale socket is ours to remove.
     if path.is_socket() or path.is_symlink():
         path.unlink()
-    old = os.umask(0o177)  # the socket is created 0600, never briefly wider
-    try:
-        server = await asyncio.start_unix_server(_answer, str(path), limit=MAX_BYTES * 2)
-    finally:
-        os.umask(old)
+    # The directory is owner-only and checked, so the socket is reachable by no one else before
+    # this narrows it; no process-wide umask is touched for it, the gateway has other threads.
+    server = await asyncio.start_unix_server(_answer, str(path), limit=MAX_BYTES * 2)
+    path.chmod(0o600)
     return server
+
+
+@contextlib.asynccontextmanager
+async def shims(
+    on_refusal: Callable[[str], Any] | None, on_failure: Callable[[str], Any],
+) -> AsyncIterator[asyncio.AbstractServer | None]:
+    """`serve_shims` for the gateway's `async with`: a clipboard that cannot start (an unsafe
+    socket directory, a socket that will not bind) is logged and handed to `on_failure`, which
+    shows one notice, and the gateway serves on; panes then reach no clipboard (they have no
+    display either), which the shim says in its own words."""
+    try:
+        server = await serve_shims(on_refusal)
+    except OSError as exc:
+        logger.warning("clipboard: the terminal clipboard is off: %s", exc)
+        await on_failure(f"The terminal clipboard is off for this session, so programs in tabs cannot copy or paste. {exc}")
+        server = None
+    try:
+        yield server
+    finally:
+        if server is not None:
+            server.close()
+            await server.wait_closed()

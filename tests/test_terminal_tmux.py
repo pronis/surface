@@ -275,6 +275,26 @@ async def test_a_pane_gets_the_clipboard_shim_and_never_the_display(tmp_path, mo
         await s
 
 
+async def test_a_display_the_old_server_will_not_drop_is_warned_about(tmp_path, monkeypatch, caplog):
+    """A server older than the guard holds DISPLAY globally; if tmux refuses to drop it, the owner's log says so."""
+    table = _fixture_table(tmp_path)
+    monkeypatch.setattr(terminal_tmux, "DESKTOP_VARS", REAL_DESKTOP_VARS)
+    first, first_served, _ = await _launched(table, "plain")
+    real = terminal_tmux._tmux
+
+    def refusing(*args, **kwargs):
+        if args[:1] == ("set-environment",):
+            return subprocess.CompletedProcess(args, 1, "", "unknown variable")
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(terminal_tmux, "_tmux", refusing)
+    conn, served, _ = await _launched(table, "classic")
+    assert "could not drop DISPLAY from the server's environment: unknown variable" in caplog.text
+    for c, s in ((first, first_served), (conn, served)):
+        c.hang_up()
+        await s
+
+
 async def test_PRONIS_TAB_DISPLAY_gives_panes_the_desktop_again(tmp_path, monkeypatch):
     """The documented opt-out for a box that launches GUI programs from a pane: the display
     is back, the shim is not, and the clipboard guard no longer covers that pane."""

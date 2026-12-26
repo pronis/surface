@@ -127,6 +127,8 @@ SKIP_PERMISSIONS_FLAG = "--allow-dangerously-skip-permissions"
 #: tmux buffer" for every copy on 2026-09-21. `PRONIS_TAB_DISPLAY=1` on
 #: `pronis-surface.service` gives a box's panes the display again (GUI programs started
 #: from a tab), and with it the real clipboard tools, unguarded.
+#: How long the user manager may take to list its environment.
+DESKTOP_ENV_TIMEOUT_S = 3.0
 DESKTOP_VARS = ("DISPLAY", "XAUTHORITY", "WAYLAND_DISPLAY")
 
 
@@ -137,7 +139,7 @@ def _desktop_env() -> dict[str, str]:
     with contextlib.suppress(OSError, subprocess.SubprocessError):
         listed = subprocess.run(
             ["systemctl", "--user", "show-environment"],
-            capture_output=True, text=True, timeout=3, check=False,
+            capture_output=True, text=True, timeout=DESKTOP_ENV_TIMEOUT_S, check=False,
         ).stdout
         for line in listed.splitlines():
             name, _, value = line.partition("=")

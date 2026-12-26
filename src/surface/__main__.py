@@ -174,7 +174,10 @@ async def run(config: Config) -> None:
         async for payload in routes[config.notifications_route]():
             await gateway.ingest_bus(payload)
 
-    async with gateway.serve(), await clipboard.serve_shims(terminal_serve.clipboard_refused):
+    async with gateway.serve(), clipboard.shims(
+        terminal_serve.clipboard_refused,
+        lambda why: gateway._announce("Terminal clipboard is off", why, urgency=1),
+    ):
         logging.getLogger("surface").info(
             "surface gateway on ws://%s:%s (approvals: %s, notifications: %s)",
             config.host,

@@ -22,6 +22,7 @@ import pytest
 
 from surface.terminals import clipboard
 from surface.terminals import serve as terminal_serve
+from surface.terminals import tmux as terminal_tmux
 from tests.support.terminal_kit import FakeConnection
 
 SHIM = clipboard.SHIM_DIR / "clipshim.py"
@@ -325,12 +326,12 @@ def test_wl_paste_adds_no_newline_only_when_asked():
 
 # N1, N2: the socket and its directory.
 
-async def test_the_socket_is_never_wider_than_owner_only_and_the_umask_comes_back(desktop):
-    before = os.umask(0o022)
+async def test_the_socket_is_owner_only_whatever_the_umask_and_the_umask_is_never_touched(desktop):
+    before = os.umask(0o002)
     try:
         server = await clipboard.serve_shims()
         assert stat.S_IMODE(clipboard.socket_path().stat().st_mode) == 0o600
-        assert os.umask(0o022) == 0o022
+        assert os.umask(0o002) == 0o002
     finally:
         os.umask(before)
         server.close()
@@ -390,16 +391,179 @@ def test_decoded_data_over_the_limit_is_refused_by_run(monkeypatch):
     assert "too much for the clipboard" in reply["error"]
 
 
-# N7: a loop of refusals is one line a while.
+# N7: a loop of refusals is one line a window, reads and writes counted apart, a burst's end reported.
+
+def _quiet_refusals(monkeypatch, told):
+    monkeypatch.setattr(clipboard, "_on_refusal", told.append)
+    monkeypatch.setattr(clipboard, "_last_refusal", {})
+    monkeypatch.setattr(clipboard, "_refusals", {})
+    monkeypatch.setattr(clipboard, "_flushes", {})
+
 
 def test_a_loop_of_refusals_is_one_line_per_window_with_the_count(caplog, monkeypatch):
     told: list[str] = []
-    monkeypatch.setattr(clipboard, "_on_refusal", told.append)
-    monkeypatch.setattr(clipboard, "_last_refusal", None)
-    monkeypatch.setattr(clipboard, "_refusals", 0)
-    req = {"op": "read", "selection": "clipboard"}
+    _quiet_refusals(monkeypatch, told)
+    read = {"op": "read", "selection": "clipboard"}
     for t in (0.0, 1.0, 2.0):
-        clipboard._refuse(req, now=t)
-    clipboard._refuse(req, now=11.0)
-    assert len(told) == 2 and "3 times" in told[1] and "times" not in told[0], told
+        clipboard._refuse(read, now=t)
+    clipboard._refuse(read, now=11.0)
+    assert len(told) == 2 and "2 more" in told[1] and "more" not in told[0], told
     assert caplog.text.count("refused a pane's") == 2
+
+
+def test_reads_and_writes_have_their_own_window(monkeypatch):
+    told: list[str] = []
+    _quiet_refusals(monkeypatch, told)
+    clipboard._refuse({"op": "read"}, now=0.0)
+    clipboard._refuse({"op": "write"}, now=1.0)
+    assert len(told) == 2 and "read" in told[0] and "write" in told[1], told
+
+
+async def test_a_burst_that_ends_is_reported_when_its_window_ends(monkeypatch):
+    told: list[str] = []
+    _quiet_refusals(monkeypatch, told)
+    monkeypatch.setattr(clipboard, "REFUSAL_EVERY_S", 0.05)
+    for _ in range(4):
+        clipboard._refuse({"op": "read"})
+    assert len(told) == 1
+    await asyncio.sleep(0.2)
+    assert len(told) == 2 and "3 more" in told[1], told
+
+
+# B1: a clipboard that cannot start is one notice, never a gateway that cannot start.
+
+async def test_a_socket_directory_that_is_open_leaves_the_gateway_up_without_a_clipboard(tmp_path, monkeypatch, caplog):
+    wide = tmp_path / "wide"
+    wide.mkdir()
+    wide.chmod(0o777)
+    monkeypatch.setenv("PRONIS_CLIPBOARD_SOCKET", str(wide / "s.sock"))
+    told: list[str] = []
+
+    async def failed(message: str) -> None:
+        told.append(message)
+
+    async with clipboard.shims(None, failed) as server:
+        assert server is None
+        served = True
+    assert served and len(told) == 1 and "not a private directory" in told[0], told
+    assert "clipboard" in caplog.text and not (wide / "s.sock").exists()
+
+
+async def test_a_socket_that_cannot_be_bound_is_the_same_notice(tmp_path, monkeypatch):
+    private = tmp_path / "run"
+    private.mkdir(mode=0o700)
+    monkeypatch.setenv("PRONIS_CLIPBOARD_SOCKET", str(private / ("x" * 200)))  # past the sun_path limit
+    told: list[str] = []
+
+    async def failed(message: str) -> None:
+        told.append(message)
+
+    async with clipboard.shims(None, failed) as server:
+        assert server is None
+    assert len(told) == 1, told
+
+
+async def test_a_working_clipboard_says_nothing_and_closes_with_the_gateway(desktop):
+    told: list[str] = []
+
+    async def failed(message: str) -> None:
+        told.append(message)
+
+    async with clipboard.shims(None, failed) as server:
+        assert server is not None and clipboard.socket_path().is_socket()
+    assert told == [] and not server.is_serving()
+
+
+# The 5.3 s write: one deadline for a request, the desktop's environment read once, not per request.
+
+def _slow_systemctl_box(tmp_path, monkeypatch):
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    (bin_dir / "systemctl").write_text("#!/bin/sh\nexec sleep 5\n")
+    xclip = bin_dir / "xclip"
+    xclip.write_text(FAKE_XCLIP)
+    for f in bin_dir.iterdir():
+        f.chmod(0o755)
+    (tmp_path / "store").mkdir()
+    monkeypatch.setenv("PATH", f"{bin_dir}:/usr/bin:/bin")
+    monkeypatch.setenv("DISPLAY", ":fake")
+    monkeypatch.setenv("STORE", str(tmp_path / "store"))
+    monkeypatch.setattr(clipboard, "_desktop_cache", None)
+
+
+def test_a_slow_systemctl_does_not_stretch_a_request_past_its_budget(tmp_path, monkeypatch):
+    _slow_systemctl_box(tmp_path, monkeypatch)
+    monkeypatch.setattr(clipboard, "TOOL_TIMEOUT_S", 1.0)
+    monkeypatch.setattr(terminal_tmux, "DESKTOP_ENV_TIMEOUT_S", 0.5)
+    import base64
+    request = {"op": "write", "selection": "clipboard", "data": base64.b64encode(b"x").decode()}
+    began = time.monotonic()
+    first = clipboard.run(request)
+    assert first.get("ok"), first
+    assert time.monotonic() - began < 1.3
+    began = time.monotonic()
+    assert clipboard.run(request).get("ok")
+    assert time.monotonic() - began < 0.3  # the environment is remembered
+
+
+def test_the_shim_waits_longer_than_the_gateway_ever_works():
+    # read the request (TOOL_TIMEOUT_S) then run the tool (TOOL_TIMEOUT_S)
+    assert _shim().TIMEOUT_S > 2 * clipboard.TOOL_TIMEOUT_S
+
+
+def test_a_tool_that_fails_makes_the_next_request_read_the_desktop_again(tmp_path, monkeypatch):
+    _slow_systemctl_box(tmp_path, monkeypatch)
+    monkeypatch.setattr(clipboard, "TOOL_TIMEOUT_S", 1.0)
+    clipboard._desktop()
+    assert clipboard._desktop_cache is not None
+    (tmp_path / "bin" / "xclip").write_text("#!/bin/sh\necho \"Error: Can't open display: :fake\" >&2\nexit 1\n")
+    reply = clipboard.run({"op": "read", "selection": "clipboard"})
+    assert "Can't open display" in reply["error"], reply  # xclip's own words, not "found nothing"
+    assert clipboard._desktop_cache is None
+
+
+# What the shim says and does with options it must not guess at.
+
+def test_help_and_version_print_and_exit_0_without_asking_for_the_clipboard(capsys, monkeypatch):
+    mod = _shim()
+    monkeypatch.setattr(mod, "ask", lambda request: pytest.fail(f"asked the gateway: {request}"))
+    for name, flag in (("xclip", "-h"), ("xclip", "-help"), ("xclip", "-version"), ("xsel", "--help"),
+                       ("xsel", "--version"), ("wl-copy", "-h"), ("wl-copy", "--version"),
+                       ("wl-paste", "--help"), ("wl-paste", "-v")):
+        assert mod.main([f"/x/{name}", flag]) == 0, (name, flag)
+        assert capsys.readouterr().out.strip(), (name, flag)
+
+
+def test_options_that_change_the_clipboard_another_way_exit_2_never_write(capsys, monkeypatch):
+    mod = _shim()
+    monkeypatch.setattr(mod, "ask", lambda request: pytest.fail(f"asked the gateway: {request}"))
+    monkeypatch.setattr(sys, "stdin", io.TextIOWrapper(io.BytesIO(b"x")))
+    for name, args in (("xsel", ["-x"]), ("xsel", ["--exchange"]), ("xsel", ["-d"]), ("xsel", ["--delete"]),
+                       ("xclip", ["-f"]), ("xclip", ["-filter"])):
+        assert mod.main([f"/x/{name}", *args]) == 2, (name, args)
+        assert "not carried" in capsys.readouterr().err, (name, args)
+
+
+def test_xclip_rmlastnl_trims_one_newline(monkeypatch):
+    assert _parse(monkeypatch, "xclip", ["-rmlastnl", "-selection", "c"], stdin=b"a\nb\n")[3] == b"a\nb"
+    assert _parse(monkeypatch, "xclip", ["-rmlastnl"], stdin=b"a")[3] == b"a"
+
+
+def test_a_missing_input_file_is_a_clean_error_not_a_traceback(capsys, monkeypatch, tmp_path):
+    mod = _shim()
+    monkeypatch.setattr(mod, "ask", lambda request: pytest.fail("asked the gateway"))
+    assert mod.main(["/x/xclip", "-i", str(tmp_path / "absent")]) == 1
+    err = capsys.readouterr().err
+    assert "absent" in err and "Traceback" not in err, err
+
+
+async def test_a_reader_that_hangs_up_early_is_not_a_traceback(gateway, desktop):
+    clipboard.report(object(), True)
+    (desktop / "clipboard.text").write_bytes(b"y" * 200_000)
+    link = clipboard.SHIM_DIR / "xclip"
+    env = {"PATH": "/usr/bin:/bin", "PRONIS_CLIPBOARD_SOCKET": os.environ["PRONIS_CLIPBOARD_SOCKET"]}
+    proc = await asyncio.create_subprocess_exec(
+        "sh", "-c", f"{link} -selection clipboard -o | head -c 10 >/dev/null; echo ${{PIPESTATUS:-0}} >/dev/null",
+        env=env, stderr=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE)
+    _, err = await asyncio.wait_for(proc.communicate(), 10)
+    assert b"Traceback" not in err and b"BrokenPipe" not in err, err

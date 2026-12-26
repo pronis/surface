@@ -17,15 +17,27 @@ import os
 import socket
 import sys
 
-TIMEOUT_S = 8.0
+#: Longer than the gateway's worst case for one request (it reads the request for up to
+#: `clipboard.TOOL_TIMEOUT_S`, then runs the tool for as long again), so a write that lands is never reported failed.
+TIMEOUT_S = 12.0
 CHUNK = 65536
 
+
+HELP = {"xclip": ("-h", "-help"), "xsel": ("-h", "--help"), "wl-copy": ("-h", "--help"), "wl-paste": ("-h", "--help")}
+VERSION = {"xclip": ("-version",), "xsel": ("--version",), "wl-copy": ("-v", "--version"), "wl-paste": ("-v", "--version")}
+
+
+XSEL_REFUSED = {"a": "append (-a)", "x": "exchange (-x)", "d": "delete (-d)"}
 
 Parsed = tuple[str, str, str, bytes | None, bool]  # op, selection, mime, data, no_newline
 
 
 class Unsupported(Exception):
     """An option that changes what the clipboard holds in a way the shim does not carry out."""
+
+
+class Unreadable(Exception):
+    """An input file that cannot be read."""
 
 
 def _selection(word: str) -> str:
@@ -40,7 +52,7 @@ def _xclip_option(a: str, names: tuple[str, ...], least: int) -> bool:
 
 def parse_xclip(args: list[str]) -> Parsed:
     # xclip's default selection is PRIMARY and its default mode is input, as the real tool's.
-    op, selection, mime, files, i, tail = "write", "primary", "", [], 0, False
+    op, selection, mime, files, i, tail, trim = "write", "primary", "", [], 0, False, False
     while i < len(args):
         a = args[i]
         if tail or not a.startswith("-") or a == "-":
@@ -55,10 +67,17 @@ def parse_xclip(args: list[str]) -> Parsed:
             selection, i = _selection(args[i + 1]), i + 1
         elif _xclip_option(a, ("target",), 1) and i + 1 < len(args):
             mime, i = args[i + 1], i + 1
+        elif a == "-f" or (len(a) > 2 and "-filter".startswith(a)):
+            raise Unsupported("filter (-f) is not carried by the clipboard shim")
+        elif a == "-r" or (len(a) > 2 and "-rmlastnl".startswith(a)):
+            trim = True
         elif a in ("-d", "-display", "-l", "-loops") and i + 1 < len(args):
             i += 1
         i += 1
-    return op, selection, mime, _stdin_or(files) if op == "write" else None, False
+    data = _stdin_or(files) if op == "write" else None
+    if trim and data is not None:
+        data = data.removesuffix(b"\n")
+    return op, selection, mime, data, False
 
 
 def parse_xsel(args: list[str]) -> Parsed:
@@ -90,11 +109,11 @@ def parse_xsel(args: list[str]) -> Parsed:
                 selection = "secondary"
             elif c == "p":
                 selection = "primary"
-            elif c in ("i", "o", "c", "d"):
+            elif c in ("i", "o", "c"):
                 mode = c
-            elif c == "a":
-                raise Unsupported("append (-a) is not carried by the clipboard shim")
-    if mode in ("c", "d"):
+            elif c in ("a", "x", "d"):
+                raise Unsupported(f"{XSEL_REFUSED[c]} is not carried by the clipboard shim")
+    if mode == "c":
         return "write", selection, "", b"", False
     # With neither -i nor -o xsel writes when stdin is a pipe or a file, and reads on a terminal.
     op = "read" if mode == "o" else "write" if mode == "i" else ("read" if sys.stdin.isatty() else "write")
@@ -152,8 +171,11 @@ def _stdin_or(files: list[str]) -> bytes:
         return sys.stdin.buffer.read()
     out = b""
     for name in files:
-        with open(name, "rb") as f:
-            out += f.read()
+        try:
+            with open(name, "rb") as f:
+                out += f.read()
+        except OSError as exc:
+            raise Unreadable(f"{name}: {exc.strerror or exc}") from exc
     return out
 
 
@@ -180,19 +202,33 @@ def main(argv: list[str]) -> int:
     if name not in PARSERS:
         print(f"clipshim: run as one of {', '.join(PARSERS)}", file=sys.stderr)
         return 2
+    flags = argv[1:argv.index("--")] if "--" in argv else argv[1:]
+    if any(a in HELP[name] for a in flags):
+        print(f"usage: {name} [copy and paste options]. This is the cockpit's clipboard shim for tabs: "
+              "it carries only the options programs use to copy and paste, and only while the cockpit window is in focus.")
+        return 0
+    if any(a in VERSION[name] for a in flags):
+        print(f"{name} (the cockpit's clipboard shim)")
+        return 0
     try:
         op, selection, mime, data, no_newline = PARSERS[name](argv[1:])
     except Unsupported as exc:
         print(f"{name}: {exc}", file=sys.stderr)
         return 2
+    except Unreadable as exc:
+        print(f"{name}: {exc}", file=sys.stderr)
+        return 1
     reply = ask({"op": op, "selection": selection, "mime": mime, "no_newline": no_newline,
                  "data": base64.b64encode(data).decode() if data is not None else ""})
     if not reply.get("ok"):
         print(f"{name}: {reply.get('error', 'refused')}", file=sys.stderr)
         return 1
     if op == "read":
-        sys.stdout.buffer.write(base64.b64decode(reply.get("data", "")))
-        sys.stdout.buffer.flush()
+        try:
+            sys.stdout.buffer.write(base64.b64decode(reply.get("data", "")))
+            sys.stdout.buffer.flush()
+        except BrokenPipeError:  # `| head`: the reader had enough
+            os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())  # so exit does not flush into it
     return 0
 
 

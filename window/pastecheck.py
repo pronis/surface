@@ -108,6 +108,12 @@ def main() -> int:
     view.load_html(PAGE, "http://127.0.0.1/")
     check(until(lambda: loaded), "the page loaded")
     view.grab_focus()
+    # The paste script ignores a window that is not in focus (the clipboard is out of reach of
+    # a background window), and this virtual display has no window manager to give it focus.
+    focus = Gdk.Event.new(Gdk.EventType.FOCUS_CHANGE)
+    focus.focus_change.window, focus.focus_change.in_, focus.focus_change.send_event = win.get_window(), 1, 1
+    win.event(focus)
+    check(until(lambda: js("document.hasFocus()") is True, 10), "the window is in focus for the paste")
 
     check(js("typeof (window.webkit && window.webkit.messageHandlers.pronisPaste)") == "undefined",
           "the page itself cannot ask the window for the clipboard")

@@ -47,6 +47,7 @@ from surface import terminal  # noqa: E402
 from surface.name import NAME  # noqa: E402
 from surface.name import module_source as name_module  # noqa: E402
 from surface.pronis_env import env as read_env  # noqa: E402
+from surface.terminals import clipboard as terminal_clipboard  # noqa: E402
 from surface.terminals import records as terminal_records  # noqa: E402
 from surface.terminals import tmux as terminal_tmux  # noqa: E402
 
@@ -146,7 +147,7 @@ def start_socket(table: dict) -> int:
             await connection.wait_closed()
 
     async def main():
-        async with websockets.serve(handler, "127.0.0.1", 0) as server:
+        async with websockets.serve(handler, "127.0.0.1", 0) as server, await terminal_clipboard.serve_shims():
             ready["port"] = server.sockets[0].getsockname()[1]
             await asyncio.Future()
 
@@ -279,6 +280,9 @@ def main() -> int:
     if os.environ.get("XAUTHORITY"):
         virtual["XAUTHORITY"] = os.environ["XAUTHORITY"]
     terminal_tmux._desktop_env = lambda: dict(virtual)
+    # A pane reaches this display only through the shim, which the gateway answers while
+    # the page reports its window focused (the window under Xvfb has focus once it maps).
+    os.environ["PRONIS_CLIPBOARD_SOCKET"] = str(state / "clip.sock")
 
     table = table_for(state)
     httpd = http.server.ThreadingHTTPServer(
@@ -295,8 +299,8 @@ def main() -> int:
         cx, cy = g["X"] + g["WIDTH"] // 2, g["Y"] + g["HEIGHT"] // 2
         env_lines = (state / "fullscreen.log.env").read_text().splitlines()
         env = dict(line.split("=", 1) for line in env_lines)
-        check(env.get("DISPLAY") == virtual["DISPLAY"],
-              f"the pane has the desktop's DISPLAY, so xclip works in it: {env}")
+        check(not env.get("DISPLAY") and env.get("PRONIS_CLIPBOARD_SOCKET") == os.environ["PRONIS_CLIPBOARD_SOCKET"],
+              f"the pane has no DISPLAY, only the clipboard shim's socket, so xclip there is the shim: {env}")
         run("xdotool", "mousemove", "--sync", str(cx), str(cy))
         run("xdotool", "click", "--repeat", "3", "--delay", "80", "4")
         got = until(lambda: b"\x1b[<64;" in fs_log.read_bytes() and fs_log.read_bytes(), 5) or b""
@@ -348,8 +352,8 @@ def main() -> int:
               f"typing 'okay' on a real keyboard reached the program once: {got!r}")
 
         # Claude Code's image paste is its own Ctrl+V: the page passes ^V and
-        # the program reads the clipboard itself, which needs the pane to have
-        # the desktop's display. WebKitGTK hands a page nothing but text/plain
+        # the program reads the clipboard itself, through the pane's xclip shim, which
+        # the gateway answers while the window is focused. WebKitGTK hands a page nothing but text/plain
         # for a clipboard image (measured here), so there is no page-side path
         # in this window to fall back on.
         set_clipboard(PNG, "image/png")

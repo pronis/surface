@@ -44,6 +44,15 @@ sys.addaudithook(_no_live_service)
 
 
 @pytest.fixture(autouse=True)
+def no_desktop(monkeypatch):
+    """No test reaches the owner's desktop. `_desktop_env` reads DISPLAY from the user manager,
+    which holds the real one even when this process has none, so a pane's fixture xclip wrote
+    to the real clipboard. With no names to read it answers {} for every caller. A check that
+    needs a display starts its own Xvfb."""
+    monkeypatch.setattr(terminal_tmux, "DESKTOP_VARS", ())
+
+
+@pytest.fixture(autouse=True)
 def talk_ceiling_file(monkeypatch, tmp_path):
     """The Talk limit (ceiling.py) is read on every turn and written by the cockpit: never the
     owner's `talk-ceiling.json`. Absent here, which is no limit."""

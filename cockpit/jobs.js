@@ -131,7 +131,7 @@ function field(value, attrs, commit) {
 // number is read from its field: a save's answer does not redraw a row whose field has focus.
 const WARN_MS = 8000;
 const PAUSE_MS = 1000;
-function pressedTwice(job, row, control) {
+export function pressedTwice(job, row, control) {
   if (!job.warns) return true;
   const number = row.querySelector(".job-count");
   const shown = row.querySelector(".job-warn");
@@ -140,7 +140,7 @@ function pressedTwice(job, row, control) {
     shown?.remove();
     return false;
   }
-  const count = number?.value || countWords(job).default;
+  const count = (number ? number.value : job.count) || countWords(job).default;
   const says = `${job.warns.replace("{count}", count)} Press again to go on.`;
   const now = performance.now();
   if (shown?.control === control && shown.textContent === says) {

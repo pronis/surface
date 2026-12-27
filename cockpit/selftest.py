@@ -9814,6 +9814,48 @@ def main() -> int:
                 shot.with_name(f"cockpit-market-details-{theme}-{tab_width}.png").write_bytes(
                     base64.b64decode(cdp.call("Page.captureScreenshot", format="png")["data"]))
             cdp.call("Emulation.clearDeviceMetricsOverride")
+        # The jobs an addon brings are switched in its details (2026-12-27: Dreaming on, both its jobs still off, and
+        # nothing said so): off and saying so on the card, one jobs.save per press, a job with a warning on the second.
+        job = {"id": "radar-scan", "trigger": "idle", "enabled": False, "gates": [], "min_interval": "", "start": "",
+               "priority": 0, "status": None, "at": None, "ran_at": None, "description": "Scans a feed"}
+        jobs_added["radar-scan"] = job
+        jobs_kept = list(jobs_answered)
+        jobs_answered.clear()
+        send_frame(PAGE_SOCKET[0], json.dumps({"type": "CUSTOM", "name": "jobs.read", "value": {
+            **JOBS_VIEW, "jobs": [*JOBS_VIEW["jobs"], job]}}).encode(), mask=False)
+        job_row = "(() => { const s = document.querySelector('#market-addons .market-job [data-job=radar-scan]');" \
+                  " return s && [s.getAttribute('aria-checked'), s.closest('.market-job').textContent," \
+                  " document.activeElement === s]; })()"
+        drawn_job = until(lambda: cdp.evaluate(job_row), bool, 5)
+        if drawn_job != ["false", "radar-scanScans a feed", False]:
+            return fail(f"the details do not list the addon's job with its switch: {drawn_job}")
+        shot.with_name("cockpit-market-jobs.png").write_bytes(
+            base64.b64decode(cdp.call("Page.captureScreenshot", format="png")["data"]))
+        cdp.evaluate("(() => { const s = document.querySelector('#market-addons [data-job=radar-scan]'); s.focus(); s.click(); })()")
+        want_save = {"type": "jobs.save", "change": {"job": "radar-scan", "enabled": True}}
+        switched_job = until(lambda: jobs_frames and jobs_frames[-1] == want_save and cdp.evaluate(job_row),
+                             lambda v: bool(v) and v[0] == "true" and v[2], 5)
+        if not switched_job or switched_job[0] != "true" or not switched_job[2]:
+            return fail(f"the job's switch did not save, or lost the focus: {switched_job} {jobs_frames[-1:]}")
+        send_frame(PAGE_SOCKET[0], json.dumps({"type": "CUSTOM", "name": "jobs.read", "value": {
+            **JOBS_VIEW, "jobs": [*JOBS_VIEW["jobs"], {**job, "warns": "This posts for good."}]}}).encode(), mask=False)
+        until(lambda: cdp.evaluate(job_row), lambda v: bool(v) and v[0] == "false", 5)
+        before_warn = len(jobs_frames)
+        cdp.evaluate("document.querySelector('#market-addons [data-job=radar-scan]').click()")
+        warned = cdp.evaluate("document.querySelector('#market-addons .market-job .job-warn')?.textContent")
+        if warned != "This posts for good. Press again to go on." or len(jobs_frames) != before_warn:
+            return fail(f"a job with a warning was switched on at the first press: {warned!r} {jobs_frames[before_warn:]}")
+        cdp.evaluate("document.querySelector('#market-addons .market-back').click()")
+        off_line = cdp.evaluate("[...document.querySelectorAll('#market-addons .market-jobs-off')]"
+                                ".map((e) => [e.closest('[data-card]').dataset.card, e.textContent])")
+        if off_line != [["beta", "Its background job is off. Open this card to switch it on."]]:
+            return fail(f"the card does not say its jobs are off: {off_line}")
+        cdp.evaluate("document.querySelector('#market-addons [data-card=beta] .market-desc').click()")
+        del jobs_added["radar-scan"]
+        jobs_answered[:] = jobs_kept
+        send_frame(PAGE_SOCKET[0], json.dumps({"type": "CUSTOM", "name": "jobs.read",
+                   "value": (jobs_kept or [JOBS_VIEW])[-1]}).encode(), mask=False)
+        until(lambda: cdp.evaluate(job_row) is None, bool, 5)
         # Beta is on: its switch turns it off from the details view; the Marketplace stays open and the
         # state shows installing, then done. No terminal is started and the dialog is not closed.
         STACK_RESTARTING[:] = ["pronis-gateway"]

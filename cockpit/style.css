@@ -1861,6 +1861,12 @@ html[data-mode="light"] .market { --sel: #0b8576; --sel-rgb: 11, 133, 118; --sel
 .market-suggest .market-error { flex: 1 1 100%; margin: 0; }
 .market-suggest .market-progress { flex: 1 1 100%; }
 .market-detail > .market-suggest { margin: 0 0 14px; }
+/* An addon's background jobs in its details: a line each, its switch at the right. */
+.market-jobs { max-width: 75ch; margin: 0 0 18px; }
+.market-jobs-title { margin: 0 0 4px; font-size: var(--fs-1); color: var(--ink); }
+.market-job { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; padding: 10px 0; border-top: 1px solid var(--line); }
+.market-job-text { flex: 1 1 0; min-width: 0; display: grid; gap: 2px; }
+.market-job > .job-warn { flex: 1 1 100%; margin: 0; padding: 0; }
 .market-goes { display: flex; align-items: center; gap: 8px; min-height: 24px; }
 .market-goes > :first-child { white-space: nowrap; }
 .market-goes .market-install { padding: 1px 10px; font-size: var(--fs-1); }

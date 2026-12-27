@@ -73,7 +73,8 @@ async def test_a_missing_omp_tab_offers_its_companion_install(table, tmp_path, m
     """omp is a composition companion app, so the refusal frame names it for the tab's
     Install button; the program is looked for in every USER_BIN directory."""
     monkeypatch.setattr(terminal_tmux, "USER_BIN", (tmp_path / "nothing-here",))
-    monkeypatch.setenv("PATH", "/usr/bin:/bin")
+    # Not /usr/bin: a box may carry omp there (Omarchy's oh-my-pi package does).
+    monkeypatch.setenv("PATH", str(tmp_path / "nothing-here"))
     table["omp"] = {**table["cat"], "argv": ["omp", "--profile", "door"]}
     conn = FakeConnection({"launch": "omp", "cols": 80, "rows": 24})
     served = asyncio.ensure_future(terminal_serve.serve(conn, "token", table))
@@ -88,6 +89,7 @@ async def test_a_missing_omp_tab_offers_its_companion_install(table, tmp_path, m
     (shims / "omp").write_text("#!/bin/sh\nsleep 5\n")
     (shims / "omp").chmod(0o755)
     monkeypatch.setattr(terminal_tmux, "USER_BIN", (shims,))
+    monkeypatch.setenv("PATH", "/usr/bin:/bin")  # tmux itself
     conn = FakeConnection({"launch": "omp", "cols": 80, "rows": 24})
     served = asyncio.ensure_future(terminal_serve.serve(conn, "token", table))
     await conn.wait_for("started")

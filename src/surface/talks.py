@@ -210,6 +210,10 @@ def search(query: str, skip: str = "") -> dict:
             unreadable += 1
             continue
         searched += 1
+        if not words:  # listing the newest needs no reading of what was said
+            hits.append((0, talk["updated"], {
+                "id": talk_id, "title": talk["title"], "updated": talk["updated"], "excerpts": []}))
+            continue
         scored = []
         for message in talk["messages"]:
             folded = _fold(message["text"])[0]

@@ -7,7 +7,7 @@ Two shapes, because the cockpit hosts both and they break differently:
   2026-09-21 against v2.1.278 inside this repo's tmux config): alternate
   screen, SGR any-event mouse, bracketed paste, and on a drag-release it copies
   the dragged text the three ways Claude Code does — `xclip` when the pane has
-  a display, tmux's paste buffer, and an OSC 52 written to its terminal. Its
+  a display or the clipboard shim, tmux's paste buffer, and an OSC 52 written to its terminal. Its
   Ctrl+V (^V) reads an image out of the clipboard with `xclip`, as Claude
   Code's image paste does.
 - `classic` is everything else (omp, the one-shot launchers, Claude Code's
@@ -38,8 +38,10 @@ def main() -> None:
     mode = sys.argv[1]
     log_path = os.environ["TUI_LOG"]
     with open(log_path + ".env", "w") as env:
-        for name in ("DISPLAY", "XAUTHORITY", "WAYLAND_DISPLAY"):
+        for name in ("DISPLAY", "XAUTHORITY", "WAYLAND_DISPLAY", "PRONIS_CLIPBOARD_SOCKET"):
             env.write(f"{name}={os.environ.get(name, '')}\n")
+    with open(log_path + ".env.path", "w") as path:
+        path.write(os.environ.get("PATH", ""))
     log = open(log_path, "ab", buffering=0)  # noqa: SIM115 - held for the process's life
     saved = termios.tcgetattr(0)
     tty.setraw(0)
@@ -67,11 +69,16 @@ def main() -> None:
         termios.tcsetattr(0, termios.TCSADRAIN, saved)
 
 
+def has_clipboard() -> bool:
+    return bool(os.environ.get("DISPLAY") or os.environ.get("PRONIS_CLIPBOARD_SOCKET"))
+
+
 def paste_image(log_path: str) -> None:
     """Claude Code's Ctrl+V: ask the clipboard for an image with xclip, which
-    only answers when the pane has the desktop's display. What it got is
-    written beside the log for the check to compare."""
-    if not (os.environ.get("DISPLAY") and shutil.which("xclip")):
+    in a pane is the shim and answers only while the cockpit window is focused
+    (or when the pane has the desktop's display). What it got is written beside
+    the log for the check to compare."""
+    if not (has_clipboard() and shutil.which("xclip")):
         return
     targets = subprocess.run(["xclip", "-selection", "clipboard", "-t", "TARGETS", "-o"],
                              capture_output=True, timeout=5, check=False).stdout
@@ -84,7 +91,7 @@ def paste_image(log_path: str) -> None:
 
 def copy(text: str) -> None:
     """What Claude Code's copy-on-release does inside tmux, all three routes."""
-    if os.environ.get("DISPLAY") and shutil.which("xclip"):
+    if has_clipboard() and shutil.which("xclip"):
         subprocess.run(["xclip", "-selection", "clipboard"], input=text.encode(),
                        timeout=5, check=False)
     if os.environ.get("TMUX"):

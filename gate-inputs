@@ -148,6 +148,8 @@ window src/surface/statefile.py
 window src/surface/subscription.py
 window src/surface/terminal.py
 window src/surface/terminals/claude_profile.py
+window src/surface/terminals/clipboard.py
+window src/surface/terminals/clipshim
 window src/surface/terminals/__init__.py
 window src/surface/terminals/records.py
 window src/surface/terminals/serve.py

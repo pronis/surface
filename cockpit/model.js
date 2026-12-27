@@ -151,6 +151,8 @@ function fallbackCopy(text) {
 }
 
 export function copyText(text, failed) {
+  // At every write: the clipboard is the owner's only while he is in this window.
+  if (!document.hasFocus()) { failed(); return; }
   try {
     if (navigator.clipboard?.writeText) {
       navigator.clipboard.writeText(text).catch(() => { if (!fallbackCopy(text)) failed(); });

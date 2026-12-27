@@ -19,7 +19,7 @@ from typing import Any
 
 from surface.pronis_env import env as read_env
 from surface.sources import read_dial
-from surface.terminals import claude_profile
+from surface.terminals import claude_profile, clipboard
 from surface.terminals.table import TerminalError
 
 logger = logging.getLogger(__name__)
@@ -118,13 +118,17 @@ SCRIPT_KEYS = frozenset({"install"})
 #: puts a tab in bypass (owner, 2026-12-23).
 SKIP_PERMISSIONS_FLAG = "--allow-dangerously-skip-permissions"
 
-#: What a program in a pane needs to reach the owner's desktop: Claude Code
-#: copies a selection with `xclip` and reads a pasted image with it, and both
-#: find nothing without these. They are read fresh at every spawn, because the
-#: gateway is started by the user manager before the desktop session has
-#: exported them — a value taken from this process's own environment is the one
-#: it booted with, which is none, and a pane started from it said "copied to
-#: tmux buffer" for every copy on 2026-09-21.
+#: The variables that reach the owner's desktop. A pane gets none of them: its `xclip`,
+#: `xsel`, `wl-copy` and `wl-paste` are shims asking the gateway, which holds the display
+#: and answers only while the cockpit window has the focus (`terminals/clipboard.py`). The
+#: gateway reads them fresh at every use, because the user manager starts it before the
+#: desktop session has exported them — a value taken from this process's own environment
+#: is the one it booted with, which is none, and a pane started from it said "copied to
+#: tmux buffer" for every copy on 2026-09-21. `PRONIS_TAB_DISPLAY=1` on
+#: `pronis-surface.service` gives a box's panes the display again (GUI programs started
+#: from a tab), and with it the real clipboard tools, unguarded.
+#: How long the user manager may take to list its environment.
+DESKTOP_ENV_TIMEOUT_S = 3.0
 DESKTOP_VARS = ("DISPLAY", "XAUTHORITY", "WAYLAND_DISPLAY")
 
 
@@ -135,13 +139,26 @@ def _desktop_env() -> dict[str, str]:
     with contextlib.suppress(OSError, subprocess.SubprocessError):
         listed = subprocess.run(
             ["systemctl", "--user", "show-environment"],
-            capture_output=True, text=True, timeout=3, check=False,
+            capture_output=True, text=True, timeout=DESKTOP_ENV_TIMEOUT_S, check=False,
         ).stdout
         for line in listed.splitlines():
             name, _, value = line.partition("=")
             if name in DESKTOP_VARS and value:
                 found[name] = value
     return found
+
+
+def _panes_see_display() -> bool:
+    return read_env("PRONIS_TAB_DISPLAY") == "1"
+
+
+def _pane_desktop() -> dict[str, str]:
+    """What a new pane's environment gets of the desktop: the clipboard shim's way in and
+    its directory first on PATH (`own`'s PATH is put behind it by the caller), and the
+    display only where the box opted in."""
+    if _panes_see_display():
+        return _desktop_env()
+    return {"PRONIS_CLIPBOARD_SOCKET": str(clipboard.socket_path())}
 
 
 def _child_env(spec: dict[str, Any], token: str) -> dict[str, str]:
@@ -902,8 +919,14 @@ def _create_session(
     # token a gated launcher is handed leaked into every pane after it. The
     # client itself runs with no token and no table environment at all.
     base = _child_env({"env": {}, "token_env": None}, "")
+    if not _panes_see_display():
+        # The server (and `update-environment`) must not hand a pane what `own` leaves out.
+        base = {k: v for k, v in base.items() if k not in DESKTOP_VARS}
     full = _child_env(spec, token)
-    own = {"PATH": full["PATH"], "TERM": TERM_NAME, **spec["env"], **_desktop_env()}
+    shim = [] if _panes_see_display() else [str(clipboard.SHIM_DIR)]
+    # A pane's PATH is the client's (tmux ignores `-e PATH`), so the shim goes on both.
+    base["PATH"] = os.pathsep.join([*shim, base["PATH"]])
+    own = {"PATH": os.pathsep.join([*shim, full["PATH"]]), "TERM": TERM_NAME, **spec["env"], **_pane_desktop()}
     if spec["token_env"]:
         # ponytail: the token rides the short-lived client's argv, which another
         # local user could read in /proc; a token file the launcher reads is the
@@ -926,6 +949,11 @@ def _create_session(
     first = not _list_sessions()
     if not first:
         _carry_old_names()
+        if not _panes_see_display():
+            for var in DESKTOP_VARS:  # a server older than the guard holds them globally
+                gone = _tmux("set-environment", "-g", "-r", var)
+                if gone.returncode != 0:
+                    logger.warning("tmux: could not drop %s from the server's environment: %s", var, gone.stderr.strip())
     result = _tmux(
         "new-session", "-d", "-s", name, "-x", str(cols), "-y", str(rows), "-c", cwd,
         *pane_env,

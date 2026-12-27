@@ -756,7 +756,18 @@ LIBRARY_INDEX = {"tabs": [
             {"id": "claude", "title": "CLAUDE.md", "blurb": "The composition", "editable": True},
         ]},
     ]},
-]}
+],
+    # Fixture words for the lexicon marks: "bullet" is prose in a list item, "backend" is prose in
+    # a paragraph and part of a code span, "memory" only ever appears inside code.
+    "lexicon": [
+        {"term": "bullet", "forms": ["bullets"], "text": "One line of a list.", "mark": True},
+        {"term": "backend", "forms": [], "text": "The program that answers a model call.", "mark": True},
+        {"term": "memory", "forms": [], "text": "What the box keeps between chats.", "mark": True},
+        # In the handbook fixture's diagram label and prose; "box" is flagged `mark: no` and never marked.
+        {"term": "engine", "forms": [], "text": "The assistant's own program.", "mark": True},
+        {"term": "Talk", "forms": [], "text": "The panel for a conversation.", "mark": True},
+        {"term": "box", "forms": ["boxes"], "text": "One computer running it.", "mark": False},
+    ]}
 # The blueprint as the gateway sends it: kind "blueprint", its JSON as the text. The real data, so the
 # drawing, the inspector's library links and Ask an AI's Markdown are the ones the owner gets.
 BLUEPRINT_JSON = HERE.parents[1] / "docs" / "blueprint.json"
@@ -776,8 +787,9 @@ HANDBOOK_VIEW = {
             '<section id="what" data-label="What it is"><h2>What HAI OS is</h2>'
             '<p onclick="window.__hostile = 1">A box that works for its owner. <a data-doc="soul">SOUL.md</a> is its constitution.</p>'
             '<script>window.__hostile = 1</script></section>'
-            '<section id="parts" data-label="The parts"><h2>The parts</h2><p>Each part has a job.</p></section>'
-            '<section id="rules" data-label="The rules"><h2>The rules</h2><p>Hard stops come first.</p></section>'
+            '<section id="parts" data-label="The parts"><h2>The parts</h2><p>Each part has a job. The engine runs it, and the engine remembers it. This box is one.</p>'
+            '<figure><svg viewBox="0 0 200 40" role="img" aria-label="The parts"><text x="10" y="24">Engine</text></svg></figure></section>'
+            '<section id="rules" data-label="The rules"><h2>The rules</h2><p>Hard stops come first. Open the Talk panel, which the engine answers. Talk to us.</p></section>'
             '</article>',
 }
 PROSPECT_VIEW = {
@@ -1613,7 +1625,7 @@ class Handler(BaseHTTPRequestHandler):
         "/tailnet.js": "tailnet.js",
         "/sharing.js": "sharing.js",
         "/clearance.js": "clearance.js",
-        "/library.js": "library.js",
+        "/library.js": "library.js", "/lexicon.js": "lexicon.js",
         "/history.js": "history.js",
         "/setup.js": "setup.js",
         "/health.js": "health.js",
@@ -5027,6 +5039,20 @@ def main() -> int:
         # The file came off a disk: its script and handler attribute are rebuilt away, never reaching the DOM.
         if intro["hostile"] or intro["ran"]:
             return fail(f"markup outside the page's vocabulary reached the cockpit: {intro}")
+        # The lexicon marks the handbook too: a word's first use under each heading, never the diagram's
+        # own label (a span inside SVG <text> makes it vanish), never a word flagged `mark: no`, and
+        # "Talk" only in mid-sentence.
+        hand = cdp.evaluate(
+            "(() => { const r = document.querySelector('#reader-body .doc-page article.doc');"
+            " const label = r.querySelector('svg text');"
+            " return {terms: [...r.querySelectorAll('.term')].map((t) => t.textContent),"
+            " inSvg: r.querySelectorAll('svg .term, svg span').length,"
+            " label: label.textContent, drawn: label.getBBox().width > 10,"
+            " text: r.textContent.includes('This box is one.')}; })()")
+        if hand.get("terms") != ["engine", "Talk", "engine"] or hand.get("inSvg"):
+            return fail(f"the handbook's words were not marked once per heading, outside the diagram: {hand}")
+        if hand.get("label") != "Engine" or not hand.get("drawn") or not hand.get("text"):
+            return fail(f"marking the handbook changed a diagram label or its text: {hand}")
         if "click" not in (cdp.evaluate("(b => b.title || b.dataset.tip)(document.querySelector('#link .brand'))") or ""):
             return fail("the hai title does not say it opens anything")
         missed = click_real(cdp, "#reader-body .doc-page a[data-doc=soul]", "SOUL.md")
@@ -5115,6 +5141,130 @@ def main() -> int:
             return fail(f"the reader's prose does not fill its width: {read_only}")
         if not read_only.get("back"):
             return fail("a file opened from the library with no way back to it")
+        # The lexicon's words carry their definition: marked in prose, never inside code, and the
+        # definition is drawn on hover and on a tap.
+        marks = cdp.evaluate(
+            "(() => { const r = document.getElementById('reader-body');"
+            " return {words: [...r.querySelectorAll('.term')].map((t) => t.textContent),"
+            " inCode: r.querySelectorAll('code .term, .md-inline .term, h2 .term').length,"
+            " focusable: [...r.querySelectorAll('.term')].every((t) => t.tabIndex === 0),"
+            " code: [...r.querySelectorAll('.md-p .md-inline')].map((c) => c.textContent)}; })()")
+        if marks.get("words") != ["engine", "backend", "bullet"] or marks.get("inCode") or not marks.get("focusable"):
+            return fail(f"the lexicon's words were not marked in prose only: {marks}")
+        if marks.get("code") != ["[memory] default_backend"]:
+            return fail(f"marking a word changed the text of a code span: {marks}")
+        where = cdp.evaluate(
+            "(() => { const r = document.querySelector('#reader-body .term').getBoundingClientRect();"
+            " return {x: r.left + r.width / 2, y: r.top + r.height / 2}; })()")
+        cdp.call("Input.dispatchMouseEvent", type="mouseMoved", x=where["x"], y=where["y"])
+        shown = until(lambda: cdp.evaluate(
+            "(() => { const t = document.getElementById('tip');"
+            " return t && t.classList.contains('on') ? t.textContent : ''; })()"), bool, 3)
+        if shown != "engine\nThe assistant's own program.":
+            return fail(f"hovering a lexicon word did not show its definition: {shown!r}")
+        shot.with_name("cockpit-library-lexicon.png").write_bytes(
+            base64.b64decode(cdp.call("Page.captureScreenshot", format="png")["data"]))
+        described = cdp.evaluate(
+            "(() => { const t = document.querySelector('#reader-body .term');"
+            " const d = document.getElementById(t.getAttribute('aria-describedby'));"
+            " return d ? {text: d.textContent, hidden: !!d.closest('[hidden]')} : null; })()")
+        if described != {"text": "The assistant's own program.", "hidden": True}:
+            return fail(f"a lexicon word does not point at its own hidden description: {described}")
+        cdp.key("Escape", "Escape")
+        if until(lambda: cdp.evaluate("!document.getElementById('tip')?.classList.contains('on')"),
+                 lambda v: v is True, 3) is not True:
+            return fail("Escape did not hide a lexicon word's definition")
+        # Marking is per heading, skips controls and editable text, and is safe to run twice.
+        once = cdp.evaluate(
+            "(async () => { const m = await import('/lexicon.js'); const h = document.createElement('div');"
+            " h.innerHTML = '<p>One bullet and another bullet.</p><h2>Next</h2><p>A bullet again.</p>"
+            "<label>bullet</label><div contenteditable>bullet</div><div role=button>bullet</div>"
+            "<svg><text>bullet</text></svg><h2>Third</h2><p>Bullet once more.</p>"
+            "<h2>Fourth</h2><p>A bullet in view.</p><details id=shut><summary>More</summary>"
+            "<h3>Inside</h3><p>bullet shut</p></details><p>bullet after the details.</p>';"
+            " m.markTerms(h); const first = [...h.querySelectorAll('.term')].map((t) => t.textContent);"
+            " m.markTerms(h);"
+            " const inShut = h.querySelectorAll('#shut .term').length;"
+            " const fourth = [...h.querySelectorAll('.term')].filter((t) => t.closest('p')?.textContent.includes('in view')).length;"
+            " return {first, again: h.querySelectorAll('.term').length, inShut, fourth,"
+            " after: [...h.querySelectorAll('.term')].some((t) => t.closest('p')?.textContent.includes('after the details'))}; })()")
+        # Where the marks are: none in the closed details, one in the visible bullet, and a heading
+        # inside the closed body does not start a new section for the text after it.
+        if (once.get("first") != ["bullet", "bullet", "Bullet", "bullet"] or once.get("again") != 4
+                or once.get("inShut") != 0 or once.get("fourth") != 1 or once.get("after")):
+            return fail(f"the lexicon did not mark once per heading, repeatably, skipping a closed details: {once}")
+        # Opening a details inside a marked host marks its words; one outside every marked host (a chat
+        # tool call, the inbox) stays untouched.
+        opened = cdp.evaluate(
+            "(async () => { const m = await import('/lexicon.js'); const h = document.createElement('div');"
+            " h.innerHTML = '<p>Plain text.</p><details id=late><summary>More</summary><p>A bullet inside.</p></details>';"
+            " document.body.append(h); m.markTerms(h); const before = h.querySelectorAll('#late .term').length;"
+            " const tool = document.createElement('div');"
+            " tool.innerHTML = '<details class=msg-tool><summary>tool</summary><p>A bullet in a tool call.</p></details>';"
+            " document.body.append(tool);"
+            " const toggled = (d) => new Promise((go) => { d.addEventListener('toggle', () => setTimeout(go, 50), {once: true}); d.open = true; });"
+            " await toggled(h.querySelector('#late')); await toggled(tool.firstChild);"
+            " const r = {before, after: h.querySelectorAll('#late .term').length, tool: tool.querySelectorAll('.term').length};"
+            " h.remove(); tool.remove(); return r; })()")
+        if opened != {"before": 0, "after": 1, "tool": 0}:
+            return fail(f"opening a details did not mark inside a marked host only: {opened}")
+        cdp.call("Input.dispatchMouseEvent", type="mouseMoved", x=2, y=2)
+        until(lambda: cdp.evaluate("!document.getElementById('tip')?.classList.contains('on')"),
+              lambda v: v is True, 3)
+        cdp.click(where["x"], where["y"])
+        tapped = until(lambda: cdp.evaluate(
+            "document.getElementById('tip')?.classList.contains('on') ? document.getElementById('tip').textContent : ''"),
+            bool, 3)
+        if tapped != shown:
+            return fail(f"tapping a lexicon word did not show its definition: {tapped!r}")
+        # A second touch tap on the word whose definition is showing closes it again.
+        closed = cdp.evaluate(
+            "(() => { const t = document.querySelector('#reader-body .term');"
+            " t.dispatchEvent(new PointerEvent('pointerdown', {bubbles: true, pointerType: 'touch'}));"
+            " t.click(); return document.getElementById('tip').classList.contains('on'); })()")
+        if closed is not False:
+            return fail("a second tap on a lexicon word did not close its definition")
+        # A re-read index reaches words already drawn: a changed definition is refreshed, a dropped
+        # entry is plain text again with nothing pointing at its removed description, and terms that
+        # slug alike keep their own descriptions. The real index is read again at the end.
+        index = json.dumps(LIBRARY_INDEX["lexicon"])
+        reread = cdp.evaluate(
+            "(async () => { const m = await import('/lexicon.js'); const orig = " + index + ";"
+            " const t = document.querySelector('#reader-body .term'); const name = t.dataset.term;"
+            " const dangling = () => [...document.querySelectorAll('.term')]"
+            ".filter((s) => !document.getElementById(s.getAttribute('aria-describedby'))).length;"
+            " m.lexiconRead(orig.map((e) => e.term === name ? {...e, text: 'Changed.'} : e));"
+            " const changed = {title: t.title === name + '\\nChanged.', note: document.getElementById(t.getAttribute('aria-describedby'))?.textContent};"
+            " m.lexiconRead(orig.filter((e) => e.term !== name));"
+            " const dropped = {connected: t.isConnected, dangling: dangling(),"
+            " spans: [...document.querySelectorAll('.term')].filter((s) => s.dataset.term === name).length};"
+            " const h = document.createElement('div'); h.innerHTML = '<p>See C++ and a C# and a c# here.</p>';"
+            " document.body.append(h);"
+            " m.lexiconRead([{term: 'C++', forms: [], text: 'First.', mark: true},"
+            " {term: 'C#', forms: [], text: 'Second.', mark: true}, {term: 'c#', forms: [], text: 'Third.', mark: true}]);"
+            " m.markTerms(h);"
+            " const notes = [...h.querySelectorAll('.term')].map((s) => [s.textContent, document.getElementById(s.getAttribute('aria-describedby'))?.textContent]);"
+            " h.remove(); m.lexiconRead(orig);"
+            " return {changed, dropped, notes, restored: dangling()}; })()")
+        if (reread.get("changed") != {"title": True, "note": "Changed."}
+                or reread.get("dropped") != {"connected": False, "dangling": 0, "spans": 0}
+                or reread.get("notes") != [["C++", "First."], ["C#", "Second."], ["c#", "Third."]]
+                or reread.get("restored")):
+            return fail(f"a re-read lexicon index left stale or clashing words: {reread}")
+        # A box that is not the reader (research, marketplace) drawn before the index arrives: flagged
+        # with nothing marked, then marked once the index lands.
+        early = cdp.evaluate(
+            "(async () => { const m = await import('/lexicon.js'); const orig = " + index + ";"
+            " const h = document.createElement('div'); h.innerHTML = '<p>The backend runs.</p>';"
+            " document.body.append(h); m.lexiconRead([]);"
+            " const marks = m.markTerms(h);"
+            " const before = {flag: h.hasAttribute('data-lexicon'), marks, drawn: h.querySelectorAll('.term').length};"
+            " m.lexiconRead(orig);"
+            " const after = h.querySelectorAll('.term').length; h.remove();"
+            " return {before, after}; })()")
+        if early != {"before": {"flag": True, "marks": 0, "drawn": 0}, "after": 1}:
+            return fail(f"a page drawn before the lexicon index was not marked when it arrived: {early}")
+        cdp.call("Input.dispatchMouseEvent", type="mouseMoved", x=2, y=2)
         shot.with_name("cockpit-library-file.png").write_bytes(
             base64.b64decode(cdp.call("Page.captureScreenshot", format="png")["data"]))
         missed = cdp.evaluate(library_click_expr("#reader .reader-bar .reader-back", "Edit"))
@@ -5157,6 +5307,17 @@ def main() -> int:
         back = until(lambda: cdp.evaluate(LIBRARY_OPEN), lambda v: bool(v and v.get("rows")), 5)
         if not back or back.get("active") != ["Instructions"] or "SOUL.md" not in back["rows"]:
             return fail(f"back from CLAUDE.md did not return to the Instructions tab: {back}")
+        # The reader showed a page whose words were marked a moment ago; what it shows now is not that
+        # page, so a details opened in it (a chat's turn fold, a mail) marks nothing.
+        stale = cdp.evaluate(
+            "(async () => { const body = document.getElementById('reader-body');"
+            " const d = document.createElement('details'); d.innerHTML = '<summary>s</summary><p>A bullet.</p>';"
+            " body.append(d);"
+            " await new Promise((go) => { d.addEventListener('toggle', () => setTimeout(go, 50), {once: true}); d.open = true; });"
+            " const r = {flag: body.hasAttribute('data-lexicon'), marks: d.querySelectorAll('.term').length};"
+            " d.remove(); return r; })()")
+        if stale != {"flag": False, "marks": 0}:
+            return fail(f"the reader kept the lexicon flag of the page before it: {stale}")
 
         missed = cdp.evaluate(library_click_expr("#reader .reader-row", "SOUL.md"))
         if missed:

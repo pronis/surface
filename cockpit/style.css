@@ -2939,6 +2939,13 @@ button.job-gate:hover .job-gate-dot { opacity: .9; }
 }
 #tip.on { opacity: 1; }
 
+/* A lexicon word (lexicon.js): marked on every page the library draws. The underline is faint
+   enough to read past, and firms up when the pointer or the keyboard is on the word. */
+.term { text-decoration: underline dotted; text-decoration-thickness: 1px; text-underline-offset: .22em;
+  text-decoration-color: rgba(var(--teal), .4); cursor: help; }
+.term:hover, .term:focus-visible { text-decoration-color: rgb(var(--teal)); }
+.term:focus-visible { outline: 1px solid rgba(var(--teal), .7); outline-offset: 2px; border-radius: 2px; }
+
 /* The daily times drawer: open while the caret says so (header.js), over the music deck and
    the shutdown line, which moves into the drawer as .time-status while it is open. */
 .head-times { display: grid; grid-template-columns: auto auto auto; align-items: center; visibility: hidden; opacity: 0; transform: translateY(-6px); position: absolute; top: calc(100% + 4px); right: 0; z-index: 31;

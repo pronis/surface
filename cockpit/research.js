@@ -25,6 +25,7 @@
 
 import { openReader, outline, renderMarkdown, shortWhen } from "./reader.js";
 import { Panel } from "./panel.js";
+import { markTerms } from "./lexicon.js";
 
 // app.js sends research.list on every socket open, so the Panel's own refresh has nothing to ask.
 const panel = new Panel("research", { refresh: () => {} });
@@ -157,6 +158,7 @@ export function initResearch(sendMessage, panelRenderer) {
     const host = openReader(selected.title, selected.sub);
     renderMarkdown(host, selected.markdown);
     outline(host);
+    markTerms(host);
   });
 }
 

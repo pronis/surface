@@ -1,4 +1,4 @@
-/* The lexicon: the words Pronis uses in its own sense, marked wherever the library draws a page.
+/* The lexicon: the words the system uses in its own sense, marked wherever the library draws a page.
 
    The gateway sends the list with the library index (`lexicon`, read from the composition's
    docs/lexicon.md). A word is marked at its first use under each heading only (a section being the

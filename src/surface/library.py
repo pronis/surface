@@ -197,7 +197,7 @@ MANIFEST: tuple[Entry, ...] = (
           "DECISIONS.md", DOCUMENTATION, _DOCS),
     Entry("surface", "The surface", "The window, the cockpit, the gateway and what they reach",
           "docs/surface.md", DOCUMENTATION, _DOCS, panels=("panels", "page"), hub="the-box"),
-    Entry("lexicon", "Lexicon", "The words Pronis uses in its own sense, each defined",
+    Entry("lexicon", "Lexicon", f"The words {NAME} uses in its own sense, each defined",
           "docs/lexicon.md", DOCUMENTATION, _DOCS, hub="the-box"),
     Entry("memory-use", f"What {NAME} costs in RAM", "What each part uses, what was fixed, and how to measure it",
           "docs/memory-use.md", DOCUMENTATION, _DOCS, hub="the-box"),

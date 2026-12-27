@@ -1,4 +1,4 @@
-"""The words Pronis uses in its own sense, read for the library's hover text.
+"""The words the system uses in its own sense, read for the library's hover text.
 
 The composition's `docs/lexicon.md` is the one source (it is also a library page, and the
 handbook's lexicon section is generated from it). One entry per line:

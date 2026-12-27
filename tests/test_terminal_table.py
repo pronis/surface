@@ -4,6 +4,7 @@ a custom one is frozen, a shell is gated."""
 from __future__ import annotations
 
 import os
+import tomllib
 from pathlib import Path
 
 import pytest
@@ -247,6 +248,20 @@ def test_the_shipped_table_names_no_home_but_this_ones():
         for arg in spec["argv"]:
             at = arg.find("/home/")
             assert at == -1 or arg[at:].startswith(home), f"{key}: {arg}"
+
+
+def test_a_shipped_launcher_from_outside_the_repo_is_found_on_the_path():
+    """A program the box installs itself starts by its bare name, so any install of
+    it works: the native installer's ~/.local/bin link, a mise shim, npm or a distro
+    package. `claude` was `~/.local/bin/claude`, and the button greyed out when
+    Omarchy's own claude-code package took over (/usr/bin/claude) and that link went."""
+    # The file as written, not load_table: a custom entry names whatever its owner chose.
+    shipped = tomllib.loads(Path(terminal_table.DEFAULT_TABLE).read_text())["terminals"]
+    assert "claude" in shipped and "claude-shared" in shipped, "the shipped table lost its claude entries"
+    for key, spec in shipped.items():
+        program = spec["argv"][0]
+        inside = program.startswith("~/.local/share/pronis/root/")
+        assert inside or not (program.startswith("~") or "/home/" in program), f"{key}: {program}"
 
 
 def test_a_flag_carrying_a_tilde_path_is_expanded_too():

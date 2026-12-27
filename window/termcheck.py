@@ -222,7 +222,7 @@ def real_claude(http_port: int, ws_port: int, state: pathlib.Path, session_id: s
     call is made). It runs the owner's own install and settings, which is the
     point — the fixture only models what Claude Code did when it was measured,
     and this is how a new release is caught behaving differently."""
-    spec = {"argv": [str(pathlib.Path("~/.local/bin/claude").expanduser()),
+    spec = {"argv": ["claude",  # resolved on the tab's PATH, as terminals.toml does
                      "--resume", session_id, "--fork-session"],
             "cwd": str(ROOT.parent), "env": {}, "token_env": None, "title": "claude"}
     name = "hai-claude-1"

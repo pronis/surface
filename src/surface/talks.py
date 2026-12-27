@@ -16,6 +16,8 @@ import json
 import logging
 import os
 import re
+import sys
+import unicodedata
 import uuid
 from datetime import datetime
 from pathlib import Path
@@ -28,23 +30,32 @@ logger = logging.getLogger(__name__)
 #: A listed title is the first thing the owner said, cut to fit a row.
 TITLE_CHARS = 80
 _ID = re.compile(r"^[0-9a-f]{12}$")
+#: What one search hands a small model: this many talks, excerpts of each, characters of each.
+RESULTS, EXCERPTS, EXCERPT_CHARS = 8, 3, 200
+_SPEAKERS = ("user", "assistant")
 
 
 def talks_dir() -> Path:
     """`PRONIS_TALKS_DIR` when set (a folder two boxes share, so each lists the other's
     talks), else this box's own state. Talks saved before the setting are moved
     into the shared folder the first time it is used."""
-    base = os.environ.get("XDG_STATE_HOME") or "~/.local/state"
-    local = Path(base).expanduser() / "pronis" / "talks"
-    shared = read_env("PRONIS_TALKS_DIR")
-    if not shared:
-        return local
-    folder = Path(shared).expanduser()
+    folder, *rest = folders()
+    if not rest:
+        return folder
+    local = rest[0]
     for old in local.glob("*.json") if local.is_dir() else ():
         folder.mkdir(parents=True, exist_ok=True)
         if not (folder / old.name).exists():
             old.rename(folder / old.name)
     return folder
+
+
+def folders() -> list[Path]:
+    """Where talks are, moving nothing: the shared folder first when set, then this box's own."""
+    base = os.environ.get("XDG_STATE_HOME") or "~/.local/state"
+    local = Path(base).expanduser() / "pronis" / "talks"
+    shared = read_env("PRONIS_TALKS_DIR")
+    return [Path(shared).expanduser(), local] if shared else [local]
 
 
 def new_id() -> str:
@@ -134,3 +145,103 @@ def listing() -> dict:
             logger.error("talks: skipping unreadable %s: %r", path, exc)
     rows.sort(key=lambda r: r["updated"], reverse=True)
     return {"talks": rows}
+
+
+# --- reading past talks, for the engine's `past_talks` tool -----------------------
+# It runs from the engine's process, so it only reads: `talks_dir` moves files.
+
+
+def _fold(text: str) -> tuple[str, list[int]]:
+    """`text` without case or accents, and for each of its characters where it came from."""
+    out, at = [], []
+    for i, char in enumerate(text):
+        for part in unicodedata.normalize("NFKD", char.casefold()):
+            if not unicodedata.combining(part):
+                out.append(part)
+                at.append(i)
+    return "".join(out), at
+
+
+def _spoken(talk: dict) -> list[dict]:
+    return [{"who": m["role"], "text": " ".join(m["content"].split())}
+            for m in talk["messages"]
+            if m.get("role") in _SPEAKERS and isinstance(m.get("content"), str) and m["content"].strip()]
+
+
+def _read_file(path: Path) -> dict:
+    """One talk as `{id, title, updated, messages}`; raises on a file that is not one."""
+    talk = json.loads(path.read_text(encoding="utf-8"))
+    return {"id": path.stem, "title": str(talk["title"]), "updated": str(talk["updated"]),
+            "messages": _spoken(talk)}
+
+
+def _files() -> dict[str, Path]:
+    found: dict[str, Path] = {}
+    for folder in folders():
+        for path in folder.glob("*.json") if folder.is_dir() else ():
+            if _ID.fullmatch(path.stem):
+                found.setdefault(path.stem, path)
+    return found
+
+
+def _excerpt(text: str, words: list[str]) -> str:
+    folded, at = _fold(text)
+    hits = [folded.find(w) for w in words if w in folded]
+    start = max(0, at[min(hits)] - EXCERPT_CHARS // 3) if hits else 0
+    end = start + EXCERPT_CHARS
+    return ("…" if start else "") + text[start:end] + ("…" if end < len(text) else "")
+
+
+def search(query: str, skip: str = "") -> dict:
+    """The talks holding every word of `query` (in any message or the title), those with the
+    most of them in one message first, then the newest; no word lists the newest talks.
+    `skip` is the talk asking. A file that cannot be read is counted, never fatal."""
+    words = list(dict.fromkeys(re.findall(r"\w+", _fold(query)[0])))
+    if query.strip() and not words:
+        words = [_fold(query.strip())[0]]  # "??" is looked for as typed, never "list all"
+    hits, searched, unreadable = [], 0, 0
+    for talk_id, path in _files().items():
+        if talk_id == skip:
+            continue
+        try:
+            talk = _read_file(path)
+        except (OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
+            logger.warning("talks: search skipped unreadable %s: %s", path, type(exc).__name__)
+            unreadable += 1
+            continue
+        searched += 1
+        scored = []
+        for message in talk["messages"]:
+            folded = _fold(message["text"])[0]
+            scored.append((sum(w in folded for w in words), message))
+        whole = _fold(" ".join([talk["title"], *(m["text"] for m in talk["messages"])]))[0]
+        if not all(w in whole for w in words):
+            continue
+        best = sorted((pair for pair in scored if pair[0]), key=lambda pair: -pair[0])[:EXCERPTS]
+        hits.append((best[0][0] if best else 0, talk["updated"], {
+            "id": talk_id, "title": talk["title"], "updated": talk["updated"],
+            "excerpts": [{"who": m["who"], "text": _excerpt(m["text"], words)} for _, m in best]}))
+    hits.sort(key=lambda hit: hit[:2], reverse=True)
+    return {"searched": searched, "unreadable": unreadable, "matched": len(hits),
+            "results": [hit[2] for hit in hits[:RESULTS]]}
+
+
+def read(talk_id: str) -> dict:
+    """What was said in one talk, or `{"error": "unknown" | "unreadable"}`."""
+    path = _files().get(talk_id)  # only an id shaped like ours is ever in there
+    if path is None:
+        return {"error": "unknown"}
+    try:
+        return _read_file(path)
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return {"error": "unreadable"}
+
+
+if __name__ == "__main__":
+    # The words arrive as one argument after the flag, so a query starting with `-` is a query.
+    if sys.argv[1:2] == ["--search"] and len(sys.argv) == 4:
+        print(json.dumps(search(sys.argv[2], skip=sys.argv[3])))
+    elif sys.argv[1:2] == ["--read"] and len(sys.argv) == 3:
+        print(json.dumps(read(sys.argv[2])))
+    else:
+        raise SystemExit("usage: python -m surface.talks --search <words> <talk to skip> | --read <id>")

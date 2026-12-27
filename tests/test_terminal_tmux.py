@@ -331,6 +331,23 @@ def test_the_desktop_is_read_from_the_user_manager_over_the_boot_environment(
     assert terminal_tmux._desktop_env() == {"DISPLAY": ":9", "XAUTHORITY": "/tmp/a"}
 
 
+def test_the_suite_never_reads_the_owners_desktop_from_the_user_manager():
+    """`_desktop_env` asks `systemctl --user show-environment`, which holds the
+    owner's real DISPLAY even when the test process has none (the gate unsets
+    it): a pane started from it ran the fixture's xclip against the real
+    clipboard and left `fixture-selection-text` there (2026-12-26)."""
+    assert terminal_tmux._desktop_env() == {}
+
+
+async def test_a_fixture_pane_gets_no_display_so_its_xclip_cannot_reach_the_desktop(tmp_path):
+    table = _fixture_table(tmp_path)
+    conn, served, _ = await _launched(table, "fullscreen")
+    env = await _until(lambda: _env_file(tmp_path, "fullscreen"))
+    assert all(not env.get(n) for n in ("DISPLAY", "WAYLAND_DISPLAY", "XAUTHORITY")), env
+    conn.hang_up()
+    await served
+
+
 async def test_the_wheel_reaches_a_program_that_asked_for_the_mouse(tmp_path):
     """Claude Code's fullscreen renderer scrolls its own conversation, so the
     wheel must arrive as the SGR report the page's xterm sends — and never as

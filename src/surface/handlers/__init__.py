@@ -16,7 +16,8 @@ from typing import NamedTuple
 # socket alone, `GATEWAY_OR_COCKPIT` the engine's own token or the cockpit's (a kind that
 # starts work on the owner's say, approved before the engine sends it), `TALK` the owner's
 # page or his phone (asking in the Talk thread, moving between talks and answering an approval
-# once, nothing else). A kind
+# once; an addon may mark its own kinds `TALK`, as prospects does for the phone's Events and news
+# page, and context's door must list them too). A kind
 # with no handler is `OWNER`'s to send and is ignored.
 OWNER, COCKPIT_ONLY, ANY = "owner", "cockpit", "any"
 GATEWAY_OR_COCKPIT = "gateway_or_cockpit"

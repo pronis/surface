@@ -10315,6 +10315,12 @@ def main() -> int:
             if state["title"] == "Getting to know this computer":
                 # The fixture parks an approval in #notify-stack, opaque over the top rows of the Activity
                 # panel where the first-steps line sits: the step must ring the panel, not a covered row.
+                covered = cdp.evaluate(
+                    "(() => { const r = document.querySelector('#stream [data-notice-key=\"first-steps\"]').getBoundingClientRect();"
+                    " const e = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);"
+                    " return Boolean(e && e.closest('#notify-stack')); })()")
+                if not covered:
+                    return fail("the fixture's parked approval does not cover the first-steps line, so the occlusion leg tests nothing")
                 if state["onFirst"] is not False or state["onPanel"] is not True:
                     return fail(f"a parked approval over the first-steps line did not move the ring to the panel: {state}")
                 # With no approval parked (the stack hidden) it rings the line itself, and that is the picture.
@@ -10329,13 +10335,19 @@ def main() -> int:
                 finally:
                     cdp.evaluate("document.getElementById('notify-stack').style.visibility = '';"
                                  " dispatchEvent(new Event('resize'))")
-                state = until(lambda: cdp.evaluate(tour_state), lambda v: bool(v) and v["onPanel"] and v["next"], 5)
+                state = until(lambda: cdp.evaluate(tour_state), lambda v: bool(v) and v["onFirst"] is False and v["next"], 5)
                 if not state:
                     return fail("the tour card did not settle after the approval stack was shown again")
             if state["title"] in shots:
                 time.sleep(0.8)
-                shot.with_name(shots[state["title"]]).write_bytes(
-                    base64.b64decode(cdp.call("Page.captureScreenshot", format="png")["data"]))
+                # A parked approval floats over the Activity panel: out of these pictures, which are about
+                # something else.
+                try:
+                    cdp.evaluate("document.getElementById('notify-stack').style.visibility = 'hidden'")
+                    shot.with_name(shots[state["title"]]).write_bytes(
+                        base64.b64decode(cdp.call("Page.captureScreenshot", format="png")["data"]))
+                finally:
+                    cdp.evaluate("document.getElementById('notify-stack').style.visibility = ''")
             if state["press"]:
                 if not state["pressable"]:
                     return fail(f"tour step {i} asks for a click on something the card covers: {state}")

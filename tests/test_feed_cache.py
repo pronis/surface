@@ -4,12 +4,10 @@ from __future__ import annotations
 
 import json
 import os
-import shutil
 import signal
 import socket
 import subprocess
 import sys
-import tempfile
 import time
 
 from surface.state import MAX_FEED, SurfaceState
@@ -83,9 +81,6 @@ def test_a_sigterm_leaves_the_feed_for_the_next_gateway(tmp_path):
     (tokens / "surface").write_text("t")
     (runtime / "pronis-surface-feed.json").write_text(json.dumps([NOTICE]))
     port = _free_port()
-    # A unix socket path holds 107 bytes; pytest's tmp_path under a long $TMPDIR (a gate's) is past it, the
-    # clipboard then fails to bind and the gateway adds a "Terminal clipboard is off" notice to the feed.
-    sockdir = tempfile.mkdtemp(prefix="pc", dir="/tmp")
     env = {
         **os.environ,
         "HOME": str(tmp_path),
@@ -94,7 +89,6 @@ def test_a_sigterm_leaves_the_feed_for_the_next_gateway(tmp_path):
         "TMUX_TMPDIR": str(tmp_path),
         "PRONIS_TOKEN_DIR": str(tokens),
         "PRONIS_TOKEN_FILE": str(tokens / "surface"),
-        "PRONIS_CLIPBOARD_SOCKET": f"{sockdir}/c.sock",
         "PRONIS_SURFACE_PORT": str(port),
         "PRONIS_SURFACE_UPSTREAM": "http://127.0.0.1:1",
         "PRONIS_SURFACE_NOTIFICATIONS_ROUTE": "off",
@@ -117,5 +111,4 @@ def test_a_sigterm_leaves_the_feed_for_the_next_gateway(tmp_path):
         if proc.poll() is None:
             proc.kill()
             proc.wait()
-        shutil.rmtree(sockdir, ignore_errors=True)
     assert json.loads((runtime / "pronis-surface-feed.json").read_text()) == [NOTICE]

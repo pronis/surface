@@ -635,9 +635,15 @@ function appProblem(option) {
 let borrowed = [];  // { section, held }
 let own = null;      // the box holding them, kept across redraws of the same details
 let lentTo = null;   // the addon whose details hold them
-const placedAt = new Map();  // addon id -> what the last "Add to dashboard" press said
+const placeNotes = new Map();  // addon id -> { kind, text, surfaces }: what the last "Add to dashboard" press said
 let shownPage = null;
-document.addEventListener("pronis:layout", (e) => { shownPage = e.detail.current?.id ?? null; });  // none while a layout is first read
+document.addEventListener("pronis:layout", (e) => {
+  shownPage = e.detail.current?.id ?? null;  // none while a layout is first read
+  if (dropStaleNotes()) renderAddons();
+});
+// Leaving edit mode ends the refusal it caused.
+new MutationObserver(() => { if (dropStaleNotes()) renderAddons(); })
+  .observe(document.body, { attributes: true, attributeFilter: ["data-edit"] });
 
 function returnPanels() {
   const any = borrowed.length > 0;
@@ -665,8 +671,6 @@ function borrowPanels(addon, box) {
     // Not bubbling: the Marketplace's own listener for this event would read it as the Marketplace opening.
     section.dispatchEvent(new CustomEvent("pronis:panel-open", { detail: { surface } }));
   }
-  own.querySelector(":scope > .market-placed")?.remove();
-  if (placedAt.has(addon.id)) own.prepend(node("p", "market-placed", placedAt.get(addon.id)));
   if (own.children.length) box.querySelector(".market-cols").before(own);
 }
 
@@ -681,24 +685,68 @@ async function mountSwitchedOn() {
 const offPage = (addon) => addon.enabled
   ? (window.CockpitAddons?.surfacesOf(addon.id) || []).filter((s) => !window.CockpitLayout.isPlaced(s)) : [];
 
-/** "Add to dashboard" for an addon whose panel is on no page: places it on the last page that has room, else on a
- *  new page after them, when pressed and not before. Nothing else places a panel, and one the person removed
- *  stays off until they press it. */
+/** What a press of "Add to dashboard" did, in words: `result` is what `placeUnplaced` answered. */
+function placeSaid(result) {
+  const pages = result.pages.join(", ");
+  if (result.pages.length) {
+    return result.sent ? { kind: "placed", text: `Added to the page ${pages}.` }
+      : { kind: "unsaved", text: `Added to the page ${pages}, but the layout could not be saved: the gateway did not take it. It stays until the cockpit reloads.` };
+  }
+  return {
+    edit: { kind: "edit", text: "Leave edit mode first, then press Add to dashboard again." },
+    "no-layout": { kind: "no-layout", text: "Your layout is not loaded yet. Try again in a moment." },
+    named: { kind: "named", text: `Already on the page ${result.named.join(", ")}.` },
+    missing: { kind: "missing", text: "Its panel is not loaded yet. Reload the cockpit and try again." },
+  }[result.why];
+}
+
+/** Forget each note whose state no longer holds (the panel left its page, edit mode ended, the layout loaded);
+ *  true when one went. */
+function dropStaleNotes() {
+  const holds = {
+    edit: () => !!document.body.dataset.edit,
+    "no-layout": () => !window.CockpitLayout.doc,
+    missing: (n) => n.surfaces.some((s) => !document.querySelector(`#grid section[data-surface="${CSS.escape(s)}"]`)),
+  };
+  let dropped = false;
+  for (const [id, note] of placeNotes) {
+    if (!(holds[note.kind] || ((n) => n.surfaces.every((s) => window.CockpitLayout.isPlaced(s))))(note)) {
+      placeNotes.delete(id);
+      dropped = true;
+    }
+  }
+  return dropped;
+}
+
+/** The "Add to dashboard" row, one for the card and the details: the button while the addon's panel is on no
+ *  page, and under it what the last press said (the page it went to, or why nothing moved), at the control that
+ *  was pressed. A press places the panel on the last page that has room, else on a new page after them; nothing
+ *  else places a panel, and one the person removed stays off until they press it. */
 function dashboardOffer(addon) {
   const surfaces = offPage(addon);
-  if (!surfaces.length) return [];
+  const said = placeNotes.get(addon.id);
+  if (!surfaces.length && !said) return [];
   const row = node("div", "market-suggest market-place");
-  const add = node("button", "chip market-add-dashboard", "Add to dashboard");
-  add.type = "button";
-  add.dataset.addon = addon.id;
-  add.title = "Place this addon's panel on the last page of your dashboard that has room, or on a new page";
-  add.onclick = () => {
-    const pages = window.CockpitLayout.placeUnplaced(surfaces, addon.name);
-    placedAt.set(addon.id, pages.length ? `Added to the page ${pages.join(", ")}.`
-      : "Leave edit mode first, then press Add to dashboard again.");
-    renderAddons();
-  };
-  row.append(node("span", "market-suggest-text", `Its panel${surfaces.length > 1 ? "s are" : " is"} not on your dashboard.`), add);
+  if (surfaces.length) {
+    const add = node("button", "chip market-add-dashboard", "Add to dashboard");
+    add.type = "button";
+    add.dataset.addon = addon.id;
+    add.dataset.place = addon.id;  // the focus finds it again after a redraw
+    add.title = "Place this addon's panel on the last page of your dashboard that has room, or on a new page";
+    add.onclick = () => {
+      placeNotes.set(addon.id, { ...placeSaid(window.CockpitLayout.placeUnplaced(surfaces, addon.name)), surfaces });
+      renderAddons();
+    };
+    row.append(node("span", "market-suggest-text", `Its panel${surfaces.length > 1 ? "s are" : " is"} not on your dashboard.`), add);
+  }
+  if (said) {
+    // The button is gone once the panel is placed: the focus moves here, and a reader announces it.
+    const note = node("p", "market-placed", said.text);
+    note.setAttribute("role", "status");
+    note.tabIndex = -1;
+    note.dataset.placeNote = addon.id;
+    row.append(note);
+  }
   return [row];
 }
 
@@ -740,6 +788,7 @@ function renderAll() {
 function renderAddons() {
   const box = $("market-addons");
   if (!box) return;
+  dropStaleNotes();
   // Lent panels go back unless the same details are drawn again, which keep them (borrowPanels).
   if (lentTo !== rows?.addons?.find((a) => a.id === detail && a.enabled)?.id) returnPanels();
   if (!rows) { box.replaceChildren(node("p", "market-empty", "Reading the catalogue…")); return; }
@@ -749,7 +798,7 @@ function renderAddons() {
   // The focus survives a redraw (a press and each poll redraw): it goes back to the same control.
   const had = document.activeElement?.closest?.("#market-addons") ? document.activeElement : null;
   const where = had && { id: had.closest("[data-card]")?.dataset.card, cls: had.classList[0],
-    key: had.dataset.get || had.dataset.later || had.dataset.job };
+    key: had.dataset.get || had.dataset.later || had.dataset.job, place: had.dataset.place || had.dataset.placeNote };
   if (open) {
     box.replaceChildren(addonDetails(open, rows.error && open.id === clicked ? rows.error : null));
     borrowPanels(open, box);
@@ -759,7 +808,12 @@ function renderAddons() {
     box.replaceChildren(grid);
     fitNames(box);
   }
-  if (where?.cls) {
+  if (where?.place) {
+    // Pressed Add to dashboard: the button when it is still there (a refusal), else the line that says what happened.
+    const scope = (where.id && box.querySelector(`[data-card="${CSS.escape(where.id)}"]`)) || box;
+    (scope.querySelector(`button[data-place="${CSS.escape(where.place)}"]`)
+      || scope.querySelector(`[data-place-note="${CSS.escape(where.place)}"]`))?.focus();
+  } else if (where?.cls) {
     const scope = where.id ? box.querySelector(`[data-card="${CSS.escape(where.id)}"]`) : box;
     const same = where.key && scope?.querySelector(`.${CSS.escape(where.cls)}[data-get="${CSS.escape(where.key)}"],`
       + `.${CSS.escape(where.cls)}[data-later="${CSS.escape(where.key)}"],.${CSS.escape(where.cls)}[data-job="${CSS.escape(where.key)}"]`);
@@ -925,7 +979,7 @@ export function marketplaceRun(value) {
         mountSwitchedOn();
       } else {
         offered.delete(clicked);
-        placedAt.delete(clicked);
+        placeNotes.delete(clicked);
       }
     }
     // The setup card's switch says "turning on…" until its run ends; the re-read below redraws it.

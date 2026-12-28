@@ -1859,6 +1859,7 @@ html[data-mode="light"] .market { --sel: #0b8576; --sel-rgb: 11, 133, 118; --sel
 .market-suggest-text { flex: 1 1 100%; color: var(--ink); font-size: var(--fs-1); }
 .market-suggest .market-install, .market-suggest .market-add-dashboard { padding: 3px 12px; }
 .market-suggest .market-error { flex: 1 1 100%; margin: 0; }
+.market-suggest .market-placed { flex: 1 1 100%; color: var(--ink); font-size: var(--fs-1); }
 .market-suggest .market-progress { flex: 1 1 100%; }
 .market-detail > .market-suggest { margin: 0 0 14px; }
 /* An addon's background jobs in its details: a line each, its switch at the right. */

@@ -305,16 +305,25 @@ window.CockpitLayout = { doc: null, pages: [], showPage: () => {}, save: () => {
 
   /** Give each of `surfaces` that no page names a place: the last page where a free rectangle fits, else a new
       last page titled `title`. Saved, and the current page drawn again when it took one. Edit mode is the person's
-      own hand on the layout, so nothing is placed while it runs. Returns the titles of the pages used (none when
-      nothing was placed). Only an explicit press calls it (the Marketplace's "Add to dashboard"): a layout the
-      person arranged is never changed by something switching on. */
+      own hand on the layout, so nothing is placed while it runs. Answers `{ pages, sent, why, named }`: the titles of
+      the pages used and whether the save was sent; when nothing was placed, `why` is "edit" (edit mode is on),
+      "no-layout" (no layout read yet), "named" (a page already holds them, `named` are those pages' titles) or
+      "missing" (the panel is not on this page). Only an explicit press calls it (the Marketplace's "Add to
+      dashboard"): a layout the person arranged is never changed by something switching on. */
   function placeUnplaced(surfaces, title) {
-    if (document.body.dataset.edit || !doc) return [];
+    const none = (why, named = []) => ({ pages: [], sent: false, why, named });
+    if (document.body.dataset.edit) return none("edit");
+    if (!doc) return none("no-layout");
     const named = new Set(doc.pages.flatMap((p) => p.items.map((it) => it.surface)));
     const used = [];
+    const already = [];
     let redraw = false;
     for (const surface of surfaces) {
-      if (named.has(surface) || !surfaceEl(surface)) continue;
+      if (named.has(surface)) {
+        for (const p of doc.pages) if (p.items.some((it) => it.surface === surface) && !already.includes(p.title)) already.push(p.title);
+        continue;
+      }
+      if (!surfaceEl(surface)) continue;
       let page = doc.pages[doc.pages.length - 1];
       let spot = page && freeSpot(page.items, doc.columns || 12, MAX_SPAN, MAX_SPAN, page.rows);
       if (!spot) {
@@ -326,10 +335,9 @@ window.CockpitLayout = { doc: null, pages: [], showPage: () => {}, save: () => {
       if (!used.includes(page.title)) used.push(page.title);
       redraw ||= page === current;
     }
-    if (!used.length) return used;
+    if (!used.length) return none(already.length ? "named" : "missing", already);
     if (redraw) showPage(current.id);
-    window.CockpitLayout.save();
-    return used;
+    return { pages: used, sent: window.CockpitLayout.save(), named: already };
   }
   Object.assign(window.CockpitLayout, { MAX_SPAN, freeSpot, placeUnplaced, isPlaced });
 

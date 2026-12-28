@@ -1,5 +1,7 @@
 """The addon-panels leg of selftest.py: an addon's grid panel shows inside its Marketplace details,
-and its "Add to dashboard" control, the only thing that puts its panel on a page: switching an addon on never changes the layout. `leg(st, cdp)` is handed selftest's own module
+and its "Add to dashboard" control, the only thing that puts its panel on a page: switching an addon on never changes the layout.
+The control's result (the page, or why nothing moved) is drawn at the control pressed, on the card and in the details, and is
+checked in edit mode, on a second press and with the panel lent while GridStack runs. `leg(st, cdp)` is handed selftest's own module
 (its fake gateway, `BETA` addon and layout answers) and returns None, or why it failed.
 
 The fake "beta" addon lists a `radar` panel (fixtures/radar); each scenario below loads the page with
@@ -32,6 +34,15 @@ LENT = """(() => { const s = document.querySelector('#market-addons .market-own 
     inDetail: !!s.closest(".market-detail"), above: !!s.closest(".market-own").nextElementSibling?.matches(".market-cols"),
     note: document.querySelector(".market-placed")?.textContent || "" }; })()"""
 OFFER = "!!document.querySelector('#market-addons .market-detail .market-add-dashboard')"
+#: What the last press said where it was pressed: the line, its role, and whether it holds the focus.
+SAID = """(scope) => { const n = document.querySelector(scope + " .market-placed");
+  return n && { text: n.textContent, role: n.getAttribute("role"), focused: document.activeElement === n }; }"""
+SAID_AT = lambda scope: f"({SAID})({json.dumps(scope)})"  # noqa: E731
+CARD, DETAILS = "#market-addons [data-card=beta]", "#market-addons .market-detail"
+SHOT = lambda cdp, name: (Path(tempfile.gettempdir()) / f"cockpit-selftest-addon-{name}.png").write_bytes(  # noqa: E731
+    base64.b64decode(cdp.call("Page.captureScreenshot", format="png")["data"]))
+#: Focus the control, then press it: a click that moved the focus there, as a pointer or Enter does.
+PRESS = """(sel) => { const b = document.querySelector(sel); b.focus(); b.click(); }"""
 LAST_PAGE = "(() => { const p = window.CockpitLayout.pages.at(-1); return { id: p.id, title: p.title, items: p.items, n: window.CockpitLayout.pages.length }; })()"
 
 
@@ -217,9 +228,14 @@ def leg(st, cdp) -> str | None:
             return f"({words}) the card of the addon just switched on does not offer Add to dashboard"
         if st.layout_frames:
             return f"({words}) the layout was saved before Add to dashboard was pressed: {st.layout_frames}"
-        cdp.evaluate("document.querySelector('#market-addons [data-card=beta] .market-open').click()")
-        st.until(lambda: cdp.evaluate(LENT), bool, 10)
-        cdp.evaluate("document.querySelector('#market-addons .market-add-dashboard').click()")
+        if not new_page:
+            # Pressed on the card: its result is drawn there, and the focus moves to it as the button leaves.
+            cdp.evaluate(f"({PRESS})('{CARD} .market-add-dashboard')")
+            SHOT(cdp, "card-placed")
+        else:
+            cdp.evaluate("document.querySelector('#market-addons [data-card=beta] .market-open').click()")
+            st.until(lambda: cdp.evaluate(LENT), bool, 10)
+            cdp.evaluate(f"({PRESS})('#market-addons .market-add-dashboard')")
         saved = st.until(lambda: st.layout_frames[-1:] or None, bool, 10)
         if not saved:
             return f"({words}) Add to dashboard saved no layout"
@@ -236,8 +252,16 @@ def leg(st, cdp) -> str | None:
             want = {"surface": "radar", "x": 4, "y": 0, "w": 4, "h": 4}
             if len(saved[0]["layout"]["pages"]) != before["n"] or item != want:
                 return f"(room) the panel was not put at the first free rectangle of the last page: {item} {last}"
+        want = f"Added to the page {last['title']}."
+        where = CARD if not new_page else DETAILS
+        said = st.until(lambda: cdp.evaluate(SAID_AT(where)), bool, 10)
+        if not said or said["text"] != want or said["role"] != "status" or not said["focused"]:
+            return f"({words}) the control pressed does not say where the panel went, as a status line holding the focus: {said}"
+        if not new_page:  # the details say the same
+            cdp.evaluate("document.querySelector('#market-addons [data-card=beta] .market-open').click()")
+            st.until(lambda: cdp.evaluate(LENT), bool, 10)
         note = st.until(lambda: (cdp.evaluate(LENT) or {}).get("note"), bool, 10)
-        if note != f"Added to the page {last['title']}.":
+        if note != want:
             return f"({words}) the details do not say where the panel went: {note!r}"
         (Path(tempfile.gettempdir()) / f"cockpit-selftest-addon-placed-{words}.png").write_bytes(
             base64.b64decode(cdp.call("Page.captureScreenshot", format="png")["data"]))
@@ -263,6 +287,91 @@ def leg(st, cdp) -> str | None:
         if not st.until(lambda: cdp.evaluate(OFFER), bool, 10):
             return f"({words}) a panel the person took off is not offered in the details"
         cdp.evaluate("window.pronisPanels.close('marketplace')")
+
+    # -- (g) the press in edit mode, twice, and with a failed save ---------------------------------------------
+    if why := load(room, on=True):
+        return why
+    open_details()
+    if not st.until(lambda: cdp.evaluate(OFFER), bool, 10):
+        return "(g) the details of an addon whose panel is on no page offer no Add to dashboard"
+    del st.layout_frames[:]
+    cdp.evaluate("window.__button = document.querySelector('#market-addons .market-add-dashboard')")
+    cdp.evaluate("document.body.dataset.edit = '1'")
+    if not st.until(lambda: cdp.evaluate("!!document.getElementById('grid').gridstack"), bool, 5):
+        return "(g) edit mode did not start GridStack"
+    cdp.evaluate(f"({PRESS})('#market-addons .market-add-dashboard')")
+    refusal = "Leave edit mode first, then press Add to dashboard again."
+    said = st.until(lambda: cdp.evaluate(SAID_AT(DETAILS)), bool, 5)
+    if not said or said["text"] != refusal or said["role"] != "status":
+        return f"(g) in edit mode the details do not refuse where the button is: {said}"
+    if not cdp.evaluate("document.activeElement?.matches('.market-add-dashboard')"):
+        return "(g) the refusal took the focus off the button that was pressed"
+    time.sleep(0.5)
+    if st.layout_frames or cdp.evaluate("window.CockpitLayout.isPlaced('radar')"):
+        return f"(g) a press in edit mode changed the layout: {st.layout_frames}"
+    SHOT(cdp, "edit-refusal")
+    cdp.evaluate("delete document.body.dataset.edit")
+    if not st.until(lambda: cdp.evaluate("!document.querySelector('#grid').gridstack"), bool, 5):
+        return "(g) leaving edit mode did not stop GridStack"
+    if st.until(lambda: cdp.evaluate(SAID_AT(DETAILS)), lambda v: not v, 5):
+        return "(g) the refusal is still drawn after edit mode ended"
+    time.sleep(0.6)  # leaving edit mode saves the layout itself (edit.js), apart from the press
+    del st.layout_frames[:]
+    title = cdp.evaluate(LAST_PAGE)["title"]
+    cdp.evaluate(f"({PRESS})('#market-addons .market-add-dashboard')")
+    said = st.until(lambda: cdp.evaluate(SAID_AT(DETAILS)), bool, 5)
+    if not said or said["text"] != f"Added to the page {title}." or not said["focused"]:
+        return f"(g) the press after edit mode did not say which page: {said}"
+    if len(st.layout_frames) != 1:
+        return f"(g) the press after edit mode saved {len(st.layout_frames)} layouts, not one"
+    # A press from a button drawn before the panel was placed (a second window, a slow hand): nothing moves, and it says so.
+    cdp.evaluate("window.__button.onclick()")
+    said = st.until(lambda: cdp.evaluate(SAID_AT(DETAILS)), lambda v: v and v["text"].startswith("Already"), 5)
+    if not said or said["text"] != f"Already on the page {title}." or len(st.layout_frames) != 1:
+        return f"(g) a second press did not say the panel is already there, or saved again: {said} {len(st.layout_frames)}"
+    # The panel taken off its page: the line describing it goes, the button is back.
+    cdp.evaluate("""(() => { const p = window.CockpitLayout.pages.at(-1); p.items = p.items.filter((i) => i.surface !== "radar");
+      window.CockpitLayout.showPage(document.body.dataset.mode); })()""")
+    if not st.until(lambda: cdp.evaluate(OFFER), bool, 5) or cdp.evaluate(SAID_AT(DETAILS)):
+        return f"(g) a panel taken off its page kept the line about its placement: {cdp.evaluate(SAID_AT(DETAILS))}"
+    # A save the gateway did not take is said, never claimed.
+    cdp.evaluate("window.CockpitLayout.save = () => false")
+    cdp.evaluate(f"({PRESS})('#market-addons .market-add-dashboard')")
+    said = st.until(lambda: cdp.evaluate(SAID_AT(DETAILS)), bool, 5)
+    if not said or "could not be saved" not in said["text"] or not said["text"].startswith(f"Added to the page {title}"):
+        return f"(g) an unsaved placement was reported as done: {said}"
+    cdp.evaluate("window.pronisPanels.close('marketplace')")
+
+    # -- (h) a panel lent while GridStack runs: edit mode, then out of it, leaves the grid working --------------
+    if why := load(named, on=True):
+        return why
+    home = cdp.evaluate("window.CockpitLayout.pages.find((p) => p.items.some((i) => i.surface === 'radar')).id")
+    cdp.evaluate(f"window.CockpitLayout.switchTo({json.dumps(home)})")
+    cdp.evaluate("window.__errors = []; addEventListener('error', (e) => window.__errors.push(String(e.message)));"
+                 " addEventListener('unhandledrejection', (e) => window.__errors.push(String(e.reason)))")
+    cdp.evaluate("document.body.dataset.edit = '1'")
+    if not st.until(lambda: cdp.evaluate("!!document.getElementById('grid').gridstack"), bool, 5):
+        return "(h) edit mode did not start GridStack"
+    open_details()
+    if not st.until(lambda: cdp.evaluate(LENT), bool, 10):
+        return "(h) the panel was not lent to the details in edit mode"
+    cdp.evaluate("delete document.body.dataset.edit")
+    cdp.evaluate("document.querySelector('#market-addons .market-back').click()")
+    GRID = """(() => { const s = document.querySelector('#grid > section[data-surface=radar]');
+      return { grid: !!document.getElementById('grid').gridstack, back: !!s, x: s?.getAttribute('gs-x'), hidden: s?.hidden,
+        lent: !!document.querySelector('.market-own > section'), errors: window.__errors }; })()"""
+    ok = lambda v: v and not v["grid"] and v["back"] and v["x"] == "8" and not v["hidden"] and not v["lent"] and not v["errors"]  # noqa: E731
+    if not ok(st.until(lambda: cdp.evaluate(GRID), ok, 5)):
+        return f"(h) after edit mode ended with the panel lent, the grid is not as it was: {cdp.evaluate(GRID)}"
+    cdp.evaluate("document.body.dataset.edit = '1'")
+    editable = """(() => { const g = document.getElementById('grid').gridstack; const s = document.querySelector('#grid > section[data-surface=radar]');
+      return g && { nodes: g.engine.nodes.length, radar: !!g.engine.nodes.find((n) => n.el === s), errors: window.__errors }; })()"""
+    ok = lambda v: v and v["radar"] and not v["errors"]  # noqa: E731
+    if not ok(st.until(lambda: cdp.evaluate(editable), ok, 5)):
+        return f"(h) edit mode entered again does not hold the panel in GridStack: {cdp.evaluate(editable)}"
+    cdp.evaluate("delete document.body.dataset.edit")
+    cdp.evaluate("window.pronisPanels.close('marketplace')")
+    st.until(lambda: cdp.evaluate(GRID), lambda v: v and not v["grid"], 5)
 
     # The fake gateway goes back to what every other leg expects.
     st.LAYOUT_ANSWER[0] = st.TEST_LAYOUT

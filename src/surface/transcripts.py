@@ -72,6 +72,8 @@ PROMPT_TITLE_CAP = 70
 PROMPT_BYTES = 256 * 1024
 #: What the harness writes into a user turn; none of it is the owner speaking.
 INJECTED = re.compile(r"<([\w-]+)>.*?</\1>", re.DOTALL)
+#: A command the owner ran with `!`, which Claude Code logs as a user turn of its own.
+_BANG = re.compile(r"\s*<bash-input>(.*?)</bash-input>", re.DOTALL)
 
 
 def _once_per_version(read: Callable) -> Callable:
@@ -199,6 +201,8 @@ def _summary(path: Path) -> tuple[str | None, str | None]:
 
 
 def _first_prompt(path: Path) -> str | None:
+    """The owner's first words, or the first `!` command of a session that holds no words."""
+    command = None
     with path.open("rb") as handle:
         while handle.tell() < PROMPT_BYTES:
             line = handle.readline()
@@ -211,7 +215,13 @@ def _first_prompt(path: Path) -> str | None:
             found = _prompt(record) if isinstance(record, dict) else None
             if found:
                 return found
-    return None
+            if command is None and isinstance(record, dict) and record.get("type") == "user":
+                message = record.get("message")
+                content = message.get("content") if isinstance(message, dict) else None
+                bang = _BANG.match(content) if isinstance(content, str) else None
+                if bang and bang[1].strip():
+                    command = f"! {bang[1].strip()}"
+    return command
 
 
 def _prompt(record: dict) -> str | None:

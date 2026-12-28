@@ -121,8 +121,8 @@ def first_steps_marker() -> Path:
 
 
 async def first_steps(gw) -> None:
-    """Once per box, at the first cockpit start: one quiet Activity line inviting the person to put
-    the computer in order with their agent (docs/how-to/put-your-computer-in-order.md, which its
+    """Once per box, at the first cockpit start: one quiet Activity line inviting the person to have
+    their agent get to know the computer (docs/how-to/get-to-know-this-computer.agent.md, which its
     double-click asks the agent to follow, cockpit/stream.js). Marked before it is sent, so two
     cockpits connecting at once send it once; a marker that cannot be written sends nothing rather
     than a line on every connect."""
@@ -137,9 +137,8 @@ async def first_steps(gw) -> None:
         return
     try:
         await gw._announce(
-            "Put this computer in order",
-            "Little risk as it is; a tidy disk, known jobs and a checked backup bring it close to none. "
-            "Double-click to go through it step by step with your agent.",
+            "Get to know this computer",
+            "Your agent looks first, changes nothing, and asks before any change. Double-click to start.",
             quiet=True, key="first-steps")
     except (OSError, sqlite3.Error) as exc:
         # Not stored, so not seen: the next cockpit start offers it again.

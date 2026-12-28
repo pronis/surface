@@ -288,7 +288,7 @@ function askAbout(value, timestamp) {
   }
   // The first-steps notice (handlers/speech.py): the steps live on the page, past the 700 characters typed.
   if (value.key === "first-steps") {
-    return "Follow docs/how-to/put-your-computer-in-order.md step by step with me: survey first, ask before every change.";
+    return "Follow docs/how-to/get-to-know-this-computer.agent.md with me: look first without changing anything, ask before every change.";
   }
   const job = value.key ? String(value.key).split(":")[0] : "";
   return [

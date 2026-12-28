@@ -146,15 +146,14 @@ export const TOURS = {
           + "each in a tab that survives a reload. While a terminal has the keyboard, Control 1 to 9 switches between its tabs "
           + "instead of between pages. Beside it are the Activity panel, your past sessions and the trust dial. "
           + "That page has the longest tour of its own." },
-      { title: "Putting things in order", page: "coding",
+      { title: "Getting to know this computer", page: "coding",
         target: () => document.querySelector('#stream [data-notice-key="first-steps"]')
           || document.querySelector('section[data-surface="activity"]'),
-        text: `${NAME} carries little risk as it is. To bring it close to none, tidy your folders, `
-          + "know which jobs already run on this computer, and keep a checked backup. "
-          + "A line in the Activity panel, put this computer in order, starts that: double-click it and the agent picked in the terminal "
-          + "goes through it with you step by step, looking first and asking before every change. "
-          + "Backup and Recovery comes last, once your files are in order, so it does not copy clutter. "
-          + "The same steps are in the library under How-to." },
+        text: `${NAME} first adapts to how you already use your computer, never the other way round. `
+          + "A line in the Activity panel, get to know this computer, starts that: double-click it and the agent picked in the terminal "
+          + "looks at your storage, applications, synchronisation and scheduled jobs without changing anything, "
+          + "tells you what it found, and asks before every change. "
+          + "What it does and what it sees is in the library under How-to." },
       { title: "Cockpit", page: "coding", target: mode("cockpit"), press: true, dim: false,
         text: "The Cockpit page is where you talk to me. Past talks are on the left and the live one on the right, "
           + "with your vault's latest notes and what I remember beside them." },

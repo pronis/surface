@@ -10326,8 +10326,8 @@ def main() -> int:
         if "Closing to the orb" not in titles:
             return fail(f"inside the window the tour did not say a right click closes it: {titles}")
         # The first steps are pointed at on the Coding page, where Activity lists their line.
-        if titles[titles.index("Coding") + 1] != "Putting things in order" \
-                or wheres[titles.index("Putting things in order")][0] != "coding":
+        if titles[titles.index("Coding") + 1] != "Getting to know this computer" \
+                or wheres[titles.index("Getting to know this computer")][0] != "coding":
             return fail(f"the tour did not point at the first steps on the Coding page: {titles} {wheres}")
         # The last step is Talk, with its two ways out in place of Back and Next; Ask here ends
         # the tour in Talk's box.
@@ -15399,8 +15399,8 @@ def main() -> int:
         cdp.evaluate("window.__asked = []")
         send_frame(PAGE_SOCKET[0], json.dumps(
             {"type": "CUSTOM", "name": "notification", "timestamp": time.time(),
-             "value": {"app": NAME, "summary": "Put this computer in order",
-                       "body": "Double-click to go through it step by step with your agent.",
+             "value": {"app": NAME, "summary": "Get to know this computer",
+                       "body": "Your agent looks first, changes nothing, and asks before any change. Double-click to start.",
                        "importance": 1, "key": "first-steps", "quiet": True}}
         ).encode(), mask=False)
         first = '#stream [data-notice-key="first-steps"]'
@@ -15408,7 +15408,7 @@ def main() -> int:
         cdp.evaluate(dblclick_row(first))
         asked = until(lambda: cdp.evaluate("window.__asked"), bool, 5)
         prefill = asked and asked[0][1].get("prefill", "")
-        if not prefill or "docs/how-to/put-your-computer-in-order.md" not in prefill \
+        if not prefill or "docs/how-to/get-to-know-this-computer.agent.md" not in prefill \
                 or "Look into this" in prefill or len(prefill) > 700:
             return fail(f"the first-steps notice's double-click did not ask to follow the page: {asked}")
 

@@ -52,7 +52,7 @@ async def test_the_first_cockpit_start_sends_one_quiet_keyed_notice_and_no_more(
     assert len(told) == 1, told
     notice = told[0]
     assert notice["key"] == "first-steps" and notice["quiet"] is True
-    assert notice["summary"] == "Put this computer in order"
+    assert notice["summary"] == "Get to know this computer"
     assert notice["importance"] > 0  # a low one is never offered to an agent (stream.js)
     # A restart of surface reads the marker, not its memory.
     gw2, told2 = box()

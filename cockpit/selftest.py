@@ -10217,7 +10217,7 @@ def main() -> int:
         send_frame(PAGE_SOCKET[0], json.dumps(
             {"type": "CUSTOM", "name": "notification", "timestamp": time.time(),
              "value": {"app": NAME, "summary": "Get to know this computer",
-                       "body": "Your agent looks first and changes nothing without your yes. Double-click to start.",
+                       "body": "Your agent looks first and changes nothing without your yes. Double-click to type it in the terminal.",
                        "importance": 1, "key": "first-steps", "quiet": True}}
         ).encode(), mask=False)
         if not until(lambda: cdp.evaluate(
@@ -10277,6 +10277,8 @@ def main() -> int:
                   onFirst: (() => { const f = document.querySelector('#stream [data-notice-key="first-steps"]');
                     if (!f) return null; const q = f.getBoundingClientRect();
                     return px >= q.left && px <= q.right && py >= q.top && py <= q.bottom; })(),
+                  onPanel: (() => { const q = document.querySelector('section[data-surface="activity"]').getBoundingClientRect();
+                    return px >= q.left && px <= q.right && py >= q.top && py <= q.bottom; })(),
                   edit: Boolean(document.body.dataset.edit), menu: !document.getElementById('head-win-menu').hidden,
                   reader: document.getElementById('reader').open ? document.getElementById('reader-title').textContent : null,
                   tab: document.querySelector('#reader .reader-tab.on')?.textContent || null,
@@ -10289,8 +10291,7 @@ def main() -> int:
         # The steps about no one control, shown as a card alone.
         unringed = {"Under the hood", "Closing to the orb"}
         shots = {"Move and resize": "cockpit-tour-edit.png", "The Marketplace": "cockpit-tour-plus.png",
-                 "Companions": "cockpit-tour-companions.png",
-                 "Getting to know this computer": "cockpit-tour-first-steps.png"}
+                 "Companions": "cockpit-tour-companions.png"}
         for i in range(on["steps"] - 1):
             state = until(lambda: cdp.evaluate(tour_state),
                           lambda v, i=i: bool(v) and v["index"] == i and (v["lit"] or v["title"] in unringed)
@@ -10311,16 +10312,30 @@ def main() -> int:
                 return fail(f"the edit-mode steps did not turn edit mode on: {state}")
             if state["title"] == "The Marketplace" and (state["edit"] or not state["menu"]):
                 return fail(f"leaving edit mode for the + did not reopen the menu without edit mode: {state}")
-            if state["title"] == "Getting to know this computer" and state["onFirst"] is not True:
-                return fail(f"the first-steps tour step did not ring the first-steps line: {state['onFirst']}")
+            if state["title"] == "Getting to know this computer":
+                # The fixture parks an approval in #notify-stack, opaque over the top rows of the Activity
+                # panel where the first-steps line sits: the step must ring the panel, not a covered row.
+                if state["onFirst"] is not False or state["onPanel"] is not True:
+                    return fail(f"a parked approval over the first-steps line did not move the ring to the panel: {state}")
+                # With no approval parked (the stack hidden) it rings the line itself, and that is the picture.
+                try:
+                    cdp.evaluate("document.getElementById('notify-stack').style.visibility = 'hidden';"
+                                 " dispatchEvent(new Event('resize'))")
+                    if not until(lambda: cdp.evaluate(tour_state), lambda v: bool(v) and v["onFirst"] is True, 5):
+                        return fail("with no approval parked the first-steps step did not ring the first-steps line")
+                    time.sleep(0.8)
+                    shot.with_name("cockpit-tour-first-steps.png").write_bytes(
+                        base64.b64decode(cdp.call("Page.captureScreenshot", format="png")["data"]))
+                finally:
+                    cdp.evaluate("document.getElementById('notify-stack').style.visibility = '';"
+                                 " dispatchEvent(new Event('resize'))")
+                state = until(lambda: cdp.evaluate(tour_state), lambda v: bool(v) and v["onPanel"] and v["next"], 5)
+                if not state:
+                    return fail("the tour card did not settle after the approval stack was shown again")
             if state["title"] in shots:
                 time.sleep(0.8)
-                # The fixture's parked approval is floated over the top of the Activity panel in an opaque stack, where
-                # the first-steps line sits: hide the stack for the picture only, so the ring shows what it rings.
-                cdp.evaluate("document.getElementById('notify-stack').style.visibility = 'hidden'")
                 shot.with_name(shots[state["title"]]).write_bytes(
                     base64.b64decode(cdp.call("Page.captureScreenshot", format="png")["data"]))
-                cdp.evaluate("document.getElementById('notify-stack').style.visibility = ''")
             if state["press"]:
                 if not state["pressable"]:
                     return fail(f"tour step {i} asks for a click on something the card covers: {state}")
@@ -15421,21 +15436,23 @@ def main() -> int:
         send_frame(PAGE_SOCKET[0], json.dumps(
             {"type": "CUSTOM", "name": "notification", "timestamp": time.time(),
              "value": {"app": NAME, "summary": "Get to know this computer",
-                       "body": "Your agent looks first and changes nothing without your yes. Double-click to start.",
+                       "body": "Your agent looks first and changes nothing without your yes. Double-click to type it in the terminal.",
                        "importance": 1, "key": "first-steps", "quiet": True}}
         ).encode(), mask=False)
         first = '#stream [data-notice-key="first-steps"]'
         until(lambda: cdp.evaluate(f"!!document.querySelector({json.dumps(first)})"), bool, 5)
         # For the eye: the quiet Activity line as a first start leaves it.
-        rect = cdp.evaluate(
-            "document.getElementById('setup').style.display = 'none';"
-            f" (() => {{ const r = document.querySelector({json.dumps(first)}); r.scrollIntoView({{block: 'center'}});"
-            " const b = document.querySelector('section[data-surface=\"activity\"]').getBoundingClientRect();"
-            " return {x: b.left, y: b.top, width: b.width, height: b.height, scale: 1}; })()")
-        time.sleep(0.5)
-        Path(tempfile.gettempdir()).joinpath("cockpit-first-steps-notice.png").write_bytes(
-            base64.b64decode(cdp.call("Page.captureScreenshot", format="png", clip=rect)["data"]))
-        cdp.evaluate("document.getElementById('setup').style.display = ''")
+        try:
+            rect = cdp.evaluate(
+                "document.getElementById('setup').style.display = 'none';"
+                f" (() => {{ const r = document.querySelector({json.dumps(first)}); r.scrollIntoView({{block: 'center'}});"
+                " const b = document.querySelector('section[data-surface=\"activity\"]').getBoundingClientRect();"
+                " return {x: b.left, y: b.top, width: b.width, height: b.height, scale: 1}; })()")
+            time.sleep(0.5)
+            Path(tempfile.gettempdir()).joinpath("cockpit-first-steps-notice.png").write_bytes(
+                base64.b64decode(cdp.call("Page.captureScreenshot", format="png", clip=rect)["data"]))
+        finally:
+            cdp.evaluate("document.getElementById('setup').style.display = ''")
         cdp.evaluate(dblclick_row(first))
         asked = until(lambda: cdp.evaluate("window.__asked"), bool, 5)
         prefill = asked and asked[0][1].get("prefill", "")

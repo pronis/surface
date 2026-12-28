@@ -147,11 +147,17 @@ export const TOURS = {
           + "instead of between pages. Beside it are the Activity panel, your past sessions and the trust dial. "
           + "That page has the longest tour of its own." },
       { title: "Getting to know this computer", page: "coding",
-        target: () => document.querySelector('#stream [data-notice-key="first-steps"]')
-          || document.querySelector('section[data-surface="activity"]'),
+        // The line, unless a parked approval (#notify-stack, opaque over the top rows) covers it: then the panel.
+        target: () => {
+          const row = document.querySelector('#stream [data-notice-key="first-steps"]');
+          const r = row?.getBoundingClientRect();
+          const hit = r && document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+          return hit && row.contains(hit) ? row : document.querySelector('section[data-surface="activity"]');
+        },
         text: `${NAME} first adapts to how you already use your computer; a change is suggested, and made only with your approval. `
-          + "A line in the Activity panel, get to know this computer, starts that: double-click it and the agent picked in the terminal "
-          + "looks at your storage, applications, synchronisation and scheduled jobs without changing anything, "
+          + "A line in the Activity panel, get to know this computer, starts that: double-click it to type it in the terminal, "
+          + "press Enter, and the agent picked there first asks how you use the computer, then looks at your storage, "
+          + "applications, synchronisation and scheduled jobs without changing anything, "
           + "tells you what it found, and asks before every change. "
           + "What it does and what it sees is in the library under How-to." },
       { title: "Cockpit", page: "coding", target: mode("cockpit"), press: true, dim: false,

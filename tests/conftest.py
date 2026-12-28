@@ -27,6 +27,27 @@ os.environ.setdefault("GST_REGISTRY", str(Path(os.environ.get(
     "XDG_CACHE_HOME", Path.home() / ".cache")) / "pronis/gate/gst-registry.bin"))
 
 
+# AF_UNIX paths hold 107 bytes and the tmux and clipboard sockets sit a few directories under tmp_path:
+# past this $TMPDIR length they no longer bind, so the run's temp dir (pytest's basetemp, mkdtemp, children) moves to a short private /tmp dir.
+LONG_TMPDIR = 40
+_SHORT_BASE: list[str] = []
+
+
+def pytest_configure(config):
+    # Only the xdist controller (no workerinput) sets it: workers then get basetemp/popen-gwN from it.
+    if not hasattr(config, "workerinput") and len(tempfile.gettempdir()) > LONG_TMPDIR:
+        base = tempfile.mkdtemp(prefix="sfc-", dir="/tmp")
+        _SHORT_BASE.append(base)
+        os.environ["TMPDIR"] = tempfile.tempdir = base
+        if config.option.basetemp is None:
+            config.option.basetemp = Path(base) / "t"
+
+
+def pytest_unconfigure(config):
+    for base in _SHORT_BASE:  # only the directory this run made
+        shutil.rmtree(base, ignore_errors=True)
+
+
 LIVE_PORTS = {18700, 18701, 18703}  # the box's own gateway, context and llama-server
 
 

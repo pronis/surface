@@ -313,15 +313,30 @@ def test_what_the_shim_cannot_do_it_says_instead_of_doing_something_else(monkeyp
             _parse(monkeypatch, tool, args)
 
 
-def test_wl_paste_adds_no_newline_only_when_asked():
-    env = {"WAYLAND_DISPLAY": "wayland-9", "PATH": "/usr/bin:/bin"}
-    monkey = shutil.which
-    try:
-        shutil.which = lambda prog, path=None: "/bin/" + prog  # type: ignore[assignment]
-        assert "--no-newline" not in clipboard._tool("read", "clipboard", "", env)
-        assert "--no-newline" in clipboard._tool("read", "clipboard", "", env, no_newline=True)
-    finally:
-        shutil.which = monkey
+def _argv(monkeypatch, op, selection="clipboard", mime="", **env):
+    monkeypatch.setattr(clipboard.shutil, "which", lambda prog, path=None: "/bin/" + prog)
+    return clipboard._tool(op, selection, mime, {"DISPLAY": ":9", "WAYLAND_DISPLAY": "wayland-9", **env})
+
+
+def test_a_wayland_desktop_is_asked_through_wayland_though_it_has_an_x_display_too(monkeypatch):
+    """KWin hands the clipboard to X programs only while an X window is active, and the cockpit
+    window is a Wayland one: xclip then finds nothing in a clipboard that holds a screenshot."""
+    assert _argv(monkeypatch, "read", mime="image/png") == ["wl-paste", "--no-newline", "--type", "image/png"]
+    assert _argv(monkeypatch, "read", mime="TARGETS") == ["wl-paste", "--list-types"]
+    assert _argv(monkeypatch, "write") == ["wl-copy", "--type", "text/plain"]
+    assert _argv(monkeypatch, "write", mime="image/png") == ["wl-copy", "--type", "image/png"]
+
+
+def test_xclip_still_answers_where_wayland_cannot(monkeypatch):
+    assert _argv(monkeypatch, "read", WAYLAND_DISPLAY="")[0] == "xclip"
+    assert _argv(monkeypatch, "read", selection="secondary")[0] == "xclip"
+    assert _argv(monkeypatch, "read", XDG_CURRENT_DESKTOP="ubuntu:GNOME")[0] == "xclip"
+    monkeypatch.setattr(clipboard.shutil, "which", lambda prog, path=None: "/bin/xclip" if prog == "xclip" else None)
+    assert clipboard._tool("read", "clipboard", "", {"DISPLAY": ":9", "WAYLAND_DISPLAY": "wayland-9"})[0] == "xclip"
+
+
+def test_wl_paste_never_adds_a_newline_the_clipboard_does_not_hold(monkeypatch):
+    assert "--no-newline" in _argv(monkeypatch, "read")
 
 
 # N1, N2: the socket and its directory.

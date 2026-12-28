@@ -122,22 +122,27 @@ def _desktop() -> dict[str, str]:
     return _desktop_cache[1]
 
 
-def _tool(op: str, selection: str, mime: str, env: dict[str, str], no_newline: bool = False) -> list[str] | None:
-    """The real program's argv for `op`, from the display the gateway holds; None without one."""
-    if env.get("DISPLAY") and shutil.which("xclip", path=env.get("PATH")):
-        argv = ["xclip", "-selection", selection]
-        if mime:
-            argv += ["-t", mime]
-        return [*argv, "-i" if op == "write" else "-o"]
-    if env.get("WAYLAND_DISPLAY") and selection != "secondary":
-        prog = "wl-copy" if op == "write" else "wl-paste"
-        if shutil.which(prog, path=env.get("PATH")):
-            argv = [prog, *(["--primary"] if selection == "primary" else [])]
-            if op == "read":
-                argv += ["--list-types"] if mime == "TARGETS" else [*(["--no-newline"] if no_newline else []), *(["--type", mime] if mime else [])]
-            elif mime:
-                argv += ["--type", mime]
-            return argv
+def _tool(op: str, selection: str, mime: str, env: dict[str, str]) -> list[str] | None:
+    """The real program's argv for `op`, from the display the gateway holds; None without one.
+
+    Wayland first: KWin shares the clipboard with X programs only while an X window is active,
+    and the cockpit's is a Wayland one, so `xclip` finds nothing there. GNOME is the exception:
+    it shares it always, and `wl-paste` there has to take the focus to read."""
+    def has(prog: str) -> bool:
+        return shutil.which(prog, path=env.get("PATH")) is not None
+
+    x = bool(env.get("DISPLAY")) and has("xclip")
+    gnome = "GNOME" in env.get("XDG_CURRENT_DESKTOP", "").upper().split(":")
+    prog = "wl-copy" if op == "write" else "wl-paste"
+    if env.get("WAYLAND_DISPLAY") and selection != "secondary" and not (gnome and x) and has(prog):
+        argv = [prog, *(["--primary"] if selection == "primary" else [])]
+        if op == "write":
+            return [*argv, "--type", mime or "text/plain"]  # untyped, it would guess: text as HTML
+        if mime == "TARGETS":
+            return [*argv, "--list-types"]
+        return [*argv, "--no-newline", *(["--type", mime] if mime else [])]
+    if x:
+        return ["xclip", "-selection", selection, *(["-t", mime] if mime else []), "-i" if op == "write" else "-o"]
     return None
 
 
@@ -156,7 +161,7 @@ def run(request: dict[str, Any]) -> dict[str, Any]:
         return {"error": f"more than {MAX_BYTES // 2**20} MiB is too much for the clipboard"}
     deadline = time.monotonic() + TOOL_TIMEOUT_S
     env = _desktop()
-    argv = _tool(op, selection, mime, env, request.get("no_newline") is True)
+    argv = _tool(op, selection, mime, env)
     if argv is None:
         _forget_desktop()  # the display may have come up since it was read
         return {"error": "this computer has no clipboard program for the desktop"}
@@ -181,8 +186,8 @@ def run(request: dict[str, Any]) -> dict[str, Any]:
             _forget_desktop()
         return {"error": f"{argv[0]}: {said or f'found nothing to {op} for {mime or selection}'}"}
     out = done.stdout or b""
-    if op == "read" and argv[0] == "xclip" and request.get("no_newline") is True:
-        out = out.removesuffix(b"\n")  # xclip -r trims on output too; wl-paste -n already did
+    if op == "read" and request.get("no_newline") is True:
+        out = out.removesuffix(b"\n")  # xclip -r trims on output too
     return {"ok": True, "data": base64.b64encode(out).decode()}
 
 

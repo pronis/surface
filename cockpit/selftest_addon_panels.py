@@ -208,6 +208,9 @@ def leg(st, cdp) -> str | None:
             return f"({words}) a switch-on changed the layout on its own: {st.layout_frames}"
         if not cdp.evaluate(OFFER):
             return f"({words}) the details of a switched-on addon with no page for its panel offer no Add to dashboard"
+        # For the eye: the details of an addon just switched on, offering to place its panel.
+        (Path(tempfile.gettempdir()) / f"cockpit-selftest-addon-offer-{words}.png").write_bytes(
+            base64.b64decode(cdp.call("Page.captureScreenshot", format="png")["data"]))
         # The card offers it too, right after the switch-on.
         cdp.evaluate("document.querySelector('#market-addons .market-back').click()")
         if not st.until(lambda: cdp.evaluate("!!document.querySelector('#market-addons [data-card=beta] .market-add-dashboard')"), bool, 5):
@@ -236,6 +239,8 @@ def leg(st, cdp) -> str | None:
         note = st.until(lambda: (cdp.evaluate(LENT) or {}).get("note"), bool, 10)
         if note != f"Added to the page {last['title']}.":
             return f"({words}) the details do not say where the panel went: {note!r}"
+        (Path(tempfile.gettempdir()) / f"cockpit-selftest-addon-placed-{words}.png").write_bytes(
+            base64.b64decode(cdp.call("Page.captureScreenshot", format="png")["data"]))
         if cdp.evaluate(OFFER):
             return f"({words}) the details still offer Add to dashboard for a panel now on a page"
         # -- (e) the saved document, read back after a reload, shows the panel where it was put ----------

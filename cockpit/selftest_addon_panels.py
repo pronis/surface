@@ -1,5 +1,5 @@
 """The addon-panels leg of selftest.py: an addon's grid panel shows inside its Marketplace details,
-and switching an addon on puts its new panel on a page. `leg(st, cdp)` is handed selftest's own module
+and its "Add to dashboard" control, the only thing that puts its panel on a page: switching an addon on never changes the layout. `leg(st, cdp)` is handed selftest's own module
 (its fake gateway, `BETA` addon and layout answers) and returns None, or why it failed.
 
 The fake "beta" addon lists a `radar` panel (fixtures/radar); each scenario below loads the page with
@@ -31,6 +31,7 @@ LENT = """(() => { const s = document.querySelector('#market-addons .market-own 
   return s && { opened: s.dataset.opened, shown: !s.hidden && s.getBoundingClientRect().height > 40,
     inDetail: !!s.closest(".market-detail"), above: !!s.closest(".market-own").nextElementSibling?.matches(".market-cols"),
     note: document.querySelector(".market-placed")?.textContent || "" }; })()"""
+OFFER = "!!document.querySelector('#market-addons .market-detail .market-add-dashboard')"
 LAST_PAGE = "(() => { const p = window.CockpitLayout.pages.at(-1); return { id: p.id, title: p.title, items: p.items, n: window.CockpitLayout.pages.length }; })()"
 
 
@@ -168,13 +169,13 @@ def leg(st, cdp) -> str | None:
     if not st.until(lambda: cdp.evaluate(HOME), bool, 5) or cdp.evaluate("!!document.querySelector('.market-own')"):
         return "switching the addon off left its panel in the details"
 
-    # -- (d) a panel a page already names is not placed again ----------------------------------------------
+    # -- (d) a panel a page already names is not offered, nor placed ----------------------------------------------
     del st.layout_frames[:]
     if why := switch(True):
         return why
     time.sleep(1.0)
-    if st.layout_frames or cdp.evaluate("document.querySelector('.market-placed')"):
-        return f"a switch-on placed a panel a page already names: {st.layout_frames}"
+    if st.layout_frames or cdp.evaluate("document.querySelector('.market-placed, .market-add-dashboard')"):
+        return f"a switch-on changed the layout, or offered a panel a page already names: {st.layout_frames}"
     if not st.until(lambda: cdp.evaluate(LENT), bool, 10):
         return "the switched-on addon's panel did not come back into its details"
     cdp.evaluate("window.pronisPanels.close('marketplace')")
@@ -187,7 +188,7 @@ def leg(st, cdp) -> str | None:
     if cdp.evaluate("!!document.querySelector('.market-own > section[data-surface=radar]')"):
         return "a catalogue read after the Marketplace closed took the panel into its hidden details"
 
-    # -- (b) a switch-on puts the new panel on the last page where it fits, and it is saved ---------------
+    # -- (b) a switch-on leaves the layout alone; "Add to dashboard" places the panel, and it is saved --------
     for words, doc, new_page in (("room", room, False), ("full", full, True)):
         if why := load(doc, on=False, served=False):
             return why
@@ -199,9 +200,26 @@ def leg(st, cdp) -> str | None:
         del st.layout_frames[:]
         if why := switch(True):
             return f"({words}) {why}"
+        if not st.until(lambda: cdp.evaluate(LENT), bool, 10):
+            return f"({words}) the switched-on addon's panel did not show in its details"
+        time.sleep(1.0)
+        if st.layout_frames or cdp.evaluate("window.CockpitLayout.isPlaced('radar')") \
+                or cdp.evaluate(LAST_PAGE)["items"] != before["items"]:
+            return f"({words}) a switch-on changed the layout on its own: {st.layout_frames}"
+        if not cdp.evaluate(OFFER):
+            return f"({words}) the details of a switched-on addon with no page for its panel offer no Add to dashboard"
+        # The card offers it too, right after the switch-on.
+        cdp.evaluate("document.querySelector('#market-addons .market-back').click()")
+        if not st.until(lambda: cdp.evaluate("!!document.querySelector('#market-addons [data-card=beta] .market-add-dashboard')"), bool, 5):
+            return f"({words}) the card of the addon just switched on does not offer Add to dashboard"
+        if st.layout_frames:
+            return f"({words}) the layout was saved before Add to dashboard was pressed: {st.layout_frames}"
+        cdp.evaluate("document.querySelector('#market-addons [data-card=beta] .market-open').click()")
+        st.until(lambda: cdp.evaluate(LENT), bool, 10)
+        cdp.evaluate("document.querySelector('#market-addons .market-add-dashboard').click()")
         saved = st.until(lambda: st.layout_frames[-1:] or None, bool, 10)
         if not saved:
-            return f"({words}) the switch-on saved no layout"
+            return f"({words}) Add to dashboard saved no layout"
         last = saved[0]["layout"]["pages"][-1]
         item = next((i for i in last["items"] if i["surface"] == "radar"), None)
         if new_page:
@@ -218,6 +236,8 @@ def leg(st, cdp) -> str | None:
         note = st.until(lambda: (cdp.evaluate(LENT) or {}).get("note"), bool, 10)
         if note != f"Added to the page {last['title']}.":
             return f"({words}) the details do not say where the panel went: {note!r}"
+        if cdp.evaluate(OFFER):
+            return f"({words}) the details still offer Add to dashboard for a panel now on a page"
         # -- (e) the saved document, read back after a reload, shows the panel where it was put ----------
         if why := load(saved[0]["layout"], on=True):
             return why
@@ -226,6 +246,17 @@ def leg(st, cdp) -> str | None:
           return s && {{ hidden: s.hidden, x: s.getAttribute("gs-x") || "0", y: s.getAttribute("gs-y") || "0" }}; }})()""")
         if not shown or shown["hidden"] or [int(shown["x"]), int(shown["y"])] != [item["x"], item["y"]]:
             return f"({words}) after a reload the panel is not where it was saved: {shown}"
+        cdp.evaluate("window.pronisPanels.close('marketplace')")
+        # -- (f) a panel the person took off stays off: a reload with it on no page places nothing and offers it
+        del st.layout_frames[:]
+        if why := load(doc, on=True):
+            return why
+        time.sleep(1.0)
+        if st.layout_frames or cdp.evaluate("window.CockpitLayout.isPlaced('radar')"):
+            return f"({words}) a panel on no page was put back on its own after a reload: {st.layout_frames}"
+        open_details()
+        if not st.until(lambda: cdp.evaluate(OFFER), bool, 10):
+            return f"({words}) a panel the person took off is not offered in the details"
         cdp.evaluate("window.pronisPanels.close('marketplace')")
 
     # The fake gateway goes back to what every other leg expects.

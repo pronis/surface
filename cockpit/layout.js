@@ -300,10 +300,14 @@ window.CockpitLayout = { doc: null, pages: [], showPage: () => {}, save: () => {
     return null;
   }
 
+  /** Whether some page names `surface`: a panel no page names is not on the dashboard. */
+  const isPlaced = (surface) => !!doc && doc.pages.some((p) => p.items.some((it) => it.surface === surface));
+
   /** Give each of `surfaces` that no page names a place: the last page where a free rectangle fits, else a new
       last page titled `title`. Saved, and the current page drawn again when it took one. Edit mode is the person's
       own hand on the layout, so nothing is placed while it runs. Returns the titles of the pages used (none when
-      nothing was placed). */
+      nothing was placed). Only an explicit press calls it (the Marketplace's "Add to dashboard"): a layout the
+      person arranged is never changed by something switching on. */
   function placeUnplaced(surfaces, title) {
     if (document.body.dataset.edit || !doc) return [];
     const named = new Set(doc.pages.flatMap((p) => p.items.map((it) => it.surface)));
@@ -327,7 +331,7 @@ window.CockpitLayout = { doc: null, pages: [], showPage: () => {}, save: () => {
     window.CockpitLayout.save();
     return used;
   }
-  Object.assign(window.CockpitLayout, { MAX_SPAN, freeSpot, placeUnplaced });
+  Object.assign(window.CockpitLayout, { MAX_SPAN, freeSpot, placeUnplaced, isPlaced });
 
   // GridStack runs only while the layout is being edited: placing a page's
   // panels through makeWidget cost 100-160ms in WebKitGTK (loadtime.py) on every

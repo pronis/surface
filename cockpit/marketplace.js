@@ -295,7 +295,7 @@ function addonCard(addon, failure) {
   // A required app it does not bring itself (Tailscale for Messages) is named too, so it is seen before the switch.
   const needed = (addon.needs || []).filter((a) => !addon.brings?.some((b) => b.id === a.id));
   li.querySelector(".market-desc").after(...withLine(addon.brings), ...withLine(needed, "Needs "), ...addonState(addon), ...jobsOff(addon));
-  li.querySelector(".market-body").append(...suggestions(addon));
+  li.querySelector(".market-body").append(...suggestions(addon), ...(offered.has(addon.id) ? dashboardOffer(addon) : []));
   return li;
 }
 
@@ -510,7 +510,7 @@ function addonDetails(addon, failure) {
   }
   const box = detailShell(addon.name, addon.image || addon.art, addonChips(addon), addon.description, facts,
     [...addonState(addon), addonSwitch(addon)], addonProblem(addon, failure), addonPage(addon));
-  box.querySelector(".market-cols").before(...suggestions(addon), ...jobSwitches(addon));
+  box.querySelector(".market-cols").before(...suggestions(addon), ...dashboardOffer(addon), ...jobSwitches(addon));
   return box;
 }
 
@@ -635,7 +635,7 @@ function appProblem(option) {
 let borrowed = [];  // { section, held }
 let own = null;      // the box holding them, kept across redraws of the same details
 let lentTo = null;   // the addon whose details hold them
-const placedAt = new Map();  // addon id -> where its panel was put when it was switched on
+const placedAt = new Map();  // addon id -> what the last "Add to dashboard" press said
 let shownPage = null;
 document.addEventListener("pronis:layout", (e) => { shownPage = e.detail.current?.id ?? null; });  // none while a layout is first read
 
@@ -670,15 +670,36 @@ function borrowPanels(addon, box) {
   if (own.children.length) box.querySelector(".market-cols").before(own);
 }
 
-/** The addon's panels are on the grid now (it was just switched on): mount any the page has not, give each
- *  one no page names a place, and say where it went. Edit mode is the person's own hand on the layout, so
- *  it places nothing then. */
-async function placeSwitchedOn(id) {
-  const added = await window.CockpitAddons?.load();
-  const name = rows?.addons?.find((a) => a.id === id)?.name || id;
-  const pages = added?.length ? window.CockpitLayout.placeUnplaced(added, name) : [];
-  if (pages.length) placedAt.set(id, `Added to the page ${pages.join(", ")}.`);
+/** The addon was just switched on: mount the panels the page has not yet, so its details can show them. The
+ *  dashboard's layout is left as the person arranged it; "Add to dashboard" is the only way a panel is placed. */
+async function mountSwitchedOn() {
+  await window.CockpitAddons?.load();
   renderAddons();
+}
+
+/** The addon's panels that are mounted but on no page: a switched-on addon's new panel, or one the person took off. */
+const offPage = (addon) => addon.enabled
+  ? (window.CockpitAddons?.surfacesOf(addon.id) || []).filter((s) => !window.CockpitLayout.isPlaced(s)) : [];
+
+/** "Add to dashboard" for an addon whose panel is on no page: places it on the last page that has room, else on a
+ *  new page after them, when pressed and not before. Nothing else places a panel, and one the person removed
+ *  stays off until they press it. */
+function dashboardOffer(addon) {
+  const surfaces = offPage(addon);
+  if (!surfaces.length) return [];
+  const row = node("div", "market-suggest market-place");
+  const add = node("button", "chip market-add-dashboard", "Add to dashboard");
+  add.type = "button";
+  add.dataset.addon = addon.id;
+  add.title = "Place this addon's panel on the last page of your dashboard that has room, or on a new page";
+  add.onclick = () => {
+    const pages = window.CockpitLayout.placeUnplaced(surfaces, addon.name);
+    placedAt.set(addon.id, pages.length ? `Added to the page ${pages.join(", ")}.`
+      : "Leave edit mode first, then press Add to dashboard again.");
+    renderAddons();
+  };
+  row.append(node("span", "market-suggest-text", `Its panel${surfaces.length > 1 ? "s are" : " is"} not on your dashboard.`), add);
+  return [row];
 }
 
 function openDetail(id) {
@@ -901,7 +922,7 @@ export function marketplaceRun(value) {
       // Only a switch-on that finished offers its companions; a turn-off or a failed run withdraws them.
       if (switching?.id === clicked && switching.enabling) {
         offered.add(clicked);
-        placeSwitchedOn(clicked);
+        mountSwitchedOn();
       } else {
         offered.delete(clicked);
         placedAt.delete(clicked);

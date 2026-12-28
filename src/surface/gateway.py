@@ -235,6 +235,8 @@ class Gateway:
         # (principal, ref) -> the timestamp of a `notify` that named a `ref`, until its
         # sender says it is done (`notify.done`). In memory: a restart drops the links.
         self._notice_refs: dict[tuple[str, str], float] = {}
+        # The first-steps line was sent since this start (handlers/speech.py `first_steps`).
+        self._first_steps_offered = False
         # Claude Code questions waiting in a terminal: id -> label. The phone rings from these
         # (`question.open`) and is handed the whole set on every connect (`question.snapshot`).
         self._questions: dict[str, str] = {}
@@ -1031,9 +1033,11 @@ class Gateway:
             value = {"keys": [k for k in keys
                               if isinstance(k, (int, float)) and not isinstance(k, bool)]}
             await chats.notice_seen(self, keys=value["keys"])
+            speech_area.first_steps_acted(self, value["keys"])
         else:
             value = {"key": message.get("key")}
             await chats.notice_seen(self, key=value["key"])
+            speech_area.first_steps_acted(self, [value["key"]])
             nid = message.get("id")
             if isinstance(nid, int) and not isinstance(nid, bool) and nid > 0:
                 await dbus_daemon.invoke_default(nid)

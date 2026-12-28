@@ -1,7 +1,9 @@
-"""The first-steps notice: one quiet Activity line per box, sent at the first cockpit start
-(every cockpit asks `tour.state` on connect), whose double-click asks the picked agent to follow
-the how-to page (cockpit/stream.js). Never twice, also with two cockpits connecting at once, and
-never on every connect when its marker cannot be written."""
+"""The first-steps notice: one quiet Activity line, sent at each cockpit start (every cockpit asks
+`tour.state` on connect) until the person acts on it, whose double-click asks the picked agent to
+follow the how-to page (cockpit/stream.js). The marker means "acted" (a click, the double-click
+included, or mark-all-read reads the line): never twice in one start, also with two cockpits
+connecting at once, and never again once acted on. The Activity feed is a ring in memory, lost with
+a reboot or a crash, so a start that finds no line in it sends one again."""
 
 from __future__ import annotations
 
@@ -45,7 +47,7 @@ async def connect(gw: Gateway) -> dict:
     return socket.sent[-1]["value"]
 
 
-async def test_the_first_cockpit_start_sends_one_quiet_keyed_notice_and_no_more():
+async def test_a_cockpit_start_sends_one_quiet_keyed_notice_and_no_more():
     gw, told = box()
     assert await connect(gw) == {"done": False}
     await connect(gw)
@@ -54,10 +56,6 @@ async def test_the_first_cockpit_start_sends_one_quiet_keyed_notice_and_no_more(
     assert notice["key"] == "first-steps" and notice["quiet"] is True
     assert notice["summary"] == "Get to know this computer"
     assert notice["importance"] > 0  # a low one is never offered to an agent (stream.js)
-    # A restart of surface reads the marker, not its memory.
-    gw2, told2 = box()
-    await connect(gw2)
-    assert told2 == []
 
 
 async def test_two_cockpits_connecting_at_once_send_it_once():
@@ -75,7 +73,63 @@ async def test_a_box_that_already_took_the_tour_still_gets_it_once():
     assert [n["key"] for n in told] == ["first-steps"]
 
 
-async def test_a_marker_that_cannot_be_written_sends_nothing(tmp_path, monkeypatch):
+def notice_stamp(gw: Gateway) -> float:
+    return next(ev["timestamp"] for ev in gw.state.feed
+                if ev.get("name") == "notification" and ev["value"].get("key") == "first-steps")
+
+
+async def read(gw: Gateway, **message) -> None:
+    await gw.notice_seen(_Client(COCKPIT), message)
+
+
+async def test_a_start_that_lost_the_feed_and_no_act_offers_it_again():
+    gw, told = box()
+    await connect(gw)
+    assert len(told) == 1
+    assert not first_steps_marker().exists()  # sending marks nothing
+    gw2, told2 = box()  # a reboot or a crash: the ring cache is gone
+    await connect(gw2)
+    await connect(gw2)
+    assert [n["key"] for n in told2] == ["first-steps"]
+
+
+async def test_a_restored_feed_holding_the_line_gets_no_second_copy(tmp_path):
+    gw, _ = box()
+    await connect(gw)
+    cache = tmp_path / "feed.json"
+    gw.state.save_feed(cache)
+    gw2, told2 = box()
+    gw2.state.load_feed(cache)
+    await connect(gw2)
+    assert told2 == []
+    assert sum(1 for ev in gw2.state.feed if ev.get("name") == "notification") == 1
+
+
+async def test_the_double_click_or_a_dismiss_ends_it_for_good():
+    # The row's click, which a double-click starts with, reads one line: `notification.open` with its key.
+    gw, _ = box()
+    await connect(gw)
+    await read(gw, type="notification.open", key=notice_stamp(gw))
+    assert first_steps_marker().exists()
+    gw2, told2 = box()
+    await connect(gw2)
+    assert told2 == []
+
+
+async def test_mark_all_read_dismisses_it_and_the_cockpit_coming_on_screen_does_not():
+    gw, _ = box()
+    await connect(gw)
+    await read(gw, type="notification.seen")  # every cockpit sends this on load
+    await read(gw, type="notification.open", key=notice_stamp(gw) + 1)  # another line
+    assert not first_steps_marker().exists()
+    await read(gw, type="notification.open", keys=[1.0, notice_stamp(gw)])
+    assert first_steps_marker().exists()
+    gw2, told2 = box()
+    await connect(gw2)
+    assert told2 == []
+
+
+async def test_a_marker_that_cannot_be_written_offers_it_once_per_start(tmp_path, monkeypatch):
     locked = tmp_path / "locked"
     locked.mkdir()
     locked.chmod(0o500)
@@ -84,7 +138,8 @@ async def test_a_marker_that_cannot_be_written_sends_nothing(tmp_path, monkeypat
         gw, told = box()
         assert await connect(gw) == {"done": False}  # the tour's answer is unaffected
         await connect(gw)
-        assert told == []
+        assert len(told) == 1
+        await read(gw, type="notification.open", key=notice_stamp(gw))  # logged, never raised
     finally:
         locked.chmod(0o700)
 

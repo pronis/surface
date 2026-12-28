@@ -116,34 +116,48 @@ async def on_tour_state(
 
 def first_steps_marker() -> Path:
     """`PRONIS_FIRST_STEPS_FILE`, else `~/.config/pronis/first-steps-sent`: its existence means
-    the first-steps notice was sent on this box."""
+    the person acted on the first-steps line on this box (double-clicked or dismissed it)."""
     return Path(read_env("PRONIS_FIRST_STEPS_FILE") or Path.home() / ".config/pronis/first-steps-sent")
 
 
-async def first_steps(gw) -> None:
-    """Once per box, at the first cockpit start: one quiet Activity line inviting the person to have
-    their agent get to know the computer (docs/how-to/get-to-know-this-computer.agent.md, which its
-    double-click asks the agent to follow, cockpit/stream.js). Marked before it is sent, so two
-    cockpits connecting at once send it once; a marker that cannot be written sends nothing rather
-    than a line on every connect."""
+def first_steps_acted(gw, keys: list) -> None:
+    """The person read a line (a click, so also the double-click, or the mark-all-read): if one
+    is the first-steps line, it is done for good on this box. A marker that cannot be written only
+    means the line is offered again at the next start."""
+    stamps = {ev.get("timestamp") for ev in gw.state.feed
+              if ev.get("name") == "notification" and (ev.get("value") or {}).get("key") == "first-steps"}
+    if not stamps.intersection(keys):
+        return
     marker = first_steps_marker()
     try:
         marker.parent.mkdir(parents=True, exist_ok=True)
-        os.close(os.open(marker, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o644))
-    except FileExistsError:
-        return
+        os.close(os.open(marker, os.O_CREAT | os.O_WRONLY, 0o644))
     except OSError as exc:
-        logger.warning("first steps not offered: %s cannot be written (%s)", marker, exc)
+        logger.warning("first steps not marked done: %s cannot be written (%s)", marker, exc)
+
+
+async def first_steps(gw) -> None:
+    """At each cockpit start, until the person acts on it: one quiet Activity line inviting them to
+    have their agent get to know the computer (docs/how-to/get-to-know-this-computer.agent.md, which
+    its double-click asks the agent to follow, cockpit/stream.js). The Activity feed is a ring kept
+    only in memory (and across a restart by a cache a reboot or a crash loses), so the marker says
+    "acted", never "offered" (`first_steps_acted`); a line the restored feed still holds is not
+    sent again, and the flag keeps two cockpits connecting at once to one line."""
+    if first_steps_marker().exists() or gw._first_steps_offered:
         return
+    if any(ev.get("name") == "notification" and (ev.get("value") or {}).get("key") == "first-steps"
+           for ev in gw.state.feed):
+        return
+    gw._first_steps_offered = True
     try:
         await gw._announce(
             "Get to know this computer",
             "Your agent looks first and changes nothing without your yes. Double-click to type it in the terminal.",
             quiet=True, key="first-steps")
     except (OSError, sqlite3.Error) as exc:
-        # Not stored, so not seen: the next cockpit start offers it again.
-        marker.unlink(missing_ok=True)
-        logger.warning("first steps not offered, will retry on the next start: %s", exc)
+        # Not stored, so not seen: the next cockpit connect offers it again.
+        gw._first_steps_offered = False
+        logger.warning("first steps not offered, will retry on the next connect: %s", exc)
 
 
 async def say_aloud(gw, text: str) -> None:

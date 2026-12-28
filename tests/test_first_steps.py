@@ -8,9 +8,11 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import sqlite3
 
 from surface.config import COCKPIT
 from surface.gateway import Gateway, _Client
+from surface.handlers.speech import first_steps_marker
 from tests.test_models import config
 
 
@@ -85,3 +87,21 @@ async def test_a_marker_that_cannot_be_written_sends_nothing(tmp_path, monkeypat
         assert told == []
     finally:
         locked.chmod(0o700)
+
+
+async def test_a_notice_that_fails_to_store_is_offered_again_on_the_next_start():
+    gw, told = box()
+    real = gw.emit
+
+    async def full_disk(events):
+        if any(e.get("name") == "notification" for e in events):
+            raise sqlite3.OperationalError("database or disk is full")
+        return await real(events)
+
+    gw.emit = full_disk
+    assert await connect(gw) == {"done": False}  # the tour still answers
+    assert not first_steps_marker().exists()
+    gw.emit = real
+    gw2, told2 = box()
+    await connect(gw2)
+    assert [n["key"] for n in told2] == ["first-steps"]

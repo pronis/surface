@@ -160,3 +160,36 @@ async def test_a_notice_that_fails_to_store_is_offered_again_on_the_next_start()
     gw2, told2 = box()
     await connect(gw2)
     assert [n["key"] for n in told2] == ["first-steps"]
+
+
+async def test_a_box_whose_marker_is_already_there_never_gets_it():
+    # A box that acted on it, or ran the earlier release that marked it at send time.
+    first_steps_marker().parent.mkdir(parents=True, exist_ok=True)
+    first_steps_marker().touch()
+    gw, told = box()
+    await connect(gw)
+    assert told == []
+
+
+async def test_a_malformed_key_from_the_cockpit_is_ignored_not_raised():
+    # Through the real routing: the row's click arrives as `notification.open`.
+    gw, _ = box()
+    await connect(gw)
+    echoed = []
+    emit = gw.emit
+
+    async def spy(events):
+        echoed.extend(e for e in events if e.get("name") == "notification.seen")
+        return await emit(events)
+
+    gw.emit = spy
+    socket = Socket()
+    bad = ([1, 2], {"a": 1}, None, "first-steps")
+    for key in bad:
+        await gw._on_client_message(socket, _Client(COCKPIT),
+                                    json.dumps({"type": "notification.open", "key": key}))
+    assert len(echoed) == len(bad)  # each still reaches the other cockpits, none aborted
+    assert not first_steps_marker().exists()
+    await gw._on_client_message(socket, _Client(COCKPIT),
+                                json.dumps({"type": "notification.open", "key": notice_stamp(gw)}))
+    assert first_steps_marker().exists()

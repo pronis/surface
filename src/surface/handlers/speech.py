@@ -126,7 +126,7 @@ def first_steps_acted(gw, keys: list) -> None:
     means the line is offered again at the next start."""
     stamps = {ev.get("timestamp") for ev in gw.state.feed
               if ev.get("name") == "notification" and (ev.get("value") or {}).get("key") == "first-steps"}
-    if not stamps.intersection(keys):
+    if not stamps.intersection(k for k in keys if isinstance(k, (int, float))):
         return
     marker = first_steps_marker()
     try:
@@ -155,7 +155,7 @@ async def first_steps(gw) -> None:
             "Your agent looks first and changes nothing without your yes. Double-click to type it in the terminal.",
             quiet=True, key="first-steps")
     except (OSError, sqlite3.Error) as exc:
-        # Not stored, so not seen: the next cockpit connect offers it again.
+        # Not stored, so not seen: the next cockpit connect (or service start) offers it again.
         gw._first_steps_offered = False
         logger.warning("first steps not offered, will retry on the next connect: %s", exc)
 

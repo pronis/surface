@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import json
 import os
+import sqlite3
+import threading
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -318,3 +320,93 @@ def test_a_first_scan_leaves_no_file_full_of_holes(tmp_path, monkeypatch):
     pages, free = (spend._db.execute(f"PRAGMA {n}").fetchone()[0]
                    for n in ("page_count", "freelist_count"))
     assert free <= pages / 2 and pages < 30
+
+
+def test_two_processes_reading_the_same_late_record_move_its_cost_once(tmp_path, monkeypatch):
+    """The evening journal counts in the cockpit's file. Held in the exact window: the second
+    has read the turn as it was, or waits, while the first has yet to commit."""
+    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache"))
+    (tmp_path / "proj").mkdir()
+    session = tmp_path / "proj" / "a.jsonl"
+    now = datetime.now().astimezone()
+    record = json.loads(_turn("claude-opus-5", now, "req_1")) | {"cwd": "/x"}
+    session.write_text(json.dumps(record) + "\n")
+    one, two = (agent_spend.AgentSpend(tmp_path, keep=True) for _ in range(2))
+    day = now.date().isoformat()
+    assert one.by_place(day) == two.by_place(day) == {("/x", ()): 25.0}
+    record["message"]["content"] = [
+        {"type": "tool_use", "name": "Read", "input": {"file_path": "/repo/f"}}]
+    with session.open("a") as handle:
+        handle.write(json.dumps(record) + "\n")
+
+    second = threading.Thread(target=two.by_place, args=(day,))
+    in_window = threading.Event()
+    count, place = one._count, two._place
+    monkeypatch.setattr(two, "_place", lambda *a: (in_window.set(), place(*a)))
+
+    def first(line):
+        count(line)
+        second.start()
+        in_window.wait(0.3)
+
+    monkeypatch.setattr(one, "_count", first)
+    one.by_place(day)
+    second.join(10)
+    assert one.by_place(day) == two.by_place(day) == {("/x", ("/repo/f",)): 25.0}
+
+
+@pytest.mark.parametrize("broken", [
+    {"message": {"id": "m", "model": "claude-opus-5", "usage": {"output_tokens": "x"}}},
+    {"message": ["not", "an", "object"]},
+    {"cwd": "\ud800"},
+    {"cwd": {"not": "text"}},
+    {"cwd": 2**70},
+    {"message": {"id": "m", "model": "claude-opus-5", "usage": {"output_tokens": 10**400}}},
+])
+def test_a_record_of_another_shape_hides_none_after_it(tmp_path, broken):
+    (tmp_path / "proj").mkdir()
+    now = datetime.now().astimezone()
+    bad = json.loads(_turn("claude-opus-5", now, "req_bad")) | broken
+    (tmp_path / "proj" / "a.jsonl").write_text(
+        json.dumps(bad) + "\n" + _turn("claude-haiku-4-5", now, "req_1") + "\n")
+    spend = agent_spend.AgentSpend(tmp_path)
+    assert spend.totals()["spent_today_usd"] == 5.0
+    assert spend.totals()["spent_today_usd"] == 5.0
+
+
+def test_a_file_damaged_while_open_is_read_again_at_the_next_look(tmp_path, monkeypatch):
+    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache"))
+    (tmp_path / "proj").mkdir()
+    (tmp_path / "proj" / "a.jsonl").write_text(
+        _turn("claude-opus-5", datetime.now().astimezone(), "req_1") + "\n")
+    spend = agent_spend.AgentSpend(tmp_path, keep=True)
+    spend.totals()
+    with monkeypatch.context() as damaged:
+        damaged.setattr(spend, "_refresh", lambda: (_ for _ in ()).throw(
+            sqlite3.DatabaseError("database disk image is malformed")))
+        with pytest.raises(sqlite3.DatabaseError):
+            spend.totals()
+    assert spend._db is None, "opened again, which checks it"
+    assert spend.totals()["spent_today_usd"] == 25.0
+
+
+def test_a_locked_first_open_or_an_odd_neighbour_still_keeps_the_figures(tmp_path, monkeypatch):
+    """Two processes starting together: one is told the file is locked, and must not count in
+    memory for the rest of its life."""
+    monkeypatch.setenv("XDG_CACHE_HOME", str(tmp_path / "cache"))
+    odd = tmp_path / "cache" / "pronis" / "agent-spend-folder"
+    odd.mkdir(parents=True)
+    old = datetime.now().timestamp() - 8 * 86400
+    os.utime(odd, (old, old))
+    opened = agent_spend._database
+    answers = iter([sqlite3.OperationalError("database is locked")])
+
+    def busy_once(path):
+        for error in answers:
+            raise error
+        return opened(path)
+
+    monkeypatch.setattr(agent_spend, "_database", busy_once)
+    spend = agent_spend.AgentSpend(tmp_path, keep=True)
+    spend.totals()
+    assert spend._db.execute("PRAGMA database_list").fetchone()[2].endswith(".sqlite3")

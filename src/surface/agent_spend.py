@@ -56,6 +56,8 @@ import re
 import sqlite3
 import threading
 import time
+from collections.abc import Iterator
+from contextlib import contextmanager
 from datetime import datetime, timedelta
 from pathlib import Path
 
@@ -210,25 +212,34 @@ class AgentSpend:
 
     def _ingest(self, path: Path) -> bool:
         name = str(path)
-        offset = self._offsets.get(name, 0)
-        size = path.stat().st_size
-        if size == offset:
+        if path.stat().st_size == self._offsets.get(name, 0):
             return False
-        # A file that shrank was replaced, not appended to: start it over.
-        if size < offset:
-            offset = 0
         # Binary, so the offset counts bytes on disk: a byte that is not UTF-8 reads as
         # U+FFFD (3 bytes) in text mode and would push the offset past the next record.
         # One transaction per transcript: its turns and its offset are kept together or not at all.
         with path.open("rb") as handle, self._db:
-            row = self._db.execute("SELECT last FROM files WHERE path = ?", (name,)).fetchone()
-            self._last = tuple(json.loads(row[0])) if row else ()
+            # The write lock comes before the first read: another process on this file (the
+            # evening journal) may have read the same lines, and moving a turn twice is for good.
+            self._db.execute("BEGIN IMMEDIATE")
+            row = self._db.execute("SELECT offset, last FROM files WHERE path = ?", (name,)).fetchone()
+            offset, self._last = (row[0], tuple(json.loads(row[1]))) if row else (0, ())
+            # A file that shrank was replaced, not appended to: start it over. Its size is read
+            # under the lock: an older one would look shrunk beside what the other just counted.
+            if path.stat().st_size < offset:
+                offset = 0
             handle.seek(offset)
             for raw in handle:
                 if not raw.endswith(b"\n"):  # a record still being written
                     break
                 offset += len(raw)
-                self._count(raw.decode("utf-8", errors="replace"))
+                try:
+                    self._count(raw.decode("utf-8", errors="replace"))
+                # A record of another shape is passed over: raising would undo the whole
+                # transcript and stop at the same line on every pass.
+                except (AttributeError, TypeError, ValueError, OverflowError,
+                        sqlite3.ProgrammingError) as exc:
+                    logger.warning("agent spend: a record of %s not counted (%s)",
+                                   path.name, type(exc).__name__)
             self._db.execute("INSERT OR REPLACE INTO files VALUES (?, ?, ?)",
                              (name, offset, json.dumps(self._last)))
         self._offsets[name] = offset
@@ -294,8 +305,9 @@ class AgentSpend:
 
     def _refresh(self) -> None:
         if self._db is None:
-            self._db = self._open()
-            self._offsets = dict(self._db.execute("SELECT path, offset FROM files"))
+            db = self._open()
+            self._offsets = dict(db.execute("SELECT path, offset FROM files"))
+            self._db = db
         try:
             files = self._files()
         except OSError as exc:
@@ -320,6 +332,7 @@ class AgentSpend:
                                for n in ("freelist_count", "page_count"))
                 if free > pages / 2:
                     self._db.execute("VACUUM")
+                    self._db.execute("PRAGMA wal_checkpoint(TRUNCATE)")
             except sqlite3.OperationalError as exc:
                 logger.info("agent spend: old turns not dropped (%s)", exc)
 
@@ -339,10 +352,13 @@ class AgentSpend:
         path = base / f"agent-spend-{self._stamp()[:12]}.sqlite3"
         try:
             base.mkdir(mode=0o700, parents=True, exist_ok=True)
-            _drop_unused(base, keep=path.name)
+            try:
+                _drop_unused(base, keep=path.name)
+            except OSError as exc:  # another process at the same work, a name that is a folder
+                logger.info("agent spend: unused files not dropped (%s)", exc)
             path.touch(mode=0o600)
             try:
-                return _database(str(path))
+                return _first_open(str(path))
             except sqlite3.OperationalError:  # locked, a full disk: not a reason to drop it
                 raise
             except sqlite3.DatabaseError as exc:
@@ -356,24 +372,39 @@ class AgentSpend:
             logger.warning("agent spend is not kept across restarts (%s)", exc)
             return _database(":memory:")
 
+    @contextmanager
+    def _counted(self) -> Iterator[sqlite3.Connection]:
+        """The database, up to date with the transcripts and held for one reader."""
+        with self._lock:
+            try:
+                self._refresh()
+                yield self._db
+            except sqlite3.OperationalError:
+                raise
+            except sqlite3.DatabaseError:
+                # Damaged since it was opened: the next read opens it again, which checks it.
+                if self._db is not None:
+                    self._db.close()
+                    self._db = None
+                raise
+
     def by_place(self, day: str) -> dict[tuple[str, tuple[str, ...]], float]:
         """`{(cwd, places): list-price USD}` for one local day (`YYYY-MM-DD`):
         `places` are the paths the turns read or edited and the directories their
         commands entered (`_places`), or where their transcript last worked,
         empty when it has worked nowhere yet."""
-        with self._lock:
-            self._refresh()
-            return {(cwd, tuple(json.loads(places))): usd for cwd, places, usd in self._db.execute(
+        with self._counted() as db:
+            return {(cwd, tuple(json.loads(places))): usd for cwd, places, usd in db.execute(
                 "SELECT cwd, places, usd FROM place WHERE day = ?", (day,))}
 
     def totals(self) -> dict:
         """`{spent_today_usd, spent_this_month_usd, unpriced}` for the local day."""
-        today = datetime.now().astimezone().date().isoformat()
-        with self._lock:
-            self._refresh()
-            by_day = dict(self._db.execute("SELECT day, sum(usd) FROM place WHERE day BETWEEN "
+        with self._counted() as db:
+            # After the scan, which can cross midnight.
+            today = datetime.now().astimezone().date().isoformat()
+            by_day = dict(db.execute("SELECT day, sum(usd) FROM place WHERE day BETWEEN "
                                            "? AND ? GROUP BY day", (today[:7], today[:7] + "-99")))
-            unpriced = [model for model, in self._db.execute("SELECT model FROM unpriced")]
+            unpriced = [model for model, in db.execute("SELECT model FROM unpriced")]
         return {
             "spent_today_usd": round(by_day.get(today, 0.0), 4),
             "spent_this_month_usd": round(sum(by_day.values()), 4),
@@ -414,6 +445,17 @@ def _database(path: str) -> sqlite3.Connection:
         db.close()
         raise
     return db
+
+
+def _first_open(path: str) -> sqlite3.Connection:
+    """`_database`, tried again while another process creates the same file: turning WAL on
+    answers "locked" at once, whatever the timeout."""
+    for wait in (0.1, 0.3, 1.0):
+        try:
+            return _database(path)
+        except sqlite3.OperationalError:
+            time.sleep(wait)
+    return _database(path)
 
 
 def _drop_unused(folder: Path, keep: str) -> None:

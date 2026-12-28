@@ -43,6 +43,8 @@ SHOT = lambda cdp, name: (Path(tempfile.gettempdir()) / f"cockpit-selftest-addon
     base64.b64decode(cdp.call("Page.captureScreenshot", format="png")["data"]))
 #: Focus the control, then press it: a click that moved the focus there, as a pointer or Enter does.
 PRESS = """(sel) => { const b = document.querySelector(sel); b.focus(); b.click(); }"""
+#: A press with no focus() before it: an engine that does not focus a button on click (WebKitGTK on some themes) must still end on the line.
+PRESS_COLD = """(sel) => { document.activeElement?.blur(); document.querySelector(sel).click(); }"""
 LAST_PAGE = "(() => { const p = window.CockpitLayout.pages.at(-1); return { id: p.id, title: p.title, items: p.items, n: window.CockpitLayout.pages.length }; })()"
 
 
@@ -230,8 +232,8 @@ def leg(st, cdp) -> str | None:
             return f"({words}) the layout was saved before Add to dashboard was pressed: {st.layout_frames}"
         if not new_page:
             # Pressed on the card: its result is drawn there, and the focus moves to it as the button leaves.
-            cdp.evaluate(f"({PRESS})('{CARD} .market-add-dashboard')")
-            SHOT(cdp, "card-placed")
+            cdp.evaluate(f"({PRESS_COLD})('{CARD} .market-add-dashboard')")
+            SHOT(cdp, "card-placed-mouse")
         else:
             cdp.evaluate("document.querySelector('#market-addons [data-card=beta] .market-open').click()")
             st.until(lambda: cdp.evaluate(LENT), bool, 10)
@@ -313,15 +315,18 @@ def leg(st, cdp) -> str | None:
     cdp.evaluate("delete document.body.dataset.edit")
     if not st.until(lambda: cdp.evaluate("!document.querySelector('#grid').gridstack"), bool, 5):
         return "(g) leaving edit mode did not stop GridStack"
-    if st.until(lambda: cdp.evaluate(SAID_AT(DETAILS)), lambda v: not v, 5):
+    if st.until_none(lambda: cdp.evaluate(SAID_AT(DETAILS)) or None, 5):
         return "(g) the refusal is still drawn after edit mode ended"
     time.sleep(0.6)  # leaving edit mode saves the layout itself (edit.js), apart from the press
     del st.layout_frames[:]
     title = cdp.evaluate(LAST_PAGE)["title"]
-    cdp.evaluate(f"({PRESS})('#market-addons .market-add-dashboard')")
+    cdp.evaluate(f"({PRESS_COLD})('#market-addons .market-add-dashboard')")
     said = st.until(lambda: cdp.evaluate(SAID_AT(DETAILS)), bool, 5)
     if not said or said["text"] != f"Added to the page {title}." or not said["focused"]:
         return f"(g) the press after edit mode did not say which page: {said}"
+    if cdp.evaluate("!!document.querySelector('#market-addons .market-suggest')"):
+        return "(g) a lone status line is drawn inside the boxed offer row"
+    SHOT(cdp, "details-placed-mouse")
     if len(st.layout_frames) != 1:
         return f"(g) the press after edit mode saved {len(st.layout_frames)} layouts, not one"
     # A press from a button drawn before the panel was placed (a second window, a slow hand): nothing moves, and it says so.
@@ -335,11 +340,64 @@ def leg(st, cdp) -> str | None:
     if not st.until(lambda: cdp.evaluate(OFFER), bool, 5) or cdp.evaluate(SAID_AT(DETAILS)):
         return f"(g) a panel taken off its page kept the line about its placement: {cdp.evaluate(SAID_AT(DETAILS))}"
     # A save the gateway did not take is said, never claimed.
-    cdp.evaluate("window.CockpitLayout.save = () => false")
+    cdp.evaluate("window.__save = window.CockpitLayout.save; window.CockpitLayout.save = () => false")
     cdp.evaluate(f"({PRESS})('#market-addons .market-add-dashboard')")
     said = st.until(lambda: cdp.evaluate(SAID_AT(DETAILS)), bool, 5)
-    if not said or "could not be saved" not in said["text"] or not said["text"].startswith(f"Added to the page {title}"):
+    if not said or "could not be sent" not in said["text"] or not said["text"].startswith(f"Added to the page {title}"):
         return f"(g) an unsaved placement was reported as done: {said}"
+    # A later save the socket takes makes that line untrue: it goes.
+    cdp.evaluate("window.CockpitLayout.save = window.__save")
+    cdp.evaluate("window.CockpitLayout.save()")
+    if st.until_none(lambda: cdp.evaluate(SAID_AT(DETAILS)) or None, 5):
+        return "(g) the line about a layout that could not be sent stayed after a later save went out"
+    cdp.evaluate("window.pronisPanels.close('marketplace')")
+
+    # -- (i) the other refusals, and the press from the card ----------------------------------------------------
+    # The card offers it only right after a switch-on, so the leg switches the addon on as (b) does.
+    if why := load(room, on=False, served=False):
+        return why
+    open_details()
+    st.until(lambda: cdp.evaluate("!!document.querySelector('#market-addons .market-detail')"), bool, 10)
+    st.EXTRA_PANELS[:] = [RADAR]
+    if why := switch(True):
+        return f"(i) {why}"
+    cdp.evaluate("document.querySelector('#market-addons .market-back').click()")
+    if not st.until(lambda: cdp.evaluate(f"!!document.querySelector('{CARD} .market-add-dashboard')"), bool, 10):
+        return "(i) the card of an addon just switched on offers no Add to dashboard"
+    del st.layout_frames[:]
+    cdp.evaluate("document.body.dataset.edit = '1'")
+    cdp.evaluate(f"({PRESS_COLD})('{CARD} .market-add-dashboard')")
+    said = st.until(lambda: cdp.evaluate(SAID_AT(CARD)), bool, 5)
+    if not said or said["text"] != refusal or said["role"] != "status":
+        return f"(i) in edit mode the card does not refuse where the button is: {said}"
+    if not cdp.evaluate("document.activeElement?.matches('.market-add-dashboard')") or st.layout_frames:
+        return f"(i) the card's refusal moved the focus off the button or saved a layout: {st.layout_frames}"
+    cdp.evaluate("delete document.body.dataset.edit")
+    # No layout read yet: placeUnplaced's own answer is stubbed (its `doc` is private to layout.js), so this checks the words.
+    cdp.evaluate("""(() => { window.__place = window.CockpitLayout.placeUnplaced; window.__doc = window.CockpitLayout.doc;
+      window.CockpitLayout.doc = null;
+      window.CockpitLayout.placeUnplaced = () => ({ pages: [], sent: false, why: "no-layout", named: [] }); })()""")
+    cdp.evaluate(f"({PRESS_COLD})('{CARD} .market-add-dashboard')")
+    said = st.until(lambda: cdp.evaluate(SAID_AT(CARD)), lambda v: v and v["text"].startswith("Your layout"), 5)
+    if not said or said["text"] != "Your layout is not loaded yet. Try again in a moment.":
+        return f"(i) the card does not say the layout is not loaded: {said}"
+    cdp.evaluate("window.CockpitLayout.placeUnplaced = window.__place; window.CockpitLayout.doc = window.__doc")
+    # The panel's element gone when the button is pressed.
+    time.sleep(0.6)  # leaving edit mode saved the layout by itself (edit.js)
+    del st.layout_frames[:]
+    cdp.evaluate("document.querySelector('#grid > section[data-surface=radar]').remove()")
+    cdp.evaluate(f"({PRESS_COLD})('{CARD} .market-add-dashboard')")
+    said = st.until(lambda: cdp.evaluate(SAID_AT(CARD)), lambda v: v and v["text"].startswith("Its panel is not loaded"), 5)
+    if not said or said["text"] != "Its panel is not loaded yet. Reload the cockpit and try again." or st.layout_frames:
+        return f"(i) a press with no panel element does not say so, or saved: {said} {st.layout_frames}"
+    # A script's focus after a key (closing the details puts it on the first control) pops no help up.
+    cdp.evaluate("document.querySelector('#market-addons [data-card=beta] .market-open').click()")
+    st.until(lambda: cdp.evaluate("!!document.querySelector('#market-addons .market-back')"), bool, 5)
+    cdp.key("Tab", "Tab")
+    cdp.evaluate("document.querySelector('#market-addons .market-back').click()")
+    time.sleep(0.5)
+    if cdp.evaluate("!!document.querySelector('#tip.on')"):
+        return "(i) closing the details popped a help tip up after a script's focus"
     cdp.evaluate("window.pronisPanels.close('marketplace')")
 
     # -- (h) a panel lent while GridStack runs: edit mode, then out of it, leaves the grid working --------------

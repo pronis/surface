@@ -639,8 +639,18 @@ const placeNotes = new Map();  // addon id -> { kind, text, surfaces }: what the
 let shownPage = null;
 document.addEventListener("pronis:layout", (e) => {
   shownPage = e.detail.current?.id ?? null;  // none while a layout is first read
-  if (dropStaleNotes()) renderAddons();
+  // A page switch or rename makes a "placed" line stale (it names the page), and a layout read ends an "unsaved" one.
+  let dropped = false;
+  for (const [id, note] of placeNotes) if (note.kind === "placed" || note.kind === "unsaved") { placeNotes.delete(id); dropped = true; }
+  if (dropStaleNotes() || dropped) renderAddons();
 });
+// A later save the socket took makes "could not be saved" untrue. Read after wire.js has set `sent`.
+document.addEventListener("pronis:layout-save", (e) => setTimeout(() => {
+  if (!e.detail.sent) return;
+  let dropped = false;
+  for (const [id, note] of placeNotes) if (note.kind === "unsaved") { placeNotes.delete(id); dropped = true; }
+  if (dropped) renderAddons();
+}));
 // Leaving edit mode ends the refusal it caused.
 new MutationObserver(() => { if (dropStaleNotes()) renderAddons(); })
   .observe(document.body, { attributes: true, attributeFilter: ["data-edit"] });
@@ -690,7 +700,7 @@ function placeSaid(result) {
   const pages = result.pages.join(", ");
   if (result.pages.length) {
     return result.sent ? { kind: "placed", text: `Added to the page ${pages}.` }
-      : { kind: "unsaved", text: `Added to the page ${pages}, but the layout could not be saved: the gateway did not take it. It stays until the cockpit reloads.` };
+      : { kind: "unsaved", text: `Added to the page ${pages}, but the layout could not be sent to the gateway. The page stays until the layout is saved again or the cockpit reloads.` };
   }
   return {
     edit: { kind: "edit", text: "Leave edit mode first, then press Add to dashboard again." },
@@ -726,27 +736,30 @@ function dashboardOffer(addon) {
   const surfaces = offPage(addon);
   const said = placeNotes.get(addon.id);
   if (!surfaces.length && !said) return [];
+  // A lone status line is a quiet paragraph; the boxed row is for the button and its words.
+  const note = said && node("p", "market-placed", said.text);
+  if (note) {
+    // The button is gone once the panel is placed: the focus moves here, and a reader announces it.
+    note.setAttribute("role", "status");
+    note.tabIndex = -1;
+    note.dataset.placeNote = addon.id;
+  }
+  if (!surfaces.length) return [note];
   const row = node("div", "market-suggest market-place");
-  if (surfaces.length) {
+  {
     const add = node("button", "chip market-add-dashboard", "Add to dashboard");
     add.type = "button";
     add.dataset.addon = addon.id;
     add.dataset.place = addon.id;  // the focus finds it again after a redraw
     add.title = "Place this addon's panel on the last page of your dashboard that has room, or on a new page";
     add.onclick = () => {
+      add.focus();  // a click may not focus a button on every engine; renderAddons keeps the focus where it is
       placeNotes.set(addon.id, { ...placeSaid(window.CockpitLayout.placeUnplaced(surfaces, addon.name)), surfaces });
       renderAddons();
     };
     row.append(node("span", "market-suggest-text", `Its panel${surfaces.length > 1 ? "s are" : " is"} not on your dashboard.`), add);
   }
-  if (said) {
-    // The button is gone once the panel is placed: the focus moves here, and a reader announces it.
-    const note = node("p", "market-placed", said.text);
-    note.setAttribute("role", "status");
-    note.tabIndex = -1;
-    note.dataset.placeNote = addon.id;
-    row.append(note);
-  }
+  if (note) row.append(note);
   return [row];
 }
 

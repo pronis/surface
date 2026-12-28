@@ -17,7 +17,7 @@ mkdir -p "$ISO/home" "$ISO/config" "$ISO/cache" "$ISO/data" "$ISO/run"
 chmod 700 "$ISO/run"
 env -i PATH="$PATH" HOME="$ISO/home" XDG_CONFIG_HOME="$ISO/config" XDG_CACHE_HOME="$ISO/cache" \
   XDG_DATA_HOME="$ISO/data" XDG_RUNTIME_DIR="$ISO/run" LANG=C.UTF-8 W="$W" \
-  KWIN_LOG="$ISO/run/kwin.log" GDK_BACKEND=wayland XDG_CURRENT_DESKTOP=KDE \
+  KWINPLACE_TIMEOUT="${KWINPLACE_TIMEOUT:-}" KWIN_LOG="$ISO/run/kwin.log" GDK_BACKEND=wayland XDG_CURRENT_DESKTOP=KDE \
   dbus-run-session --config-file="$W/private-bus.conf" -- sh -c '
     : >"$KWIN_LOG"
     # The session app gets DISPLAY from KWin; its exit ends KWin, and its status is
@@ -25,9 +25,12 @@ env -i PATH="$PATH" HOME="$ISO/home" XDG_CONFIG_HOME="$ISO/config" XDG_CACHE_HOM
     printf "#!/bin/sh\ncd \"%s\" && python3 -u kwinplacecheck.py\necho \$? >\"%s/rc\"\n" \
       "$W" "$XDG_RUNTIME_DIR" >"$XDG_RUNTIME_DIR/session.sh"
     chmod +x "$XDG_RUNTIME_DIR/session.sh"
-    timeout 60 kwin_wayland --virtual --width 1200 --height 800 --socket place-0 \
+    # Only a hang guard: 18 s on a quiet box, past 60 beside the gate'"'"'s other browser checks.
+    timeout "${KWINPLACE_TIMEOUT:-240}" kwin_wayland --virtual --width 1200 --height 800 --socket place-0 \
       --exit-with-session "$XDG_RUNTIME_DIR/session.sh" >>"$KWIN_LOG" 2>&1
+    ended=$?
     grep -E "^(ok|FAIL)" "$KWIN_LOG"
+    [ "$ended" != 124 ] || echo "FAIL: stopped by its time limit after the last step above"
     rc=$(cat "$XDG_RUNTIME_DIR/rc" 2>/dev/null || echo 1)
     [ "$rc" = 0 ] || grep -E "js:|qml|rror|Trace|File \"" "$KWIN_LOG" | grep -v PLACEPROBE | tail -30
     exit "$rc"

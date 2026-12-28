@@ -266,6 +266,9 @@ def real_claude(http_port: int, ws_port: int, state: pathlib.Path, session_id: s
 
 
 def main() -> int:
+    # Run from a cockpit tab, the clipboard stand-ins come first on PATH: the check's own xclip would be one.
+    os.environ["PATH"] = os.pathsep.join(
+        d for d in os.environ["PATH"].split(os.pathsep) if pathlib.Path(d).name != "clipshim")
     for tool in ("xdotool", "xclip", "tmux"):
         if not shutil.which(tool):
             print(f"SKIP: {tool} not installed, terminal check not run")

@@ -52,8 +52,11 @@ def no_desktop(monkeypatch):
     inherits the tmux server's environment: a bare `pytest` from a desktop shell carries it. A check
     that needs a display starts its own Xvfb."""
     monkeypatch.setattr(terminal_tmux, "DESKTOP_VARS", ())
-    for name in ("DISPLAY", "WAYLAND_DISPLAY", "XAUTHORITY"):
+    for name in ("DISPLAY", "WAYLAND_DISPLAY", "XAUTHORITY", "PRONIS_CLIPBOARD_SOCKET"):
         monkeypatch.delenv(name, raising=False)
+    # Run from a cockpit tab, the clipboard stand-ins come first on PATH and would answer for the real tools.
+    monkeypatch.setenv("PATH", os.pathsep.join(
+        d for d in os.environ.get("PATH", "").split(os.pathsep) if Path(d).name != "clipshim"))
 
 
 @pytest.fixture(autouse=True)

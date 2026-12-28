@@ -149,7 +149,7 @@ export const TOURS = {
       { title: "Getting to know this computer", page: "coding",
         target: () => document.querySelector('#stream [data-notice-key="first-steps"]')
           || document.querySelector('section[data-surface="activity"]'),
-        text: `${NAME} first adapts to how you already use your computer, never the other way round. `
+        text: `${NAME} first adapts to how you already use your computer; a change is suggested, and made only with your approval. `
           + "A line in the Activity panel, get to know this computer, starts that: double-click it and the agent picked in the terminal "
           + "looks at your storage, applications, synchronisation and scheduled jobs without changing anything, "
           + "tells you what it found, and asks before every change. "

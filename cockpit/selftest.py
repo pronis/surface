@@ -10275,7 +10275,8 @@ def main() -> int:
         # The steps about no one control, shown as a card alone.
         unringed = {"Under the hood", "Closing to the orb"}
         shots = {"Move and resize": "cockpit-tour-edit.png", "The Marketplace": "cockpit-tour-plus.png",
-                 "Companions": "cockpit-tour-companions.png"}
+                 "Companions": "cockpit-tour-companions.png",
+                 "Getting to know this computer": "cockpit-tour-first-steps.png"}
         for i in range(on["steps"] - 1):
             state = until(lambda: cdp.evaluate(tour_state),
                           lambda v, i=i: bool(v) and v["index"] == i and (v["lit"] or v["title"] in unringed)
@@ -15400,11 +15401,15 @@ def main() -> int:
         send_frame(PAGE_SOCKET[0], json.dumps(
             {"type": "CUSTOM", "name": "notification", "timestamp": time.time(),
              "value": {"app": NAME, "summary": "Get to know this computer",
-                       "body": "Your agent looks first, changes nothing, and asks before any change. Double-click to start.",
+                       "body": "Your agent looks first and changes nothing without your yes. Double-click to start.",
                        "importance": 1, "key": "first-steps", "quiet": True}}
         ).encode(), mask=False)
         first = '#stream [data-notice-key="first-steps"]'
         until(lambda: cdp.evaluate(f"!!document.querySelector({json.dumps(first)})"), bool, 5)
+        # For the eye: the quiet Activity line as a first start leaves it.
+        time.sleep(0.5)
+        Path(tempfile.gettempdir()).joinpath("cockpit-first-steps-notice.png").write_bytes(
+            base64.b64decode(cdp.call("Page.captureScreenshot", format="png")["data"]))
         cdp.evaluate(dblclick_row(first))
         asked = until(lambda: cdp.evaluate("window.__asked"), bool, 5)
         prefill = asked and asked[0][1].get("prefill", "")

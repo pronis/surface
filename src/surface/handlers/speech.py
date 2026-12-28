@@ -138,7 +138,7 @@ async def first_steps(gw) -> None:
     try:
         await gw._announce(
             "Get to know this computer",
-            "Your agent looks first, changes nothing, and asks before any change. Double-click to start.",
+            "Your agent looks first and changes nothing without your yes. Double-click to start.",
             quiet=True, key="first-steps")
     except (OSError, sqlite3.Error) as exc:
         # Not stored, so not seen: the next cockpit start offers it again.

@@ -1857,7 +1857,7 @@ html[data-mode="light"] .market { --sel: #0b8576; --sel-rgb: 11, 133, 118; --sel
   border: 1px solid var(--line); border-radius: 6px; background: rgba(var(--sel-rgb), .06);
 }
 .market-suggest-text { flex: 1 1 100%; color: var(--ink); font-size: var(--fs-1); }
-.market-suggest .market-install { padding: 3px 12px; }
+.market-suggest .market-install, .market-suggest .market-add-dashboard { padding: 3px 12px; }
 .market-suggest .market-error { flex: 1 1 100%; margin: 0; }
 .market-suggest .market-progress { flex: 1 1 100%; }
 .market-detail > .market-suggest { margin: 0 0 14px; }
@@ -1905,14 +1905,14 @@ html[data-mode="light"] .market { --sel: #0b8576; --sel-rgb: 11, 133, 118; --sel
 
 /* A companion's action: Install (the one filled button on the tab), Update to X, or a quiet
    Installed with the health dot; while its install runs, the step in words and a bar. */
-.market-install {
+.market-install, .market-add-dashboard {
   padding: 4px 14px; font-size: var(--fs-2); color: var(--ink);
   border-color: rgba(var(--sel-rgb), .5); background: rgba(var(--sel-rgb), .14);
 }
-.market-install:hover, .market-install:focus-visible {
+.market-install:hover, .market-install:focus-visible, .market-add-dashboard:hover, .market-add-dashboard:focus-visible {
   border-color: var(--sel); background: rgba(var(--sel-rgb), .24); outline: 0;
 }
-.market-install:focus-visible { box-shadow: 0 0 0 2px rgba(var(--sel-rgb), .35); }
+.market-install:focus-visible, .market-add-dashboard:focus-visible { box-shadow: 0 0 0 2px rgba(var(--sel-rgb), .35); }
 .market-absent { color: var(--dim); font-size: var(--fs-2); }
 .market-installed { display: inline-flex; align-items: center; gap: 7px; color: var(--dim); font-size: var(--fs-2); }
 .market-installed::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--ok); }

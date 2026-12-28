@@ -270,6 +270,8 @@ async def test_a_pane_gets_the_clipboard_shim_and_never_the_display(tmp_path, mo
     env = await _until(lambda: _env_file(tmp_path, "classic"))
     assert (env["DISPLAY"], env["XAUTHORITY"], env["WAYLAND_DISPLAY"]) == ("", "", ""), env
     assert env["PRONIS_CLIPBOARD_SOCKET"] == str(terminal_clipboard.socket_path()), env
+    # Claude Code refuses a clicked link before running anything when it sees neither a display nor this.
+    assert env["BROWSER"] == "xdg-open", env
     path = _pane_path(tmp_path, "classic")
     assert path.split(os.pathsep)[0] == str(terminal_clipboard.SHIM_DIR), path
     for c, s in ((first, first_served), (conn, served)):

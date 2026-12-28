@@ -38,7 +38,7 @@ def main() -> None:
     mode = sys.argv[1]
     log_path = os.environ["TUI_LOG"]
     with open(log_path + ".env", "w") as env:
-        for name in ("DISPLAY", "XAUTHORITY", "WAYLAND_DISPLAY", "PRONIS_CLIPBOARD_SOCKET"):
+        for name in ("DISPLAY", "XAUTHORITY", "WAYLAND_DISPLAY", "PRONIS_CLIPBOARD_SOCKET", "BROWSER"):
             env.write(f"{name}={os.environ.get(name, '')}\n")
     with open(log_path + ".env.path", "w") as path:
         path.write(os.environ.get("PATH", ""))

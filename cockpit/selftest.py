@@ -10212,6 +10212,17 @@ def main() -> int:
         # welcome tour the face rings in gold with a chip under it; nothing starts until it is clicked.
         if {"type": "tour.state"} not in TOUR_STATES:
             return fail(f"the page did not ask whether the tour is done on connect: {TOUR_STATES}")
+        # The first-steps line is on the page when the tour comes by, as on a box's first start: its
+        # step must ring that row, falling back to the Activity panel only when it is absent.
+        send_frame(PAGE_SOCKET[0], json.dumps(
+            {"type": "CUSTOM", "name": "notification", "timestamp": time.time(),
+             "value": {"app": NAME, "summary": "Get to know this computer",
+                       "body": "Your agent looks first and changes nothing without your yes. Double-click to start.",
+                       "importance": 1, "key": "first-steps", "quiet": True}}
+        ).encode(), mask=False)
+        if not until(lambda: cdp.evaluate(
+                "!!document.querySelector('#stream [data-notice-key=\"first-steps\"]')"), bool, 5):
+            return fail("the first-steps line did not reach the Activity panel before the tour")
         del TOUR_STATES[:], TOUR_FRAMES[:]
         TOUR_DONE[0] = False
         send_frame(PAGE_SOCKET[0], json.dumps({"type": "CUSTOM", "name": "tour.state",
@@ -10263,6 +10274,9 @@ def main() -> int:
                   inside: r.left >= 0 && r.top >= 0 && r.right <= innerWidth && r.bottom <= innerHeight,
                   next: Boolean(hit && hit.closest('.tour-next')), x: n.left + n.width / 2, y: n.top + n.height / 2,
                   px, py, pressable: Boolean(ph && !card.contains(ph)),
+                  onFirst: (() => { const f = document.querySelector('#stream [data-notice-key="first-steps"]');
+                    if (!f) return null; const q = f.getBoundingClientRect();
+                    return px >= q.left && px <= q.right && py >= q.top && py <= q.bottom; })(),
                   edit: Boolean(document.body.dataset.edit), menu: !document.getElementById('head-win-menu').hidden,
                   reader: document.getElementById('reader').open ? document.getElementById('reader-title').textContent : null,
                   tab: document.querySelector('#reader .reader-tab.on')?.textContent || null,
@@ -10297,10 +10311,16 @@ def main() -> int:
                 return fail(f"the edit-mode steps did not turn edit mode on: {state}")
             if state["title"] == "The Marketplace" and (state["edit"] or not state["menu"]):
                 return fail(f"leaving edit mode for the + did not reopen the menu without edit mode: {state}")
+            if state["title"] == "Getting to know this computer" and state["onFirst"] is not True:
+                return fail(f"the first-steps tour step did not ring the first-steps line: {state['onFirst']}")
             if state["title"] in shots:
                 time.sleep(0.8)
+                # The fixture's parked approval is floated over the top of the Activity panel in an opaque stack, where
+                # the first-steps line sits: hide the stack for the picture only, so the ring shows what it rings.
+                cdp.evaluate("document.getElementById('notify-stack').style.visibility = 'hidden'")
                 shot.with_name(shots[state["title"]]).write_bytes(
                     base64.b64decode(cdp.call("Page.captureScreenshot", format="png")["data"]))
+                cdp.evaluate("document.getElementById('notify-stack').style.visibility = ''")
             if state["press"]:
                 if not state["pressable"]:
                     return fail(f"tour step {i} asks for a click on something the card covers: {state}")

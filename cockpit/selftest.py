@@ -4098,7 +4098,7 @@ def tab_onto(cdp, selector: str) -> None:
     is not the keyboard's, and tip.js draws help only for the keyboard's."""
     cdp.evaluate("""((sel) => { const all = [...document.querySelectorAll("a[href], button, input, select, textarea, [tabindex]")]
       .filter((e) => e.checkVisibility() && e.tabIndex >= 0 && !e.disabled);
-      all[all.indexOf(document.querySelector(sel)) + 1].focus(); })(%s)""" % json.dumps(selector))
+      all[all.indexOf(document.querySelector(sel)) + 1].focus(); })(""" + json.dumps(selector) + ")")
     cdp.key("Tab", "Tab", modifiers=8)
 
 

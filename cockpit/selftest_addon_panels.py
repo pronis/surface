@@ -254,7 +254,7 @@ def leg(st, cdp) -> str | None:
                 return f"(room) the panel was not put at the first free rectangle of the last page: {item} {last}"
         want = f"Added to the page {last['title']}."
         where = CARD if not new_page else DETAILS
-        said = st.until(lambda: cdp.evaluate(SAID_AT(where)), bool, 10)
+        said = st.until(lambda where=where: cdp.evaluate(SAID_AT(where)), bool, 10)
         if not said or said["text"] != want or said["role"] != "status" or not said["focused"]:
             return f"({words}) the control pressed does not say where the panel went, as a status line holding the focus: {said}"
         if not new_page:  # the details say the same

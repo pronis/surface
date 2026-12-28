@@ -306,16 +306,18 @@ window.CockpitLayout = { doc: null, pages: [], showPage: () => {}, save: () => {
   /** Give each of `surfaces` that no page names a place: the last page where a free rectangle fits, else a new
       last page titled `title`. Saved, and the current page drawn again when it took one. Edit mode is the person's
       own hand on the layout, so nothing is placed while it runs. Answers `{ pages, sent, why, named }`: the titles of
-      the pages used and whether the save was sent; when nothing was placed, `why` is "edit" (edit mode is on),
+      the pages used, whether the save was sent and `placed`, the surfaces
+      it put on them (one not mounted is skipped); when nothing was placed, `why` is "edit" (edit mode is on),
       "no-layout" (no layout read yet), "named" (a page already holds them, `named` are those pages' titles) or
       "missing" (the panel is not on this page). Only an explicit press calls it (the Marketplace's "Add to
       dashboard"): a layout the person arranged is never changed by something switching on. */
   function placeUnplaced(surfaces, title) {
-    const none = (why, named = []) => ({ pages: [], sent: false, why, named });
+    const none = (why, named = []) => ({ pages: [], sent: false, why, named, placed: [] });
     if (document.body.dataset.edit) return none("edit");
     if (!doc) return none("no-layout");
     const named = new Set(doc.pages.flatMap((p) => p.items.map((it) => it.surface)));
     const used = [];
+    const placed = [];
     const already = [];
     let redraw = false;
     for (const surface of surfaces) {
@@ -332,12 +334,13 @@ window.CockpitLayout = { doc: null, pages: [], showPage: () => {}, save: () => {
       }
       page.items.push({ surface, ...spot, w: MAX_SPAN, h: MAX_SPAN });
       named.add(surface);
+      placed.push(surface);
       if (!used.includes(page.title)) used.push(page.title);
       redraw ||= page === current;
     }
     if (!used.length) return none(already.length ? "named" : "missing", already);
     if (redraw) showPage(current.id);
-    return { pages: used, sent: window.CockpitLayout.save(), named: already };
+    return { pages: used, sent: window.CockpitLayout.save(), named: already, placed };
   }
   Object.assign(window.CockpitLayout, { MAX_SPAN, freeSpot, placeUnplaced, isPlaced });
 

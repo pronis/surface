@@ -443,7 +443,8 @@ def leg(st, cdp) -> str | None:
         cdp.evaluate("window.pronisPanels.open('marketplace')")
         if not st.until(lambda: cdp.evaluate(f"document.querySelector('{GAMMA} .market-body')?.checkVisibility()"), bool, 5):
             return "(j) the Marketplace did not open again after the page switch"
-        # The second press, its panel landing on the page shown, redraws mid-press: focus ends on its line, the first stays.
+        # The second press lands its panel on the page shown, and the layout event that fires mid-press must not redraw the first
+        # card's line away (dropStaleNotes answers false): focus ends on the second's line, the first stays.
         cdp.evaluate("window.__save = window.CockpitLayout.save; window.CockpitLayout.save = () => false")
         try:
             cdp.evaluate(f"({PRESS_COLD})('{GAMMA} .market-add-dashboard')")
@@ -463,6 +464,9 @@ def leg(st, cdp) -> str | None:
         cdp.evaluate("window.CockpitLayout.save()")
         if st.until_none(lambda: cdp.evaluate(SAID_AT(GAMMA)) or None, 5):
             return "(j) the unsent line stayed after a later save went out"
+        # The focused line is gone: focus goes to its card's open button, not to the page.
+        if not cdp.evaluate(f"document.activeElement === document.querySelector('{GAMMA} .market-open')"):
+            return "(j) the focused line was dropped and focus did not move to its card's open button"
         if not cdp.evaluate(SAID_AT(CARD)):
             return "(j) a later save dropped the first addon's line, which is still true"
     finally:

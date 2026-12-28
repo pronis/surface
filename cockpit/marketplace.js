@@ -759,7 +759,9 @@ function dashboardOffer(addon) {
   add.title = "Place this addon's panel on the last page of your dashboard that has room, or on a new page";
   add.onclick = () => {
     const card = add.closest("[data-card]")?.dataset.card;
-    const note = { ...placeSaid(window.CockpitLayout.placeUnplaced(surfaces, addon.name)), surfaces };
+    const result = window.CockpitLayout.placeUnplaced(surfaces, addon.name);
+    // Only the surfaces it placed: one not mounted yet is not on a page, and would end the line at once.
+    const note = { ...placeSaid(result), surfaces: result.pages.length ? result.placed : surfaces };
     if (note.tail !== undefined) note.text = pageWords(note);
     placeNotes.set(addon.id, note);
     renderAddons();
@@ -834,8 +836,10 @@ function renderAddons() {
   if (where?.place) {
     // Pressed Add to dashboard: the button when it is still there (a refusal), else the line that says what happened.
     const scope = (where.id && box.querySelector(`[data-card="${CSS.escape(where.id)}"]`)) || box;
+    // Neither left (its line was dropped, or its panel taken off): the card's open button, or the details' back button.
     (scope.querySelector(`button[data-place="${CSS.escape(where.place)}"]`)
-      || scope.querySelector(`[data-place-note="${CSS.escape(where.place)}"]`))?.focus();
+      || scope.querySelector(`[data-place-note="${CSS.escape(where.place)}"]`)
+      || scope.querySelector(".market-open, .market-back"))?.focus();
   } else if (where?.cls) {
     const scope = where.id ? box.querySelector(`[data-card="${CSS.escape(where.id)}"]`) : box;
     const same = where.key && scope?.querySelector(`.${CSS.escape(where.cls)}[data-get="${CSS.escape(where.key)}"],`

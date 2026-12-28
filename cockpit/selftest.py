@@ -14542,7 +14542,9 @@ def main() -> int:
                 # controls under them are graded with the cards out of the way.
                 cdp.evaluate("document.getElementById('notify-stack').style.display = 'none'")
                 sel = f"{P} button, {P} select, {P} input"
-                covered = cdp.evaluate(COVERED % json.dumps(sel))
+                # The page is longer than the window: each control is scrolled to, as a person does.
+                covered = cdp.evaluate((COVERED % json.dumps(sel)).replace(
+                    "const r = el", "el.scrollIntoView({block: 'center'}); const r = el", 1))
                 overlapping = cdp.evaluate(OVERLAPPING % json.dumps(sel))
                 if covered["seen"] < 12 or covered["out"] or overlapping["out"]:
                     return fail(f"a Prospects control is covered or overlapped: "

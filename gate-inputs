@@ -88,6 +88,8 @@ window addons
 window ../machine/addons
 window ../machine/pronis_env.py
 window ../machine/backup
+window ../memory/addon.toml
+window ../memory/shared-memory.md
 window ../research/addon.toml
 window ../research/docs
 window ../research/scripts/addon-install.sh

@@ -826,6 +826,33 @@ def test_recent_cwds_counts_only_sessions_a_person_started(stores, tmp_path):
     assert transcripts.recent_cwds() == ["/home/someone/tab", "/home/someone/typed"]
 
 
+def test_a_script_s_runs_stay_out_of_the_list_unless_looked_for(stores):
+    """Six `claude -p "say ok"` probes topped Past sessions (owner, 2026-12-28)."""
+    claude, _ = stores
+
+    def log(name, *entrypoints):
+        write_jsonl(claude / "-proj" / f"{name}.jsonl", [
+            {"type": "user", "cwd": "/home/someone/proj", "entrypoint": e,
+             "timestamp": f"2026-12-28T09:0{i}:00Z", "message": {"role": "user", "content": "say ok"}}
+            for i, e in enumerate(entrypoints)])
+
+    def ids(**how):
+        return {s["id"] for s in transcripts.sessions(**how)}
+
+    log("typed", "cli")
+    log("zed", "sdk-ts")
+    log("resumed", "sdk-cli", "cli")
+    for n in range(3):
+        log(f"probe{n}", "sdk-cli", "sdk-cli", "sdk-cli")
+
+    # The probes are the newest, and take no place in a short list either.
+    assert ids() == ids(limit=3) == {"typed", "zed", "resumed"}
+    assert "probe0" in ids(query="proj")
+    transcripts.save("probe1", True)
+    assert ids(only_saved=True) == {"probe1"}
+    assert ids() == {"typed", "zed", "resumed", "probe1"}
+
+
 def test_a_second_listing_reads_only_the_logs_written_since(stores, monkeypatch):
     claude, _ = stores
     still = claude_session(claude, "-home-someone-code", "still001")

@@ -58,6 +58,7 @@ STAMP_BYTES = 8 * 1024
 _STAMP = re.compile(rb'"timestamp":\s*"(\d{4}-\d\d-\d\dT[^"]{5,40})"')
 #: Claude Code's exit record: untimestamped, written as the session closes.
 _CLOSED = re.compile(rb'"type":\s*"cost-state"')
+_ENTRYPOINT = re.compile(rb'"entrypoint":\s*"([^"]*)"')
 #: One turn's text, and how many turns a read returns. A session with 1,500
 #: turns is real; the reader shows the end of it and says so.
 TEXT_CAP = 4000
@@ -388,6 +389,19 @@ def _stamps(path: Path) -> tuple[float, float]:
     )
 
 
+@_once_per_version
+def _scripted(path: Path) -> bool:
+    """Whether only a script ever ran this session (`claude -p`: a probe, a job).
+
+    Not every `sdk-…` mark: an editor's conversations (`sdk-ts`, Zed) are a person's,
+    and so is a script's session someone resumed in a terminal (`cli` at its end).
+    """
+    with path.open("rb") as handle:
+        head = handle.read(HEAD_BYTES)
+        handle.seek(max(path.stat().st_size - STAMP_BYTES, 0))
+        return b"sdk-cli" in _ENTRYPOINT.findall(head) and b"cli" not in _ENTRYPOINT.findall(handle.read())
+
+
 def saved_path() -> Path:
     """`PRONIS_SAVED_SESSIONS_FILE`, else `saved-sessions.json` in the composition's
     shared folder: a Syncthing folder, so both boxes keep one list, as they
@@ -443,7 +457,9 @@ def sessions(limit: int = 50, order: str = "used", only_saved: bool = False,
     `only_saved` lists the saved ones alone, however old. Each row's `launcher`
     is the terminals.toml key that resumes it (`roots`). `query` keeps the sessions
     whose title and folder hold every one of its words, looked for in all of them
-    and not only in the newest `limit`.
+    and not only in the newest `limit`. A script's run (`_scripted`) is a row only
+    when saved or searched for: six `claude -p "say ok"` probes topped the list
+    (owner, 2026-12-28).
 
     Deliberately no turn count: that needs a pass over every line of every
     file, and this list exists to be drawn quickly. The reader counts what it
@@ -471,10 +487,12 @@ def sessions(limit: int = 50, order: str = "used", only_saved: bool = False,
     # Every log gives up its two ends for the ordering (16 KB each, 581 logs
     # here); only the ones that will be drawn, or searched, are read for a title.
     words = query.casefold().split()
-    for agent, (started, used), path, root in ordered if words else ordered[:limit]:
+    for agent, (started, used), path, root in ordered:
         if len(out) == limit:
             break
         try:
+            if not words and path.stem not in keep and _scripted(path):
+                continue
             title, cwd = _summary(path)
             project = _project(agent, path, root.path, cwd)
             named = f"{title or ''} {project}".casefold()

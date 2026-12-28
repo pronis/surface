@@ -275,12 +275,25 @@ def _private_dir(path: Path) -> None:
         raise PermissionError(f"{path} is not a private directory of this user; the clipboard socket is not started")
 
 
+async def _answers(path: Path) -> bool:
+    """Whether a server listens on this socket now; one left by a server that stopped refuses."""
+    try:
+        _, writer = await asyncio.wait_for(asyncio.open_unix_connection(str(path)), TOOL_TIMEOUT_S)
+    except OSError:  # TimeoutError is one
+        return False
+    writer.close()
+    return True
+
+
 async def serve_shims(on_refusal: Callable[[str], Any] | None = None) -> asyncio.AbstractServer:
     """Listen for the shims on `socket_path()`, owner-only; the caller closes the server."""
     global _on_refusal
     _on_refusal = on_refusal
     path = socket_path()
     _private_dir(path.parent)
+    if await _answers(path):
+        # A second gateway (a check's, a test's) would leave every open tab without a clipboard.
+        raise FileExistsError(f"{path} is in use by a server that is running")
     # unlink() removes a symlink itself, never what it points at; only a stale socket is ours to remove.
     if path.is_socket() or path.is_symlink():
         path.unlink()

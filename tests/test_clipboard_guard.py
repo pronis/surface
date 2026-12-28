@@ -12,6 +12,7 @@ import importlib.util
 import io
 import os
 import shutil
+import socket
 import stat
 import sys
 import tempfile
@@ -341,6 +342,24 @@ def test_wl_paste_never_adds_a_newline_the_clipboard_does_not_hold(monkeypatch):
 
 # N1, N2: the socket and its directory.
 
+async def test_a_second_server_never_takes_the_socket_of_one_that_is_running(gateway, desktop):
+    """A gate's own gateway took the live one's socket: every tab lost the clipboard until a restart (2026-12-28)."""
+    clipboard.report("page", True)
+    with pytest.raises(FileExistsError, match="in use"):
+        await clipboard.serve_shims()
+    code, _, err = await pane("xclip", "-selection", "clipboard", stdin=b"still here")
+    assert code == 0, err
+
+
+async def test_the_socket_a_stopped_server_left_is_replaced(desktop):
+    left = socket.socket(socket.AF_UNIX)
+    left.bind(str(clipboard.socket_path()))
+    left.close()
+    server = await clipboard.serve_shims()
+    server.close()
+    await server.wait_closed()
+
+
 async def test_the_socket_is_owner_only_whatever_the_umask_and_the_umask_is_never_touched(desktop):
     before = os.umask(0o002)
     try:
@@ -422,7 +441,7 @@ async def test_a_symlink_at_the_socket_path_is_replaced_never_followed(tmp_path,
 
 # N6: size.
 
-async def test_a_request_over_the_limit_is_answered_with_a_clear_error(gateway, desktop, monkeypatch):
+async def test_a_request_over_the_limit_is_answered_with_a_clear_error(desktop, monkeypatch):
     monkeypatch.setattr(clipboard, "MAX_BYTES", 1024)
     clipboard.report(object(), True)
     server = await clipboard.serve_shims()  # a server built with the small limit

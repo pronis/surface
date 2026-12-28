@@ -15407,9 +15407,15 @@ def main() -> int:
         first = '#stream [data-notice-key="first-steps"]'
         until(lambda: cdp.evaluate(f"!!document.querySelector({json.dumps(first)})"), bool, 5)
         # For the eye: the quiet Activity line as a first start leaves it.
+        rect = cdp.evaluate(
+            "document.getElementById('setup').style.display = 'none';"
+            f" (() => {{ const r = document.querySelector({json.dumps(first)}); r.scrollIntoView({{block: 'center'}});"
+            " const b = document.querySelector('section[data-surface=\"activity\"]').getBoundingClientRect();"
+            " return {x: b.left, y: b.top, width: b.width, height: b.height, scale: 1}; })()")
         time.sleep(0.5)
         Path(tempfile.gettempdir()).joinpath("cockpit-first-steps-notice.png").write_bytes(
-            base64.b64decode(cdp.call("Page.captureScreenshot", format="png")["data"]))
+            base64.b64decode(cdp.call("Page.captureScreenshot", format="png", clip=rect)["data"]))
+        cdp.evaluate("document.getElementById('setup').style.display = ''")
         cdp.evaluate(dblclick_row(first))
         asked = until(lambda: cdp.evaluate("window.__asked"), bool, 5)
         prefill = asked and asked[0][1].get("prefill", "")

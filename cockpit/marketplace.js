@@ -639,10 +639,8 @@ const placeNotes = new Map();  // addon id -> { kind, text, surfaces }: what the
 let shownPage = null;
 document.addEventListener("pronis:layout", (e) => {
   shownPage = e.detail.current?.id ?? null;  // none while a layout is first read
-  // A page switch or rename makes a "placed" line stale (it names the page), and a layout read ends an "unsaved" one.
-  let dropped = false;
-  for (const [id, note] of placeNotes) if (note.kind === "placed" || note.kind === "unsaved") { placeNotes.delete(id); dropped = true; }
-  if (dropStaleNotes() || dropped) renderAddons();
+  // A page switch makes no note untrue, and one can fire mid-press (placeUnplaced shows the page): redraw only if a note changed.
+  if (dropStaleNotes()) renderAddons();
 });
 // A later save the socket took makes "could not be saved" untrue. Read after wire.js has set `sent`.
 document.addEventListener("pronis:layout-save", (e) => setTimeout(() => {
@@ -697,10 +695,9 @@ const offPage = (addon) => addon.enabled
 
 /** What a press of "Add to dashboard" did, in words: `result` is what `placeUnplaced` answered. */
 function placeSaid(result) {
-  const pages = result.pages.join(", ");
   if (result.pages.length) {
-    return result.sent ? { kind: "placed", text: `Added to the page ${pages}.` }
-      : { kind: "unsaved", text: `Added to the page ${pages}, but the layout could not be sent to the gateway. The page stays until the layout is saved again or the cockpit reloads.` };
+    return result.sent ? { kind: "placed", tail: "." }
+      : { kind: "unsaved", tail: ", but the layout could not be sent to the gateway. The page stays until the layout is saved again or the cockpit reloads." };
   }
   return {
     edit: { kind: "edit", text: "Leave edit mode first, then press Add to dashboard again." },
@@ -710,8 +707,14 @@ function placeSaid(result) {
   }[result.why];
 }
 
-/** Forget each note whose state no longer holds (the panel left its page, edit mode ended, the layout loaded);
- *  true when one went. */
+/** The words of a note that names the page: read from the layout as it is now, so a renamed page is named right. */
+const pageWords = (note) => {
+  const titles = window.CockpitLayout.pages.filter((p) => p.items.some((it) => note.surfaces.includes(it.surface))).map((p) => p.title);
+  return `Added to the page ${titles.join(", ")}${note.tail}`;
+};
+
+/** Forget each note whose state no longer holds (the panel left its page, edit mode ended, the layout loaded) and
+ *  re-word the ones naming a page; true when a note went or changed. */
 function dropStaleNotes() {
   const holds = {
     edit: () => !!document.body.dataset.edit,
@@ -722,6 +725,9 @@ function dropStaleNotes() {
   for (const [id, note] of placeNotes) {
     if (!(holds[note.kind] || ((n) => n.surfaces.every((s) => window.CockpitLayout.isPlaced(s))))(note)) {
       placeNotes.delete(id);
+      dropped = true;
+    } else if (note.tail !== undefined && note.text !== pageWords(note)) {
+      note.text = pageWords(note);
       dropped = true;
     }
   }
@@ -746,19 +752,23 @@ function dashboardOffer(addon) {
   }
   if (!surfaces.length) return [note];
   const row = node("div", "market-suggest market-place");
-  {
-    const add = node("button", "chip market-add-dashboard", "Add to dashboard");
-    add.type = "button";
-    add.dataset.addon = addon.id;
-    add.dataset.place = addon.id;  // the focus finds it again after a redraw
-    add.title = "Place this addon's panel on the last page of your dashboard that has room, or on a new page";
-    add.onclick = () => {
-      add.focus();  // a click may not focus a button on every engine; renderAddons keeps the focus where it is
-      placeNotes.set(addon.id, { ...placeSaid(window.CockpitLayout.placeUnplaced(surfaces, addon.name)), surfaces });
-      renderAddons();
-    };
-    row.append(node("span", "market-suggest-text", `Its panel${surfaces.length > 1 ? "s are" : " is"} not on your dashboard.`), add);
-  }
+  const add = node("button", "chip market-add-dashboard", "Add to dashboard");
+  add.type = "button";
+  add.dataset.addon = addon.id;
+  add.dataset.place = addon.id;  // the focus finds it again after a redraw
+  add.title = "Place this addon's panel on the last page of your dashboard that has room, or on a new page";
+  add.onclick = () => {
+    const card = add.closest("[data-card]")?.dataset.card;
+    const note = { ...placeSaid(window.CockpitLayout.placeUnplaced(surfaces, addon.name)), surfaces };
+    if (note.tail !== undefined) note.text = pageWords(note);
+    placeNotes.set(addon.id, note);
+    renderAddons();
+    // Looked up by the addon, never by what had the focus: a click may not focus a button on every engine, and a
+    // layout event during the press may have redrawn it. The button while it is still there (a refusal), else the line.
+    const scope = (card && document.querySelector(`#market-addons [data-card="${CSS.escape(card)}"]`)) || document.getElementById("market-addons");
+    (scope.querySelector(`button[data-place="${CSS.escape(addon.id)}"]`) || scope.querySelector(`[data-place-note="${CSS.escape(addon.id)}"]`))?.focus();
+  };
+  row.append(node("span", "market-suggest-text", `Its panel${surfaces.length > 1 ? "s are" : " is"} not on your dashboard.`), add);
   if (note) row.append(note);
   return [row];
 }

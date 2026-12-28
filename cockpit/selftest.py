@@ -413,6 +413,7 @@ ADDON_ROWS = [
 #: The Marketplace's background apply (marketplace.py `_RUNS`) as the fake gateway plays it: the beta addon
 #: is switched on or off by a press, `polls` counts the page's `addons.run` asks, and the third one answers done.
 BETA = {"on": True, "polls": 0}
+GAMMA_ON = [False]  # the gamma addon, switchable too for the legs that need two addons just switched on
 RUN_ASKS: list[dict] = []
 DOC_ASKS: list[dict] = []
 #: What `stack.check` says restarts: the Marketplace shows its restart control when it names pronis-gateway.
@@ -420,7 +421,8 @@ STACK_RESTARTING = ["pronis-surface"]
 
 
 def current_rows() -> list[dict]:
-    return [{**r, "enabled": BETA["on"]} if r["id"] == "beta" else r for r in ADDON_ROWS]
+    on = {"beta": BETA["on"], "gamma": GAMMA_ON[0]}
+    return [{**r, "enabled": on[r["id"]]} if r["id"] in on else r for r in ADDON_ROWS]
 
 
 #: The companion apps as the fake gateway plays them (companions.py `read` rows): while non-empty, the
@@ -2105,9 +2107,13 @@ class Handler(BaseHTTPRequestHandler):
                 addons_change_frames.append(message)
                 # A dismiss succeeds; a switch is refused, so the card's refusal line is exercised
                 # without the apply terminal a real success starts.
-                if message.get("action") != "dismiss" and message.get("ids") == ["beta"]:
+                if message.get("action") != "dismiss" and message.get("ids") in (["beta"], ["gamma"]):
                     # A success: stored, the rows re-read, and the apply running in the background (no terminal).
-                    BETA.update(on=message.get("action") == "enable", polls=0)
+                    if message["ids"] == ["gamma"]:
+                        GAMMA_ON[0] = message.get("action") == "enable"
+                        BETA["polls"] = 0
+                    else:
+                        BETA.update(on=message.get("action") == "enable", polls=0)
                     value = {"addons": current_rows(), "changed": True,
                              "run": {"addons": {"state": "running", "error": None},
                                      "companions": {"state": "idle", "error": None}}}

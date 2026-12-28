@@ -18,6 +18,9 @@ import time
 from pathlib import Path
 
 FIXTURE = Path(__file__).resolve().parent / "fixtures" / "radar"
+DESK_DIR = Path(__file__).resolve().parent / "fixtures" / "desk"
+DESK = {"addon": "gamma", "id": "desk", "category": "monitor",
+        "html": "/addons/gamma/desk.html", "js": "/addons/gamma/desk.js"}
 RADAR = {"addon": "beta", "id": "radar", "category": "monitor",
          "html": "/addons/beta/radar.html", "js": "/addons/beta/radar.js"}
 
@@ -341,12 +344,14 @@ def leg(st, cdp) -> str | None:
         return f"(g) a panel taken off its page kept the line about its placement: {cdp.evaluate(SAID_AT(DETAILS))}"
     # A save the gateway did not take is said, never claimed.
     cdp.evaluate("window.__save = window.CockpitLayout.save; window.CockpitLayout.save = () => false")
-    cdp.evaluate(f"({PRESS})('#market-addons .market-add-dashboard')")
-    said = st.until(lambda: cdp.evaluate(SAID_AT(DETAILS)), bool, 5)
-    if not said or "could not be sent" not in said["text"] or not said["text"].startswith(f"Added to the page {title}"):
-        return f"(g) an unsaved placement was reported as done: {said}"
+    try:
+        cdp.evaluate(f"({PRESS})('#market-addons .market-add-dashboard')")
+        said = st.until(lambda: cdp.evaluate(SAID_AT(DETAILS)), bool, 5)
+        if not said or "could not be sent" not in said["text"] or not said["text"].startswith(f"Added to the page {title}"):
+            return f"(g) an unsaved placement was reported as done: {said}"
+    finally:
+        cdp.evaluate("window.CockpitLayout.save = window.__save")
     # A later save the socket takes makes that line untrue: it goes.
-    cdp.evaluate("window.CockpitLayout.save = window.__save")
     cdp.evaluate("window.CockpitLayout.save()")
     if st.until_none(lambda: cdp.evaluate(SAID_AT(DETAILS)) or None, 5):
         return "(g) the line about a layout that could not be sent stayed after a later save went out"
@@ -373,15 +378,19 @@ def leg(st, cdp) -> str | None:
     if not cdp.evaluate("document.activeElement?.matches('.market-add-dashboard')") or st.layout_frames:
         return f"(i) the card's refusal moved the focus off the button or saved a layout: {st.layout_frames}"
     cdp.evaluate("delete document.body.dataset.edit")
-    # No layout read yet: placeUnplaced's own answer is stubbed (its `doc` is private to layout.js), so this checks the words.
+    # Known limit: "no layout read yet" cannot be made real here, as the `doc` placeUnplaced tests is a closure
+    # variable of layout.js. Its answer and `CockpitLayout.doc` (read by the note's staleness check) are stubbed,
+    # so this checks the words and that the note holds, not placeUnplaced's own branch.
     cdp.evaluate("""(() => { window.__place = window.CockpitLayout.placeUnplaced; window.__doc = window.CockpitLayout.doc;
       window.CockpitLayout.doc = null;
       window.CockpitLayout.placeUnplaced = () => ({ pages: [], sent: false, why: "no-layout", named: [] }); })()""")
-    cdp.evaluate(f"({PRESS_COLD})('{CARD} .market-add-dashboard')")
-    said = st.until(lambda: cdp.evaluate(SAID_AT(CARD)), lambda v: v and v["text"].startswith("Your layout"), 5)
-    if not said or said["text"] != "Your layout is not loaded yet. Try again in a moment.":
-        return f"(i) the card does not say the layout is not loaded: {said}"
-    cdp.evaluate("window.CockpitLayout.placeUnplaced = window.__place; window.CockpitLayout.doc = window.__doc")
+    try:
+        cdp.evaluate(f"({PRESS_COLD})('{CARD} .market-add-dashboard')")
+        said = st.until(lambda: cdp.evaluate(SAID_AT(CARD)), lambda v: v and v["text"].startswith("Your layout"), 5)
+        if not said or said["text"] != "Your layout is not loaded yet. Try again in a moment.":
+            return f"(i) the card does not say the layout is not loaded: {said}"
+    finally:
+        cdp.evaluate("window.CockpitLayout.placeUnplaced = window.__place; window.CockpitLayout.doc = window.__doc")
     # The panel's element gone when the button is pressed.
     time.sleep(0.6)  # leaving edit mode saved the layout by itself (edit.js)
     del st.layout_frames[:]
@@ -398,6 +407,67 @@ def leg(st, cdp) -> str | None:
     time.sleep(0.5)
     if cdp.evaluate("!!document.querySelector('#tip.on')"):
         return "(i) closing the details popped a help tip up after a script's focus"
+    cdp.evaluate("window.pronisPanels.close('marketplace')")
+
+    # -- (j) two addons just switched on: the notes clear only when they stop being true -----------------------
+    if why := load(room, on=False, served=False):
+        return why
+    st.EXTRA_FILES["/addons/gamma/desk.html"] = DESK_DIR / "desk.html"
+    st.EXTRA_FILES["/addons/gamma/desk.js"] = DESK_DIR / "desk.js"
+    GAMMA = "#market-addons [data-card=gamma]"
+    try:
+        for addon, panels in (("beta", [RADAR]), ("gamma", [RADAR, DESK])):
+            cdp.evaluate(f"document.querySelector('#market-addons [data-card={addon}] .market-open').click()")
+            st.until(lambda: cdp.evaluate("!!document.querySelector('#market-addons .market-detail')"), bool, 10)
+            st.EXTRA_PANELS[:] = panels
+            if why := switch(True):
+                return f"(j) {why}"
+            cdp.evaluate("document.querySelector('#market-addons .market-back').click()")
+            if not st.until(lambda addon=addon: cdp.evaluate(f"!!document.querySelector('#market-addons [data-card={addon}] .market-add-dashboard')"), bool, 10):
+                return f"(j) the card of {addon}, just switched on, offers no Add to dashboard"
+        time.sleep(0.6)
+        del st.layout_frames[:]
+        cdp.evaluate(f"({PRESS_COLD})('{CARD} .market-add-dashboard')")
+        first = st.until(lambda: cdp.evaluate(SAID_AT(CARD)), bool, 5)
+        if not first or not first["text"].startswith("Added to the page"):
+            return f"(j) the first press did not say where the panel went: {first}"
+        # A page switch makes the line no less true: it stays, and says the same.
+        pages = cdp.evaluate("window.CockpitLayout.pages.map((p) => p.id)")
+        cdp.evaluate(f"window.CockpitLayout.switchTo({json.dumps(pages[0])})")
+        time.sleep(0.3)
+        kept = cdp.evaluate(SAID_AT(CARD))
+        if not kept or kept["text"] != first["text"]:
+            return f"(j) a page switch changed or dropped the line about a placed panel: {kept}"
+        cdp.evaluate(f"window.CockpitLayout.switchTo({json.dumps(pages[-1])})")
+        # A page switch closes the panel: a person opens it again to press the second addon's button.
+        cdp.evaluate("window.pronisPanels.open('marketplace')")
+        if not st.until(lambda: cdp.evaluate(f"document.querySelector('{GAMMA} .market-body')?.checkVisibility()"), bool, 5):
+            return "(j) the Marketplace did not open again after the page switch"
+        # The second press, its panel landing on the page shown, redraws mid-press: focus ends on its line, the first stays.
+        cdp.evaluate("window.__save = window.CockpitLayout.save; window.CockpitLayout.save = () => false")
+        try:
+            cdp.evaluate(f"({PRESS_COLD})('{GAMMA} .market-add-dashboard')")
+            second = st.until(lambda: cdp.evaluate(SAID_AT(GAMMA)), bool, 5)
+            if not second or "could not be sent" not in second["text"] or not second["focused"]:
+                return f"(j) the second press did not end on its own unsent line: {second}"
+            lost = cdp.evaluate(SAID_AT(CARD))
+            if not lost or lost["text"] != first["text"]:
+                return f"(j) pressing the second addon dropped the first one's line: {lost}"
+            # The unsent line holds across a page switch too.
+            cdp.evaluate(f"window.CockpitLayout.switchTo({json.dumps(pages[0])})")
+            time.sleep(0.3)
+            if "could not be sent" not in ((cdp.evaluate(SAID_AT(GAMMA)) or {}).get("text") or ""):
+                return "(j) a page switch dropped the line about a layout that was not sent"
+        finally:
+            cdp.evaluate("window.CockpitLayout.save = window.__save")
+        cdp.evaluate("window.CockpitLayout.save()")
+        if st.until_none(lambda: cdp.evaluate(SAID_AT(GAMMA)) or None, 5):
+            return "(j) the unsent line stayed after a later save went out"
+        if not cdp.evaluate(SAID_AT(CARD)):
+            return "(j) a later save dropped the first addon's line, which is still true"
+    finally:
+        st.GAMMA_ON[0] = False
+        st.EXTRA_PANELS[:] = []
     cdp.evaluate("window.pronisPanels.close('marketplace')")
 
     # -- (h) a panel lent while GridStack runs: edit mode, then out of it, leaves the grid working --------------

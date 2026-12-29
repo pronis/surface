@@ -10212,6 +10212,17 @@ def main() -> int:
         # welcome tour the face rings in gold with a chip under it; nothing starts until it is clicked.
         if {"type": "tour.state"} not in TOUR_STATES:
             return fail(f"the page did not ask whether the tour is done on connect: {TOUR_STATES}")
+        # The first-steps line is on the page when the tour comes by, as on a box's first start: its
+        # step must ring that row, falling back to the Activity panel only when it is absent.
+        send_frame(PAGE_SOCKET[0], json.dumps(
+            {"type": "CUSTOM", "name": "notification", "timestamp": time.time(),
+             "value": {"app": NAME, "summary": "Get to know this computer",
+                       "body": "Your agent looks first and changes nothing without your yes. Double-click to type it in the terminal.",
+                       "importance": 1, "key": "first-steps", "quiet": True}}
+        ).encode(), mask=False)
+        if not until(lambda: cdp.evaluate(
+                "!!document.querySelector('#stream [data-notice-key=\"first-steps\"]')"), bool, 5):
+            return fail("the first-steps line did not reach the Activity panel before the tour")
         del TOUR_STATES[:], TOUR_FRAMES[:]
         TOUR_DONE[0] = False
         send_frame(PAGE_SOCKET[0], json.dumps({"type": "CUSTOM", "name": "tour.state",
@@ -10263,6 +10274,11 @@ def main() -> int:
                   inside: r.left >= 0 && r.top >= 0 && r.right <= innerWidth && r.bottom <= innerHeight,
                   next: Boolean(hit && hit.closest('.tour-next')), x: n.left + n.width / 2, y: n.top + n.height / 2,
                   px, py, pressable: Boolean(ph && !card.contains(ph)),
+                  onFirst: (() => { const f = document.querySelector('#stream [data-notice-key="first-steps"]');
+                    if (!f) return null; const q = f.getBoundingClientRect();
+                    return px >= q.left && px <= q.right && py >= q.top && py <= q.bottom; })(),
+                  onPanel: (() => { const q = document.querySelector('section[data-surface="activity"]').getBoundingClientRect();
+                    return px >= q.left && px <= q.right && py >= q.top && py <= q.bottom; })(),
                   edit: Boolean(document.body.dataset.edit), menu: !document.getElementById('head-win-menu').hidden,
                   reader: document.getElementById('reader').open ? document.getElementById('reader-title').textContent : null,
                   tab: document.querySelector('#reader .reader-tab.on')?.textContent || null,
@@ -10296,10 +10312,42 @@ def main() -> int:
                 return fail(f"the edit-mode steps did not turn edit mode on: {state}")
             if state["title"] == "The Marketplace" and (state["edit"] or not state["menu"]):
                 return fail(f"leaving edit mode for the + did not reopen the menu without edit mode: {state}")
+            if state["title"] == "Getting to know this computer":
+                # The fixture parks an approval in #notify-stack, opaque over the top rows of the Activity
+                # panel where the first-steps line sits: the step must ring the panel, not a covered row.
+                covered = cdp.evaluate(
+                    "(() => { const r = document.querySelector('#stream [data-notice-key=\"first-steps\"]').getBoundingClientRect();"
+                    " const e = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);"
+                    " return Boolean(e && e.closest('#notify-stack')); })()")
+                if not covered:
+                    return fail("the fixture's parked approval does not cover the first-steps line, so the occlusion leg tests nothing")
+                if state["onFirst"] is not False or state["onPanel"] is not True:
+                    return fail(f"a parked approval over the first-steps line did not move the ring to the panel: {state}")
+                # With no approval parked (the stack hidden) it rings the line itself, and that is the picture.
+                try:
+                    cdp.evaluate("document.getElementById('notify-stack').style.visibility = 'hidden';"
+                                 " dispatchEvent(new Event('resize'))")
+                    if not until(lambda: cdp.evaluate(tour_state), lambda v: bool(v) and v["onFirst"] is True, 5):
+                        return fail("with no approval parked the first-steps step did not ring the first-steps line")
+                    time.sleep(0.8)
+                    shot.with_name("cockpit-tour-first-steps.png").write_bytes(
+                        base64.b64decode(cdp.call("Page.captureScreenshot", format="png")["data"]))
+                finally:
+                    cdp.evaluate("document.getElementById('notify-stack').style.visibility = '';"
+                                 " dispatchEvent(new Event('resize'))")
+                state = until(lambda: cdp.evaluate(tour_state), lambda v: bool(v) and v["onFirst"] is False and v["next"], 5)
+                if not state:
+                    return fail("the tour card did not settle after the approval stack was shown again")
             if state["title"] in shots:
                 time.sleep(0.8)
-                shot.with_name(shots[state["title"]]).write_bytes(
-                    base64.b64decode(cdp.call("Page.captureScreenshot", format="png")["data"]))
+                # A parked approval floats over the Activity panel: out of these pictures, which are about
+                # something else.
+                try:
+                    cdp.evaluate("document.getElementById('notify-stack').style.visibility = 'hidden'")
+                    shot.with_name(shots[state["title"]]).write_bytes(
+                        base64.b64decode(cdp.call("Page.captureScreenshot", format="png")["data"]))
+                finally:
+                    cdp.evaluate("document.getElementById('notify-stack').style.visibility = ''")
             if state["press"]:
                 if not state["pressable"]:
                     return fail(f"tour step {i} asks for a click on something the card covers: {state}")
@@ -10325,6 +10373,10 @@ def main() -> int:
             return fail(f"the steps that ask for a click are not the ones that should: {pressed}")
         if "Closing to the orb" not in titles:
             return fail(f"inside the window the tour did not say a right click closes it: {titles}")
+        # The first steps are pointed at on the Coding page, where Activity lists their line.
+        if titles[titles.index("Coding") + 1] != "Getting to know this computer" \
+                or wheres[titles.index("Getting to know this computer")][0] != "coding":
+            return fail(f"the tour did not point at the first steps on the Coding page: {titles} {wheres}")
         # The last step is Talk, with its two ways out in place of Back and Next; Ask here ends
         # the tour in Talk's box.
         last = on["steps"] - 1
@@ -15397,6 +15449,35 @@ def main() -> int:
                 or "background/" not in ask[1]["prefill"] \
                 or "`bridges-update`" not in ask[1]["prefill"]:
             return fail(f"a target-less notice's double-click did not ask about it: {asked}")
+        # The first-steps notice (handlers/speech.py) types one fixed line naming the how-to page,
+        # never the generic "look into this notice", and carries its key for the tour to ring it.
+        cdp.evaluate("window.__asked = []")
+        send_frame(PAGE_SOCKET[0], json.dumps(
+            {"type": "CUSTOM", "name": "notification", "timestamp": time.time(),
+             "value": {"app": NAME, "summary": "Get to know this computer",
+                       "body": "Your agent looks first and changes nothing without your yes. Double-click to type it in the terminal.",
+                       "importance": 1, "key": "first-steps", "quiet": True}}
+        ).encode(), mask=False)
+        first = '#stream [data-notice-key="first-steps"]'
+        until(lambda: cdp.evaluate(f"!!document.querySelector({json.dumps(first)})"), bool, 5)
+        # For the eye: the quiet Activity line as a first start leaves it.
+        try:
+            rect = cdp.evaluate(
+                "document.getElementById('setup').style.display = 'none';"
+                f" (() => {{ const r = document.querySelector({json.dumps(first)}); r.scrollIntoView({{block: 'center'}});"
+                " const b = document.querySelector('section[data-surface=\"activity\"]').getBoundingClientRect();"
+                " return {x: b.left, y: b.top, width: b.width, height: b.height, scale: 1}; })()")
+            time.sleep(0.5)
+            Path(tempfile.gettempdir()).joinpath("cockpit-first-steps-notice.png").write_bytes(
+                base64.b64decode(cdp.call("Page.captureScreenshot", format="png", clip=rect)["data"]))
+        finally:
+            cdp.evaluate("document.getElementById('setup').style.display = ''")
+        cdp.evaluate(dblclick_row(first))
+        asked = until(lambda: cdp.evaluate("window.__asked"), bool, 5)
+        prefill = asked and asked[0][1].get("prefill", "")
+        if not prefill or "docs/how-to/get-to-know-this-computer.agent.md" not in prefill \
+                or "Look into this" in prefill or len(prefill) > 700:
+            return fail(f"the first-steps notice's double-click did not ask to follow the page: {asked}")
 
         # The agent an ask opens is a setting in the Terminal panel's heading, Claude Code
         # to begin with, or the first installed one when claude is missing (as in this fake):

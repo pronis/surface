@@ -218,8 +218,9 @@ def open_window(http_port: int, ws_port: int, session: str, state: pathlib.Path)
     run("xdotool", "mousemove", "--sync", str(g["X"] + g["WIDTH"] // 2), str(g["Y"] + 30),
         "click", "1")
     until(lambda: geometry()["WIDTH"] == DASHBOARD[0], 30)
-    # The page attached when tmux lists a client on the session.
-    attached = until(lambda: terminal._tmux("list-clients", "-t", session).stdout.strip(), 30)
+    # The page attached when tmux lists a client on the session. A busy box took over 30 s to load it
+    # (2026-12-29), and the wheel and drag then failed too, sent to a page not there yet.
+    attached = until(lambda: terminal._tmux("list-clients", "-t", session).stdout.strip(), 120)
     check(bool(attached), f"the cockpit window opened on {session} and attached to it")
     time.sleep(1.0)  # the first fit and resize round trip
     return proc, geometry()

@@ -13899,6 +13899,13 @@ def main() -> int:
                             "order": order, "limit": 50, "saved": [], "sessions": [
                                 {**TRANSCRIPT_LIST["sessions"][0], "title": title}]}}).encode(), mask=False)
 
+                # The rows above can be the ones from before the three clicks, their answers still
+                # on the way: frames land in order, so once this one shows, those have too.
+                # Sent again at each look: the last real answer can still leave after the first of these.
+                settled = until(lambda: (history_answer("used", "Settled"), cdp.evaluate(HISTORY_ROWS))[1],
+                                lambda v: v == [[False, "Settled"]], 5)
+                if settled != [[False, "Settled"]]:
+                    return fail(f"the list by use did not settle: {settled}")
                 TRANSCRIPT_LIST_HELD[0] = True
                 cdp.click(order["x"], order["y"])
                 cdp.click(order["x"], order["y"])

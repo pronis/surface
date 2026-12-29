@@ -152,7 +152,7 @@ const SOURCES = new Set(["vault_find", "vault_read", "research_private", "knowle
   "calendar_get_events_today", "calendar_search_events", "calendar_next_meeting", "contacts_find",
   "contacts_get_info", "gdrive_search_files", "gdrive_get_document", "gdrive_list_recent",
   "setup_log", "system_status"]);
-const SHIFTING_MODELS = new Set(["any-shared", "shared", "any", "shared/any"]);
+const SHIFTING_MODELS = new Set(["any-shared", "shared", "any", "shared/any", "auto"]);
 const count = n => Number.isSafeInteger(n) && n >= 0;
 // Old engines sent unscreened model IDs. Of the engine's generic patterns,
 // these can still fit the ID alphabet (no spaces, @ or =).
@@ -162,15 +162,15 @@ const PERSONAL = /\b(?:\d{3}-\d{2}-\d{4}|(?:\d{4}-?){3}\d{4}|1?[2-9]\d{2}[.-]?\d
 // The Engine's own rules (security/model_egress.py): a friend's shared/<box>/<model>,
 // whose model may itself be a path, or a cloud's <vendor>/<model>. openrouter/ is
 // left out: its rows (auto) pick the model themselves.
-const FRIEND_ID = /^shared\/(?=[a-z][a-z0-9-]{0,31}\/)[a-z0-9]+(?:-[a-z0-9]+)*\/([a-zA-Z0-9._:/-]{1,64})(?![\s\S])/;
+const FRIEND_ID = /^shared\/[a-z0-9][a-z0-9-]{0,31}\/([a-zA-Z0-9._:/-]{1,64})(?![\s\S])/;
 const CLOUD_ID = /^(?!(?:shared|box|openrouter)\/)(?=[a-z0-9-]{1,32}\/)[a-z0-9]+(?:-[a-z0-9]+)*\/([a-zA-Z0-9._:-]{1,64})(?![\s\S])/;
-const MODEL_PART = /^[a-zA-Z0-9]+(?:[-_][a-zA-Z0-9]+|\.[0-9]+[a-zA-Z]?)*$/;
+const MODEL_PART = /^[a-zA-Z0-9]+(?:[-_][a-zA-Z0-9]+|\.(?:[0-9]+[a-zA-Z]{0,3}|i[0-9]|I?Q[0-9]|[bB]?[fF][0-9]+))*$/;
 
 function safeModelId(id) {
   if (typeof id !== "string" || CREDENTIAL.test(id) || SECRET.test(id) || PERSONAL.test(id)) return false;
   const friend = FRIEND_ID.exec(id)?.[1];
   const [model, ...tags] = (friend ?? CLOUD_ID.exec(id)?.[1] ?? "").split(":");
-  const parts = (friend ? model.replace(/\.gguf$/, "") : model).split("/");
+  const parts = (friend ? model.replace(/\.(?:gguf|GGUF)$/, "") : model).split("/");
   return parts.length <= 4 && tags.length <= 1 && [...parts, ...tags].every(part => MODEL_PART.test(part))
     && !id.split(":")[0].split("/").slice(1).some(part => SHIFTING_MODELS.has(part.toLowerCase()));
 }

@@ -97,7 +97,10 @@ const { createAvatarBridge, modelConsent } = await import("./state.js");
   for (const model of ["deepseek/deepseek-v4.1-flash", "deepseek/deepseek-v4-pro",
     "deepseek/deepseek-v4-pro-0813", "qwen/qwen3.8-27b", "z-ai/glm-5.3-flash",
     "google/gemma-4-31b-it", "google/gemma-4-31b-it:free", "shared/ada/org/model-a",
-    "shared/ada/box/tiiny/Qwen/Qwen3.6-35B-A3B", "shared/ada/Qwen3.5-0.8B-Q4_K_M.gguf"]) {
+    "shared/ada/box/tiiny/Qwen/Qwen3.6-35B-A3B", "shared/ada/Qwen3.5-0.8B-Q4_K_M.gguf",
+    "shared/ada/model-a.Q4_K_M", "shared/ada/model-a.i1-Q4_K_M.GGUF", "shared/ada/model-a.IQ4_XS",
+    "shared/ada/qwen2.5vl:7b", "shared/ada/bitnet-1.58bit", "shared/ada/model-a.F16",
+    "shared/4070-box/model-a", "shared/a--b/a/b/c/d"]) {
     const named = modelConsent({ tool, arguments: { ...args, model } }).message;
     assert.ok(named.startsWith(`Outside your devices → ${model}\n`), model);
     assert.match(named, /rest of this turn/);
@@ -126,6 +129,9 @@ const { createAvatarBridge, modelConsent } = await import("./state.js");
     "shared/demo-host/org/private-host.local", "shared/demo-host//model-a",
     "/home/hidden/model-a.gguf", "vendor/nested/model-a", "Vendor/model-a",
     "openrouter/auto", "box/model-a", "shared/model-a", "vendor/any",
+    "shared/demo-host/openrouter/auto", "shared/demo-host/auto",
+    "shared/demo-host/a/b/c/d/e", "vendor/model-a.gguf", `${"v".repeat(33)}/model-a`,
+    "shared/-box/model-a", "vendor/host.Quebec",
     "shared/demo-host/org/any", `vendor/sk-${"X".repeat(24)}`, `vendor/${"x".repeat(65)}`,
     `shared/demo-host/AKIA${"0".repeat(16)}`, `shared/demo-host/xoxb-${"0".repeat(16)}`]) {
     const unsafe = modelConsent({ tool, arguments: { ...args, model: id } });

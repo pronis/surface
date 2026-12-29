@@ -2241,6 +2241,7 @@ class Handler(BaseHTTPRequestHandler):
                         sharing_frames.append(message)
                         SHARING_VIEW["devices"] = [d for d in SHARING_VIEW["devices"]
                                                    if d["id"] != message["id"]]
+                    web_answer = {}
                     if message["type"] == "sharing.set":
                         sharing_frames.append(message)
                         for key in ("on", "policy", "priority", "background_yield", "background_wait", "private_talks", "owner_first", "owner_swap", "models", "boxes", "max_tokens",
@@ -2261,10 +2262,10 @@ class Handler(BaseHTTPRequestHandler):
                             # web_door.change's refusal and the status it would read back
                             web = SHARING_VIEW["web"]
                             asked = message["web"]
-                            SHARING_VIEW.pop("web_error", None)
                             if " " in asked.get("domain", ""):
-                                SHARING_VIEW["web_error"] = "the domain is a hostname"
+                                web_answer = {"web_error": "the domain is a hostname"}
                             else:
+                                web_answer = {"web_saved": "domain" in asked}
                                 web.update({k: asked[k] for k in ("on", "domain", "google_client_id")
                                             if k in asked})
                                 web["secret_saved"] |= bool(asked.get("google_client_secret"))
@@ -2275,7 +2276,7 @@ class Handler(BaseHTTPRequestHandler):
                             SHARING_VIEW["remotes"][message["add_remote"]] = message["url"]
                         SHARING_VIEW["remotes"].pop(message.get("remove_remote"), None)
                     reply = {"type": "CUSTOM", "name": "sharing.state",
-                             "value": json.loads(json.dumps(SHARING_VIEW))}
+                             "value": json.loads(json.dumps({**SHARING_VIEW, **web_answer}))}
                 send_frame(self.connection, json.dumps(reply).encode(), mask=False)
                 continue
             if message.get("type") == "tailnet":
@@ -7767,6 +7768,18 @@ def main() -> int:
         if not seen or seen["type"] != "password" or seen["hold"] != "not saved yet" \
                 or seen["refused"] is not None:
             return fail(f"the browser row did not start off with no secret saved: {seen}")
+        # The panel re-asks its state every minute: an answer that is not to a save leaves what is
+        # typed alone, the secret too, wherever the focus is (it emptied them until 2026-12-29).
+        cdp.evaluate(fill_web.replace("requestSubmit()", "checkValidity()") % "half.typed.test")
+        sharing_frames.clear()
+        state = {"type": "CUSTOM", "name": "sharing.state",
+                 "value": {**json.loads(json.dumps(SHARING_VIEW)), "max_tokens": 4321}}
+        send_frame(PAGE_SOCKET[0], json.dumps(state).encode(), mask=False)
+        redrawn = until(lambda: cdp.evaluate("document.getElementById('sharing-max-tokens').value"),
+                        lambda v: v == "4321", 5)
+        kept = cdp.evaluate(web_js)
+        if redrawn != "4321" or (kept["domain"], kept["secret"]) != ("half.typed.test", "made-up-secret"):
+            return fail(f"the minute's re-ask emptied the browser row being typed in: {redrawn} {kept}")
         sharing_frames.clear()
         cdp.evaluate(fill_web % "bad domain")
         refused = until(lambda: cdp.evaluate(web_js), lambda v: v["note"], 5)

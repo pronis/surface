@@ -188,9 +188,13 @@ async def test_the_panel_answers_a_web_save_and_says_a_refusal_on_its_row(monkey
     handler = sharing.on_sharing_set
     await handler(gw, Connection(), None, {"web": good(domain="bad domain")})
     assert "hostname" in sent[-1]["web_error"] and sent[-1]["web"]["status"] == "off"
+    assert "web_saved" not in sent[-1]
     await handler(gw, Connection(), None, {"web": good()})
     assert "web_error" not in sent[-1] and sent[-1]["web"]["status"] == "pending"
+    assert sent[-1]["web_saved"] is True  # the panel empties its fields on this answer alone
     assert SECRET not in json.dumps(sent[-1])
+    await handler(gw, Connection(), None, {"web": {"on": True}})
+    assert sent[-1]["web_saved"] is False  # the switch alone saved no field
 
 
 def google_file(client=CLIENT, secret=SECRET) -> Path:

@@ -453,10 +453,12 @@ async def on_sharing_set(
     async def save() -> dict:
         if "web" in message:
             try:
-                await asyncio.to_thread(web_door.change, message["web"] if isinstance(
-                    message["web"], dict) else {})
+                web = message["web"] if isinstance(message["web"], dict) else {}
+                await asyncio.to_thread(web_door.change, web)
             except ValueError as exc:  # said on the row that was pressed, not the panel's foot
                 return {**await view(gw), "web_error": str(exc)}
+            # Only this answer empties the panel's fields; the minute's re-ask never does.
+            return {**await view(gw), "web_saved": "domain" in web}
         elif "add_remote" in message or "remove_remote" in message:
             await asyncio.to_thread(change_remotes, message)
         else:

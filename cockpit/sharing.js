@@ -17,7 +17,7 @@
                               devices:[{id, login, device, created, last_used}] (unix s), devices_available (false: older context),
                               devices_error, device_error + device_id (a refused revoke), remotes:{name:url}, remotes_error, loaded,
                               reach:{name, port}, web:{status: off|incomplete|pending|on|stopped|error, on, domain,
-                              google_client_id, countries, secret_saved, missing, refused: null | {total, country, blocklist, rate} | {unavailable}, error?}, web_error?} or {error}
+                              google_client_id, countries, secret_saved, missing, refused: null | {total, country, blocklist, rate} | {unavailable}, error?}, web_error? (a refused save), web_saved? (an accepted one: true when it saved the fields)} or {error}
      <- CUSTOM models.shared {options, status:{name: "" | reason}, load:{name: {models, waiting?, busy_until?}}, boxes:[{name, url, keyed}]}
                               or {error}
 
@@ -154,16 +154,17 @@ function renderWeb(value) {
   const refused = open + refusedLine(web.refused);
   $("sharing-web-refused").textContent = refused;
   $("sharing-web-refused").hidden = !refused;
-  // The minute's re-ask must not overwrite a field the owner is typing in.
-  const typing = document.activeElement?.closest?.("#sharing-web-form");
-  if (!typing && !value.web_error) {
-    $("sharing-web-domain").value = web.domain || "";
-    $("sharing-web-client").value = web.google_client_id || "";
+  // Most answers are the minute's re-ask: a field still holding what was last shown follows the
+  // box, one typed in stays. Only the answer to an accepted save shows every field as saved.
+  for (const [id, saved] of [["sharing-web-domain", web.domain], ["sharing-web-client", web.google_client_id]]) {
+    const box = $(id);
+    if (value.web_saved || box.value === (box.dataset.shown || "")) box.value = saved || "";
+    box.dataset.shown = saved || "";
   }
-  // A refused save keeps what was typed, the secret included; an accepted one empties it.
-  if (!value.web_error) $("sharing-web-secret").value = "";
+  if (value.web_saved) $("sharing-web-secret").value = "";
   $("sharing-web-secret").placeholder = web.secret_saved ? "saved; type a new one to replace it" : "not saved yet";
-  $("sharing-web-note").textContent = value.web_error || "";
+  // A refusal stays readable until the next save or switch, which clears it as it is sent.
+  if (value.web_error) $("sharing-web-note").textContent = value.web_error;
 }
 
 function say(text) {

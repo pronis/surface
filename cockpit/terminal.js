@@ -391,6 +391,20 @@
     }, true);
   }
 
+  // xterm draws on a blur or a selection change even while its panel is hidden. A character it has
+  // not measured yet then measures 0 wide, which it never remembers, so each one restyles the whole
+  // page on every draw: leaving a new tab before its first paint froze the page 10-14 s (2026-12-29).
+  // xterm has no public switch for this; the vendored build keeps these names.
+  function drawOnlyWhenShown(term, host) {
+    const service = term._core._renderService;
+    const renderer = service._renderer.value;
+    const draw = renderer.renderRows;
+    renderer.renderRows = (start, end) => {
+      if (host.clientHeight) draw.call(renderer, start, end);
+      else service._needsFullRefresh = true; // xterm draws it whole once it is on screen again
+    };
+  }
+
   function screen(tab) {
     const host = document.createElement("div");
     host.className = "term-tab";
@@ -420,6 +434,7 @@
     const fit = new window.FitAddon.FitAddon();
     term.loadAddon(fit);
     term.open(host);
+    drawOnlyWhenShown(term, host);
     term.registerLinkProvider(fileLinks(term, tab));
     term.onData((data) => sendOn(tab, { input: data }));
     softKeys(term, host);

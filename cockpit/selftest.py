@@ -10195,6 +10195,33 @@ def main() -> int:
             return fail("the Marketplace stayed over the terminal the ask opened")
         del ASK_FRAMES[:], TERMINAL_LAUNCH_MSGS[:]
         # The ask started a terminal tab on the Terminal page: the checks after this one expect the page they left.
+        terminal_page = cdp.evaluate("document.querySelector('#modes button.active').dataset.mode")
+        cdp.evaluate(f"document.querySelector('#modes button[data-mode={json.dumps(home_page)}]').click()")
+        # A hidden terminal does not draw. Text it has not measured yet measured 0 wide there, was never
+        # remembered, and restyled the page once per character: 10-14 s frozen (2026-12-29).
+        unseen = "".join(chr(c) for c in range(0x0410, 0x0450))
+        shown = ("[...document.querySelectorAll('#terminal-screen .term-tab:not([hidden]) .xterm-rows')]"
+                 f".some((rows) => rows.textContent.includes({json.dumps(unseen)}))")
+        _terminal_output("\r\n" + unseen)
+        time.sleep(0.5)
+        measured = cdp.evaluate("""(() => {
+          const box = document.querySelector('#terminal-screen .term-tab:not([hidden]) .xterm-helper-textarea');
+          const width = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'offsetWidth');
+          let zero = 0;
+          Object.defineProperty(HTMLElement.prototype, 'offsetWidth', { ...width, get() {
+            const w = width.get.call(this);
+            if (!w && this.closest('.xterm-width-cache-measure-container')) zero += 1;
+            return w;
+          } });
+          box.dispatchEvent(new FocusEvent('blur'));
+          Object.defineProperty(HTMLElement.prototype, 'offsetWidth', width);
+          return { hidden: !box.closest('.term-tab').clientHeight, zero };
+        })()""")
+        if measured != {"hidden": True, "zero": 0}:
+            return fail(f"a hidden terminal drew, measuring its characters 0 wide: {measured}")
+        cdp.evaluate(f"document.querySelector('#modes button[data-mode={json.dumps(terminal_page)}]').click()")
+        if not until(lambda: cdp.evaluate(shown), bool, 5):
+            return fail("a terminal written to while hidden did not draw once shown")
         cdp.evaluate(f"document.querySelector('#modes button[data-mode={json.dumps(home_page)}]').click()")
         # ...and it left a tab and the directory row on its own folder: the gateway's row again, no session.
         with TERMINAL_LOCK:

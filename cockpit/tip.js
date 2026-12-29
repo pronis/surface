@@ -82,7 +82,15 @@
   });
   // Tab reaches the same help: shown at once, as the keyboard has no hover to wait out.
   // Only a keyboard focus (:focus-visible); a click's focus is the pointer's, already handled.
-  document.addEventListener("focusin", (e) => { if (e.target.matches?.(":focus-visible")) take(e.target, 0); });
+  // Only a focus the keyboard moved: a script's focus() (a view putting the cursor on its first control) matches
+  // :focus-visible after a key too, and would pop the help up with nobody asking.
+  let keyMoved = false;
+  document.addEventListener("keydown", (e) => {
+    if (!/^(Tab|Arrow|Home|End)/.test(e.key)) return;
+    keyMoved = true;
+    setTimeout(() => { keyMoved = false; });
+  }, true);
+  document.addEventListener("focusin", (e) => { if (keyMoved && e.target.matches?.(":focus-visible")) take(e.target, 0); });
   document.addEventListener("focusout", (e) => {
     if (host?.contains(e.target) && !host.contains(e.relatedTarget)) release();
   });

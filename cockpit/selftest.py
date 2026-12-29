@@ -36,6 +36,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent / "src"))
 
+import selftest_addon_panels  # noqa: E402
 import selftest_checks  # noqa: E402
 
 from surface.pronis_env import env as read_env  # noqa: E402
@@ -412,6 +413,7 @@ ADDON_ROWS = [
 #: The Marketplace's background apply (marketplace.py `_RUNS`) as the fake gateway plays it: the beta addon
 #: is switched on or off by a press, `polls` counts the page's `addons.run` asks, and the third one answers done.
 BETA = {"on": True, "polls": 0}
+GAMMA_ON = [False]  # the gamma addon, switchable too for the legs that need two addons just switched on
 RUN_ASKS: list[dict] = []
 DOC_ASKS: list[dict] = []
 #: What `stack.check` says restarts: the Marketplace shows its restart control when it names pronis-gateway.
@@ -419,7 +421,8 @@ STACK_RESTARTING = ["pronis-surface"]
 
 
 def current_rows() -> list[dict]:
-    return [{**r, "enabled": BETA["on"]} if r["id"] == "beta" else r for r in ADDON_ROWS]
+    on = {"beta": BETA["on"], "gamma": GAMMA_ON[0]}
+    return [{**r, "enabled": on[r["id"]]} if r["id"] in on else r for r in ADDON_ROWS]
 
 
 #: The companion apps as the fake gateway plays them (companions.py `read` rows): while non-empty, the
@@ -2104,9 +2107,13 @@ class Handler(BaseHTTPRequestHandler):
                 addons_change_frames.append(message)
                 # A dismiss succeeds; a switch is refused, so the card's refusal line is exercised
                 # without the apply terminal a real success starts.
-                if message.get("action") != "dismiss" and message.get("ids") == ["beta"]:
+                if message.get("action") != "dismiss" and message.get("ids") in (["beta"], ["gamma"]):
                     # A success: stored, the rows re-read, and the apply running in the background (no terminal).
-                    BETA.update(on=message.get("action") == "enable", polls=0)
+                    if message["ids"] == ["gamma"]:
+                        GAMMA_ON[0] = message.get("action") == "enable"
+                        BETA["polls"] = 0
+                    else:
+                        BETA.update(on=message.get("action") == "enable", polls=0)
                     value = {"addons": current_rows(), "changed": True,
                              "run": {"addons": {"state": "running", "error": None},
                                      "companions": {"state": "idle", "error": None}}}
@@ -4092,6 +4099,15 @@ def chrome_binary() -> str:
     return str(found[-1])
 
 
+def tab_onto(cdp, selector: str) -> None:
+    """Focus `selector` as a keyboard user does, with Shift+Tab from the control after it: a script's own focus()
+    is not the keyboard's, and tip.js draws help only for the keyboard's."""
+    cdp.evaluate("""((sel) => { const all = [...document.querySelectorAll("a[href], button, input, select, textarea, [tabindex]")]
+      .filter((e) => e.checkVisibility() && e.tabIndex >= 0 && !e.disabled);
+      all[all.indexOf(document.querySelector(sel)) + 1].focus(); })(""" + json.dumps(selector) + ")")
+    cdp.key("Tab", "Tab", modifiers=8)
+
+
 def main() -> int:
     server = QuietServer(("127.0.0.1", PORT), Handler)
     server.daemon_threads = True
@@ -4991,8 +5007,8 @@ def main() -> int:
         # help the pointer gets. A key first, so Chrome counts the focus as the keyboard's (:focus-visible).
         cdp.evaluate("document.getElementById('reader').close()")
         time.sleep(0.3)  # Chrome's own pointerover for what the dialog uncovered; after the focus it ends the help
-        cdp.key("Shift", "ShiftLeft")
-        cdp.evaluate("document.querySelector('#link .brand').focus()")
+        # Reached with Shift+Tab from the control after it: tip.js shows help for a focus the keyboard moved, never a script's.
+        tab_onto(cdp, "#link .brand")
         tip_text = until(lambda: cdp.evaluate(
             "(() => { const t = document.getElementById('tip');"
             " return document.activeElement?.matches('#link .brand') && t?.classList.contains('on')"
@@ -5003,7 +5019,7 @@ def main() -> int:
 
         # The dot beside the name is its own control: its help says why it has its colour and that a
         # click runs the doctor, and that click starts the doctor's tab, never the manual.
-        cdp.evaluate("document.getElementById('health').focus()")
+        tab_onto(cdp, "#health")
         dot_tip = until(lambda: cdp.evaluate(
             "(() => { const t = document.getElementById('tip');"
             " return document.activeElement?.id === 'health' && t?.classList.contains('on') ? t.textContent : ''; })()"),
@@ -15872,6 +15888,11 @@ def main() -> int:
         dismiss_setup(cdp)  # its card floats over senses, the panel this shot is for
         moved_shot = shot.with_name("cockpit-moved-lines.png")
         moved_shot.write_bytes(base64.b64decode(cdp.call("Page.captureScreenshot", format="png")["data"]))
+
+        if trouble := selftest_addon_panels.leg(sys.modules[__name__], cdp):
+            return fail(f"Addon panels: {trouble}")
+        print("ok addonpanel an addon's panel shows in its Marketplace details and goes back, a switch-on leaves the layout alone, Add to dashboard places it "
+              "on the last page (or a new one) and says where, a page that names it is left alone, and the placement survives a reload")
 
         if trouble := selftest_checks.leg(
                 cdp, until, f"http://127.0.0.1:{PORT}/index.html?gw=ws://127.0.0.1:{PORT}/ws&token=selftest&mode=cockpit",

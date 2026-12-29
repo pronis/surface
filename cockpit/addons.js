@@ -15,6 +15,11 @@ const grid = () => document.getElementById("grid");
 let current = null;
 document.addEventListener("pronis:layout", (e) => { current = e.detail.current; });
 
+// What this page mounted: a second load (an addon switched on) skips these, and the Marketplace asks
+// which grid panels belong to an addon without fetching the list again.
+const mountedIds = new Set();
+const addonOf = new Map(); // grid surface -> addon id
+
 async function text(url) {
   const res = await fetch(url, { cache: "no-store" });
   if (!res.ok) throw new Error(`${res.status} ${url}`);
@@ -44,8 +49,10 @@ async function mountPage(panel) {
 }
 
 async function mount(panel) {
+  if (mountedIds.has(panel.id)) return null;
   if (panel.place === "page") {
     await mountPage(panel);
+    mountedIds.add(panel.id);
     return null;
   }
   const surface = panel.id;
@@ -69,6 +76,8 @@ async function mount(panel) {
   const sentence = window.CockpitLayout.description?.(surface);
   if (sentence) section.querySelector(":scope > h2").title = sentence;
   grid().append(section);
+  mountedIds.add(surface);
+  addonOf.set(surface, panel.addon);
   if (panel.css) {
     const link = document.createElement("link");
     link.rel = "stylesheet";
@@ -86,7 +95,16 @@ async function mount(panel) {
   return surface;
 }
 
-async function load() {
+/** Mount every listed panel not yet mounted; resolves with the surfaces this call added to the grid.
+    Runs once at load and again when an addon is switched on, one at a time so two calls never mount a panel twice. */
+let loading = Promise.resolve();
+function load() {
+  const run = loading.then(mountNew);
+  loading = run.catch(() => {});
+  return run;
+}
+
+async function mountNew() {
   let panels;
   try {
     const res = await fetch("/addons/panels.json", { cache: "no-store", headers: { "x-pronis-token": token() } });
@@ -94,7 +112,7 @@ async function load() {
     panels = await res.json();
   } catch (err) {
     console.warn(`addons: no panels mounted (${err.message})`);
-    return;
+    return [];
   }
   const mounted = new Set();
   for (const panel of panels) {
@@ -106,6 +124,8 @@ async function load() {
     }
   }
   if (current && current.items.some((item) => mounted.has(item.surface))) window.CockpitLayout.showPage(current.id);
+  return [...mounted];
 }
 
+window.CockpitAddons = { load, surfacesOf: (addon) => [...addonOf].filter(([, id]) => id === addon).map(([surface]) => surface) };
 load();

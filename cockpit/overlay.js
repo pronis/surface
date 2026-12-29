@@ -45,6 +45,35 @@ function find(surface) {
   return document.querySelector(`section[data-surface="${CSS.escape(surface)}"]`);
 }
 
+/** Take a panel out of where it stands for another place to hold it (a dialog here, the Marketplace's details):
+    a comment keeps its spot, and it comes off the grid's placement, shown, with its heading-stays body. Hand the
+    returned record and the same element to `putBack` to restore it exactly. */
+export function takeOut(section) {
+  // A comment holds the panel's place: the grid, the shelf, wherever it was.
+  const held = {
+    anchor: document.createComment(`panel ${section.dataset.surface}`),
+    hidden: section.hidden, className: section.className, style: section.getAttribute("style"),
+  };
+  section.replaceWith(held.anchor);
+  // The grid's placement is not the new place's: its cell size and absolute corner come off with the class.
+  section.classList.remove("grid-stack-item", "max");
+  section.removeAttribute("style");
+  section.hidden = false;
+  // A panel never scrolls whole (its heading stays): the same .panel-body layout.js gives a placed one.
+  window.CockpitLayout?.bodied?.(section);
+  return held;
+}
+
+/** The panel back where `takeOut` found it, with its hidden state, classes and inline style as they were. */
+export function putBack(held, section) {
+  held.anchor.replaceWith(section);
+  section.hidden = held.hidden;
+  section.className = held.className;
+  if (held.style === null) section.removeAttribute("style");
+  else section.setAttribute("style", held.style);
+  section.dispatchEvent(new CustomEvent("pronis:panel-close", { bubbles: true, detail: { surface: section.dataset.surface } }));
+}
+
 function close(surface, dialog) {
   const held = lifted.get(surface);
   // A dialog's close event arrives a task late: by then the panel may be on top again in a new one.
@@ -52,12 +81,7 @@ function close(surface, dialog) {
   lifted.delete(surface);
   const section = held.dialog.querySelector(":scope > section");
   if (section) {
-    held.anchor.replaceWith(section);
-    section.hidden = held.hidden;
-    section.className = held.className;
-    if (held.style === null) section.removeAttribute("style");
-    else section.setAttribute("style", held.style);
-    section.dispatchEvent(new CustomEvent("pronis:panel-close", { bubbles: true, detail: { surface } }));
+    putBack(held, section);
   } else {
     held.anchor.remove();
   }
@@ -71,18 +95,7 @@ export function openPanel(surface) {
   if (open) return open.dialog.querySelector(":scope > section");
   const section = find(surface);
   if (!section) return null;
-  // A comment holds the panel's place: the grid, the shelf, wherever it was.
-  const anchor = document.createComment(`panel ${surface}`);
-  const held = {
-    anchor, hidden: section.hidden, className: section.className, style: section.getAttribute("style"),
-  };
-  section.replaceWith(anchor);
-  // The grid's placement is not the dialog's: its cell size and absolute corner come off with the class.
-  section.classList.remove("grid-stack-item", "max");
-  section.removeAttribute("style");
-  section.hidden = false;
-  // A panel never scrolls whole (its heading stays): the same .panel-body layout.js gives a placed one.
-  window.CockpitLayout?.bodied?.(section);
+  const held = takeOut(section);
   const dialog = document.createElement("dialog");
   dialog.className = "reader lift";
   dialog.dataset.panel = surface;

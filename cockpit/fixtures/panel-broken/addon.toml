@@ -1,0 +1,13 @@
+id = "fixture-broken"
+core_api = 1
+name = "Broken"
+description = "A panel that fails on purpose: an unknown component, and a button whose action raises."
+slots = ["surface"]
+tier = "community"
+
+[[panels]]
+id = "fixture-broken"
+category = "System"
+
+[surface]
+handlers = ["fixture_broken"]

@@ -287,6 +287,8 @@ async def test_a_research_run_is_visible_to_every_attached_body(
         }
         panel = await next_named(bystander, "a2ui.panel")
         assert panel["value"] == page["panel"]
+        # The page skips its own Activity row: the "Research finished" notice is that line.
+        assert panel["source"] == "research"
         assert (await next_named(bystander, "research.done"))["value"] == page
 
 

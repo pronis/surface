@@ -70,6 +70,25 @@
   document.addEventListener("pointerup", askKeyboard, true);
   document.addEventListener("focusin", askKeyboard, true);
 
+  // Whether the owner is in this window: what every clipboard path asks. `document.hasFocus()`
+  // alone said no while he typed here (2026-12-29: his image pastes were refused), so on KDE the
+  // window passes on KWin's own word (`pronisActive`, window.py), which replaces it. A key or a
+  // press the page just got counts too: only the window he is in gets one. A script cannot fake
+  // it (`isTrusted`), and leaving the window ends it at once.
+  const INPUT_COUNTS_MS = 5000;
+  let lastInput = -Infinity;
+  for (const kind of ["keydown", "pointerdown", "pointerup"]) {
+    window.addEventListener(kind, (e) => { if (e.isTrusted) lastInput = performance.now(); }, true);
+  }
+  window.addEventListener("blur", () => { lastInput = -Infinity; });
+  let active = null; // null: no window has said, so a browser tab, or a desktop other than KDE
+  window.pronisActive = (now) => {
+    active = now;
+    if (!now) lastInput = -Infinity;
+    window.dispatchEvent(new Event("pronis:active"));
+  };
+  window.pronisInWindow = () => (active ?? document.hasFocus()) || performance.now() - lastInput < INPUT_COUNTS_MS;
+
   // localStorage throws when the profile blocks storage; the page must run
   // without it, so every classic script and app.js reads and writes through here
   // (this is the first script loaded, and the only one all of them can reach).

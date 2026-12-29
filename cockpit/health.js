@@ -9,7 +9,7 @@ import { NAME } from "./name.js";
 /** doctor's parts ({name, status, wired, checked_at}), each one not up named with how long ago it was
     asked: the server asks a red part again on every read (`checked_at`), and a doctor that fails leaves the
     report's own, older time. */
-function doctorChips(report) {
+export function doctorChips(report) {
   // The doctor writes "+0100"; ECMAScript's date format has "+01:00", and an engine may reject the other.
   const ageOf = (stamp) => sinceEpoch(Date.parse(String(stamp).replace(/([+-]\d\d)(\d\d)$/, "$1:$2")) / 1000);
   const chips = [];
@@ -21,8 +21,12 @@ function doctorChips(report) {
     // `missing`: optional programs never installed (Claude Code, omp), a note, never red.
     // Its label already says "missing", so its chip carries only the age.
     const missing = status === "missing";
-    const said = missing ? "" : status;
-    chips.push({ part: part.name, detail: [said, ageOf(part.checked_at || report.generated_at)].filter(Boolean).join(" · "), source: "doctor", missing });
+    // The engine's own doctor's warnings come as `missing` rows named "engine: …", and an engine older than
+    // the doctor as one "engine doctor" row: advice, not a program. Its chip carries the advice itself.
+    const name = String(part.name);
+    const advice = missing && (name.startsWith("engine: ") || name === "engine doctor");
+    const said = advice ? String(part.output || "") : missing ? "" : status;
+    chips.push({ part: part.name, detail: [said, ageOf(part.checked_at || report.generated_at)].filter(Boolean).join(" · "), source: "doctor", missing, advice });
   }
   return chips;
 }
@@ -42,7 +46,9 @@ export function renderStrip() {
   // A healthy box draws nothing here. "Every part wired" as a green pill is the
   // light beside the title saying the same thing a second time, in more words
   // and more pixels — the strip is for the exception, the dot is for the state.
-  for (const [label, group, kind] of [["impaired", chips, "bad"], ["missing", model.missing, "warn"]]) {
+  const groups = [["impaired", chips, "bad"], ["missing", model.missing.filter((c) => !c.advice), "warn"],
+    ["advice", model.missing.filter((c) => c.advice), "warn"]];
+  for (const [label, group, kind] of groups) {
     if (!group.length) continue;
     el.strip.append(node("span", `chip-label ${kind}`, label));
     for (const c of group) {
@@ -80,11 +86,13 @@ export function renderLight() {
       : `link ${model.link}${model.linkWhy ? ` (${model.linkWhy})` : ""}`,
     ...model.impaired.map((c) => `impaired: ${c.part}${c.detail ? ` (${c.detail})` : ""}`),
     ...short.map((s) => `setup short, ${s.label}: ${s.detail || "not done"}`),
-    ...model.missing.map((c) => `not installed: ${c.part}`),
+    ...model.missing.map((c) => `${c.advice ? "engine advice" : "not installed"}: ${c.part}`),
   ].filter(Boolean);
+  const unfinished = short.length || model.missing.some((c) => !c.advice);
   const head = health === "bad" ? "Red: something is down."
-    : short.length || model.missing.length ? "Green: link live, every part wired; setup is unfinished (below)."
-      : "Green: link live, every part wired, install.sh has finished here.";
+    : unfinished ? "Green: link live, every part wired; setup is unfinished (below)."
+      : model.missing.length ? "Green: link live, every part wired; the engine has advice (below)."
+        : "Green: link live, every part wired, install.sh has finished here.";
   // No setup line at all until the gateway has answered: an absent claim beats a wrong one.
   const unknown = !model.setup || model.setup.error ? "\n(setup not checked yet)" : "";
   el.health.title = [head + unknown, why.join("\n"), "click: run the doctor in a terminal tab"]

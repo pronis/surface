@@ -78,6 +78,9 @@ DREAM_KNOBS: dict[str, tuple[type, float, float]] = {
     "spec_search_every_k": (int, 1, 1000),
     "wrap_timeout_s": (float, 1, 3600),
     "max_coding_sessions": (int, 1, 99),
+    "min_free_gb": (float, 0.5, 1024),
+    "max_load_per_core": (float, 0.05, 16),
+    "busy_notice_days": (float, 0.5, 365),
 }
 
 #: Written by `runner.py` beside the manifest on every pass.
@@ -225,7 +228,7 @@ def read(jobs_toml: str, dream_toml: str, runs: str | Path | None = None) -> dic
     except OSError as exc:
         raise JobsError(f"can't read {dream_toml}: {exc}") from exc
     try:
-        status = json.loads(jobs_path.with_name(STATUS_STORE).read_text(encoding="utf-8"))
+        status = json.loads((dreamfile.state_of(jobs_path) / STATUS_STORE).read_text(encoding="utf-8"))
     except (OSError, ValueError):
         status = {}
     if not isinstance(status, dict):

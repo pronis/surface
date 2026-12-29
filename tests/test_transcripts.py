@@ -700,6 +700,23 @@ def test_a_session_claude_never_titled_is_named_by_its_first_prompt(stores):
     assert len(title) <= transcripts.PROMPT_TITLE_CAP
 
 
+def test_a_session_of_only_bang_commands_is_named_by_its_first_command(stores):
+    """Eight runs of `! echo <url>` listed as "(untitled session)" (owner, 2026-12-28)."""
+    claude, _ = stores
+    path = claude / "a" / "f8503e97.jsonl"
+    commands = [
+        {"type": "user", "message": {"role": "user", "content": "<bash-input> echo https://example.org/zz</bash-input>"}},
+        {"type": "user", "message": {"role": "user", "content":
+            "<bash-stdout>https://example.org/zz</bash-stdout><bash-stderr></bash-stderr>"}},
+        {"type": "user", "message": {"role": "user", "content": "<bash-input>ls</bash-input>"}},
+    ]
+    write_jsonl(path, commands)
+    assert transcripts.sessions()[0]["title"] == "! echo https://example.org/zz"
+    # The owner's own words name it better than a command run before them.
+    write_jsonl(path, [*commands, {"type": "user", "message": {"role": "user", "content": "why is that link dead"}}])
+    assert transcripts.sessions()[0]["title"] == "why is that link dead"
+
+
 def test_a_rename_outranks_the_ai_title_written_after_it(stores):
     claude, _ = stores
     path = claude_session(claude, "a", "f8503e97")
@@ -824,6 +841,33 @@ def test_recent_cwds_counts_only_sessions_a_person_started(stores, tmp_path):
     omp_log(omp, "/home/someone/bench", 3_000_000)
     omp_log(records.state_dir() / "omp" / "hai-omp-1", "/home/someone/tab", 4_000_000)
     assert transcripts.recent_cwds() == ["/home/someone/tab", "/home/someone/typed"]
+
+
+def test_a_script_s_runs_stay_out_of_the_list_unless_looked_for(stores):
+    """Six `claude -p "say ok"` probes topped Past sessions (owner, 2026-12-28)."""
+    claude, _ = stores
+
+    def log(name, *entrypoints):
+        write_jsonl(claude / "-proj" / f"{name}.jsonl", [
+            {"type": "user", "cwd": "/home/someone/proj", "entrypoint": e,
+             "timestamp": f"2026-12-28T09:0{i}:00Z", "message": {"role": "user", "content": "say ok"}}
+            for i, e in enumerate(entrypoints)])
+
+    def ids(**how):
+        return {s["id"] for s in transcripts.sessions(**how)}
+
+    log("typed", "cli")
+    log("zed", "sdk-ts")
+    log("resumed", "sdk-cli", "cli")
+    for n in range(3):
+        log(f"probe{n}", "sdk-cli", "sdk-cli", "sdk-cli")
+
+    # The probes are the newest, and take no place in a short list either.
+    assert ids() == ids(limit=3) == {"typed", "zed", "resumed"}
+    assert "probe0" in ids(query="proj")
+    transcripts.save("probe1", True)
+    assert ids(only_saved=True) == {"probe1"}
+    assert ids() == {"typed", "zed", "resumed", "probe1"}
 
 
 def test_a_second_listing_reads_only_the_logs_written_since(stores, monkeypatch):

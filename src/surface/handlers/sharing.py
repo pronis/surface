@@ -61,8 +61,10 @@ LIMITS = {
     "max_body_bytes": (4 * 1024 * 1024, 256 * 1024 * 1024),
     "requests_per_login": (1, 64),
     "guest_turn_after": (3, 1000),
-    "queue_wait_s": (600, 86_400),
+    "queue_wait_s": (4 * 3600, 86_400),
 }
+#: A linked device's id as context mints it; checked before anything is forwarded.
+_DEVICE_ID = re.compile(r"^[0-9a-f]{12}$")
 _EMPTY_COUNTS = {"prompt_tokens": 0, "completion_tokens": 0, "requests": 0, "searches": 0}
 #: The friends' boxes this one uses, context's `remotes.json` (its remotes.py reads it).
 DEFAULT_REMOTES_FILE = "~/.config/pronis/remotes.json"
@@ -160,6 +162,8 @@ def normalized(raw: dict) -> dict:
                 kept[str(login)] = {"daily_tokens": cap}
                 if entry.get("pick_models") is True:
                     kept[str(login)]["pick_models"] = True
+                if entry.get("videos") is True:
+                    kept[str(login)]["videos"] = True
     listed, lent = raw.get("models"), raw.get("boxes")
     return {
         "on": raw.get("on") is True,
@@ -198,7 +202,8 @@ def _cap(message: dict) -> int | None:
 def apply(raw: dict, message: dict) -> dict:
     """`raw` with one change from the panel applied: `on`, `policy`, `priority`, `background_yield`, `background_wait`, `private_talks`, `owner_first`, `owner_swap`, `models`, `boxes`, `add_guest`
     (`login` + `daily_tokens`, which also changes a cap; null is no daily cap), `guest` + `pick_models` (true
-    lets that friend pick any model on a lent box; false removes the key), `remove_guest` or any of `LIMITS`.
+    lets that friend pick any model on a lent box; false removes the key), `guest` + `videos` (the same for
+    making videos), `remove_guest` or any of `LIMITS`.
     Keys this build does not know stay exactly where they are, in the file and inside a
     guest's entry."""
     out = dict(raw)
@@ -268,9 +273,18 @@ def apply(raw: dict, message: dict) -> dict:
             raise ValueError("pick_models is set on a friend already listed")
         entry = {k: v for k, v in guests[login].items() if k != "pick_models"}
         guests[login] = {**entry, "pick_models": True} if message["pick_models"] else entry
+    if "videos" in message:
+        login = str(message.get("guest") or "").strip().lower()
+        if not isinstance(message["videos"], bool):
+            raise ValueError("videos is true or false")
+        if not isinstance(guests.get(login), dict):
+            raise ValueError("videos is set on a friend already listed")
+        entry = {k: v for k, v in guests[login].items() if k != "videos"}
+        guests[login] = {**entry, "videos": True} if message["videos"] else entry
     if "remove_guest" in message:
         guests.pop(str(message["remove_guest"] or "").strip().lower(), None)
-    if "add_guest" in message or "remove_guest" in message or "pick_models" in message:
+    if "add_guest" in message or "remove_guest" in message or "pick_models" in message \
+            or "videos" in message:
         out["guests"] = guests
     return out
 
@@ -395,6 +409,14 @@ async def view(gw) -> dict:
         used = await asyncio.to_thread(lambda: remotes(read(remotes_path())))
     except ValueError as exc:  # shown, never saved over: the add path refuses it the same way
         remotes_error = str(exc)
+    devices, devices_available, devices_error = [], True, ""
+    try:
+        listed = await sources.guest_devices(gw.config)
+        devices_available = listed is not None
+        devices = listed or []
+    except Exception as exc:  # noqa: BLE001 - same as the counts: the panel says so and stays up
+        logger.info("linked devices unavailable: %s", exc)
+        devices_error = "devices: not available now"
     status, tailnet_error = None, ""
     try:
         status = await tailscale("status", "--json")
@@ -404,7 +426,8 @@ async def view(gw) -> dict:
         tailnet_error = f"tailnet: could not be read ({exc})"
     return {**state, "guests": guests, "usage_error": usage_error,
             "queue": queue, "queue_error": queue_error,
-            "tailnet_error": tailnet_error,
+            "tailnet_error": tailnet_error, "devices": devices,
+            "devices_available": devices_available, "devices_error": devices_error,
             "remotes": used, "remotes_error": remotes_error,
             "loaded": await loaded_stem(), "own_boxes": await asyncio.to_thread(boxes.names),
             "reach": reach(status), "web": await _web()}
@@ -430,10 +453,12 @@ async def on_sharing_set(
     async def save() -> dict:
         if "web" in message:
             try:
-                await asyncio.to_thread(web_door.change, message["web"] if isinstance(
-                    message["web"], dict) else {})
+                web = message["web"] if isinstance(message["web"], dict) else {}
+                await asyncio.to_thread(web_door.change, web)
             except ValueError as exc:  # said on the row that was pressed, not the panel's foot
                 return {**await view(gw), "web_error": str(exc)}
+            # Only this answer empties the panel's fields; the minute's re-ask never does.
+            return {**await view(gw), "web_saved": "domain" in web}
         elif "add_remote" in message or "remove_remote" in message:
             await asyncio.to_thread(change_remotes, message)
         else:
@@ -441,3 +466,23 @@ async def on_sharing_set(
         return await view(gw)
 
     await gw.private_async(connection, "sharing.state", save)
+
+
+@handles("sharing.device.revoke", principal=COCKPIT_ONLY)
+async def on_sharing_device_revoke(
+    gw, connection: ServerConnection, client: _Client, message: dict
+) -> None:
+    """Sign one friend's linked app device out. The id is checked here; a refusal is said on the
+    row that was pressed (`device_error` + `device_id`), beside the state read back."""
+    async def revoke() -> dict:
+        device_id = message.get("id")
+        if not isinstance(device_id, str) or not _DEVICE_ID.fullmatch(device_id):
+            return {**await view(gw), "device_error": "not a device id", "device_id": device_id}
+        try:
+            await sources.revoke_guest_device(gw.config, device_id)
+        except Exception as exc:  # noqa: BLE001 - said on the row, the panel stays up
+            return {**await view(gw), "device_id": device_id,
+                    "device_error": f"could not sign it out: {exc}"}
+        return await view(gw)
+
+    await gw.private_async(connection, "sharing.state", revoke)

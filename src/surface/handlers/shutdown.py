@@ -18,8 +18,8 @@ if TYPE_CHECKING:
 async def on_shutdown(
     gw, connection: ServerConnection, client: _Client, message: dict
 ) -> None:
-    await gw.private(connection, "shutdown.read",
-                       lambda: gw.shutdown.status(time.time()))
+    gw._background(gw.private(connection, "shutdown.read",
+                              lambda: gw.shutdown.status(time.time())))
 
 
 @handles("stack.down", principal=COCKPIT_ONLY)
@@ -40,8 +40,9 @@ async def on_stack_refresh(
 async def on_stack_check(
     gw, connection: ServerConnection, client: _Client, message: dict
 ) -> None:
-    # Read-only, polled by the header so the button warns before it cuts work off.
-    await gw.private(connection, "stack.check", stack.check)
+    # Read-only, polled by the header so the button warns before it cuts work off; 1-2 s,
+    # so in the background, or every poll held the page's next message that long.
+    gw._background(gw.private(connection, "stack.check", stack.check))
 
 
 @handles("shutdown.arm", "shutdown.cancel", principal=COCKPIT_ONLY)
@@ -68,7 +69,7 @@ async def on_shutdown_schedule(
 async def on_packup(
     gw, connection: ServerConnection, client: _Client, message: dict
 ) -> None:
-    await gw.private(connection, "packup.state", pack_up.read)
+    gw._background(gw.private(connection, "packup.state", pack_up.read))
 
 
 @handles("packup.set", principal=COCKPIT_ONLY)

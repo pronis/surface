@@ -89,7 +89,9 @@ def test_excludes_take_the_cockpit_checks_out_of_the_window_leg():
     rows = gate_trace.table()
     window = gate_trace.files(gate_trace.inside(gate_trace.pathspecs("window", rows)))
     assert "cockpit/app.js" in window and "window/selftest.py" in window
-    assert "cockpit/selftest.py" not in window and "avatar/rive/body.riv" not in window
+    assert "cockpit/selftest.py" not in window
+    # The orb page loads the face, so the window's page stamp reads it (window/shared.py page_version).
+    assert "avatar/rive/body.riv" in window
     assert not any(f.startswith("cockpit/fixtures/") for f in window)
 
 

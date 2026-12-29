@@ -25,13 +25,13 @@ from shared import (
     SCREENSHOT_SETTLE_MS,
     TITLE,
     TOAST_TITLE,
-    checkout_head,
     external_url,
     face_script,
     head_moved,
     navigation_verdict,
     own_origin,
     own_scope,
+    page_version,
     read_face,
     write_face,
 )
@@ -42,7 +42,7 @@ class Pages:
     `cockpit_url`, `placement`, `shown`, `music`, `show_dashboard`, `show_ask`,
     `show_toast`, `focus_source`, `cinny_hide`, `on_cinny`, `open_terminal`, `open_messages`,
     `open_talk`, `name_project`, `on_window_message`, `grab`, `on_press`,
-    `on_motion`, `on_release`."""
+    `on_motion`, `on_release`, `tell_active`."""
 
     def __init__(self, win, state, context, page_origins, hand_token, token_pages, on_hyprland):
         self.win = win
@@ -311,6 +311,7 @@ class Pages:
             f"window.pronisMini && window.pronisMini({json.dumps(self.state.small())})", None, None, None)
         self.cockpit_view.run_javascript(
             f"window.pronisWindowOptions && window.pronisWindowOptions({state})", None, None, None)
+        self.tell_active()  # a page that just loaded knows nothing yet
 
     def on_load(self, view, event):
         # A new cockpit document has no Messages dialog open: the view over it goes.
@@ -323,7 +324,7 @@ class Pages:
         if view is self.cockpit_view:
             self.cockpit["state"] = "ready"
         # A reload the page made itself (the refresh button) loaded the code on disk too.
-        self.loaded_at["cockpit" if view is self.cockpit_view else "orb"] = checkout_head()
+        self.loaded_at["cockpit" if view is self.cockpit_view else "orb"] = page_version()
         self.tell_pages()
         # The cockpit finishes loading as an empty grid and places its panels
         # only once its layout is in (up to 0.8s later, measured); `layout.js`
@@ -348,7 +349,7 @@ class Pages:
 
     def cockpit_stale(self):
         return (self.cockpit["state"] != "ready"
-                or head_moved(checkout_head(), self.loaded_at["cockpit"]))
+                or head_moved(page_version(), self.loaded_at["cockpit"]))
 
     def load_cockpit(self, terminal, messages):
         url = self.cockpit_url
@@ -357,5 +358,5 @@ class Pages:
             sep = "&" if "?" in url else "?"
             url = f"{url}{sep}{urllib.parse.urlencode(asked)}"
         self.cockpit["state"] = "loading"
-        self.loaded_at["cockpit"] = checkout_head()
+        self.loaded_at["cockpit"] = page_version()
         self.cockpit_view.load_uri(url)

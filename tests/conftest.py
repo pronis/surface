@@ -27,6 +27,27 @@ os.environ.setdefault("GST_REGISTRY", str(Path(os.environ.get(
     "XDG_CACHE_HOME", Path.home() / ".cache")) / "pronis/gate/gst-registry.bin"))
 
 
+# AF_UNIX paths hold 107 bytes and the tmux and clipboard sockets sit a few directories under tmp_path:
+# past this $TMPDIR length they no longer bind, so the run's temp dir (pytest's basetemp, mkdtemp, children) moves to a short private /tmp dir.
+LONG_TMPDIR = 40
+_SHORT_BASE: list[str] = []
+
+
+def pytest_configure(config):
+    # Only the xdist controller (no workerinput) sets it: workers then get basetemp/popen-gwN from it.
+    if not hasattr(config, "workerinput") and len(tempfile.gettempdir()) > LONG_TMPDIR:
+        base = tempfile.mkdtemp(prefix="sfc-", dir="/tmp")
+        _SHORT_BASE.append(base)
+        os.environ["TMPDIR"] = tempfile.tempdir = base
+        if config.option.basetemp is None:
+            config.option.basetemp = Path(base) / "t"
+
+
+def pytest_unconfigure(config):
+    for base in _SHORT_BASE:  # only the directory this run made
+        shutil.rmtree(base, ignore_errors=True)
+
+
 LIVE_PORTS = {18700, 18701, 18703}  # the box's own gateway, context and llama-server
 
 
@@ -41,6 +62,24 @@ def _no_live_service(event, args):
 
 _LIVE_HITS: list[int] = []
 sys.addaudithook(_no_live_service)
+
+
+@pytest.fixture(autouse=True)
+def no_desktop(monkeypatch, tmp_path):
+    """No test reaches the owner's desktop. `_desktop_env` reads DISPLAY from the user manager,
+    which holds the real one even when this process has none, so a pane's fixture xclip wrote
+    `fixture-selection-text` to the real clipboard. With no names to read it answers {} for
+    every caller (panes, notifications, idle). The test process's own display goes too, since a pane
+    inherits the tmux server's environment: a bare `pytest` from a desktop shell carries it. A check
+    that needs a display starts its own Xvfb."""
+    monkeypatch.setattr(terminal_tmux, "DESKTOP_VARS", ())
+    for name in ("DISPLAY", "WAYLAND_DISPLAY", "XAUTHORITY"):
+        monkeypatch.delenv(name, raising=False)
+    # Named, never unset: unset means the running cockpit's socket, which writes the real clipboard.
+    monkeypatch.setenv("PRONIS_CLIPBOARD_SOCKET", str(tmp_path / "no-clipboard.sock"))
+    # Run from a cockpit tab, the clipboard stand-ins come first on PATH and would answer for the real tools.
+    monkeypatch.setenv("PATH", os.pathsep.join(
+        d for d in os.environ.get("PATH", "").split(os.pathsep) if Path(d).name != "clipshim"))
 
 
 @pytest.fixture(autouse=True)
@@ -184,6 +223,13 @@ def state_in_tmp(monkeypatch, tmp_path):
 
 
 @pytest.fixture(autouse=True)
+def tour_markers_in_tmp(monkeypatch, tmp_path):
+    """Every cockpit's `tour.state` reads the tour marker and writes the first-steps one: never the owner's."""
+    monkeypatch.setenv("PRONIS_TOUR_FILE", str(tmp_path / "markers" / "tour-done"))
+    monkeypatch.setenv("PRONIS_FIRST_STEPS_FILE", str(tmp_path / "markers" / "first-steps-sent"))
+
+
+@pytest.fixture(autouse=True)
 def dnd_in_tmp(monkeypatch, tmp_path):
     """The gateway reads do not disturb at start and writes it on a change: never the owner's."""
     monkeypatch.setattr(dnd, "DND_FILE", tmp_path / "state" / "dnd.json")
@@ -204,10 +250,9 @@ def work_summaries_in_tmp(monkeypatch, tmp_path):
 
 
 @pytest.fixture(autouse=True)
-def self_compact_in_tmp(monkeypatch, tmp_path):
-    """The self-compact setting defaults to the owner's Claude Code profile, which his
-    hook reads on every turn's end (self_compact.py): never the owner's."""
-    monkeypatch.setenv("PRONIS_SELF_COMPACT_FILE", str(tmp_path / "self-compact.json"))
+def pack_up_in_tmp(monkeypatch, tmp_path):
+    """The soft shutdown defaults to the owner's Claude Code profile, which his hook reads
+    on every prompt (pack_up.py): never the owner's."""
     monkeypatch.setenv("PRONIS_PACK_UP_FILE", str(tmp_path / "pack-up.json"))
 
 

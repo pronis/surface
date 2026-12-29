@@ -114,6 +114,32 @@ def test_tool_call_end_pairs_fifo_per_agent_and_tool():
     ]
 
 
+def test_an_end_names_its_own_call_when_parallel_calls_end_out_of_order():
+    # Live 2026-12-25: six parallel web_search calls, the three the loop guard refused
+    # ended first; FIFO marked the first three rows failed and the refused ones ok.
+    t = Translator()
+    starts = {
+        cid: only(t.bus(bus("tool_call_start", agent=AGENT, tool="web_search", tool_call_id=cid)),
+                  AG.TOOL_CALL_START)["toolCallId"]
+        for cid in ("a", "b", "c", "d")
+    }
+    def status(cid, success):
+        out = t.bus(bus("tool_call_end", agent=AGENT, tool="web_search", tool_call_id=cid,
+                        success=success))
+        delta = only(out, AG.ACTIVITY_DELTA)
+        return delta["messageId"], delta["patch"][0]["value"]
+
+    assert status("d", False) == (starts["d"], "error")
+    assert status("a", True) == (starts["a"], "ok")
+    assert status("c", False) == (starts["c"], "error")
+    assert status("b", True) == (starts["b"], "ok")
+    assert not t._tool_open()
+    # A backend that numbers each turn's calls from zero reuses an id: ours stay apart.
+    again = only(t.bus(bus("tool_call_start", agent=AGENT, tool="web_search", tool_call_id="a")),
+                 AG.TOOL_CALL_START)["toolCallId"]
+    assert again not in starts.values()
+
+
 def test_tool_call_end_emits_a_truncated_result():
     t = Translator()
     t.bus(bus("tool_call_start", agent=AGENT, tool="read"))

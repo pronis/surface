@@ -5,12 +5,15 @@ lazily so this test works on a box with no GTK at all.
 """
 
 import importlib.util
+import json
 import os
 import pathlib
 import re
 import shutil
 import subprocess
 import sys
+import threading
+import time
 
 import pytest
 
@@ -211,6 +214,13 @@ def test_a_git_failure_is_not_a_moved_head():
     assert window_mod.head_moved("b" * 40, "a" * 40)
     assert not window_mod.head_moved("a" * 40, "a" * 40)
     assert not window_mod.head_moved("", "a" * 40)  # a timeout must not reload the cockpit
+    # A page loaded while its version could not be read is not stale once one is read: it adopts it.
+    assert not window_mod.head_moved("b" * 40, "")
+    loaded = {"orb": "", "cockpit": "a" * 40}
+    window_mod.adopt_version(loaded, "")
+    assert loaded == {"orb": "", "cockpit": "a" * 40}
+    window_mod.adopt_version(loaded, "b" * 40)
+    assert loaded == {"orb": "b" * 40, "cockpit": "a" * 40}
 
 
 def test_an_origin_is_spelled_as_a_page_s_location_origin():
@@ -315,6 +325,34 @@ def test_a_size_saved_without_its_scale_is_taken_as_it_stands(tmp_path):
 
     assert window_mod.read_window_scale(path=str(path)) is None
     assert window_mod.fitted_size((1400, 900), None, 1.35, (1920, 1080)) == (1400, 900)
+
+
+def test_a_size_dragged_on_the_laptop_keeps_its_share_and_shape_on_the_tv(tmp_path):
+    # 2026-12-25: the cockpit dragged on the laptop opened as a small window in the TV's
+    # corner. Saved as a share of the screen's width and its own aspect, it takes the same
+    # part of any screen, shrunk whole (never squashed) where the screen is too short.
+    path = tmp_path / "window.json"
+    shared.write_window_size((768, 600), path=str(path), share=768 / 1536)
+    share = shared.read_window_share(path=str(path))
+
+    assert share == 0.5
+    assert shared.shared_size((768, 600), share, (1707, 960)) == (854, 667)
+    assert shared.shared_size((768, 600), share, (1536, 960)) == (768, 600)
+    assert shared.shared_size((768, 600), share, (2560, 960)) == (1229, 960)
+    assert shared.shared_size((1400, 900), None, (1707, 960)) is None
+
+
+def test_a_share_outside_zero_to_one_reads_as_none(tmp_path):
+    path = tmp_path / "window.json"
+    for bad in ("0", "1.5", "true", '"half"'):
+        path.write_text(f'{{"width": 1400, "height": 900, "share": {bad}}}', encoding="utf-8")
+        assert shared.read_window_share(path=str(path)) is None, bad
+
+
+def test_a_dragged_corner_keeps_its_place_on_another_screen():
+    """The inset from the top right, dragged on one screen, is the same share of another."""
+    assert shared.shared_inset((16, 16), None, (1707, 960)) == (16, 16)
+    assert shared.shared_inset((16, 16), (0.25, 0.1), (1707, 960)) == (427, 96)
 
 
 def test_a_missing_state_file_reads_as_no_saved_size(tmp_path, capsys):
@@ -454,8 +492,9 @@ def test_only_the_grips_drag_is_remembered_as_the_cockpit_size(monkeypatch):
     saved = []
     fake = types.SimpleNamespace(
         ui={"level": 1, "full": False, "size": (1886, 1064), "resizing": False},
-        args=types.SimpleNamespace(dashboard_size=(1886, 1064), dashboard_scale=1.0),
-        css_scale=lambda: 1.0, persist_size_soon=saved.append, zoom=lambda _w: None,
+        args=types.SimpleNamespace(dashboard_size=(1886, 1064), dashboard_scale=1.0, dashboard_share=None),
+        css_scale=lambda: 1.0, persist_size_soon=lambda size, _share: saved.append(size), zoom=lambda _w: None,
+        workarea=lambda: (0, 38, 2800, 990),
     )
     Placement.on_configure(fake, None, types.SimpleNamespace(width=480, height=320))
     assert fake.ui["size"] == (480, 320)  # the window's real size is still followed
@@ -464,6 +503,7 @@ def test_only_the_grips_drag_is_remembered_as_the_cockpit_size(monkeypatch):
     fake.ui["resizing"] = True
     Placement.on_configure(fake, None, types.SimpleNamespace(width=1400, height=900))
     assert fake.args.dashboard_size == (1400, 900) and saved == [(1400, 900)]
+    assert fake.args.dashboard_share == 0.5
 
 
 def test_the_closed_orb_follows_the_screen_it_closes_on(monkeypatch):
@@ -1074,3 +1114,92 @@ def test_a_toast_is_drawn_light_by_the_key_the_orb_page_sends():
     assert 'mode: document.documentElement.dataset.mode || ""' in sent.group(1)
     assert 'html[data-mode="light"]' in page
     assert 'said.get("mode") == "light"' in (root / "window" / "cards.py").read_text()
+
+
+def test_the_page_version_moves_with_any_served_page_file_committed_or_not(tmp_path, monkeypatch):
+    def put(rel, text):
+        f = tmp_path / rel
+        f.parent.mkdir(parents=True, exist_ok=True)
+        f.write_text(text)
+    panels = [str(tmp_path / "prospects/cockpit/prospects.css"), str(tmp_path / "machine/backup/panel.js")]
+    put("machine/addons/addons.py", "import json, pathlib\n"
+        "print(pathlib.Path(__file__).with_name('panels.json').read_text())\n")
+    put("machine/addons/panels.json", json.dumps({"panels": [{"addon": "prospects", "css": panels[0]},
+                                                            {"addon": "backup", "js": panels[1], "html": None}]}))
+    put("state/snapshot.json", "{}")
+    for rel in ("NAME", "surface/cockpit/header.js", "surface/avatar/orb.js", "surface/avatar/rive/face.riv",
+                "prospects/cockpit/prospects.css", "machine/backup/panel.js", "prospects/cockpit/notes.txt",
+                "prospects/prospect_sources.py", "surface/cockpit/selftest.py", "surface/cockpit/PAGE_FORMAT.md",
+                "surface/cockpit/__pycache__/selftest.cpython-312.js", "surface/cockpit/.claude/x.json",
+                "surface/cockpit/fixtures/layout-gate.json", "surface/cockpit/header.js.swp",
+                "surface/avatar/shots/orb.png", "surface/avatar/rive/body.json", "surface/avatar/state.check.mjs", "surface/avatar/package.json", "surface/avatar/rive/body.next.json"):
+        put(rel, "a")
+    (tmp_path / "surface/cockpit/data").mkdir()
+    (tmp_path / "surface/cockpit/data/snapshot.json").symlink_to(tmp_path / "state/snapshot.json")
+    # A symlink loop is no page file and no reason to blank the version.
+    (tmp_path / "surface/cockpit/loop.js").symlink_to(tmp_path / "surface/cockpit/loop.js")
+    # A folder linked in is not walked: only cockpit/ and avatar/ themselves are the page.
+    (tmp_path / "surface/cockpit/linked").symlink_to(tmp_path / "prospects/cockpit")
+    surface = tmp_path / "surface"
+    version = lambda: shared.page_version(tmp_path, surface)  # noqa: E731
+    shared._PANEL_CACHE.clear()
+    first = version()
+    assert first and version() == first
+    # Live state, tests, notes, generated and tool files, an editor's swap file: never page code.
+    for rel in ("state/snapshot.json", "surface/cockpit/selftest.py", "surface/cockpit/PAGE_FORMAT.md",
+                "surface/cockpit/__pycache__/selftest.cpython-312.js", "surface/cockpit/.claude/x.json",
+                "surface/cockpit/fixtures/layout-gate.json", "surface/cockpit/header.js.swp",
+                "surface/avatar/shots/orb.png", "prospects/prospect_sources.py", "prospects/cockpit/notes.txt", "surface/avatar/state.check.mjs", "surface/avatar/package.json", "surface/avatar/rive/body.next.json",
+                "prospects/cockpit/extra.js"):
+        put(rel, "edited")
+        assert version() == first, rel
+    # A panel outside any cockpit/ folder (the backup add-on's) counts as much as the cockpit's own files.
+    for rel in ("machine/backup/panel.js", "prospects/cockpit/prospects.css", "surface/cockpit/header.js",
+                "surface/avatar/orb.js", "surface/avatar/rive/face.riv", "surface/avatar/rive/body.json", "NAME"):
+        before = version()
+        put(rel, "edited, not committed")
+        assert version() != before, rel
+    before = version()
+    (tmp_path / "surface/cockpit/header.js").unlink()
+    assert version() != before
+
+    # Only the first listing runs on the caller's thread; later ones run on a thread once a minute old.
+    asked = []
+    real_ask = shared._ask_panels
+    monkeypatch.setattr(shared, "_ask_panels", lambda *a: asked.append(threading.get_ident()))
+    before = version()
+    assert asked == []
+    key = str(tmp_path)
+    shared._PANEL_CACHE[key] = (shared._PANEL_CACHE[key][0] - shared.PANEL_LIST_TTL_S, shared._PANEL_CACHE[key][1])
+    assert version() == before  # the old list answers while the new one is asked
+    deadline = time.monotonic() + 5
+    while not asked and time.monotonic() < deadline:
+        time.sleep(0.01)
+    assert asked and asked[0] != threading.get_ident()
+    shared._PANEL_ASKING.discard(key)
+    # A thread that ends before start() returns (a fast failure) still leaves refreshes possible.
+    monkeypatch.setattr(shared, "_ask_panels", lambda script, k: shared._PANEL_ASKING.discard(k))
+    monkeypatch.setattr(shared.threading, "Thread", lambda target, args, daemon: type(
+        "Fastest", (), {"start": lambda self: target(*args)})())
+    shared._PANEL_CACHE[key] = (shared._PANEL_CACHE[key][0] - shared.PANEL_LIST_TTL_S, shared._PANEL_CACHE[key][1])
+    version()
+    assert key not in shared._PANEL_ASKING
+    monkeypatch.undo()
+    monkeypatch.setattr(shared, "_ask_panels", real_ask)
+
+    # An add-on switched off changes what the page loads, once the list is asked again.
+    put("machine/addons/panels.json", json.dumps({"panels": [{"addon": "prospects", "css": panels[0]}]}))
+    shared._ask_panels(tmp_path / "machine/addons/addons.py", key)
+    switched = version()
+    assert switched != before
+    # A listing that fails keeps the last answer, so the version never flaps.
+    put("machine/addons/addons.py", "raise SystemExit(3)\n")
+    shared._ask_panels(tmp_path / "machine/addons/addons.py", key)
+    assert version() == switched
+    # One that never answered is no version at all, never a version without the add-ons, and
+    # only that first ask waits on the caller: the next ones go through the thread.
+    shared._PANEL_CACHE.clear()
+    assert version() == ""
+    monkeypatch.setattr(shared, "_ask_panels", lambda *a: asked.append(threading.get_ident()))
+    asked.clear()
+    assert version() == "" and asked == []

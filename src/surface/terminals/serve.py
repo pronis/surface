@@ -28,7 +28,7 @@ from websockets.exceptions import ConnectionClosed
 
 from surface import desktop, favorites, transcripts
 from surface.pronis_env import env as read_env
-from surface.terminals import records, tmux
+from surface.terminals import clipboard, records, tmux
 from surface.terminals.table import (
     DEFAULT_TABLE,
     TerminalError,
@@ -381,32 +381,65 @@ class Attachment:
 _CONNECTIONS: set[Any] = set()
 
 
-async def _watch_sessions(connection, table: Callable[[], dict[str, dict[str, Any]]]) -> None:
+#: The last read of the session list: when, for which launcher table, and its frame.
+_last_read: tuple[float, dict[str, dict[str, Any]] | None, str] = (float("-inf"), None, "")
+
+
+def _read_sessions(table: dict[str, dict[str, Any]], max_age: float = 0.0) -> str:
+    """The `sessions` frame as sent, read again only once the last read is `max_age` old.
+
+    A read costs about 35 ms (tmux, and /proc for every finished agent) and each tab holds
+    a socket of its own, so the watchers share one: ten tabs reading for themselves
+    kept a third of a core busy (2026-12-29).
+    """
+    global _last_read
+    at, known, frame = _last_read
+    if time.monotonic() - at >= max_age or known != table:
+        now = time.monotonic()
+        frame = json.dumps(_sessions_frame(table))
+        _last_read = (now, table, frame)
+    return frame
+
+
+async def _watch_sessions(connection, table: Callable[[], dict[str, dict[str, Any]]], last: str) -> None:
     """Re-send this socket the `sessions` frame whenever it changes.
 
-    The frame sent on connect is the baseline, so the first read only records
-    it. `table` is read on every pass because an `add_custom` on this socket
-    replaces the table this connection holds.
+    `last` is the frame sent on connect. `table` is read on every pass because an
+    `add_custom` on this socket replaces the table this connection holds.
     """
-    # ponytail: one poll per open socket, two tmux processes a second for a
-    # cockpit with a tab open; one shared watcher if several pages stay open.
-    last = None
     while True:
-        frame = json.dumps(_sessions_frame(table()))
-        if last is not None and frame != last:
+        await asyncio.sleep(WATCH_S)
+        frame = _read_sessions(table(), WATCH_S)
+        if frame != last:
             with contextlib.suppress(ConnectionClosed, OSError):
                 await connection.send(frame)
         last = frame
-        await asyncio.sleep(WATCH_S)
 
 
 async def _broadcast_sessions(table: dict[str, dict[str, Any]]) -> None:
-    frame = json.dumps(_sessions_frame(table))
+    frame = _read_sessions(table)
     for conn in list(_CONNECTIONS):
         # One dead socket in the set must not stop the others from hearing
         # about a session that just appeared or disappeared.
         with contextlib.suppress(ConnectionClosed, OSError):
             await conn.send(frame)
+
+
+_NOTICES: set[asyncio.Task] = set()
+
+
+def clipboard_refused(text: str) -> None:
+    """A pane's clipboard call was refused: every open page gets the quiet line."""
+    frame = json.dumps({"clipboard_refused": text})
+
+    async def tell() -> None:
+        for conn in list(_CONNECTIONS):
+            with contextlib.suppress(ConnectionClosed, OSError):
+                await conn.send(frame)
+
+    task = asyncio.get_running_loop().create_task(tell())
+    _NOTICES.add(task)
+    task.add_done_callback(_NOTICES.discard)
 
 
 async def _broadcast_launchers(table: dict[str, dict[str, Any]], default_path: Path) -> None:
@@ -453,8 +486,9 @@ async def serve(
     # Before the first session list, so a page opening after a reboot is handed
     # its tabs already back rather than an empty row that fills in a beat later.
     records.restore_sessions(table, token, dream_toml=dream_toml)
-    await connection.send(json.dumps(_sessions_frame(table)))
-    watch = asyncio.create_task(_watch_sessions(connection, lambda: table))
+    first = _read_sessions(table)
+    await connection.send(first)
+    watch = asyncio.create_task(_watch_sessions(connection, lambda: table, first))
 
     attached: str | None = None
     attachment: Attachment | None = None
@@ -479,6 +513,15 @@ async def serve(
             except ValueError:
                 continue
             if not isinstance(msg, dict):
+                continue
+
+            if isinstance(msg.get("focus"), bool):
+                # The page's own word on its window, repeated while true (`clipboard.FOCUS_TTL_S`).
+                clipboard.report(connection, msg["focus"])
+                continue
+
+            if isinstance(msg.get("refused"), str):
+                logger.warning("clipboard: the page refused %s, its window is not in focus", msg["refused"][:40])
                 continue
 
             if isinstance(msg.get("cd"), str):
@@ -692,6 +735,7 @@ async def serve(
         watch.cancel()
         await _detach()
         _CONNECTIONS.discard(connection)
+        clipboard.drop(connection)
 
 
 async def _pump(

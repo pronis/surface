@@ -14,7 +14,6 @@ from surface import (
     library,
     memory_open,
     notes,
-    self_compact,
     transcripts,
 )
 from surface.handlers import COCKPIT_ONLY, handles
@@ -61,22 +60,6 @@ async def on_transcript_save(
         str(message.get("id") or ""), message.get("on") is not False))
 
 
-@handles("compact")
-async def on_compact(
-    gw, connection: ServerConnection, client: _Client, message: dict
-) -> None:
-    await gw.private(connection, "compact.state", self_compact.read)
-
-
-@handles("compact.set", principal=COCKPIT_ONLY)
-async def on_compact_set(
-    gw, connection: ServerConnection, client: _Client, message: dict
-) -> None:
-    # Cockpit only: an agent holding the surface token must not switch off its own compaction.
-    await gw.private(connection, "compact.state", lambda: self_compact.write(
-        message.get("on") is not False, message.get("tokens")))
-
-
 @handles("transcript")
 async def on_transcript(
     gw, connection: ServerConnection, client: _Client, message: dict
@@ -118,7 +101,8 @@ async def on_library(
     # What this box is governed by: the constitution and the user model
     # it runs on, the CLAUDE.md files a coding agent loads, and the
     # documents describing the composition. The index is names only.
-    await gw.private(connection, "library.index", library.index)
+    # Off the socket's turn, like every read slower than a click (it took 1 s).
+    gw._background(gw.private(connection, "library.index", library.index))
 
 
 @handles("library.read")
@@ -152,8 +136,8 @@ async def on_layout(
     # client that asked for it — `private`, not `emit`, for the same
     # reason a note is: nothing happened, and a layout broadcast to
     # every open client would rearrange a window nobody touched.
-    await gw.private(connection, "layout.read",
-                       lambda: {"layout": layout.read()})
+    gw._background(gw.private(connection, "layout.read",
+                              lambda: {"layout": layout.read()}))
 
 
 @handles("layout.save")
@@ -170,8 +154,9 @@ async def on_jobs(
 ) -> None:
     # The composition's background jobs, read off disk for the panel that edits
     # them — private for the reason a dial click is.
-    await gw.private(connection, "jobs.read", lambda: jobs.read(
-        gw.config.jobs_toml, gw.config.dream_toml, gw.config.job_runs))
+    # In the background: the crontab read took 1.4-3.1 s and held back every message behind it.
+    gw._background(gw.private(connection, "jobs.read", lambda: jobs.read(
+        gw.config.jobs_toml, gw.config.dream_toml, gw.config.job_runs)))
 
 
 @handles("jobs.save")

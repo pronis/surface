@@ -236,7 +236,8 @@ async def _research_during_a_turn(monkeypatch, outcome, *, where=None, switch=Fa
                 await switched(page)
             released.set()
             await asyncio.wait_for(gateway._research_task, 5)
-            shown = None if switch else await recv_until(page, lambda ev: ev.get("name") == "talk.note")
+            shown = None if switch or not isinstance(outcome, Exception) else await recv_until(
+                page, lambda ev: ev.get("name") == "talk.note")
         return talk, shown
 
 
@@ -249,13 +250,29 @@ async def test_a_failed_run_is_noted_in_the_talk_that_started_it(monkeypatch, sw
     assert switch or shown["value"]["text"] == notes[0]["content"]
 
 
-async def test_a_finished_run_is_noted_with_what_it_left_out(monkeypatch):
+async def test_a_finished_run_answers_in_the_talk_that_asked(monkeypatch):
+    # The tool's reply ended the turn on "started", so the answer is the run's to give: a
+    # reply the next turn carries to the model, never a line the model cannot see.
     talk, _ = await _research_during_a_turn(monkeypatch, {
-        "title": "Why", "sources": ["a", "b"], "dropped": ["c"], "slug": "why"})
+        "title": "Why", "sources": ["a", "b"], "dropped": ["c"], "slug": "why",
+        "digest": "Rayleigh scattering.",
+        "claims": [{"text": "Blue scatters most.", "url": "https://a.example", "quote": "q"},
+                   {"text": "No link here.", "url": "", "quote": ""}]})
+    last = talks.load(talk)["messages"][-1]
+    assert last["role"] == "assistant" and last["id"].startswith("research-")
+    assert last["content"] == (
+        "Rayleigh scattering.\n\n"
+        "1. Blue scatters most. ([source](https://a.example))\n"
+        "2. No link here.\n\n"
+        "Why (2 sources, 1 left out, the model took too long). The whole page is in the"
+        " Research panel.")
+
+
+async def test_a_finished_run_with_nothing_to_say_is_still_noted(monkeypatch):
+    talk, _ = await _research_during_a_turn(monkeypatch, {
+        "title": "Why", "sources": [], "slug": "why"})
     assert talks.load(talk)["messages"][-1] == {
-        "role": "note",
-        "content": "Research finished: Why (2 sources, 1 left out, the model took too long).",
-    }
+        "role": "note", "content": "Research finished: Why (0 sources)."}
 
 
 async def test_a_private_run_keeps_its_error_out_of_the_talk(monkeypatch):

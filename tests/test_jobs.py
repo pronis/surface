@@ -68,7 +68,8 @@ def test_read_lists_jobs_in_running_order_with_their_last_pass(files, tmp_path):
     assert [j["priority"] for j in view["jobs"]] == [0, 0]
     assert view["dream"] == {"dial": "observer", "afk_minutes": 10.0,
                              "spec_search_every_k": 6, "wrap_timeout_s": 120.0,
-                             "max_coding_sessions": 2}
+                             "max_coding_sessions": 2, "min_free_gb": None, "max_load_per_core": None,
+                             "busy_notice_days": None}
 
 
 def overlay(jobs):
@@ -166,6 +167,9 @@ def test_dream_numbers_leave_the_rest_of_dream_toml_alone(files):
         "[operator.gates]\nspec_search_every_k = 3\nafk_minutes = 15.0\n")
     view = save(jobs, dream, {"dream": {"max_coding_sessions": 4}})
     assert view["dream"]["max_coding_sessions"] == 4
+    view = save(jobs, dream, {"dream": {"min_free_gb": 4, "max_load_per_core": 0.3, "busy_notice_days": 2}})
+    assert (view["dream"]["min_free_gb"], view["dream"]["max_load_per_core"],
+            view["dream"]["busy_notice_days"]) == (4.0, 0.3, 2.0)
 
 
 @pytest.mark.parametrize("change", [
@@ -194,6 +198,11 @@ def test_dream_numbers_leave_the_rest_of_dream_toml_alone(files):
     {"dream": {"afk_minutes": True}},
     {"dream": {"max_coding_sessions": 0}},
     {"dream": {"max_coding_sessions": 2.5}},
+    {"dream": {"min_free_gb": 0}},
+    {"dream": {"max_load_per_core": 0}},
+    {"dream": {"max_load_per_core": True}},
+    {"dream": {"busy_notice_days": 0}},
+    {"dream": {"busy_notice_days": True}},
     {"dream": {"spec_search_every_k": 2.5}},
     {"dream": {"dial": "experimental"}},
     {"dream": {"cost_ceiling_usd": 5}},
@@ -1171,3 +1180,65 @@ def test_systemd_alias_is_not_a_back_door_to_the_adopted_observer(observer, tmp_
     with pytest.raises(JobsError, match="not an installed timer"):
         add(files[0], {"id": "again", "timer": "site.timer"})
     assert not any(c[0] in ("start", "stop") for c in calls)
+
+
+JOB_FILES = '''from contextlib import contextmanager
+from pathlib import Path
+HOME, held = Path.home(), Path.home() / "held"
+def settings(manifest): return HOME / "config/jobs.local.toml"
+def state(manifest): return HOME / "state"
+@contextmanager
+def in_use(manifest):
+    held.touch()
+    yield
+'''
+
+
+def test_settings_and_history_are_where_the_composition_says(observer, tmp_path):
+    files, policy, _ = observer
+    policy.with_name("job_files.py").write_text(JOB_FILES)
+    (tmp_path / "state").mkdir()
+    (tmp_path / "state/jobs_status.json").write_text(json.dumps({"dream-tick": {"status": "ran", "ran_at": "x"}}))
+    save(*files, {"job": "dream-tick", "enabled": False})
+    moved = tmp_path / "config/jobs.local.toml"
+    assert "enabled = false" in moved.read_text() and (tmp_path / "held").exists()
+    assert not overlay(files[0]).exists()
+    tick = next(j for j in read(*files)["jobs"] if j["id"] == "dream-tick")
+    assert (tick["enabled"], tick["status"]) == (False, "ran")
+
+
+def test_an_older_composition_keeps_the_settings_beside_the_manifest(observer):
+    files, policy, _ = observer
+    assert not policy.with_name("job_files.py").exists()
+    save(*files, {"job": "dream-tick", "enabled": False})
+    assert "enabled = false" in overlay(files[0]).read_text()
+
+
+def test_a_broken_job_files_is_said_and_nothing_is_saved(observer):
+    files, policy, _ = observer
+    policy.with_name("job_files.py").write_text("raise RuntimeError('half pulled')")
+    with pytest.raises(JobsError, match="half pulled"):
+        save(*files, {"job": "dream-tick", "enabled": False})
+    assert not overlay(files[0]).exists()
+
+
+def test_a_save_that_cannot_lock_the_job_files_is_refused(observer, tmp_path):
+    files, policy, _ = observer
+    policy.with_name("job_files.py").write_text(JOB_FILES.replace("held.touch()", "raise PermissionError('read-only')"))
+    with pytest.raises(JobsError, match="nothing was saved.*read-only"):
+        save(*files, {"job": "dream-tick", "enabled": False})
+    assert not (tmp_path / "config/jobs.local.toml").exists() and not overlay(files[0]).exists()
+
+
+def test_the_real_job_files_reads_from_source(observer, tmp_path):
+    """The composition's own file, when this checkout sits in one: what surface calls exists there."""
+    real = Path(__file__).resolve().parents[2] / "background/job_files.py"
+    if not real.exists():
+        pytest.skip("no composition around this checkout, or one from before job_files.py")
+    files, policy, _ = observer
+    shutil.copy(real, policy.with_name("job_files.py"))
+    marker = tmp_path / ".config/pronis/job-files-moved"
+    marker.parent.mkdir(parents=True)
+    marker.touch()
+    save(*files, {"job": "dream-tick", "enabled": False})
+    assert "enabled = false" in (tmp_path / ".config/pronis/jobs.local.toml").read_text()

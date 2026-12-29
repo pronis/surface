@@ -410,7 +410,8 @@ async def resolve_approval(
     POST, same as any other approvals-UI caller. `message` rides a denial only:
     it is what the asking agent is told to do instead. Sent as the cockpit, never
     under `openjarvis_key`: only the owner's socket reaches this, and the engine
-    lets only `cockpit` approve an always-ask tool, since agent children hold `surface`.
+    checks the named `cockpit` principal for always-ask tools and private model
+    consent. Agent children hold `surface`, not the owner's approval token.
     """
     if decision not in ("approve", "deny"):
         raise ValueError(f"unknown approval decision: {decision!r}")
@@ -816,6 +817,34 @@ async def guest_queue(
         return response.json()
 
 
+async def guest_devices(
+    config: Config, *, transport: httpx.BaseTransport | None = None
+) -> list[dict] | None:
+    """The app devices friends linked through the browser site, as context lists them (sorted by
+    login, then last use). None when context predates the route (404): no devices feature, no error."""
+    headers = {"Authorization": f"Bearer {token_for(config.tokens, SURFACE)}"}
+    # Short: every Sharing refresh waits on this loopback read, and a hung context must not stall it.
+    async with httpx.AsyncClient(timeout=3.0, transport=transport) as client:
+        response = await client.get(f"{CONTEXT_URL}/v1/guests/devices", headers=headers)
+        if response.status_code == 404:
+            return None
+        response.raise_for_status()
+        listed = response.json().get("devices")
+        return [d for d in listed if isinstance(d, dict)] if isinstance(listed, list) else []
+
+
+async def revoke_guest_device(
+    config: Config, device_id: str, *, transport: httpx.BaseTransport | None = None
+) -> None:
+    """Sign one linked device out at context. Already gone (404) is the state the owner asked for."""
+    headers = {"Authorization": f"Bearer {token_for(config.tokens, SURFACE)}"}
+    async with httpx.AsyncClient(timeout=10.0, transport=transport) as client:
+        response = await client.post(f"{CONTEXT_URL}/v1/guests/devices/revoke",
+                                     json={"id": device_id}, headers=headers)
+        if response.status_code != 404:
+            response.raise_for_status()
+
+
 class _SharedRefusal(RuntimeError):
     """Keep the detail for legacy callers, never for the Talk transcript or log."""
 
@@ -1050,6 +1079,22 @@ async def talk_kind(picked: str) -> str:
 
 
 _CHAT_FAILURES = {
+    "model_consent_denied": (
+        "Sharing was denied, so we blocked this send. "
+        "To continue, use a model on your devices."
+    ),
+    "model_consent_expired": (
+        "Approval expired, so we blocked this send. "
+        "Start a new turn and answer the new card if you still want to share it."
+    ),
+    "model_consent_no_approver": (
+        "We blocked this send because no approver is configured. "
+        "Use a model on your devices or check security.always_ask_approvers in the engine settings."
+    ),
+    "model_consent_unavailable": (
+        "We could not confirm sharing, so we blocked this send. "
+        "Use a model on your devices or try again to request approval."
+    ),
     "read_timeout": "The request timed out waiting for the model. Try again later.",
     "queue_timeout": "The model queue timed out. Try again later.",
     "owner_busy": "The shared model is busy. Try again later.",

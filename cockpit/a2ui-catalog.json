@@ -10,5 +10,6 @@
   "page":      { "tag": "div",     "class": "a2ui-page",      "text": "title" },
   "section":   { "tag": "section", "class": "a2ui-section",   "text": "heading" },
   "statRow":   { "tag": "div",     "class": "a2ui-statrow" },
-  "stat":      { "tag": "div",     "class": "a2ui-stat",      "text": "value", "attrs": ["label", "unit"] }
+  "stat":      { "tag": "div",     "class": "a2ui-stat",      "text": "value", "attrs": ["label", "unit"] },
+  "button":    { "tag": "button",  "class": "a2ui-button",    "text": "label", "attrs": ["action", "payload", "confirm"] }
 }

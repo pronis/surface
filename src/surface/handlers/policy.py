@@ -103,8 +103,8 @@ async def on_policy(
 ) -> None:
     # What the metered coding agent's tool calls are judged against —
     # read for the client that asked, like a layout, never broadcast.
-    await gw.private_async(connection, "policy.read",
-                             lambda: sources.read_policy(gw.config))
+    gw._background(gw.private_async(connection, "policy.read",
+                                    lambda: sources.read_policy(gw.config)))
 
 
 @handles("policy.rule", "policy.bar", principal=COCKPIT_ONLY)

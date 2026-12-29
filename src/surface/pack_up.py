@@ -8,15 +8,21 @@ sets it beside the daily shutdown; this module is the cockpit's only writer.
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 
 from surface import statefile
 from surface.pronis_env import env as read_env
-from surface.self_compact import profile
 from surface.shutdown import CLOCK
 
 #: The hook's own default hour, kept when the owner turns the soft shutdown off.
 DEFAULT_HOUR = 19
+
+
+def profile() -> Path:
+    """The Claude Code profile the hook reads (`CLAUDE_CONFIG_DIR`, else `~/.claude`): a
+    Syncthing folder, so both boxes keep one setting. Read at call time."""
+    return Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude")
 
 
 def path() -> Path:

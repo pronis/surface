@@ -44,7 +44,7 @@ from pathlib import Path
 
 from surface.pronis_env import env as read_env
 
-from . import addon_seam, desktop, facts, mail_picks, prospects, soul, statefile
+from . import addon_seam, desktop, facts, lexicon, mail_picks, prospects, soul, statefile
 from .name import NAME
 
 logger = logging.getLogger(__name__)
@@ -197,6 +197,8 @@ MANIFEST: tuple[Entry, ...] = (
           "DECISIONS.md", DOCUMENTATION, _DOCS),
     Entry("surface", "The surface", "The window, the cockpit, the gateway and what they reach",
           "docs/surface.md", DOCUMENTATION, _DOCS, panels=("panels", "page"), hub="the-box"),
+    Entry("lexicon", "Lexicon", f"The words {NAME} uses in its own sense, each defined",
+          "docs/lexicon.md", DOCUMENTATION, _DOCS, hub="the-box"),
     Entry("memory-use", f"What {NAME} costs in RAM", "What each part uses, what was fixed, and how to measure it",
           "docs/memory-use.md", DOCUMENTATION, _DOCS, hub="the-box"),
     Entry("marketplace", "The Marketplace", "Browse addons, companion apps and the blueprint; switch and install",
@@ -272,11 +274,17 @@ MANIFEST: tuple[Entry, ...] = (
     Entry("connect-google", "Connect your Google account",
           "The owner's Google app or your own, signing in, the 7-day limit",
           "docs/how-to/connect-google.md", HOW_TO, _CONNECT),
+    Entry("get-to-know", "Get to know this computer",
+          "What your agent looks at first, what it never changes without a yes, and what it sees of your files",
+          "docs/how-to/get-to-know-this-computer.md", HOW_TO, _KEEP),
     Entry("broken", "Find out what is broken", "Status, the doctor, and the failures worth knowing",
           "docs/how-to/find-out-what-is-broken.md", HOW_TO, _KEEP,
           panels=("system",)),
     Entry("backup", "Back up and restore", "What to save, how to prove it restores, how to delete",
           "docs/how-to/back-up-and-restore.md", HOW_TO, _KEEP),
+    Entry("private-send", "Review a private model send",
+          "What the approval card on the orb and in the cockpit lets you share",
+          "surface/docs/window-options.md", HOW_TO, _SHARE),
     Entry("borrowed-ai", "Borrowed AI, explained",
           "Lending the model to friends and NGO staff, for readers who are not technical",
           "docs/borrowed-ai.html", HOW_TO, _SHARE, kind="html"),
@@ -382,7 +390,8 @@ def index() -> dict:
                 "hub": entry.hub,
             })
         tabs.append({"id": tab, "title": title, "groups": groups})
-    return {"tabs": tabs}
+    # The words the reader marks with their definition; none when the composition has no lexicon.
+    return {"tabs": tabs, "lexicon": lexicon.terms(root() / "docs" / "lexicon.md")}
 
 
 def _entry(entry_id: object) -> Entry:

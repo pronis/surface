@@ -18,6 +18,7 @@
    nothing here uses innerHTML. */
 
 import { mount, tierName } from "./model-select.js";
+import { seam } from "./seam.js";
 
 const $ = (id) => document.getElementById(id);
 
@@ -120,7 +121,7 @@ export function initCoder(sendMessage) {
 }
 
 // Past runs are the Run ledger's to list; this only notices a connection that came back mid-run.
-export function codingList() {
+function codingList() {
   if (running) {
     // Asked again on every socket open, so this mid-run means the connection came
     // back; the run goes on in the gateway, and its end arrives as a notification.
@@ -129,7 +130,7 @@ export function codingList() {
   }
 }
 
-export function codingStarted(value) {
+function codingStarted(value) {
   // Broadcast: a run started from another window locks this form too.
   const goal = (value && value.goal) || "";
   setBusy(true, `"${goal}" in ${(value && value.repo) || "?"}${value ? picks(value) : ""}`);
@@ -139,7 +140,7 @@ export function codingStarted(value) {
   show(false);
 }
 
-export function codingDone(value) {
+function codingDone(value) {
   const e = elements();
   setBusy(false);
   // Kept for the next open, and on the button's hover until the next run.
@@ -147,10 +148,17 @@ export function codingDone(value) {
   if (value) e.button.title = `Last run: ${line(value)}. ${IDLE_TITLE}`;
 }
 
-export function codingError(value) {
+function codingError(value) {
   const e = elements();
   setBusy(false);
   e.status.textContent = (value && value.error) || "The coding run failed.";
   // A refusal (a repository outside ~/Documents/GitHub, a run already going) is read where it was typed.
   show(true);
 }
+
+// No Panel here: the form lives in the terminal's section, which terminal.js owns, so these
+// frames join the seam directly. app.js still sends coding.list on every socket open.
+seam.socket.on("coding.list", codingList);
+seam.socket.on("coding.started", codingStarted);
+seam.socket.on("coding.done", codingDone);
+seam.socket.on("coding.error", codingError);

@@ -36,6 +36,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent / "src"))
 
+import selftest_addon_panels  # noqa: E402
 import selftest_checks  # noqa: E402
 
 from surface.pronis_env import env as read_env  # noqa: E402
@@ -88,6 +89,12 @@ MESSAGES_PANEL = {"addon": "messages", "id": "messages", "category": "Messages",
                   "js": "/addons/messages/messages.js",
                   "css": "/addons/messages/messages.css"}
 MESSAGES_SERVED = [True]
+#: What `panelcheck.py` (and any harness importing this one) adds to the fake gateway: more
+#: `/addons/panels.json` rows, files served by path, and answers to socket messages (a function
+#: of the message returning the frames to send back, or None to leave it to the gateway below).
+EXTRA_PANELS: list[dict] = []
+EXTRA_FILES: dict[str, Path] = {}
+EXTRA_ANSWERS: list = []
 #: How many times the page asked which addon panels there are (the last leg waits on it).
 PANELS_ASKED = [0]
 
@@ -303,8 +310,6 @@ TRANSCRIPT_LIST_HELD: list[bool] = [False]
 TRANSCRIPT_DELETE_ASKS: list[dict] = []
 #: The ids the fake gateway holds saved for later, as transcripts.save keeps them.
 TRANSCRIPT_SAVED: list[str] = []
-#: The terminal heading's self-compact setting, as the fake gateway keeps it.
-COMPACT: dict = {"on": True, "tokens": 170_000}
 #: The power drawer's soft shutdown, as the fake gateway keeps it (pack_up.py's shape).
 PACKUP: dict = {"at": "19:00", "hour": "19:00", "hooked": True}
 #: Every message the fake terminal socket received that carried a `launch` or a `cd`.
@@ -406,8 +411,9 @@ ADDON_ROWS = [
 ]
 
 #: The Marketplace's background apply (marketplace.py `_RUNS`) as the fake gateway plays it: the beta addon
-#: is switched on or off by a press, `polls` counts the page's `addons.run` asks, and the third one answers done.
-BETA = {"on": True, "polls": 0}
+#: is switched on or off by a press, `polls` counts the page's `addons.run` asks, and the `polls_to_done`th answers done.
+BETA = {"on": True, "polls": 0, "polls_to_done": 3}
+GAMMA_ON = [False]  # the gamma addon, switchable too for the legs that need two addons just switched on
 RUN_ASKS: list[dict] = []
 DOC_ASKS: list[dict] = []
 #: What `stack.check` says restarts: the Marketplace shows its restart control when it names pronis-gateway.
@@ -415,7 +421,8 @@ STACK_RESTARTING = ["pronis-surface"]
 
 
 def current_rows() -> list[dict]:
-    return [{**r, "enabled": BETA["on"]} if r["id"] == "beta" else r for r in ADDON_ROWS]
+    on = {"beta": BETA["on"], "gamma": GAMMA_ON[0]}
+    return [{**r, "enabled": on[r["id"]]} if r["id"] in on else r for r in ADDON_ROWS]
 
 
 #: The companion apps as the fake gateway plays them (companions.py `read` rows): while non-empty, the
@@ -497,7 +504,17 @@ OMP_MISSING = {"on": False}
 #: The Sharing panel's fake: what {type:"sharing"} is answered with (handlers/sharing.py `view`),
 #: changed by sharing.set the way the real handler would; every login and host is made up.
 _USED = {"prompt_tokens": 700, "completion_tokens": 300, "requests": 4, "searches": 3}
+#: Linked app devices (context's /v1/guests/devices): two of a listed friend's, one of a login
+#: no longer on the list.
+SHARING_DEVICES = [
+    {"id": "0123456789ab", "login": "ada@example.test", "device": "Phone app on Android",
+     "created": int(time.time()) - 5 * 86400, "last_used": int(time.time()) - 2 * 3600},
+    {"id": "ba9876543210", "login": "ada@example.test", "device": "Desktop app on Linux",
+     "created": int(time.time()) - 40 * 86400, "last_used": int(time.time()) - 30},
+    {"id": "00ff00ff00ff", "login": "gone@example.test", "device": "Desktop app on Windows",
+     "created": int(time.time()) - 9 * 86400, "last_used": int(time.time()) - 3 * 86400}]
 SHARING_VIEW = {
+    "devices": SHARING_DEVICES, "devices_available": True, "devices_error": "",
     "on": True, "policy": "finish", "models": ["Tiny-Model-1B"], "usage_error": "",
     "max_tokens": 4096, "max_body_bytes": 4 * 1024 * 1024, "requests_per_login": 1,
     "priority": "strict", "background_yield": "everyone", "background_wait": "turns", "private_talks": "yours", "owner_first": False, "owner_swap": False, "guest_turn_after": 3,
@@ -659,6 +676,8 @@ focus_frames: list[dict] = []
 stack_frames: list[dict] = []
 # What the fake gateway answers `stack.check` with: the work a forced restart would cut.
 STACK_CUTS: list[str] = []
+# When the page asked `stack.check`.
+STACK_CHECKS: list[float] = []
 SHUTDOWN_BUSY = "claude-1"
 #: The cockpit's own gateway socket while it is connected, so a request handled
 #: on another thread can push an event at it — which is what a global hotkey is,
@@ -742,7 +761,18 @@ LIBRARY_INDEX = {"tabs": [
             {"id": "claude", "title": "CLAUDE.md", "blurb": "The composition", "editable": True},
         ]},
     ]},
-]}
+],
+    # Fixture words for the lexicon marks: "bullet" is prose in a list item, "backend" is prose in
+    # a paragraph and part of a code span, "memory" only ever appears inside code.
+    "lexicon": [
+        {"term": "bullet", "forms": ["bullets"], "text": "One line of a list.", "mark": True},
+        {"term": "backend", "forms": [], "text": "The program that answers a model call.", "mark": True},
+        {"term": "memory", "forms": [], "text": "What the box keeps between chats.", "mark": True},
+        # In the handbook fixture's diagram label and prose; "box" is flagged `mark: no` and never marked.
+        {"term": "engine", "forms": [], "text": "The assistant's own program.", "mark": True},
+        {"term": "Talk", "forms": [], "text": "The panel for a conversation.", "mark": True},
+        {"term": "box", "forms": ["boxes"], "text": "One computer running it.", "mark": False},
+    ]}
 # The blueprint as the gateway sends it: kind "blueprint", its JSON as the text. The real data, so the
 # drawing, the inspector's library links and Ask an AI's Markdown are the ones the owner gets.
 BLUEPRINT_JSON = HERE.parents[1] / "docs" / "blueprint.json"
@@ -762,8 +792,9 @@ HANDBOOK_VIEW = {
             '<section id="what" data-label="What it is"><h2>What HAI OS is</h2>'
             '<p onclick="window.__hostile = 1">A box that works for its owner. <a data-doc="soul">SOUL.md</a> is its constitution.</p>'
             '<script>window.__hostile = 1</script></section>'
-            '<section id="parts" data-label="The parts"><h2>The parts</h2><p>Each part has a job.</p></section>'
-            '<section id="rules" data-label="The rules"><h2>The rules</h2><p>Hard stops come first.</p></section>'
+            '<section id="parts" data-label="The parts"><h2>The parts</h2><p>Each part has a job. The engine runs it, and the engine remembers it. This box is one.</p>'
+            '<figure><svg viewBox="0 0 200 40" role="img" aria-label="The parts"><text x="10" y="24">Engine</text></svg></figure></section>'
+            '<section id="rules" data-label="The rules"><h2>The rules</h2><p>Hard stops come first. Open the Talk panel, which the engine answers. Talk to us.</p></section>'
             '</article>',
 }
 PROSPECT_VIEW = {
@@ -911,7 +942,8 @@ JOBS_VIEW = {
                   "last": "2026-11-15T10:00:00+00:00", "next": "2099-01-01T00:00:00+00:00",
                   "result": "success", "running": False},
     "dream": {"dial": "observer", "afk_minutes": 10.0, "spec_search_every_k": 6,
-              "wrap_timeout_s": 120.0, "max_coding_sessions": 2},
+              "wrap_timeout_s": 120.0, "max_coding_sessions": 2,
+              "min_free_gb": 2.0, "max_load_per_core": 0.5, "busy_notice_days": 3.0},
 }
 #: What the fake gateway answers {type:"inbox"} with (inbox.py's View): a waiting
 #: thread from someone the owner put first with a draft, one the model is still
@@ -1060,7 +1092,7 @@ PROSPECT_SOURCES = {
          "tag": "HIGH", "last_checked": "2026-10-14", "last_new": 2, "total_new": 9, "error": None},
         {"id": "s2bbbb22", "url": "https://feed.example/rss", "kind": "rss", "for": "news",
          "tag": "MEDIUM", "last_checked": None, "last_new": 0, "total_new": 0,
-         "error": "<b>boom</b>"}],
+         "error": "<b>boom</b> https://www.reddit.com/r/netsec+LocalLLaMA+ReverseEngineering/top/.rss?t=week: HTTP Error 404: Not Found"}],
     "categories": {"music": {"reserved": 2, "threshold": 6}},
     "report": {"run": "2026-10-14", "scored": 5, "kept": 2, "added": 1,
                "sources": [{"id": "s1aaaa11", "url": "https://agenda.example/events",
@@ -1568,6 +1600,7 @@ class Handler(BaseHTTPRequestHandler):
         "/research.js": "research.js",
         "/overlay.js": "overlay.js",
         "/addons.js": "addons.js",
+        "/panel.js": "panel.js",
         "/marketplace.js": "marketplace.js",
         "/tour.js": "tour.js",
         "/tour-steps.js": "tour-steps.js",
@@ -1597,16 +1630,18 @@ class Handler(BaseHTTPRequestHandler):
         "/tailnet.js": "tailnet.js",
         "/sharing.js": "sharing.js",
         "/clearance.js": "clearance.js",
-        "/library.js": "library.js",
+        "/library.js": "library.js", "/lexicon.js": "lexicon.js",
         "/history.js": "history.js",
         "/setup.js": "setup.js",
         "/health.js": "health.js",
         "/replay.js": "replay.js",
         "/trust.js": "trust.js",
         "/ledger.js": "ledger.js",
+        "/classic.js": "classic.js",
         "/answering.js": "answering.js",
         "/compose.js": "compose.js",
         "/dock.js": "dock.js",
+        "/notice-stack.js": "notice-stack.js",
         "/wire.js": "wire.js",
         "/quiet.js": "quiet.js",
         "/model.js": "model.js",
@@ -1657,7 +1692,9 @@ class Handler(BaseHTTPRequestHandler):
             PANELS_ASKED[0] += 1
             return self.addon(json.dumps([*([PROSPECTS_PANEL] if HAVE_PROSPECTS else []),
                                           *([MESSAGES_PANEL] if HAVE_MESSAGES and MESSAGES_SERVED[0]
-                                            else [])]).encode(), "application/json")
+                                            else []), *EXTRA_PANELS]).encode(), "application/json")
+        if path in EXTRA_FILES:
+            return self.addon(EXTRA_FILES[path].read_bytes(), self.types[EXTRA_FILES[path].suffix])
         if path in ("/addons/alpha/shot.png", "/addons/beta/shot.png", "/companion-images/obsidian.png"):
             return self.addon(card_png(), "image/png")
         if path in ("/addon-art/alpha.webp", "/addon-art/beta.webp"):
@@ -1786,6 +1823,11 @@ class Handler(BaseHTTPRequestHandler):
                 continue
             if message.get("type"):
                 seen.append(message["type"])
+            added = next((r for r in (answer(message) for answer in EXTRA_ANSWERS) if r is not None), None)
+            if added is not None:
+                for reply in added:
+                    send_frame(self.connection, json.dumps(reply).encode(), mask=False)
+                continue
             if message.get("type") in ("chat.regenerate", "voice.say"):
                 regen_frames.append(message)
                 continue
@@ -2033,7 +2075,7 @@ class Handler(BaseHTTPRequestHandler):
                     state = "idle"
                 else:
                     BETA["polls"] += 1
-                    state = "done" if BETA["polls"] >= 3 else "running"
+                    state = "done" if BETA["polls"] >= BETA["polls_to_done"] else "running"
                 companions = app_run_value()
                 if message.get("log") and message.get("kind") == "companions":
                     companions["log"] = "$ companions.sh --only obsidian\nobsidian: checksum mismatch\n"
@@ -2067,9 +2109,13 @@ class Handler(BaseHTTPRequestHandler):
                 addons_change_frames.append(message)
                 # A dismiss succeeds; a switch is refused, so the card's refusal line is exercised
                 # without the apply terminal a real success starts.
-                if message.get("action") != "dismiss" and message.get("ids") == ["beta"]:
+                if message.get("action") != "dismiss" and message.get("ids") in (["beta"], ["gamma"]):
                     # A success: stored, the rows re-read, and the apply running in the background (no terminal).
-                    BETA.update(on=message.get("action") == "enable", polls=0)
+                    if message["ids"] == ["gamma"]:
+                        GAMMA_ON[0] = message.get("action") == "enable"
+                        BETA["polls"] = 0
+                    else:
+                        BETA.update(on=message.get("action") == "enable", polls=0)
                     value = {"addons": current_rows(), "changed": True,
                              "run": {"addons": {"state": "running", "error": None},
                                      "companions": {"state": "idle", "error": None}}}
@@ -2181,7 +2227,8 @@ class Handler(BaseHTTPRequestHandler):
                          "value": clearance_state(message, **extra)}
                 send_frame(self.connection, json.dumps(reply).encode(), mask=False)
                 continue
-            if message.get("type") in ("sharing", "sharing.set", "models.shared"):
+            if message.get("type") in ("sharing", "sharing.set", "sharing.device.revoke",
+                                       "models.shared"):
                 if message["type"] == "models.shared":
                     sharing_frames.append(message)
                     value = SHARED_VIEW
@@ -2190,6 +2237,11 @@ class Handler(BaseHTTPRequestHandler):
                         value = {"error": "All connection attempts failed"}
                     reply = {"type": "CUSTOM", "name": "models.shared", "value": value}
                 else:
+                    if message["type"] == "sharing.device.revoke":
+                        sharing_frames.append(message)
+                        SHARING_VIEW["devices"] = [d for d in SHARING_VIEW["devices"]
+                                                   if d["id"] != message["id"]]
+                    web_answer = {}
                     if message["type"] == "sharing.set":
                         sharing_frames.append(message)
                         for key in ("on", "policy", "priority", "background_yield", "background_wait", "private_talks", "owner_first", "owner_swap", "models", "boxes", "max_tokens",
@@ -2203,15 +2255,17 @@ class Handler(BaseHTTPRequestHandler):
                                 "last_30_days": _USED}
                         if "pick_models" in message:
                             SHARING_VIEW["guests"][message["guest"]]["pick_models"] = message["pick_models"]
+                        if "videos" in message:
+                            SHARING_VIEW["guests"][message["guest"]]["videos"] = message["videos"]
                         SHARING_VIEW["guests"].pop(message.get("remove_guest"), None)
                         if "web" in message:
                             # web_door.change's refusal and the status it would read back
                             web = SHARING_VIEW["web"]
                             asked = message["web"]
-                            SHARING_VIEW.pop("web_error", None)
                             if " " in asked.get("domain", ""):
-                                SHARING_VIEW["web_error"] = "the domain is a hostname"
+                                web_answer = {"web_error": "the domain is a hostname"}
                             else:
+                                web_answer = {"web_saved": "domain" in asked}
                                 web.update({k: asked[k] for k in ("on", "domain", "google_client_id")
                                             if k in asked})
                                 web["secret_saved"] |= bool(asked.get("google_client_secret"))
@@ -2222,7 +2276,7 @@ class Handler(BaseHTTPRequestHandler):
                             SHARING_VIEW["remotes"][message["add_remote"]] = message["url"]
                         SHARING_VIEW["remotes"].pop(message.get("remove_remote"), None)
                     reply = {"type": "CUSTOM", "name": "sharing.state",
-                             "value": json.loads(json.dumps(SHARING_VIEW))}
+                             "value": json.loads(json.dumps({**SHARING_VIEW, **web_answer}))}
                 send_frame(self.connection, json.dumps(reply).encode(), mask=False)
                 continue
             if message.get("type") == "tailnet":
@@ -2231,6 +2285,7 @@ class Handler(BaseHTTPRequestHandler):
                     send_frame(self.connection, json.dumps(reply).encode(), mask=False)
                 continue
             if message.get("type") == "stack.check":
+                STACK_CHECKS.append(time.time())
                 reply = {"type": "CUSTOM", "name": "stack.check",
                          "value": {"restarting": list(STACK_RESTARTING), "cuts": list(STACK_CUTS)}}
                 send_frame(self.connection, json.dumps(reply).encode(), mask=False)
@@ -2331,6 +2386,8 @@ class Handler(BaseHTTPRequestHandler):
                                    "for": message["for"], "tag": message["tag"],
                                    "last_checked": None, "last_new": 0, "total_new": 0,
                                    "error": None})
+                elif message["type"] == "prospects.source.update" and "url" in message:
+                    next(s for s in listed if s["id"] == message["id"])["url"] = message["url"]
                 elif message["type"] == "prospects.source.update":
                     next(s for s in listed if s["id"] == message["id"])["tag"] = message["tag"]
                 elif message["type"] == "prospects.source.remove":
@@ -2340,7 +2397,10 @@ class Handler(BaseHTTPRequestHandler):
                 else:
                     PROSPECT_SOURCES["categories"][message["name"]] = {
                         "reserved": message["reserved"], "threshold": message["threshold"]}
-                reply = {"type": "CUSTOM", "name": "prospects.sources", "value": PROSPECT_SOURCES}
+                value = PROSPECT_SOURCES
+                if message["type"] == "prospects.source.update" and "url" in message:
+                    value = {**PROSPECT_SOURCES, "readdress": message["id"]}
+                reply = {"type": "CUSTOM", "name": "prospects.sources", "value": value}
                 send_frame(self.connection, json.dumps(reply).encode(), mask=False)
                 continue
             if message.get("type") == "mail.connect":
@@ -2495,12 +2555,6 @@ class Handler(BaseHTTPRequestHandler):
                     PACKUP["at"] = f"{at[:2]}:00" if at else None
                     PACKUP["hour"] = PACKUP["at"] or PACKUP["hour"]
                 reply = {"type": "CUSTOM", "name": "packup.state", "value": dict(PACKUP)}
-                send_frame(self.connection, json.dumps(reply).encode(), mask=False)
-                continue
-            if message.get("type") in ("compact", "compact.set"):
-                if message["type"] == "compact.set":
-                    COMPACT.update(on=message.get("on") is not False, tokens=message.get("tokens"))
-                reply = {"type": "CUSTOM", "name": "compact.state", "value": dict(COMPACT)}
                 send_frame(self.connection, json.dumps(reply).encode(), mask=False)
                 continue
             if message.get("type") == "transcript.delete":
@@ -3600,31 +3654,25 @@ HEADER_ROW_FIT = """(() => {
           sameRow: pages.top < title.bottom && title.top < pages.bottom};
 })()"""
 
-#: Observe the completed fit at the requested viewport and edit state. fitHeader writes
-#: data-tight synchronously as it tries steps; the observer sees the final value, including
-#: removal of the attribute at step zero. Don't write a sentinel: it changes the CSS and
-#: can itself cause a resize/refit that masks a broken one.
+#: A queued fit can replace a sentinel at the old width, even with the expected step.
+#: Watch only writes after the resize. fitHeader tries steps synchronously and removes
+#: data-tight at step zero; a later edit change invalidates the fit until it runs again.
 HEADER_REFIT = """(([width, height, edit]) => {
   window.__headerRefit?.stop();
   const header = document.querySelector('header'), body = document.body;
   const atViewport = () => innerWidth === width && innerHeight === height;
-  let resized = false, step = null;
-  const atTarget = () => resized && atViewport() && !!body.dataset.edit === edit;
+  const atTarget = () => atViewport() && !!body.dataset.edit === edit;
+  let step = null;
   const observer = new MutationObserver(records => {
-    if (!atTarget()) { step = null; return; }
-    for (const {target} of records) {
-      // An edit write later in this batch invalidates an earlier fit.
-      step = target === header ? header.dataset.tight || '' : null;
-    }
+    step = atTarget() && records.at(-1).target === header ? (header.dataset.tight || '') : null;
   });
   const resize = () => {
-    // Drop writes that ran before the browser delivered the new viewport.
-    observer.takeRecords();
+    observer.disconnect();
     step = null;
-    resized = atViewport();
+    if (!atViewport()) return;
+    observer.observe(header, {attributes: true, attributeFilter: ['data-tight']});
+    observer.observe(body, {attributes: true, attributeFilter: ['data-edit']});
   };
-  observer.observe(header, {attributes: true, attributeFilter: ['data-tight']});
-  observer.observe(body, {attributes: true, attributeFilter: ['data-edit']});
   addEventListener('resize', resize);
   window.__headerRefit = {
     read: () => atTarget() ? step : null,
@@ -4087,6 +4135,15 @@ def chrome_binary() -> str:
     if not found:
         sys.exit("FAIL: chrome-headless-shell not found under ~/.cache/ms-playwright")
     return str(found[-1])
+
+
+def tab_onto(cdp, selector: str) -> None:
+    """Focus `selector` as a keyboard user does, with Shift+Tab from the control after it: a script's own focus()
+    is not the keyboard's, and tip.js draws help only for the keyboard's."""
+    cdp.evaluate("""((sel) => { const all = [...document.querySelectorAll("a[href], button, input, select, textarea, [tabindex]")]
+      .filter((e) => e.checkVisibility() && e.tabIndex >= 0 && !e.disabled);
+      all[all.indexOf(document.querySelector(sel)) + 1].focus(); })(""" + json.dumps(selector) + ")")
+    cdp.key("Tab", "Tab", modifiers=8)
 
 
 def main() -> int:
@@ -4988,8 +5045,8 @@ def main() -> int:
         # help the pointer gets. A key first, so Chrome counts the focus as the keyboard's (:focus-visible).
         cdp.evaluate("document.getElementById('reader').close()")
         time.sleep(0.3)  # Chrome's own pointerover for what the dialog uncovered; after the focus it ends the help
-        cdp.key("Shift", "ShiftLeft")
-        cdp.evaluate("document.querySelector('#link .brand').focus()")
+        # Reached with Shift+Tab from the control after it: tip.js shows help for a focus the keyboard moved, never a script's.
+        tab_onto(cdp, "#link .brand")
         tip_text = until(lambda: cdp.evaluate(
             "(() => { const t = document.getElementById('tip');"
             " return document.activeElement?.matches('#link .brand') && t?.classList.contains('on')"
@@ -5000,7 +5057,7 @@ def main() -> int:
 
         # The dot beside the name is its own control: its help says why it has its colour and that a
         # click runs the doctor, and that click starts the doctor's tab, never the manual.
-        cdp.evaluate("document.getElementById('health').focus()")
+        tab_onto(cdp, "#health")
         dot_tip = until(lambda: cdp.evaluate(
             "(() => { const t = document.getElementById('tip');"
             " return document.activeElement?.id === 'health' && t?.classList.contains('on') ? t.textContent : ''; })()"),
@@ -5036,6 +5093,20 @@ def main() -> int:
         # The file came off a disk: its script and handler attribute are rebuilt away, never reaching the DOM.
         if intro["hostile"] or intro["ran"]:
             return fail(f"markup outside the page's vocabulary reached the cockpit: {intro}")
+        # The lexicon marks the handbook too: a word's first use under each heading, never the diagram's
+        # own label (a span inside SVG <text> makes it vanish), never a word flagged `mark: no`, and
+        # "Talk" only in mid-sentence.
+        hand = cdp.evaluate(
+            "(() => { const r = document.querySelector('#reader-body .doc-page article.doc');"
+            " const label = r.querySelector('svg text');"
+            " return {terms: [...r.querySelectorAll('.term')].map((t) => t.textContent),"
+            " inSvg: r.querySelectorAll('svg .term, svg span').length,"
+            " label: label.textContent, drawn: label.getBBox().width > 10,"
+            " text: r.textContent.includes('This box is one.')}; })()")
+        if hand.get("terms") != ["engine", "Talk", "engine"] or hand.get("inSvg"):
+            return fail(f"the handbook's words were not marked once per heading, outside the diagram: {hand}")
+        if hand.get("label") != "Engine" or not hand.get("drawn") or not hand.get("text"):
+            return fail(f"marking the handbook changed a diagram label or its text: {hand}")
         if "click" not in (cdp.evaluate("(b => b.title || b.dataset.tip)(document.querySelector('#link .brand'))") or ""):
             return fail("the hai title does not say it opens anything")
         missed = click_real(cdp, "#reader-body .doc-page a[data-doc=soul]", "SOUL.md")
@@ -5124,6 +5195,130 @@ def main() -> int:
             return fail(f"the reader's prose does not fill its width: {read_only}")
         if not read_only.get("back"):
             return fail("a file opened from the library with no way back to it")
+        # The lexicon's words carry their definition: marked in prose, never inside code, and the
+        # definition is drawn on hover and on a tap.
+        marks = cdp.evaluate(
+            "(() => { const r = document.getElementById('reader-body');"
+            " return {words: [...r.querySelectorAll('.term')].map((t) => t.textContent),"
+            " inCode: r.querySelectorAll('code .term, .md-inline .term, h2 .term').length,"
+            " focusable: [...r.querySelectorAll('.term')].every((t) => t.tabIndex === 0),"
+            " code: [...r.querySelectorAll('.md-p .md-inline')].map((c) => c.textContent)}; })()")
+        if marks.get("words") != ["engine", "backend", "bullet"] or marks.get("inCode") or not marks.get("focusable"):
+            return fail(f"the lexicon's words were not marked in prose only: {marks}")
+        if marks.get("code") != ["[memory] default_backend"]:
+            return fail(f"marking a word changed the text of a code span: {marks}")
+        where = cdp.evaluate(
+            "(() => { const r = document.querySelector('#reader-body .term').getBoundingClientRect();"
+            " return {x: r.left + r.width / 2, y: r.top + r.height / 2}; })()")
+        cdp.call("Input.dispatchMouseEvent", type="mouseMoved", x=where["x"], y=where["y"])
+        shown = until(lambda: cdp.evaluate(
+            "(() => { const t = document.getElementById('tip');"
+            " return t && t.classList.contains('on') ? t.textContent : ''; })()"), bool, 3)
+        if shown != "engine\nThe assistant's own program.":
+            return fail(f"hovering a lexicon word did not show its definition: {shown!r}")
+        shot.with_name("cockpit-library-lexicon.png").write_bytes(
+            base64.b64decode(cdp.call("Page.captureScreenshot", format="png")["data"]))
+        described = cdp.evaluate(
+            "(() => { const t = document.querySelector('#reader-body .term');"
+            " const d = document.getElementById(t.getAttribute('aria-describedby'));"
+            " return d ? {text: d.textContent, hidden: !!d.closest('[hidden]')} : null; })()")
+        if described != {"text": "The assistant's own program.", "hidden": True}:
+            return fail(f"a lexicon word does not point at its own hidden description: {described}")
+        cdp.key("Escape", "Escape")
+        if until(lambda: cdp.evaluate("!document.getElementById('tip')?.classList.contains('on')"),
+                 lambda v: v is True, 3) is not True:
+            return fail("Escape did not hide a lexicon word's definition")
+        # Marking is per heading, skips controls and editable text, and is safe to run twice.
+        once = cdp.evaluate(
+            "(async () => { const m = await import('/lexicon.js'); const h = document.createElement('div');"
+            " h.innerHTML = '<p>One bullet and another bullet.</p><h2>Next</h2><p>A bullet again.</p>"
+            "<label>bullet</label><div contenteditable>bullet</div><div role=button>bullet</div>"
+            "<svg><text>bullet</text></svg><h2>Third</h2><p>Bullet once more.</p>"
+            "<h2>Fourth</h2><p>A bullet in view.</p><details id=shut><summary>More</summary>"
+            "<h3>Inside</h3><p>bullet shut</p></details><p>bullet after the details.</p>';"
+            " m.markTerms(h); const first = [...h.querySelectorAll('.term')].map((t) => t.textContent);"
+            " m.markTerms(h);"
+            " const inShut = h.querySelectorAll('#shut .term').length;"
+            " const fourth = [...h.querySelectorAll('.term')].filter((t) => t.closest('p')?.textContent.includes('in view')).length;"
+            " return {first, again: h.querySelectorAll('.term').length, inShut, fourth,"
+            " after: [...h.querySelectorAll('.term')].some((t) => t.closest('p')?.textContent.includes('after the details'))}; })()")
+        # Where the marks are: none in the closed details, one in the visible bullet, and a heading
+        # inside the closed body does not start a new section for the text after it.
+        if (once.get("first") != ["bullet", "bullet", "Bullet", "bullet"] or once.get("again") != 4
+                or once.get("inShut") != 0 or once.get("fourth") != 1 or once.get("after")):
+            return fail(f"the lexicon did not mark once per heading, repeatably, skipping a closed details: {once}")
+        # Opening a details inside a marked host marks its words; one outside every marked host (a chat
+        # tool call, the inbox) stays untouched.
+        opened = cdp.evaluate(
+            "(async () => { const m = await import('/lexicon.js'); const h = document.createElement('div');"
+            " h.innerHTML = '<p>Plain text.</p><details id=late><summary>More</summary><p>A bullet inside.</p></details>';"
+            " document.body.append(h); m.markTerms(h); const before = h.querySelectorAll('#late .term').length;"
+            " const tool = document.createElement('div');"
+            " tool.innerHTML = '<details class=msg-tool><summary>tool</summary><p>A bullet in a tool call.</p></details>';"
+            " document.body.append(tool);"
+            " const toggled = (d) => new Promise((go) => { d.addEventListener('toggle', () => setTimeout(go, 50), {once: true}); d.open = true; });"
+            " await toggled(h.querySelector('#late')); await toggled(tool.firstChild);"
+            " const r = {before, after: h.querySelectorAll('#late .term').length, tool: tool.querySelectorAll('.term').length};"
+            " h.remove(); tool.remove(); return r; })()")
+        if opened != {"before": 0, "after": 1, "tool": 0}:
+            return fail(f"opening a details did not mark inside a marked host only: {opened}")
+        cdp.call("Input.dispatchMouseEvent", type="mouseMoved", x=2, y=2)
+        until(lambda: cdp.evaluate("!document.getElementById('tip')?.classList.contains('on')"),
+              lambda v: v is True, 3)
+        cdp.click(where["x"], where["y"])
+        tapped = until(lambda: cdp.evaluate(
+            "document.getElementById('tip')?.classList.contains('on') ? document.getElementById('tip').textContent : ''"),
+            bool, 3)
+        if tapped != shown:
+            return fail(f"tapping a lexicon word did not show its definition: {tapped!r}")
+        # A second touch tap on the word whose definition is showing closes it again.
+        closed = cdp.evaluate(
+            "(() => { const t = document.querySelector('#reader-body .term');"
+            " t.dispatchEvent(new PointerEvent('pointerdown', {bubbles: true, pointerType: 'touch'}));"
+            " t.click(); return document.getElementById('tip').classList.contains('on'); })()")
+        if closed is not False:
+            return fail("a second tap on a lexicon word did not close its definition")
+        # A re-read index reaches words already drawn: a changed definition is refreshed, a dropped
+        # entry is plain text again with nothing pointing at its removed description, and terms that
+        # slug alike keep their own descriptions. The real index is read again at the end.
+        index = json.dumps(LIBRARY_INDEX["lexicon"])
+        reread = cdp.evaluate(
+            "(async () => { const m = await import('/lexicon.js'); const orig = " + index + ";"
+            " const t = document.querySelector('#reader-body .term'); const name = t.dataset.term;"
+            " const dangling = () => [...document.querySelectorAll('.term')]"
+            ".filter((s) => !document.getElementById(s.getAttribute('aria-describedby'))).length;"
+            " m.lexiconRead(orig.map((e) => e.term === name ? {...e, text: 'Changed.'} : e));"
+            " const changed = {title: t.title === name + '\\nChanged.', note: document.getElementById(t.getAttribute('aria-describedby'))?.textContent};"
+            " m.lexiconRead(orig.filter((e) => e.term !== name));"
+            " const dropped = {connected: t.isConnected, dangling: dangling(),"
+            " spans: [...document.querySelectorAll('.term')].filter((s) => s.dataset.term === name).length};"
+            " const h = document.createElement('div'); h.innerHTML = '<p>See C++ and a C# and a c# here.</p>';"
+            " document.body.append(h);"
+            " m.lexiconRead([{term: 'C++', forms: [], text: 'First.', mark: true},"
+            " {term: 'C#', forms: [], text: 'Second.', mark: true}, {term: 'c#', forms: [], text: 'Third.', mark: true}]);"
+            " m.markTerms(h);"
+            " const notes = [...h.querySelectorAll('.term')].map((s) => [s.textContent, document.getElementById(s.getAttribute('aria-describedby'))?.textContent]);"
+            " h.remove(); m.lexiconRead(orig);"
+            " return {changed, dropped, notes, restored: dangling()}; })()")
+        if (reread.get("changed") != {"title": True, "note": "Changed."}
+                or reread.get("dropped") != {"connected": False, "dangling": 0, "spans": 0}
+                or reread.get("notes") != [["C++", "First."], ["C#", "Second."], ["c#", "Third."]]
+                or reread.get("restored")):
+            return fail(f"a re-read lexicon index left stale or clashing words: {reread}")
+        # A box that is not the reader (research, marketplace) drawn before the index arrives: flagged
+        # with nothing marked, then marked once the index lands.
+        early = cdp.evaluate(
+            "(async () => { const m = await import('/lexicon.js'); const orig = " + index + ";"
+            " const h = document.createElement('div'); h.innerHTML = '<p>The backend runs.</p>';"
+            " document.body.append(h); m.lexiconRead([]);"
+            " const marks = m.markTerms(h);"
+            " const before = {flag: h.hasAttribute('data-lexicon'), marks, drawn: h.querySelectorAll('.term').length};"
+            " m.lexiconRead(orig);"
+            " const after = h.querySelectorAll('.term').length; h.remove();"
+            " return {before, after}; })()")
+        if early != {"before": {"flag": True, "marks": 0, "drawn": 0}, "after": 1}:
+            return fail(f"a page drawn before the lexicon index was not marked when it arrived: {early}")
+        cdp.call("Input.dispatchMouseEvent", type="mouseMoved", x=2, y=2)
         shot.with_name("cockpit-library-file.png").write_bytes(
             base64.b64decode(cdp.call("Page.captureScreenshot", format="png")["data"]))
         missed = cdp.evaluate(library_click_expr("#reader .reader-bar .reader-back", "Edit"))
@@ -5166,6 +5361,17 @@ def main() -> int:
         back = until(lambda: cdp.evaluate(LIBRARY_OPEN), lambda v: bool(v and v.get("rows")), 5)
         if not back or back.get("active") != ["Instructions"] or "SOUL.md" not in back["rows"]:
             return fail(f"back from CLAUDE.md did not return to the Instructions tab: {back}")
+        # The reader showed a page whose words were marked a moment ago; what it shows now is not that
+        # page, so a details opened in it (a chat's turn fold, a mail) marks nothing.
+        stale = cdp.evaluate(
+            "(async () => { const body = document.getElementById('reader-body');"
+            " const d = document.createElement('details'); d.innerHTML = '<summary>s</summary><p>A bullet.</p>';"
+            " body.append(d);"
+            " await new Promise((go) => { d.addEventListener('toggle', () => setTimeout(go, 50), {once: true}); d.open = true; });"
+            " const r = {flag: body.hasAttribute('data-lexicon'), marks: d.querySelectorAll('.term').length};"
+            " d.remove(); return r; })()")
+        if stale != {"flag": False, "marks": 0}:
+            return fail(f"the reader kept the lexicon flag of the page before it: {stale}")
 
         missed = cdp.evaluate(library_click_expr("#reader .reader-row", "SOUL.md"))
         if missed:
@@ -5734,10 +5940,27 @@ def main() -> int:
             missing: read('live', [], [{ part: 'agent launchers' }], []),
             impaired: read('live', [{ part: 'tools' }], [], []),
             down: read('offline', [], [], []) };
+          // The engine's own doctor's advice is amber like a missing program, but it is no
+          // program never installed and no unfinished setup, so the help says what it is.
+          const { doctorChips } = await import('./health.js');
+          const advice = doctorChips({ generated_at: new Date().toISOString(), parts: [
+            { name: 'engine: Security profile', status: 'missing', output: 'No security profile set' },
+            { name: 'engine doctor', status: 'missing', output: 'the engine is older than this doctor' }] });
+          out.adviceChips = advice.map((c) => [c.part, c.advice, c.detail.startsWith(c.part === 'engine doctor'
+            ? 'the engine is older' : 'No security profile')]);
+          read('live', [], advice, []);
+          out.adviceTip = document.getElementById('health').title;
           Object.assign(model, { link: was.link, impaired: was.impaired, missing: was.missing, setupShort: was.short });
           renderLight(); return out; })()""")
+        advice_tip = health.pop("adviceTip", "")
+        advice_chips = health.pop("adviceChips", [])
+        if advice_chips != [["engine: Security profile", True, True], ["engine doctor", True, True]]:
+            return fail(f"the engine's advice rows are not advice chips carrying their advice: {advice_chips!r}")
         if health != {"clean": "ok", "short": "ok", "missing": "ok", "impaired": "bad", "down": "bad"}:
             return fail(f"the title dot is not the interface's health alone: {health!r}")
+        if ("engine advice: engine: Security profile" not in advice_tip or "not installed" in advice_tip
+                or "setup is unfinished" in advice_tip):
+            return fail(f"the dot's help calls the engine's advice a missing program: {advice_tip!r}")
 
         edit_pos = press_pencil(cdp)
         edit_on = cdp.evaluate(EDIT_STATE)
@@ -6104,7 +6327,7 @@ def main() -> int:
         left = until(lambda: cdp.evaluate(page_ids), lambda ids: new_page not in ids, 5)
         if left != pages_before:
             return fail(f"a second click on the armed × did not delete the page: {left}")
-        until(lambda: cdp.evaluate("document.body.dataset.mode"), lambda m: m == "cockpit", 5)
+        until(lambda: cdp.evaluate("document.body.dataset.mode"), lambda m: m in pages_before, 5)
 
         frames_before_restore = len(layout_frames)
         restore = center_of("#edit-restore")
@@ -6293,7 +6516,7 @@ def main() -> int:
           n.classList.contains('job') ? n.querySelector('b').textContent
           : n.querySelector('h3').textContent + ':' + [...n.querySelectorAll('input')]
             .map(i => i.value).join(','))""")
-        if blocks != ["General:10,2", "observe", "Dreaming:6,120", "dream-tick", "prospect-event"]:
+        if blocks != ["General:10,2,2,0.5,3", "observe", "Dreaming:6,120", "dream-tick", "prospect-event"]:
             return fail("the jobs panel's blocks are not General, then Dreaming"
                         f" above dream-tick: {blocks}")
         # A general number leaves as a dream-knob save naming that key.
@@ -6441,6 +6664,13 @@ def main() -> int:
             return fail(f"dragging {drag_top} below the last job: slid {marked}, order {placed} at the drop"
                         f" and {dropped} after the answer, list top {rest_top} then {dropped_top},"
                         f" sent {jobs_frames[-1].get('change')}")
+        # The drop's answer repaints the list after the drop moved the row, and puts the dream
+        # numbers back above the first dream job: rows read before it lands sit higher by then,
+        # and the drag back aimed at their old place dropped one row short.
+        first_dream = next(j for j in want if j.startswith("dream-"))
+        until(lambda: cdp.evaluate("""(() => { let n = document.querySelector('#jobs-list > .job-dream');
+          while (n && !n.matches('.job')) n = n.nextElementSibling;
+          return n?.dataset.job ?? null; })()"""), lambda j: j == first_dream, 5)
         spots = grips()
         cdp.drag(*spots[drag_top][:2], 0, spots[want[0]][2] + 4 - spots[drag_top][1])
         dropped = until(lambda: cdp.evaluate(drag_names), lambda ids: ids == drag_order, 5)
@@ -7255,6 +7485,34 @@ def main() -> int:
                 "document.getElementById('trust-sharing').title"):
             return fail("the Trust panel does not say friends' boxes are in the egress record")
         # A listed guest's cap is edited in place, and "no cap" sends null: no remove and re-add.
+        # The videos tick sends its change; with pick_models ticked it shows ticked and disabled.
+        sharing_frames.clear()
+        videos_js = ("(() => { const i = document.querySelector('#sharing-guests"
+                     " [data-login=\"bo@example.test\"] .sharing-videos input');"
+                     " return [i.checked, i.disabled]; })()")
+        cdp.evaluate("document.querySelector('#sharing-guests [data-login=\"bo@example.test\"]"
+                     " .sharing-videos input').click()")
+        until(lambda: sharing_frames, bool, 5)
+        ticked = until(lambda: cdp.evaluate(videos_js), lambda v: v == [True, False], 5)
+        if sharing_frames != [{"type": "sharing.set", "guest": "bo@example.test", "videos": True}] \
+                or ticked != [True, False]:
+            return fail(f"ticking May make videos sent {sharing_frames}; the tick reads {ticked}")
+        sharing_frames.clear()
+        cdp.evaluate("document.querySelector('#sharing-guests [data-login=\"bo@example.test\"]"
+                     " .sharing-pick input').click()")
+        until(lambda: sharing_frames, bool, 5)
+        forced = until(lambda: cdp.evaluate(videos_js), lambda v: v == [True, True], 5)
+        if forced != [True, True]:
+            return fail(f"with May pick any model ticked, the videos tick reads {forced}")
+        cdp.evaluate("document.querySelector('#sharing-guests [data-login=\"bo@example.test\"]"
+                     " .sharing-videos input').click()")
+        sharing_frames.clear()
+        cdp.evaluate("document.querySelector('#sharing-guests [data-login=\"bo@example.test\"]"
+                     " .sharing-pick input').click()")
+        until(lambda: sharing_frames, bool, 5)
+        back = until(lambda: cdp.evaluate(videos_js), lambda v: v == [True, False], 5)
+        if back != [True, False]:
+            return fail(f"unticking May pick any model did not show the stored videos value: {back}")
         sharing_frames.clear()
         cdp.evaluate("""(() => { const box = document.querySelector(
             '#sharing-guests [data-login="bo@example.test"] .sharing-cap input[type=number]');
@@ -7298,6 +7556,46 @@ def main() -> int:
         if sharing_frames != [{"type": "sharing.set", "remove_guest": "cy@example.test"}] \
                 or not until(lambda: cdp.evaluate(guests_js), lambda r: len(r) == 2, 5):
             return fail(f"removing a guest sent {sharing_frames}; panel had {added}")
+        # A friend's linked app devices sit under their row; Revoke needs two presses, the first
+        # says what will happen and falls back by itself, the second signs the device out.
+        dev_js = ("[...document.querySelectorAll('#sharing-guests .sharing-device')].map(r =>"
+                  " [r.dataset.device, r.textContent, r.querySelector('button').textContent])")
+        devices = until(lambda: cdp.evaluate(dev_js), lambda r: len(r) == 3, 5)
+        if [d[0] for d in devices] != ["0123456789ab", "ba9876543210", "00ff00ff00ff"] \
+                or "Phone app on Android" not in devices[0][1] or "last used 2 h ago" not in devices[0][1] \
+                or "linked" not in devices[0][1] or "already refused" not in devices[2][1] \
+                or cdp.evaluate("document.querySelector('#sharing-guests .sharing-gone')"
+                                ".textContent.includes('Devices of removed friends')") is not True \
+                or cdp.evaluate("document.querySelector('[data-device=\"0123456789ab\"]')"
+                                ".closest('[data-login]').dataset.login") != "ada@example.test":
+            return fail(f"the Sharing panel did not list the linked devices: {devices}")
+        press = ("document.querySelector('#sharing-guests [data-device=\"0123456789ab\"] button')"
+                 ".click()")
+        label = ("document.querySelector('#sharing-guests [data-device=\"0123456789ab\"] button')"
+                 ".textContent")
+        sharing_frames.clear()
+        cdp.evaluate(press)
+        armed_text = until(lambda: cdp.evaluate(label), lambda v: v != "Revoke", 5)
+        if armed_text != "Sign out Phone app on Android?" or sharing_frames:
+            return fail(f"the first press reads {armed_text!r} and sent {sharing_frames}")
+        # The armed state and the rows are graded by eye.
+        cdp.evaluate("document.getElementById('sharing-guests').scrollIntoView({block: 'start'})")
+        time.sleep(0.2)  # one frame for the scroll; the armed state falls back after 3 s
+        dbox = cdp.evaluate("(() => { const g = document.getElementById('sharing-guests')"
+                            ".getBoundingClientRect(); return {x: g.x, y: Math.max(g.y, 0),"
+                            " width: g.width, height: Math.min(g.height, 420), scale: 1}; })()")
+        (Path(tempfile.gettempdir()) / "cockpit-sharing-devices.png").write_bytes(base64.b64decode(
+            cdp.call("Page.captureScreenshot", format="png", clip=dbox)["data"]))
+        if until(lambda: cdp.evaluate(label), lambda v: v == "Revoke", 6) != "Revoke":
+            return fail("an armed Revoke did not fall back by itself")
+        cdp.evaluate(press)
+        until(lambda: cdp.evaluate(label), lambda v: v != "Revoke", 5)
+        cdp.evaluate(press)
+        until(lambda: sharing_frames, bool, 5)
+        gone_rows = until(lambda: cdp.evaluate(dev_js), lambda r: len(r) == 2, 5)
+        if sharing_frames != [{"type": "sharing.device.revoke", "id": "0123456789ab"}] \
+                or len(gone_rows) != 2:
+            return fail(f"the second press sent {sharing_frames}; devices left {gone_rows}")
         # The door's limits: shown as the file holds them (the body cap in MB), and only the
         # ones the owner changed leave, so a hand-edited byte count the MB box rounds is kept.
         limits_js = ("['sharing-max-tokens', 'sharing-max-mb', 'sharing-at-once']"
@@ -7438,7 +7736,8 @@ def main() -> int:
                  "Tiny-Model-1B · nobody waiting")):
             SHARED_VIEW["load"] = pronis_load
             cdp.evaluate("document.getElementById('sharing-remote-check').click()")
-            seen = until(lambda: cdp.evaluate(load_js)[0][1], lambda v, shown=shown: v == shown, 5)
+            # In a list: until() never accepts a bare None, which is what an empty load reads.
+            seen = until(lambda: [cdp.evaluate(load_js)[0][1]], lambda v, shown=shown: v == [shown], 5)[0]
             if seen != shown or any(w in (seen or "") for w in ("free", "busy")):
                 return fail(f"a friend's box with load {pronis_load} reads {seen!r}, not {shown!r}")
         SHARED_VIEW["load"] = keep
@@ -7504,6 +7803,18 @@ def main() -> int:
         if not seen or seen["type"] != "password" or seen["hold"] != "not saved yet" \
                 or seen["refused"] is not None:
             return fail(f"the browser row did not start off with no secret saved: {seen}")
+        # The panel re-asks its state every minute: an answer that is not to a save leaves what is
+        # typed alone, the secret too, wherever the focus is (it emptied them until 2026-12-29).
+        cdp.evaluate(fill_web.replace("requestSubmit()", "checkValidity()") % "half.typed.test")
+        sharing_frames.clear()
+        state = {"type": "CUSTOM", "name": "sharing.state",
+                 "value": {**json.loads(json.dumps(SHARING_VIEW)), "max_tokens": 4321}}
+        send_frame(PAGE_SOCKET[0], json.dumps(state).encode(), mask=False)
+        redrawn = until(lambda: cdp.evaluate("document.getElementById('sharing-max-tokens').value"),
+                        lambda v: v == "4321", 5)
+        kept = cdp.evaluate(web_js)
+        if redrawn != "4321" or (kept["domain"], kept["secret"]) != ("half.typed.test", "made-up-secret"):
+            return fail(f"the minute's re-ask emptied the browser row being typed in: {redrawn} {kept}")
         sharing_frames.clear()
         cdp.evaluate(fill_web % "bad domain")
         refused = until(lambda: cdp.evaluate(web_js), lambda v: v["note"], 5)
@@ -7515,7 +7826,9 @@ def main() -> int:
         cdp.evaluate("document.getElementById('sharing-web-on').click()")
         saved = until(lambda: cdp.evaluate(web_js),
                       lambda v: v["status"].startswith("Saved, not applied") and v["on"], 5)
-        if not saved or saved["refused"] != "Turned away today: 12 (other country 3, known-bad "\
+        # The fixture's web.json names no countries, so the on site says it answers every one.
+        if not saved or saved["refused"] != "Answers every country: add \"countries\": [\"BE\"] to web.json"\
+                " to limit it. Turned away today: 12 (other country 3, known-bad "\
                 "network 2, too many requests 7)" or saved["note"] or saved["secret"] or not saved["hold"].startswith("saved") \
                 or sharing_frames[0] != {"type": "sharing.set", "web": {
                     "domain": "assistant.example.test",
@@ -7733,10 +8046,14 @@ def main() -> int:
             return None
 
         # The panel asks for its rows once a minute, and a row that answer redraws is unarmed:
-        # one landing in here starts the presses over, on a row marked to tell.
+        # one landing in here starts the presses over, on a row marked to tell. The new row
+        # may already hold a warning a press after the redraw armed: a first press after its
+        # pause would act, so the second try waits for that warning to lapse.
         marked = """[...document.querySelectorAll('#jobs-list .job')]
           .find(r => r.querySelector('b').textContent === 'prospect-event')"""
-        for _ in range(2):
+        for attempt in range(2):
+            if attempt:
+                until(lambda: cdp.evaluate(f"{marked}.querySelector('.job-warn') === null"), bool, 10)
             cdp.evaluate(f"void ({marked}.pressed = true)")
             wrong = two_presses()
             if wrong is None or cdp.evaluate(f"{marked}.pressed === true"):
@@ -8313,23 +8630,33 @@ def main() -> int:
             lambda v: v and v[0] and v[1].startswith('"Gate Mono"'), 5)
         if not gate_font or not gate_font[0] or not gate_font[1].startswith('"Gate Mono"'):
             return fail(f"the gate's font did not load, so the header fit is the box's: {gate_font}")
-        # These are witnesses for the fit steps, not CSS breakpoints. The seven-page gate
-        # layout (six without Prospects) and the extra editing controls change what fits.
-        # With the closer-spaced controls, six pages fit unfolded at 680px; 650px still
-        # exercises the settings fold in normal mode with either fixture. Keep witnesses
-        # away from font-rounding edges where possible (780px normal, 770px editing).
-        # The 320px case is below the window floor and folds the pages only in normal mode.
+        # The fit step each width reaches, measured on the gate's seven pages (six without the
+        # prospecting addon), re-measured on 2026-11-24 when refresh, the pencil and the Marketplace's +
+        # left the row for the window menu: every step now arrives at a narrower width. Edit mode
+        # has its fit and restore buttons beside the menu, so it gives way a step sooner at some
+        # widths; 680 to 840 are where the settings fold so the digits stay beside the face (step
+        # 3, before any row of their own), and 320 (under the window's 480 floor, a phone) is the
+        # one width where the pages fold in normal mode, never in edit mode. Step 4 is retired:
+        # the window's controls sit behind their own menu at every width. Re-measured on
+        # 2026-11-25 when the theme button left the row for the window menu: edit mode at 840
+        # now takes a step less, and with six pages so do 680, and 800 and 880 in edit mode.
+        # Normal mode at 800 takes step 1 with seven pages too (24px to spare, 2026-11-26).
+        # Re-measured on 2026-11-27 when the system's name got three letters wider:
+        # normal mode at 800 and edit mode at 840 take one step more, edit mode at 760 folds as at 680.
         FIT = {(False, 1440): "", (False, 1100): "1", (False, 1000): "1", (False, 880): "1",
-               (False, 840): "1", (False, 780): "2", (False, 760): "2", (False, 680): "3",
-               (False, 650): "3", (False, 600): "6", (False, 540): "6", (False, 450): "6",
-               (False, 400): "6", (False, 320): "7",
+               (False, 840): "1", (False, 800): "1", (False, 760): "2", (False, 680): "3",
+               (False, 650): "3",  # With six pages 680px no longer exercises the settings fold.
+               (False, 600): "6", (False, 540): "6", (False, 450): "6", (False, 400): "6",
+               (False, 320): "7",
                (True, 1440): "1", (True, 1100): "1", (True, 1000): "1", (True, 880): "2",
-               (True, 840): "3", (True, 800): "3", (True, 770): "6", (True, 680): "6",
+               (True, 840): "3", (True, 800): "3", (True, 760): "6", (True, 680): "6",
                (True, 600): "6", (True, 540): "6", (True, 450): "6", (True, 400): "6",
                (True, 320): "6"}
         if not HAVE_PROSPECTS:
-            FIT.update({(False, 780): "1", (False, 680): "2", (True, 1440): "",
-                        (True, 840): "2", (True, 770): "3"})
+            # Six pages, no Prospects button in the strip: 800 has room for one step less, and edit
+            # mode needs no step at all at 1440. Re-measured on 2026-12-07 for the wider name.
+            # Re-measured on 2026-12-24 after the 12-21 header tightening: 680, and 760 and 840 in edit mode, need fewer steps.
+            FIT.update({(False, 800): "1", (False, 680): "2", (True, 1440): "", (True, 840): "2", (True, 760): "3"})
         def hit_state(selector):
             """Centre of `selector` hit-tested: is the element (or a child) what a click hits."""
             return cdp.evaluate(
@@ -8554,12 +8881,10 @@ def main() -> int:
                          else "delete document.body.dataset.edit")
             cdp.call("Emulation.setDeviceMetricsOverride", width=narrow, height=700,
                      deviceScaleFactor=1, mobile=False)
-            # A refit after a width or edit change lands a frame later. Wait for this
-            # width's step before measuring its overlap or trying its controls.
             want = FIT[(edit, narrow)]
             tight = until(lambda: cdp.evaluate(
                 "window.__headerRefit.read()"),
-                lambda v: v == want, 3)
+                lambda v, want=want: v == want, 3)
             if tight is None:
                 actual = cdp.evaluate("[innerWidth, innerHeight, !!document.body.dataset.edit]")
                 return fail(f"no header refit at {narrow}x700 (edit={edit}); viewport/edit: {actual!r}")
@@ -9565,6 +9890,48 @@ def main() -> int:
                 shot.with_name(f"cockpit-market-details-{theme}-{tab_width}.png").write_bytes(
                     base64.b64decode(cdp.call("Page.captureScreenshot", format="png")["data"]))
             cdp.call("Emulation.clearDeviceMetricsOverride")
+        # The jobs an addon brings are switched in its details (2026-12-27: Dreaming on, both its jobs still off, and
+        # nothing said so): off and saying so on the card, one jobs.save per press, a job with a warning on the second.
+        job = {"id": "radar-scan", "trigger": "idle", "enabled": False, "gates": [], "min_interval": "", "start": "",
+               "priority": 0, "status": None, "at": None, "ran_at": None, "description": "Scans a feed"}
+        jobs_added["radar-scan"] = job
+        jobs_kept = list(jobs_answered)
+        jobs_answered.clear()
+        send_frame(PAGE_SOCKET[0], json.dumps({"type": "CUSTOM", "name": "jobs.read", "value": {
+            **JOBS_VIEW, "jobs": [*JOBS_VIEW["jobs"], job]}}).encode(), mask=False)
+        job_row = "(() => { const s = document.querySelector('#market-addons .market-job [data-job=radar-scan]');" \
+                  " return s && [s.getAttribute('aria-checked'), s.closest('.market-job').textContent," \
+                  " document.activeElement === s]; })()"
+        drawn_job = until(lambda: cdp.evaluate(job_row), bool, 5)
+        if drawn_job != ["false", "radar-scanScans a feed", False]:
+            return fail(f"the details do not list the addon's job with its switch: {drawn_job}")
+        shot.with_name("cockpit-market-jobs.png").write_bytes(
+            base64.b64decode(cdp.call("Page.captureScreenshot", format="png")["data"]))
+        cdp.evaluate("(() => { const s = document.querySelector('#market-addons [data-job=radar-scan]'); s.focus(); s.click(); })()")
+        want_save = {"type": "jobs.save", "change": {"job": "radar-scan", "enabled": True}}
+        switched_job = until(lambda: jobs_frames and jobs_frames[-1] == want_save and cdp.evaluate(job_row),
+                             lambda v: bool(v) and v[0] == "true" and v[2], 5)
+        if not switched_job or switched_job[0] != "true" or not switched_job[2]:
+            return fail(f"the job's switch did not save, or lost the focus: {switched_job} {jobs_frames[-1:]}")
+        send_frame(PAGE_SOCKET[0], json.dumps({"type": "CUSTOM", "name": "jobs.read", "value": {
+            **JOBS_VIEW, "jobs": [*JOBS_VIEW["jobs"], {**job, "warns": "This posts for good."}]}}).encode(), mask=False)
+        until(lambda: cdp.evaluate(job_row), lambda v: bool(v) and v[0] == "false", 5)
+        before_warn = len(jobs_frames)
+        cdp.evaluate("document.querySelector('#market-addons [data-job=radar-scan]').click()")
+        warned = cdp.evaluate("document.querySelector('#market-addons .market-job .job-warn')?.textContent")
+        if warned != "This posts for good. Press again to go on." or len(jobs_frames) != before_warn:
+            return fail(f"a job with a warning was switched on at the first press: {warned!r} {jobs_frames[before_warn:]}")
+        cdp.evaluate("document.querySelector('#market-addons .market-back').click()")
+        off_line = cdp.evaluate("[...document.querySelectorAll('#market-addons .market-jobs-off')]"
+                                ".map((e) => [e.closest('[data-card]').dataset.card, e.textContent])")
+        if off_line != [["beta", "Its background job is off. Open this card to switch it on."]]:
+            return fail(f"the card does not say its jobs are off: {off_line}")
+        cdp.evaluate("document.querySelector('#market-addons [data-card=beta] .market-desc').click()")
+        del jobs_added["radar-scan"]
+        jobs_answered[:] = jobs_kept
+        send_frame(PAGE_SOCKET[0], json.dumps({"type": "CUSTOM", "name": "jobs.read",
+                   "value": (jobs_kept or [JOBS_VIEW])[-1]}).encode(), mask=False)
+        until(lambda: cdp.evaluate(job_row) is None, bool, 5)
         # Beta is on: its switch turns it off from the details view; the Marketplace stays open and the
         # state shows installing, then done. No terminal is started and the dialog is not closed.
         STACK_RESTARTING[:] = ["pronis-gateway"]
@@ -9885,6 +10252,33 @@ def main() -> int:
             return fail("the Marketplace stayed over the terminal the ask opened")
         del ASK_FRAMES[:], TERMINAL_LAUNCH_MSGS[:]
         # The ask started a terminal tab on the Terminal page: the checks after this one expect the page they left.
+        terminal_page = cdp.evaluate("document.querySelector('#modes button.active').dataset.mode")
+        cdp.evaluate(f"document.querySelector('#modes button[data-mode={json.dumps(home_page)}]').click()")
+        # A hidden terminal does not draw. Text it has not measured yet measured 0 wide there, was never
+        # remembered, and restyled the page once per character: 10-14 s frozen (2026-12-29).
+        unseen = "".join(chr(c) for c in range(0x0410, 0x0450))
+        shown = ("[...document.querySelectorAll('#terminal-screen .term-tab:not([hidden]) .xterm-rows')]"
+                 f".some((rows) => rows.textContent.includes({json.dumps(unseen)}))")
+        _terminal_output("\r\n" + unseen)
+        time.sleep(0.5)
+        measured = cdp.evaluate("""(() => {
+          const box = document.querySelector('#terminal-screen .term-tab:not([hidden]) .xterm-helper-textarea');
+          const width = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'offsetWidth');
+          let zero = 0;
+          Object.defineProperty(HTMLElement.prototype, 'offsetWidth', { ...width, get() {
+            const w = width.get.call(this);
+            if (!w && this.closest('.xterm-width-cache-measure-container')) zero += 1;
+            return w;
+          } });
+          box.dispatchEvent(new FocusEvent('blur'));
+          Object.defineProperty(HTMLElement.prototype, 'offsetWidth', width);
+          return { hidden: !box.closest('.term-tab').clientHeight, zero };
+        })()""")
+        if measured != {"hidden": True, "zero": 0}:
+            return fail(f"a hidden terminal drew, measuring its characters 0 wide: {measured}")
+        cdp.evaluate(f"document.querySelector('#modes button[data-mode={json.dumps(terminal_page)}]').click()")
+        if not until(lambda: cdp.evaluate(shown), bool, 5):
+            return fail("a terminal written to while hidden did not draw once shown")
         cdp.evaluate(f"document.querySelector('#modes button[data-mode={json.dumps(home_page)}]').click()")
         # ...and it left a tab and the directory row on its own folder: the gateway's row again, no session.
         with TERMINAL_LOCK:
@@ -9905,8 +10299,16 @@ def main() -> int:
             cdp.click(at["x"], at["y"])
             return ""
         for selector, tab in (("#head-market", "addons"),):
-            # The + sits in the window menu: opened first, as the owner opens it.
-            cdp.evaluate("document.getElementById('head-win-menu').hidden && document.getElementById('head-win').click()")
+            # The + sits in the window menu: opened first, as the owner opens it. The way there asks
+            # what a restart would cut off, since the page's own check is only once a minute.
+            cdp.evaluate(HEAD_MENU_CLOSE)
+            for reach in ("['pointerenter', 'pointerleave'].forEach(t =>"
+                          " document.getElementById('head-win-wrap').dispatchEvent(new PointerEvent(t)))",
+                          "document.getElementById('head-win').click()"):
+                asked = len(STACK_CHECKS)
+                cdp.evaluate(reach)
+                if not until(lambda n=asked: len(STACK_CHECKS) > n, bool, 3):
+                    return fail(f"opening the window menu did not ask what a restart would cut off: {reach}")
             problem = press(selector)
             if problem:
                 return fail(problem)
@@ -9921,6 +10323,17 @@ def main() -> int:
         # welcome tour the face rings in gold with a chip under it; nothing starts until it is clicked.
         if {"type": "tour.state"} not in TOUR_STATES:
             return fail(f"the page did not ask whether the tour is done on connect: {TOUR_STATES}")
+        # The first-steps line is on the page when the tour comes by, as on a box's first start: its
+        # step must ring that row, falling back to the Activity panel only when it is absent.
+        send_frame(PAGE_SOCKET[0], json.dumps(
+            {"type": "CUSTOM", "name": "notification", "timestamp": time.time(),
+             "value": {"app": NAME, "summary": "Get to know this computer",
+                       "body": "Your agent looks first and changes nothing without your yes. Double-click to type it in the terminal.",
+                       "importance": 1, "key": "first-steps", "quiet": True}}
+        ).encode(), mask=False)
+        if not until(lambda: cdp.evaluate(
+                "!!document.querySelector('#stream [data-notice-key=\"first-steps\"]')"), bool, 5):
+            return fail("the first-steps line did not reach the Activity panel before the tour")
         del TOUR_STATES[:], TOUR_FRAMES[:]
         TOUR_DONE[0] = False
         send_frame(PAGE_SOCKET[0], json.dumps({"type": "CUSTOM", "name": "tour.state",
@@ -9972,6 +10385,11 @@ def main() -> int:
                   inside: r.left >= 0 && r.top >= 0 && r.right <= innerWidth && r.bottom <= innerHeight,
                   next: Boolean(hit && hit.closest('.tour-next')), x: n.left + n.width / 2, y: n.top + n.height / 2,
                   px, py, pressable: Boolean(ph && !card.contains(ph)),
+                  onFirst: (() => { const f = document.querySelector('#stream [data-notice-key="first-steps"]');
+                    if (!f) return null; const q = f.getBoundingClientRect();
+                    return px >= q.left && px <= q.right && py >= q.top && py <= q.bottom; })(),
+                  onPanel: (() => { const q = document.querySelector('section[data-surface="activity"]').getBoundingClientRect();
+                    return px >= q.left && px <= q.right && py >= q.top && py <= q.bottom; })(),
                   edit: Boolean(document.body.dataset.edit), menu: !document.getElementById('head-win-menu').hidden,
                   reader: document.getElementById('reader').open ? document.getElementById('reader-title').textContent : null,
                   tab: document.querySelector('#reader .reader-tab.on')?.textContent || null,
@@ -10005,10 +10423,42 @@ def main() -> int:
                 return fail(f"the edit-mode steps did not turn edit mode on: {state}")
             if state["title"] == "The Marketplace" and (state["edit"] or not state["menu"]):
                 return fail(f"leaving edit mode for the + did not reopen the menu without edit mode: {state}")
+            if state["title"] == "Getting to know this computer":
+                # The fixture parks an approval in #notify-stack, opaque over the top rows of the Activity
+                # panel where the first-steps line sits: the step must ring the panel, not a covered row.
+                covered = cdp.evaluate(
+                    "(() => { const r = document.querySelector('#stream [data-notice-key=\"first-steps\"]').getBoundingClientRect();"
+                    " const e = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);"
+                    " return Boolean(e && e.closest('#notify-stack')); })()")
+                if not covered:
+                    return fail("the fixture's parked approval does not cover the first-steps line, so the occlusion leg tests nothing")
+                if state["onFirst"] is not False or state["onPanel"] is not True:
+                    return fail(f"a parked approval over the first-steps line did not move the ring to the panel: {state}")
+                # With no approval parked (the stack hidden) it rings the line itself, and that is the picture.
+                try:
+                    cdp.evaluate("document.getElementById('notify-stack').style.visibility = 'hidden';"
+                                 " dispatchEvent(new Event('resize'))")
+                    if not until(lambda: cdp.evaluate(tour_state), lambda v: bool(v) and v["onFirst"] is True, 5):
+                        return fail("with no approval parked the first-steps step did not ring the first-steps line")
+                    time.sleep(0.8)
+                    shot.with_name("cockpit-tour-first-steps.png").write_bytes(
+                        base64.b64decode(cdp.call("Page.captureScreenshot", format="png")["data"]))
+                finally:
+                    cdp.evaluate("document.getElementById('notify-stack').style.visibility = '';"
+                                 " dispatchEvent(new Event('resize'))")
+                state = until(lambda: cdp.evaluate(tour_state), lambda v: bool(v) and v["onFirst"] is False and v["next"], 5)
+                if not state:
+                    return fail("the tour card did not settle after the approval stack was shown again")
             if state["title"] in shots:
                 time.sleep(0.8)
-                shot.with_name(shots[state["title"]]).write_bytes(
-                    base64.b64decode(cdp.call("Page.captureScreenshot", format="png")["data"]))
+                # A parked approval floats over the Activity panel: out of these pictures, which are about
+                # something else.
+                try:
+                    cdp.evaluate("document.getElementById('notify-stack').style.visibility = 'hidden'")
+                    shot.with_name(shots[state["title"]]).write_bytes(
+                        base64.b64decode(cdp.call("Page.captureScreenshot", format="png")["data"]))
+                finally:
+                    cdp.evaluate("document.getElementById('notify-stack').style.visibility = ''")
             if state["press"]:
                 if not state["pressable"]:
                     return fail(f"tour step {i} asks for a click on something the card covers: {state}")
@@ -10034,6 +10484,10 @@ def main() -> int:
             return fail(f"the steps that ask for a click are not the ones that should: {pressed}")
         if "Closing to the orb" not in titles:
             return fail(f"inside the window the tour did not say a right click closes it: {titles}")
+        # The first steps are pointed at on the Coding page, where Activity lists their line.
+        if titles[titles.index("Coding") + 1] != "Getting to know this computer" \
+                or wheres[titles.index("Getting to know this computer")][0] != "coding":
+            return fail(f"the tour did not point at the first steps on the Coding page: {titles} {wheres}")
         # The last step is Talk, with its two ways out in place of Back and Next; Ask here ends
         # the tour in Talk's box.
         last = on["steps"] - 1
@@ -10611,7 +11065,11 @@ def main() -> int:
         # At rest the line shows nothing that moves faster than a minute, so it presents
         # at most one frame in 2s: under XWayland each presented frame copies the whole
         # window whatever it draws.
-        cdp.evaluate("window.__lineDraws = 0; const c = CanvasRenderingContext2D.prototype;"
+        cdp.evaluate("window.__lineDraws = 0; window.__lineAsks = 0;"
+                     " const ask = window.requestAnimationFrame.bind(window);"
+                     " window.requestAnimationFrame = (f) => { if (f.name === 'draw') window.__lineAsks++;"
+                     " return ask(f); };"
+                     " const c = CanvasRenderingContext2D.prototype;"
                      " const o = c.clearRect; c.clearRect = function (...a) {"
                      " if (this.canvas.id === 'day-line') window.__lineDraws++;"
                      " return o.apply(this, a); }")
@@ -10619,6 +11077,10 @@ def main() -> int:
         draws = cdp.evaluate("window.__lineDraws")
         if draws > 1:
             return fail(f"an idle day line drew {draws} times in 2s, wanted at most 1")
+        # Asking for a frame costs one too, drawn or not: at rest only the clock's tick asks.
+        asks = cdp.evaluate("window.__lineAsks")
+        if asks > 4:
+            return fail(f"an idle day line asked for {asks} frames in 2s, wanted at most 4")
         # Music draws every frame, the spectrum rising from the line. The window reports
         # it (pronisMusic); the legs below run with it on, so their zero counts mean frozen.
         draws = cdp.evaluate("""new Promise((done) => {
@@ -10627,16 +11089,18 @@ def main() -> int:
         if draws < 20:
             return fail(f"with music playing the day line drew {draws} times in 1s, wanted 20 or more")
         # Typing in the journal stops it: a canvas frame costs WebKitGTK far more than
-        # a keystroke, and the keys queued behind the line's.
+        # a keystroke, and the keys queued behind the line's. One draw is allowed here and in
+        # the two legs below: the page's five-minute refresh redraws the line, frozen or not,
+        # and a slow run reaches these legs just as it lands (2026-12-29).
         focused = cdp.evaluate("(() => { const e = document.getElementById('journal-entry');"
                                " e.focus(); window.__lineDraws = 0;"
                                " return document.activeElement === e; })()")
         time.sleep(1)
         draws = cdp.evaluate("(() => { const n = window.__lineDraws;"
                              " document.getElementById('journal-entry').blur(); return n; })()")
-        if not focused or draws:
+        if not focused or draws > 1:
             return fail(f"the day line drew {draws} times in 1s while the journal had the focus"
-                        f" (focused: {focused}), wanted 0")
+                        f" (focused: {focused}), wanted at most 1")
         # A resize with the focus held still redraws it once: a canvas resized is
         # cleared, and a frozen line stayed blank.
         resized = cdp.evaluate("""new Promise((done) => {
@@ -10658,8 +11122,17 @@ def main() -> int:
         time.sleep(1)
         draws = cdp.evaluate("(() => { const n = window.__lineDraws;"
                              " delete document.body.dataset.edit; return n; })()")
-        if draws:
-            return fail(f"the day line drew {draws} times in 1s in edit mode, wanted 0")
+        if draws > 1:
+            return fail(f"the day line drew {draws} times in 1s in edit mode, wanted at most 1")
+        # Frozen with music on, it asks again four times a second, however often it was woken.
+        asks = cdp.evaluate("""(async () => {
+          const wait = (ms) => new Promise((done) => setTimeout(done, ms));
+          document.body.dataset.edit = '1';
+          for (let i = 0; i < 5; i++) { window.pronisMusic({playing: true, src: 'none'}); await wait(40); }
+          window.__lineAsks = 0; await wait(1000); const n = window.__lineAsks;
+          delete document.body.dataset.edit; return n; })()""")
+        if not 1 <= asks <= 7:
+            return fail(f"a frozen day line asked for {asks} frames in 1s, wanted 1 to 7")
         # And a scroll, anywhere on the page: each of its frames repaints the
         # scroller on the CPU, and the line's frames queued ahead of the wheel's.
         draws = cdp.evaluate("""new Promise((done) => {
@@ -10672,8 +11145,8 @@ def main() -> int:
           }, 50);
         })""")
         cdp.evaluate("window.pronisMusic({playing: false, src: 'none'})")
-        if draws:
-            return fail(f"the day line drew {draws} times in 1s of scrolling, wanted 0")
+        if draws > 1:
+            return fail(f"the day line drew {draws} times in 1s of scrolling, wanted at most 1")
         if not dawn["head_wired"] or dawn["track"] not in dawn["head_music"]:
             return fail(f"the music deck is not in the header: {dawn}")
         if dawn["brief"] \
@@ -12346,47 +12819,66 @@ def main() -> int:
                                 f"or its hover says nothing more: {chip}")
 
                 # A status longer than the heading is cut short with "…" and
-                # never pushes self-compact, the ⛶ or the ? out of the panel.
+                # never pushes the ask-agent menu, the ⛶ or the ? out of the panel.
                 squeezed = cdp.evaluate(
                     "(() => { const s = document.getElementById('terminal-status'),"
                     " h = s.parentElement, was = s.textContent;"
                     " s.textContent = 'running claude — ' + 'a very long title '.repeat(20);"
                     " const box = h.getBoundingClientRect(),"
-                    " ctl = [...h.querySelectorAll('#terminal-fold, #terminal-ask, #terminal-compact, #terminal-max, .doc-btn')]"
+                    " ctl = [...h.querySelectorAll('#terminal-ask, #terminal-max, .doc-btn')]"
                     "   .filter(e => !e.hidden);"
                     " const out = {n: ctl.length, cut: s.scrollWidth > s.clientWidth,"
                     "   inside: ctl.every(e => { const r = e.getBoundingClientRect();"
                     "     return r.width > 0 && r.right <= box.right + 0.5; })};"
                     " s.textContent = was; return out; })()")
-                if not (squeezed["n"] >= 4 and squeezed["cut"] and squeezed["inside"]):
+                if not (squeezed["n"] >= 3 and squeezed["cut"] and squeezed["inside"]):
                     return fail(f"a long terminal status pushed the heading's controls "
                                 f"out of the panel: {squeezed}")
                 # The ask-agent menu sits among the heading's other controls: none drawn
                 # over another, none under something else.
-                term_ctl = ".terminal-panel h2 :is(#terminal-fold, #terminal-ask, #terminal-compact, " \
-                           "#terminal-max, .doc-btn)"
+                term_ctl = ".terminal-panel h2 :is(#terminal-ask, #terminal-max, .doc-btn)"
                 head_covered = cdp.evaluate(COVERED % json.dumps(term_ctl))
                 head_overlap = cdp.evaluate(OVERLAPPING % json.dumps(term_ctl))
-                if head_covered["seen"] < 4 or head_covered["out"] or head_overlap["out"]:
+                if head_covered["seen"] < 3 or head_covered["out"] or head_overlap["out"]:
                     return fail(f"the terminal heading's controls cover each other: "
                                 f"{head_covered} {head_overlap}")
 
-                # Left to right: the status, the fold, the folder, self-compact, the ask-agent
-                # menu, the ⛶. Widths are checked too: a panel not laid out reads all zeros.
+                # Left to right: the name, the status, the folder, then the spare width, the
+                # ask-agent menu and the ⛶. The status and folder stay with the name on the
+                # left (owner, 2026-12-25), the menu with the ⛶ on the right. Widths are
+                # checked too: a panel not laid out reads all zeros.
                 head_order = cdp.evaluate(
-                    "(() => { const r = ['terminal-status', 'terminal-fold', 'terminal-here', 'terminal-compact', 'terminal-ask', 'terminal-max']"
+                    "(() => { const h = document.querySelector('.terminal-panel > h2'),"
+                    " t = h.querySelector(':scope > .h2-title').getBoundingClientRect(),"
+                    " r = ['terminal-status', 'terminal-here', 'terminal-ask', 'terminal-max']"
                     "   .map(e => document.getElementById(e).getBoundingClientRect());"
-                    " return r.every(b => b.width > 0) && r.every((b, i) => !i || r[i - 1].right <= b.left); })()")
-                if head_order is not True:
-                    return fail("the terminal heading does not read status, fold, folder, "
-                                "self-compact, ask with, ⛶ from left to right")
+                    " return {laid: r.every(b => b.width > 0),"
+                    "   order: r.every((b, i) => !i || r[i - 1].right <= b.left),"
+                    "   left: r[0].left - t.right < 12 && r[1].left - r[0].right < 12,"
+                    "   right: r[3].left - r[2].right < 12}; })()")
+                if not all(head_order.values()):
+                    return fail(f"the terminal heading does not read name, status and folder on "
+                                f"the left, then ask with and ⛶ on the right: {head_order}")
+                # The fold heads the launcher row and the resume heads the tab row, each
+                # left of the row's first button, at a launcher's height.
+                heads = cdp.evaluate(
+                    "(() => { const box = e => e.getBoundingClientRect(),"
+                    " f = box(document.getElementById('terminal-fold')),"
+                    " l = box(document.querySelector('#terminal-launchers > button')),"
+                    " res = box(document.getElementById('terminal-resume')),"
+                    " t = box(document.getElementById('terminal-tabs'));"
+                    " return {fold: f.right <= l.left && Math.abs(f.top - l.top) < 1"
+                    "   && Math.abs(f.height - l.height) < 1,"
+                    "  resume: res.width > 0 && res.right <= t.left && Math.abs(res.top - t.top) < 1}; })()")
+                if not all(heads.values()):
+                    return fail(f"the fold does not head the launcher row or the resume the tab row: {heads}")
 
                 # The fold takes the launcher and folder rows out of the panel, so the
                 # screen gets their height; a second click puts them back.
                 fold_probe = (
                     "(() => { const f = document.getElementById('terminal-fold'),"
                     " r = f.getBoundingClientRect(), x = r.x + r.width / 2, y = r.y + r.height / 2;"
-                    " return {x, y, hit: document.elementFromPoint(x, y) === f,"
+                    " return {x, y, hit: f.contains(document.elementFromPoint(x, y)),"
                     " open: f.getAttribute('aria-expanded'),"
                     " rows: ['terminal-launchers', 'terminal-dirs']"
                     "   .map(e => document.getElementById(e).offsetHeight),"
@@ -12401,49 +12893,23 @@ def main() -> int:
                         and folded["screen"] > fold_before["screen"]):
                     return fail(f"folding left the rows taking space or the screen as it was: "
                                 f"{fold_before} {folded}")
+                # Folded, the fold heads the tab row, the top row left, still a click away.
+                fold_row = cdp.evaluate(
+                    "(() => { const f = document.getElementById('terminal-fold'),"
+                    " r = document.getElementById('terminal-resume').getBoundingClientRect(),"
+                    " b = f.getBoundingClientRect();"
+                    " return f.parentElement.classList.contains('term-tabrow')"
+                    "   && b.right <= r.left && Math.abs(b.top - r.top) < 1; })()")
+                if fold_row is not True or not folded["hit"]:
+                    return fail(f"folded, the fold is not at the head of the tab row: {folded}")
                 cdp.click(folded["x"], folded["y"])
                 unfolded = until(lambda e=fold_probe: cdp.evaluate(e),
                                  lambda v: v["open"] == "true" and all(v["rows"]), 5)
-                if not (unfolded["open"] == "true" and unfolded["rows"] == fold_before["rows"]):
-                    return fail(f"a second click did not bring the rows back: {fold_before} {unfolded}")
-
-                # Left of the maximise button, the self-compact switch and number:
-                # a click on the word switches it off and greys the number out, a
-                # second puts it back, and a typed number is sent in tokens.
-                compact_probe = (
-                    "(() => { const w = document.getElementById('terminal-compact-on'),"
-                    " k = document.getElementById('terminal-compact-k'),"
-                    " m = document.getElementById('terminal-max').getBoundingClientRect(),"
-                    " r = w.getBoundingClientRect(), n = k.getBoundingClientRect();"
-                    " return {shown: !w.closest('[hidden]') && r.width > 0, x: r.x + r.width / 2,"
-                    " y: r.y + r.height / 2, on: w.getAttribute('aria-pressed'),"
-                    " disabled: k.disabled, value: k.value,"
-                    " left: r.right <= n.left && n.right <= m.left,"
-                    " hit: document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)"
-                    " === w}; })()")
-                switch = until(lambda e=compact_probe: cdp.evaluate(e), lambda v: v["shown"], 5)
-                if not (switch["shown"] and switch["left"] and switch["hit"]
-                        and switch["on"] == "true" and not switch["disabled"]
-                        and switch["value"] == "170"):
-                    return fail(f"the self-compact switch is not on at 170k left of the "
-                                f"maximise button: {switch}")
-                cdp.click(switch["x"], switch["y"])
-                off = until(lambda e=compact_probe: cdp.evaluate(e),
-                            lambda v: v["on"] == "false", 5)
-                if off["on"] != "false" or not off["disabled"] or COMPACT["on"]:
-                    return fail(f"clicking the self-compact word did not switch it off: "
-                                f"{off} {COMPACT}")
-                cdp.click(off["x"], off["y"])
-                on = until(lambda e=compact_probe: cdp.evaluate(e),
-                           lambda v: v["on"] == "true", 5)
-                if on["disabled"] or not COMPACT["on"]:
-                    return fail(f"a second click did not switch self-compaction back on: "
-                                f"{on} {COMPACT}")
-                cdp.evaluate("(() => { const k = document.getElementById('terminal-compact-k');"
-                             " k.value = '150'; k.dispatchEvent(new Event('change')); })()")
-                until(lambda: COMPACT["tokens"], lambda t: t == 150_000, 5)
-                if COMPACT["tokens"] != 150_000:
-                    return fail(f"typing 150 did not set the threshold to 150000 tokens: {COMPACT}")
+                back = cdp.evaluate("document.getElementById('terminal-fold').parentElement.className")
+                if not (unfolded["open"] == "true" and unfolded["rows"] == fold_before["rows"]
+                        and back == "term-launchrow"):
+                    return fail(f"a second click did not bring the rows and the fold back: "
+                                f"{fold_before} {unfolded} {back}")
 
                 # Up close: the maximise button floats the panel over the page
                 # and xterm refits into it; the same button puts it back.
@@ -13615,6 +14081,13 @@ def main() -> int:
                             "order": order, "limit": 50, "saved": [], "sessions": [
                                 {**TRANSCRIPT_LIST["sessions"][0], "title": title}]}}).encode(), mask=False)
 
+                # The rows above can be the ones from before the three clicks, their answers still
+                # on the way: frames land in order, so once this one shows, those have too.
+                # Sent again at each look: the last real answer can still leave after the first of these.
+                settled = until(lambda: (history_answer("used", "Settled"), cdp.evaluate(HISTORY_ROWS))[1],
+                                lambda v: v == [[False, "Settled"]], 5)
+                if settled != [[False, "Settled"]]:
+                    return fail(f"the list by use did not settle: {settled}")
                 TRANSCRIPT_LIST_HELD[0] = True
                 cdp.click(order["x"], order["y"])
                 cdp.click(order["x"], order["y"])
@@ -14239,7 +14712,7 @@ def main() -> int:
                     " report: document.querySelector('#prospects-report .prospects-sum')"
                     "  ?.textContent}))()"),
                     lambda d: len(d["rows"]) == 2 and d["report"], 5)
-                if (first["rows"] != ["s1aaaa11", "s2bbbb22"] or first["error"] != "<b>boom</b>"
+                if (first["rows"] != ["s1aaaa11", "s2bbbb22"] or first["error"] != "<b>boom</b> https://www.reddit.com/r/netsec+LocalLLaMA+ReverseEngineering/top/.rss?t=week: HTTP Error 404: Not Found"
                         or first["injected"] or first["cats"] != ["music", "new"]
                         or "5 scored, 2 kept, 1 new suggestions" not in first["report"]):
                     return fail(f"the Sources tab did not render the fixture as text: {first}")
@@ -14258,7 +14731,9 @@ def main() -> int:
                 # controls under them are graded with the cards out of the way.
                 cdp.evaluate("document.getElementById('notify-stack').style.display = 'none'")
                 sel = f"{P} button, {P} select, {P} input"
-                covered = cdp.evaluate(COVERED % json.dumps(sel))
+                # The page is longer than the window: each control is scrolled to, as a person does.
+                covered = cdp.evaluate((COVERED % json.dumps(sel)).replace(
+                    "const r = el", "el.scrollIntoView({block: 'center'}); const r = el", 1))
                 overlapping = cdp.evaluate(OVERLAPPING % json.dumps(sel))
                 if covered["seen"] < 12 or covered["out"] or overlapping["out"]:
                     return fail(f"a Prospects control is covered or overlapped: "
@@ -14294,6 +14769,53 @@ def main() -> int:
                         "type": "prospects.source.update", "id": "s3cccc33", "tag": "LOW"}:
                     return fail(f"changing a tag did not reach the gateway: {tagged} "
                                 f"{PROSPECT_ASKS}")
+                # Change its address with the pencil: a long one is cut with … on one line and
+                # shown whole on hover.
+                long_url = "https://new.example/agenda/" + "very-long-path-segment/" * 12 + "?page=agenda"
+                row_js = "document.querySelector('#prospects-sources-list tr[data-id=s3cccc33]')"
+                # One field at a time: opening a second closes the first.
+                cdp.evaluate("document.querySelector('#prospects-sources-list tr[data-id=s1aaaa11]"
+                             " .prospects-edit').click()")
+                cdp.evaluate("(() => { " + row_js + ".querySelector('.prospects-edit').click(); })()")
+                open_rows = cdp.evaluate("[...document.querySelectorAll('#prospects-sources-list"
+                                         " .prospects-source-edit')].map((f) => f.closest('tr').dataset.id)")
+                if open_rows != ["s3cccc33"]:
+                    return fail(f"a second pencil did not close the first field: {open_rows}")
+                cdp.evaluate("(() => { const i = " + row_js + ".querySelector('.prospects-source-edit input');"
+                             " i.value = " + json.dumps(long_url) + "; })()")
+                fit = cdp.evaluate("(() => { const td = " + row_js + ".querySelector('.prospects-source')"
+                                   ".getBoundingClientRect(); const f = " + row_js + ".querySelector("
+                                   "'.prospects-source-edit').getBoundingClientRect();"
+                                   " return {form: f.right, cell: td.right, focused: document.activeElement"
+                                   "?.closest('.prospects-source-edit') != null}; })()")
+                if fit["form"] > fit["cell"] + 1 or not fit["focused"]:
+                    return fail(f"the address field spills out of its cell or has no focus: {fit}")
+                shot.with_name("cockpit-selftest-prospects-editing.png").write_bytes(base64.b64decode(
+                    cdp.call("Page.captureScreenshot", format="png")["data"]))
+                save_at = cdp.evaluate("(() => { const r = " + row_js + ".querySelector("
+                                       "'.prospects-source-edit .prospects-save').getBoundingClientRect();"
+                                       " return {x: r.x + r.width / 2, y: r.y + r.height / 2}; })()")
+                cdp.click(save_at["x"], save_at["y"])
+                cut_js = ("(() => { const a = " + row_js + "?.querySelector('.prospects-url');"
+                          " if (!a) return null; const r = " + row_js + ".getBoundingClientRect();"
+                          " return {title: a.title || a.dataset.tip, width: a.getBoundingClientRect().width, cut: a.scrollWidth > a.clientWidth,"
+                          " line: a.getBoundingClientRect().height,"
+                          " row: r.height, right: r.right, table: " + row_js + ".closest('table')"
+                          ".getBoundingClientRect().right}; })()")
+                # Measured in a 1000 px panel, where a long error used to squeeze the address to two letters; it measures about 365 px now.
+                cdp.evaluate("document.getElementById('prospects-sources').style.width = '1000px'")
+                cut = until(lambda cut_js=cut_js: cdp.evaluate(cut_js),
+                            lambda c, long_url=long_url: c and c["title"] == long_url, 5)
+                cdp.evaluate("document.getElementById('prospects-sources').style.width = ''")
+                cut = cut and {**cut, "open": cdp.evaluate(
+                    "document.querySelectorAll('#prospects-sources-list .prospects-source-edit').length")}
+                if (not cut or cut["title"] != long_url or not cut["cut"] or cut["open"] or cut["width"] < 300 or cut["row"] > 3 * cut["line"]
+                        or cut["right"] > cut["table"] + 1 or PROSPECT_ASKS[-1] != {
+                        "type": "prospects.source.update", "id": "s3cccc33", "url": long_url}):
+                    return fail(f"changing an address did not reach the gateway or does not fit "
+                                f"its row on one line: {cut} {PROSPECT_ASKS[-1]}")
+                shot.with_name("cockpit-selftest-prospects-edit.png").write_bytes(base64.b64decode(
+                    cdp.call("Page.captureScreenshot", format="png")["data"]))
                 # Remove it: the first press arms, the second removes.
                 del_js = ("(() => { const b = document.querySelector("
                           "'#prospects-sources-list tr[data-id=\"s3cccc33\"] .prospects-del');"
@@ -14378,7 +14900,7 @@ def main() -> int:
                         or news["feeds"] != ["feed.example/rss125.52kept"]):
                     return fail(f"the News tab did not render the items as text: {news}")
                 cdp.evaluate("document.getElementById('notify-stack').style.display = ''")
-                print("ok prospects Sources add, tag change, two-press remove, category add; "
+                print("ok prospects Sources add, tag change, address edit cut to one line, two-press remove, category add; "
                       "Events and News as text with links only for http(s), an answer sent "
                       f"({sources_shot})", flush=True)
             elif b["mode"] == "research":
@@ -14859,7 +15381,7 @@ def main() -> int:
             return fail(f"a held message's card does not show the message: {card}")
         cdp.evaluate("[...document.querySelectorAll('.approval')].find((x) => x.dataset.approval"
                      ".startsWith('held:') && x.checkVisibility()).querySelector('.approve').click()")
-        if until(lambda: cdp.evaluate(held_card), lambda c: c is None, 5) is not None:
+        if until_none(lambda: cdp.evaluate(held_card), 5) is not None:
             return fail("an answered held message kept its card")
         if [(a["decision"], a.get("shown")) for a in held_answers] != [("approve", HELD_MESSAGE)]:
             return fail(f"the answer did not carry the message it was given on: {held_answers}")
@@ -14870,7 +15392,7 @@ def main() -> int:
         if not until(lambda: cdp.evaluate(held_card), bool, 5):
             return fail("a second held message got no card")
         HELD_OPEN[0] = False
-        if until(lambda: cdp.evaluate(held_card), lambda c: c is None, 15) is not None:
+        if until_none(lambda: cdp.evaluate(held_card), 15) is not None:
             return fail("a held message's card outlived its dialog")
         send_frame(PAGE_SOCKET[0], json.dumps(held_notice).encode(), mask=False)
         if until(lambda: cdp.evaluate(held_card), bool, 2):
@@ -14891,7 +15413,11 @@ def main() -> int:
         # notice to the chat (gateway `_announce_reply`). Each starts from a page
         # that does not carry its panel.
         for surface, frames in (
-            ("research", [{"type": "CUSTOM", "name": "notification", "timestamp": time.time(),
+            # Its page comes first and draws no row of its own: the notice is its one line.
+            ("research", [{"type": "CUSTOM", "name": "a2ui.panel", "timestamp": time.time(),
+                           "source": "research", "value": {"component": "panel", "children": [
+                               {"component": "heading", "props": {"text": "Why the sky"}}]}},
+                          {"type": "CUSTOM", "name": "notification", "timestamp": time.time(),
                            "value": {"app": "HAI OS", "summary": "Research finished",
                                      "body": "Why the sky is blue (2 sources).", "importance": 1,
                                      "open": {"surface": "research", "slug": "sky"}}}]),
@@ -14931,6 +15457,13 @@ def main() -> int:
                   mark: document.querySelector({json.dumps(row)} + ' .tag').textContent}})""")
                 if drawn["turn"] or "any mail? — hello" not in drawn["said"] or drawn["mark"] != "\u275d":
                     return fail(f"a chat turn's rows were not its answer's notice alone: {drawn}")
+            else:
+                drawn = cdp.evaluate(f"""({{panels: [...document.querySelectorAll('#stream .kind-panel')]
+                  .filter(r => r.textContent.includes('Why the sky')).length,
+                  notice: document.querySelector({json.dumps(row)}).dataset.notice,
+                  mark: document.querySelector({json.dumps(row)} + ' .tag').textContent}})""")
+                if drawn != {"panels": 0, "notice": "research", "mark": "\u25a3"}:
+                    return fail(f"a finished research run was not one ▣ notice: {drawn}")
             landed = cdp.evaluate(dblclick_row(row))
             holds = cdp.evaluate(f"""window.CockpitLayout.pages.filter(p => p.items.some(
               it => it.surface === {json.dumps(surface)})).map(p => p.id)""")
@@ -15046,6 +15579,35 @@ def main() -> int:
                 or "background/" not in ask[1]["prefill"] \
                 or "`bridges-update`" not in ask[1]["prefill"]:
             return fail(f"a target-less notice's double-click did not ask about it: {asked}")
+        # The first-steps notice (handlers/speech.py) types one fixed line naming the how-to page,
+        # never the generic "look into this notice", and carries its key for the tour to ring it.
+        cdp.evaluate("window.__asked = []")
+        send_frame(PAGE_SOCKET[0], json.dumps(
+            {"type": "CUSTOM", "name": "notification", "timestamp": time.time(),
+             "value": {"app": NAME, "summary": "Get to know this computer",
+                       "body": "Your agent looks first and changes nothing without your yes. Double-click to type it in the terminal.",
+                       "importance": 1, "key": "first-steps", "quiet": True}}
+        ).encode(), mask=False)
+        first = '#stream [data-notice-key="first-steps"]'
+        until(lambda: cdp.evaluate(f"!!document.querySelector({json.dumps(first)})"), bool, 5)
+        # For the eye: the quiet Activity line as a first start leaves it.
+        try:
+            rect = cdp.evaluate(
+                "document.getElementById('setup').style.display = 'none';"
+                f" (() => {{ const r = document.querySelector({json.dumps(first)}); r.scrollIntoView({{block: 'center'}});"
+                " const b = document.querySelector('section[data-surface=\"activity\"]').getBoundingClientRect();"
+                " return {x: b.left, y: b.top, width: b.width, height: b.height, scale: 1}; })()")
+            time.sleep(0.5)
+            Path(tempfile.gettempdir()).joinpath("cockpit-first-steps-notice.png").write_bytes(
+                base64.b64decode(cdp.call("Page.captureScreenshot", format="png", clip=rect)["data"]))
+        finally:
+            cdp.evaluate("document.getElementById('setup').style.display = ''")
+        cdp.evaluate(dblclick_row(first))
+        asked = until(lambda: cdp.evaluate("window.__asked"), bool, 5)
+        prefill = asked and asked[0][1].get("prefill", "")
+        if not prefill or "docs/how-to/get-to-know-this-computer.agent.md" not in prefill \
+                or "Look into this" in prefill or len(prefill) > 700:
+            return fail(f"the first-steps notice's double-click did not ask to follow the page: {asked}")
 
         # The agent an ask opens is a setting in the Terminal panel's heading, Claude Code
         # to begin with, or the first installed one when claude is missing (as in this fake):
@@ -15134,6 +15696,29 @@ def main() -> int:
                         lambda n: n.get("mode") == "coding" and n.get("ids") == ["a-2", "a-1"], 10)
         if floated.get("panel") or floated.get("ids") != ["a-2", "a-1"]:
             return fail(f"coding did not float both approvals, newest first: {floated}")
+        # A consent request can be answered in either location. Never show raw tool details.
+        consent_cards = cdp.evaluate("""(async () => {
+          const {model} = await import('./model.js'), {renderApprovals} = await import('./approvals.js');
+          const id = 'consent-check';
+          const payload = {tool: 'send_to_model', preview: 'hidden-preview', arguments: {model: 'hidden-arg!'}};
+          function read(value) {
+            model.approvals.set(id, value);
+            renderApprovals();
+            return [...document.querySelectorAll('[data-approval="consent-check"]')].map(card => [
+              card.querySelector('.meta')?.textContent, !!card.querySelector('.meta b'),
+              /hidden-preview|hidden-arg/.test(card.textContent), card.querySelector('.approve').textContent]);
+          }
+          try {
+            return [read({payload: {...payload, agent: '<b>atlas</b>'}, risk: 'high'}),
+                    read({payload, tier: 'high'})];
+          } finally {
+            model.approvals.delete(id);
+            renderApprovals();
+          }
+        })()""")
+        if consent_cards != [[[meta, False, False, "Send private data"]] * 2 for meta in
+                             ("<b>atlas</b> · risk: high", "Agent not reported · tier: high")]:
+            return fail(f"private send lost its requester or exposed raw details: {consent_cards}")
         term = until(lambda: cdp.evaluate(TERM_FOCUS), lambda t: bool(t and t.get("x")), 10)
         if not term:
             return fail(f"coding never showed the {live[-1]} terminal to type into")
@@ -15418,6 +16003,11 @@ def main() -> int:
         moved_shot = shot.with_name("cockpit-moved-lines.png")
         moved_shot.write_bytes(base64.b64decode(cdp.call("Page.captureScreenshot", format="png")["data"]))
 
+        if trouble := selftest_addon_panels.leg(sys.modules[__name__], cdp):
+            return fail(f"Addon panels: {trouble}")
+        print("ok addonpanel an addon's panel shows in its Marketplace details and goes back, a switch-on leaves the layout alone, Add to dashboard places it "
+              "on the last page (or a new one) and says where, a page that names it is left alone, and the placement survives a reload")
+
         if trouble := selftest_checks.leg(
                 cdp, until, f"http://127.0.0.1:{PORT}/index.html?gw=ws://127.0.0.1:{PORT}/ws&token=selftest&mode=cockpit",
                 shot):
@@ -15504,6 +16094,14 @@ def main() -> int:
                   "present and docked left of the tailnet dots with it on", flush=True)
         else:
             skip_messages("the dialog's presence switch")
+        # Every core panel section is a Panel (cockpit/panel.js): it owns the section, and a second
+        # one on it is refused. Only index.html's sections: an addon's page block may draw its own.
+        core = re.findall(r'<section[^>]*data-surface="([^"]+)"', (HERE / "index.html").read_text())
+        unowned = cdp.evaluate("(async () => { const {Panel} = await import('/panel.js');"
+                               f" return {json.dumps(core)}.filter((s) => !Panel.all.has(s)); }})()")
+        if len(core) < 30 or unowned:
+            return fail(f"core sections no Panel owns: {unowned!r} (of {len(core)})")
+        print(f"ok panels   each of the {len(core)} core sections is owned by its Panel", flush=True)
         # strip, activity, ledger, approvals, senses, panels, page, replay, trust:
         # every section of the roster but the compose box, which drives the turn
         # without being one of the rendered surfaces. Counted off the roster so

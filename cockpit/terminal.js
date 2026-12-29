@@ -92,16 +92,21 @@
   }
 
   // Folded, the launcher and folder rows give their height to the screen (xterm
-  // refits from its ResizeObserver). Kept per window, like the last tab.
+  // refits from its ResizeObserver), and the fold moves from the head of the
+  // launcher row to the head of the tab row, the top row still shown. Kept per
+  // window, like the last tab.
   const FOLD = "pronis.terminal.folded";
   const foldBtn = document.getElementById("terminal-fold");
+  const launchRow = foldBtn?.parentElement;
+  const tabRow = tabbar.parentElement;
   const fold = (on) => {
     panel.classList.toggle("folded", on);
+    (on ? tabRow : launchRow).prepend(foldBtn);
     foldBtn.setAttribute("aria-expanded", String(!on));
-    foldBtn.textContent = on ? "▸ launchers" : "▾ launchers";
     foldBtn.title = `${on ? "Show" : "Hide"} the launchers and folders above the terminal`;
+    foldBtn.setAttribute("aria-label", `${on ? "Show" : "Hide"} launchers and folders`);
   };
-  if (foldBtn && panel) {
+  if (foldBtn && panel && launchRow) {
     fold(window.pronisStore.get(FOLD) === "1");
     foldBtn.onclick = () => {
       const on = !panel.classList.contains("folded");
@@ -121,7 +126,10 @@
     if (!resumeBtn) return;
     const n = idleTabs().length;
     resumeBtn.disabled = !n;
-    resumeBtn.textContent = n ? `resume idle (${n})` : "resume idle";
+    resumeBtn.querySelector(".term-side-n").textContent = n || "";
+    resumeBtn.setAttribute("aria-label", n ? `Resume ${n} idle agent${n > 1 ? "s" : ""}` : "No idle agent to resume");
+    resumeBtn.title = n ? `Send "resume" to the ${n} agent tab${n > 1 ? "s" : ""} done and idle`
+      : "No agent tab is done and idle; this sends \"resume\" to every one that is";
   };
   if (resumeBtn) resumeBtn.onclick = () => sendCtl({ resume_idle: true });
 
@@ -233,9 +241,27 @@
   // The clipboard write every copy path ends in. An OSC 52 lands a moment
   // after the mouse-up that caused it, still inside that gesture, which is
   // what the async API needs (window/termcheck.py proves it in WebKitGTK);
-  // execCommand is only for a browser without the async API.
-  function copyText(text) {
+  // execCommand is only for a browser without the async API. The window's focus
+  // is read here, at every write: a program in a background tab does not get
+  // the clipboard, and the refusal is said once on the status chip and logged
+  // by the gateway, never kept to be replayed when the window is next focused.
+  // At most one chip and one log line per tab every REFUSAL_EVERY_MS, with the count since:
+  // a program that loops on OSC 52 must not flood the status chip or the gateway's log.
+  const REFUSAL_EVERY_MS = 10000;
+  let lastRefusal = -Infinity;
+  let refusals = 0;
+  function copyText(text, via = "a copy") {
     if (!text) return;
+    if (!window.pronisInWindow()) {
+      refusals += 1;
+      if (performance.now() - lastRefusal < REFUSAL_EVERY_MS) return;
+      const times = refusals > 1 ? ` (${refusals} times)` : "";
+      lastRefusal = performance.now();
+      refusals = 0;
+      flash(`${via} refused${times}: the cockpit window is not in focus`, true);
+      sendCtl({ refused: `${via}${times}` });
+      return;
+    }
     const fallback = () => {
       const area = document.createElement("textarea");
       area.value = text;
@@ -365,6 +391,20 @@
     }, true);
   }
 
+  // xterm draws on a blur or a selection change even while its panel is hidden. A character it has
+  // not measured yet then measures 0 wide, which it never remembers, so each one restyles the whole
+  // page on every draw: leaving a new tab before its first paint froze the page 10-14 s (2026-12-29).
+  // xterm has no public switch for this; the vendored build keeps these names.
+  function drawOnlyWhenShown(term, host) {
+    const service = term._core._renderService;
+    const renderer = service._renderer.value;
+    const draw = renderer.renderRows;
+    renderer.renderRows = (start, end) => {
+      if (host.clientHeight) draw.call(renderer, start, end);
+      else service._needsFullRefresh = true; // xterm draws it whole once it is on screen again
+    };
+  }
+
   function screen(tab) {
     const host = document.createElement("div");
     host.className = "term-tab";
@@ -394,6 +434,7 @@
     const fit = new window.FitAddon.FitAddon();
     term.loadAddon(fit);
     term.open(host);
+    drawOnlyWhenShown(term, host);
     term.registerLinkProvider(fileLinks(term, tab));
     term.onData((data) => sendOn(tab, { input: data }));
     softKeys(term, host);
@@ -411,6 +452,8 @@
     // it. Plain text paste is untouched — nothing here fires unless the
     // clipboard actually carries an image.
     host.addEventListener("paste", (event) => {
+      // A paste carries the clipboard into the page: only from a window the owner is in.
+      if (!window.pronisInWindow()) { event.preventDefault(); event.stopPropagation(); return; }
       const item = [...(event.clipboardData?.items || [])].find((i) => i.type.startsWith("image/"));
       if (!item) return;
       event.preventDefault();
@@ -443,7 +486,7 @@
       if (!payload || payload === "?") return true;
       try {
         const bytes = Uint8Array.from(atob(payload), (c) => c.charCodeAt(0));
-        copyText(new TextDecoder().decode(bytes));
+        copyText(new TextDecoder().decode(bytes), "OSC 52 copy");
       } catch { /* not base64: nothing to copy */ }
       return true;
     });
@@ -590,7 +633,10 @@
   // alone — a table title's description after " — " belongs on the launcher's
   // tooltip, not on a tab.
   function paint(tab) {
-    tab.btn.textContent = tab.task || tab.title?.split(" — ")[0] || tab.name || tab.key;
+    // Written only when it changes: every socket's list repaints every tab, and setting the
+    // same text again still lays the row out and shows a frame.
+    const text = tab.task || tab.title?.split(" — ")[0] || tab.name || tab.key;
+    if (tab.btn.textContent !== text) tab.btn.textContent = text;
     tab.btn.title = [tab.name, tab.title, tab.task, tab.failed ? "failed" : tab.state, tab.shells && "command running"]
       .filter(Boolean).join(" — ");
     // The dot before the name (style.css): working, waiting on the owner, done.
@@ -1091,6 +1137,7 @@
   // between the control socket and a tab's, and a tab socket getting a
   // `sessions` push the control socket missed must still update the row.
   function handleCommon(msg) {
+    if (msg.clipboard_refused) { flash(msg.clipboard_refused, true); return true; }
     if (msg.launchers) { buttons(msg.launchers); return true; }
     if (msg.cwd) { dirs(msg); return true; }
     if (msg.sessions) { reconcileTabs(msg.sessions); return true; }
@@ -1231,10 +1278,36 @@
     };
   }
 
+  // The gateway lets a pane's `xclip` through only while it was told, a moment ago, that this
+  // window is focused (`terminals/clipboard.py`): said at every change and repeated while
+  // true, so a page that stops saying it, or reloads, reads as unfocused there.
+  const FOCUS_BEAT_MS = 2000;
+  let toldInWindow = false, toldAt = -Infinity;
+  const reportFocus = () => {
+    toldInWindow = window.pronisInWindow();
+    toldAt = performance.now();
+    sendCtl({ focus: toldInWindow });
+  };
+  window.addEventListener("pronis:active", reportFocus); // the window's word (keyboard.js)
+  window.addEventListener("focus", reportFocus);
+  window.addEventListener("blur", reportFocus);
+  document.addEventListener("visibilitychange", reportFocus);
+  // Before the key goes to the pane (capture, and keyboard.js has counted it already): a Ctrl+V
+  // makes Claude Code read the clipboard at once, so the next beat would be too late.
+  for (const kind of ["keydown", "pointerdown", "pointerup"]) {
+    window.addEventListener(kind, () => {
+      if (!toldInWindow || performance.now() - toldAt > FOCUS_BEAT_MS) reportFocus(); // a late beat too
+    }, true);
+  }
+  setInterval(() => { if (toldInWindow || window.pronisInWindow()) reportFocus(); }, FOCUS_BEAT_MS);
+
   let controlRetry = 500;
   function connectControl() {
     controlSocket = new WebSocket(GATEWAY);
-    controlSocket.onopen = () => controlSocket.send(JSON.stringify({ token: token() }));
+    controlSocket.onopen = () => {
+      controlSocket.send(JSON.stringify({ token: token() }));
+      reportFocus();
+    };
     controlSocket.onmessage = (ev) => {
       let msg;
       try { msg = JSON.parse(ev.data); } catch { return; }
@@ -1317,40 +1390,25 @@
   // Claude Code until the owner picks another. Only the launchers the gateway says
   // take an ask are offered, and a stored pick that is no longer one falls back.
   const askSelect = document.getElementById("terminal-ask-agent");
+  // A select is as wide as its longest option plus the engine's own margin (WebKitGTK
+  // left a gap after "Claude Code"): sized to the name it shows, as wide text would be.
+  const askMeasure = document.createElement("canvas").getContext("2d");
+  function fitAsk() {
+    const cs = getComputedStyle(askSelect);
+    askMeasure.font = `${cs.fontWeight} ${cs.fontSize} ${cs.fontFamily}`;
+    const text = askSelect.selectedOptions[0]?.text || "";
+    const pad = ["paddingLeft", "paddingRight", "borderLeftWidth", "borderRightWidth"].reduce((a, k) => a + parseFloat(cs[k]), 0);
+    // +1: the canvas and the select may round the same text a pixel apart.
+    askSelect.style.width = `${Math.ceil(askMeasure.measureText(text).width + pad) + 1}px`;
+  }
   function paintAsk() {
     askSelect.replaceChildren(...askKeys.map((k) => new Option(k === "claude" ? "Claude Code" : k, k)));
     askSelect.value = window.askAgent();
     askSelect.parentElement.hidden = askKeys.length < 2;
+    fitAsk();
   }
-  askSelect.onchange = () => window.pronisStore.set(ASK_AGENT, askSelect.value);
-
-  // The self-compact threshold, left of ⛶: one setting the gateway keeps for the
-  // owner's Claude Code Stop hook (self_compact.py), mirrored here like the saved set.
-  // Off greys the number out; the number is thousands of tokens.
-  const compactBox = document.getElementById("terminal-compact");
-  const compactOn = document.getElementById("terminal-compact-on");
-  const compactK = document.getElementById("terminal-compact-k");
-  let compact = null;
-  function paintCompact() {
-    compactBox.hidden = false;
-    compactOn.setAttribute("aria-pressed", String(compact.on));
-    compactK.disabled = !compact.on;
-    compactK.value = String(Math.round(compact.tokens / 1000));
-    compactOn.title = compact.on
-      ? `Claude Code compacts itself once a context passes ${compactK.value}k tokens; click to switch it off`
-      : "Self-compaction is off; click to switch it back on";
-  }
-  document.addEventListener("pronis:compact", (e) => {
-    if (e.detail.error) flash(e.detail.error, true);
-    else compact = e.detail;
-    if (compact) paintCompact();
-  });
-  compactOn.onclick = () => compact && window.setCompact?.(!compact.on, compact.tokens);
-  compactK.onchange = () => {
-    const k = Number(compactK.value);
-    if (compact && Number.isInteger(k)) window.setCompact?.(compact.on, k * 1000);
-    else if (compact) paintCompact();
-  };
+  askSelect.onchange = () => { window.pronisStore.set(ASK_AGENT, askSelect.value); fitAsk(); };
+  document.fonts?.ready.then(fitAsk);
 
   // Following a notification back to the terminal it came from — `?terminal=`
   // on load, or a notice row in the activity stream (app.js). The mode that

@@ -37,6 +37,7 @@ SIZE = (MIN_DASHBOARD[0] + 80, MIN_DASHBOARD[1] + 60)
 GROWN = (SIZE[0] + 40, SIZE[1] + 20)
 ORB = (120, 188)
 INSET = (16, 16)
+SCREEN = (1200, 800)  # kwinplacecheck.sh's virtual output
 OTHER = "kwinplacecheck other window"
 LOG = os.environ["KWIN_LOG"]
 SETTLE_S = 0.6
@@ -138,6 +139,14 @@ def main():
           mine is not None and mine["above"] and mine["noBorder"] and mine["skipTaskbar"], mine)
     grade("the focus stayed with the other window",
           mine is not None and not mine["active"] and seen.get(OTHER, {}).get("active"), seen)
+    grade("KWin says the owner is not in the window", not session.is_in(TITLE), session.active)
+    activate = "for (const w of workspace.windowList()) if (w.caption.endsWith({t})) workspace.activeWindow = w;"
+    kwin_script(folder, "enter", activate.format(t=json.dumps(TITLE)))
+    settle()
+    grade("KWin says he is in it once it has the focus", session.is_in(TITLE), session.active)
+    kwin_script(folder, "leave", activate.format(t=json.dumps(OTHER)))
+    settle()
+    grade("and no longer once he left", not session.is_in(TITLE), session.active)
     grade("pinned: KWin will not tile it", mine is not None and mine["resizable"] is False, mine)
     grade("the frame reported back is KWin's", session.geometry(0, TITLE) == tuple(want),
           session.geometry(0, TITLE))
@@ -196,6 +205,21 @@ def main():
     mine = probe_until(folder, lambda s: (s.get(win.get_title()) or {}).get("frame") == want)[win.get_title()]
     grade("closed from fullscreen, the orb stays at the anchor", mine["frame"] == want,
           (want, mine["frame"]))
+
+    # Opened from the orb with F11 saved, in `show`'s own order and with no pause
+    # between: the resize to the cockpit pins its size, then the fullscreen asks at once.
+    state.ui["level"] = 1
+    placement.resize_to(GROWN)
+    placement.set_full(True)
+    settle(2.0)
+    screen = [0, 0, *SCREEN]
+    mine = probe_until(folder, lambda s: (s.get(win.get_title()) or {}).get("frame") == screen)[win.get_title()]
+    grade("opened from the orb with F11 saved, it fills the screen", mine["frame"] == screen,
+          (screen, mine["frame"]))
+    placement.set_full(False)
+    state.ui["level"] = 0
+    placement.resize_to(ORB)
+    settle(1.5)
 
     stack = Gtk.Window(title=TOAST_TITLE)
     stack.set_decorated(False)

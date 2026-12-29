@@ -6,6 +6,7 @@ import { $, el, THEMES } from "./model.js";
 import { sendQuiet } from "./wire.js";
 import { quietButton } from "./quiet.js";
 import { NAME } from "./name.js";
+import { seam } from "./seam.js";
 
 // The system's name in index.html's static text: an element's `data-tpl-text` / `data-tpl-<attribute>`
 // holds its words with `{name}` and `{lname}` (the brand and the page title are lowercase on purpose).
@@ -237,7 +238,11 @@ export function refreshStack() {
 // A press while the gateway is itself restarting loses its answer with the socket: the button
 // works again on the new one, instead of staying off until the page is reloaded.
 document.addEventListener("pronis:link", (e) => {
-  if (!unanswered || e.detail.status !== "live") return;
+  if (e.detail.status !== "live") return;
+  // A page just loaded, or a gateway just restarted, waits no minute for its answer; ten seconds,
+  // since the page asks for its layout and panels first.
+  setTimeout(checkStack, 10000);
+  if (!unanswered) return;
   unanswered = false;
   $("head-refresh").disabled = false;
   titleRefresh();
@@ -245,8 +250,9 @@ document.addEventListener("pronis:link", (e) => {
 // Called by the window each minute (window.py tell_stale): this page is older
 // than the checkout, and the button is what loads the new one.
 // The button forces past work a timer's restart would wait for, so it says what it would cut
-// before it is pressed: the gateway's `stack.check` (git_sync's dry run) every few seconds.
-const CHECK_MS = 10000;
+// before it is pressed: the gateway's `stack.check` (git_sync's dry run). One costs 0.85 s of
+// processor (2026-12-29), so it is asked once a minute, and again on the way to a restart button.
+const CHECK_MS = 60000;
 let staleNow = false;
 // git_sync's dry run would restart a unit: its code or a settings file it reads at start
 // (surface.env) changed after it started. The window's check sees only new commits.
@@ -278,7 +284,7 @@ export function stackChecked(v) {
   // The Marketplace shows its own restart control from the same check (marketplace.js).
   document.dispatchEvent(new CustomEvent("pronis:stack", { detail: v }));
 }
-const checkStack = () => {
+export const checkStack = () => {
   if (document.visibilityState === "visible") sendQuiet({ type: "stack.check" });
 };
 setInterval(checkStack, CHECK_MS);
@@ -428,6 +434,7 @@ function setMenu(f, open) {
   f.btn.setAttribute("aria-expanded", String(open));
 }
 // One menu open at a time: both drop from the same spot under the controls, the hover too.
+// The window menu holds the restart button, so reaching for it asks what a restart would cut.
 // The hover outlives the pointer by half a second (.hover, style.css), so the straight
 // line from the button to the menu's far buttons, which leaves both, does not close it.
 const winWrap = menus[1].wrap;
@@ -435,6 +442,7 @@ let winLeave = 0;
 winWrap.onpointerenter = () => {
   clearTimeout(winLeave);
   winWrap.classList.add("hover");
+  checkStack();
   setMenu(folds[0], false);
 };
 winWrap.onpointerleave = () => {
@@ -444,6 +452,7 @@ for (const f of menus) {
   f.btn.onclick = () => {
     const open = f.menu.hidden;
     for (const g of menus) setMenu(g, g === f && open);
+    if (open && f.wrap === winWrap) checkStack(); // a keyboard opens it with no hover
   };
 }
 // A menu a click pinned open closes on a press anywhere outside it and its button. The tour's
@@ -538,3 +547,11 @@ new ResizeObserver(queueFit).observe(headControls);
 new MutationObserver((ms) => { if (ms.some((m) => !m.target.classList?.contains("edit-del-page"))) queueFit(); })
   .observe(modes, { childList: true, subtree: true, attributes: true, attributeFilter: ["class"] });
 new MutationObserver(queueFit).observe(document.body, { attributes: true, attributeFilter: ["data-edit"] });
+
+// The header's and the strip's own frames; no section of theirs, so the seam takes them.
+seam.socket.on("dnd.read", (value) => { if (!value.error) quiet.dnd(value.on); });
+seam.socket.on("focus.read", (value) => { if (value.error) quiet.failed(value.error); });
+seam.socket.on("shutdown.read", renderShutdown);
+seam.socket.on("packup.state", renderPackUp);
+seam.socket.on("stack.check", stackChecked);
+seam.socket.on("stack.refresh", stackRefreshed);

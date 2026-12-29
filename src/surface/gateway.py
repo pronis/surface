@@ -66,9 +66,10 @@ logger = logging.getLogger(__name__)
 
 #: Bus events a running Talk turn's own stream already carries.
 TURN_TOOL_EVENTS = frozenset({"tool_call_start", "tool_call_end", "tool_call_progress"})
-#: Tools whose output is the owner's notes or day: one that ran marks its talk secret for good.
-SECRET_TOOLS = frozenset({"vault_read", "today"})
-KEPT_HOME_NOTE = ("This talk read your notes or calendar, so it stays on this computer: the picked model "
+#: Tools whose output is the owner's notes, day or past talks: one that ran marks its talk
+#: secret for good.
+SECRET_TOOLS = frozenset({"vault_read", "today", "past_talks"})
+KEPT_HOME_NOTE = ("This talk read your notes, calendar or past talks, so it stays on this computer: the picked model "
                   "would have sent them off it, and the local model answers instead.")
 
 
@@ -105,6 +106,9 @@ SLOW_MESSAGE_S = 0.5
 #: Talk's tools menu: a tool name as the engine registers them, and how many may be off.
 TOOL_NAME = re.compile(r"[A-Za-z0-9_.:-]{1,64}")
 MAX_TOOLS_OFF = 256
+#: Tools a box's owner opts into: off in Talk's tools menu until a tools choice is first saved.
+#: Bluetooth control reaches devices in the room, so it is not handed to the model unasked.
+TOOLS_OFF_AT_FIRST = ("bluetooth",)
 # A client this far behind is resynced from the snapshot rather than replayed.
 CLIENT_QUEUE = 256
 # The "hey jarvis" control's choices: 0 is off, the rest are seconds of quiet that end a
@@ -231,6 +235,8 @@ class Gateway:
         # (principal, ref) -> the timestamp of a `notify` that named a `ref`, until its
         # sender says it is done (`notify.done`). In memory: a restart drops the links.
         self._notice_refs: dict[tuple[str, str], float] = {}
+        # The first-steps line was sent since this start (handlers/speech.py `first_steps`).
+        self._first_steps_offered = False
         # Claude Code questions waiting in a terminal: id -> label. The phone rings from these
         # (`question.open`) and is handed the whole set on every connect (`question.snapshot`).
         self._questions: dict[str, str] = {}
@@ -295,7 +301,7 @@ class Gateway:
         self._voice = self._saved_pick(key="voice")
         # Tools the owner switched off in Talk's tools menu, comma-joined; every engine turn
         # names them (sources.TOOLS_OFF_HEADER). Kept beside the speak switch.
-        self._tools_off = self._saved_pick(key="tools_off")
+        self._tools_off = self._saved_pick(key="tools_off", default=",".join(TOOLS_OFF_AT_FIRST))
         # "box" sends the microphone's utterance to the owner's box for its transcript;
         # "" (the default) keeps the local transcribers. Kept beside the speak switch.
         self._stt = self._saved_pick(key="stt")
@@ -696,13 +702,14 @@ class Gateway:
         return {"type": "focus", **self.focus}
 
     @staticmethod
-    def _saved_pick(key: str = "model") -> str:
+    def _saved_pick(key: str = "model", default: str = "") -> str:
         try:
-            return choices.read_pick("header", key)
+            return choices.read_pick("header", key, default)
         except choices.ChoiceError as exc:
-            # Loud, and local: a pick that cannot be read must not route a turn anywhere else.
-            logger.warning("the saved model pick is unreadable (%s); answering locally", exc)
-            return ""
+            # Loud, and the safe default: an unreadable model pick answers locally, an unreadable
+            # tools choice keeps the opt-in tools off.
+            logger.warning("the saved %s is unreadable (%s); using its default", key, exc)
+            return default
 
     def _keep_pick(self, pick: str) -> None:
         self._pick = pick
@@ -1026,9 +1033,11 @@ class Gateway:
             value = {"keys": [k for k in keys
                               if isinstance(k, (int, float)) and not isinstance(k, bool)]}
             await chats.notice_seen(self, keys=value["keys"])
+            speech_area.first_steps_acted(self, value["keys"])
         else:
             value = {"key": message.get("key")}
             await chats.notice_seen(self, key=value["key"])
+            speech_area.first_steps_acted(self, [value["key"]])
             nid = message.get("id")
             if isinstance(nid, int) and not isinstance(nid, bool) and nid > 0:
                 await dbus_daemon.invoke_default(nid)

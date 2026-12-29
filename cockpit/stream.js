@@ -5,7 +5,13 @@ import { $, clip, clock, el, MAX_ROWS, model, node, ROW_CAP, svg, text } from ".
 import { link, sendQuiet } from "./wire.js";
 import { NAME } from "./name.js";
 import { HELD_NOTICE, watchHeld } from "./approvals.js";
-import { showTopNotice } from "./dock.js";
+import { noticesSeen, showTopNotice } from "./dock.js";
+import { stackNotice } from "./notice-stack.js";
+import { seam } from "./seam.js";
+import { Panel } from "./panel.js";
+import { a2uiPage, a2uiPanel, a2uiTitle } from "./a2ui.js";
+
+new Panel("activity", { refresh: () => {} });
 
 // -- the activity stream ----------------------------------------------------
 
@@ -46,6 +52,8 @@ const NOTICE_ICON = {
   terminal: ["terminal notice", svg("M2 3h12v10H2z M4.5 6l2 2-2 2 M8 10.5h3.5")],
   // An answer from Talk (gateway `_announce_reply`, an @jarvis one too): the mark replies had.
   talk: ["answer", "\u275d"],
+  // A finished research run (gateway `_run_research`): the page mark its panel row had.
+  research: ["research page", "\u25a3"],
   notice: ["notification", svg("M8 2.5a3.5 3.5 0 0 0-3.5 3.5v3L3 11h10l-1.5-2V6A3.5 3.5 0 0 0 8 2.5z M6.5 13a1.5 1.5 0 0 0 3 0")],
 };
 // New mail the dashboard read itself (translate: mail "dashboard"): an inbox tray, not a client's envelope.
@@ -278,6 +286,10 @@ function askAbout(value, timestamp) {
   if (String(value.key).startsWith("health:")) {
     return alertAsk({ key: value.key.slice("health:".length), title: value.summary, text: value.body });
   }
+  // The first-steps notice (handlers/speech.py): the steps live on the page, past the 700 characters typed.
+  if (value.key === "first-steps") {
+    return "Follow docs/how-to/get-to-know-this-computer.agent.md with me: look first without changing anything, ask before every change.";
+  }
   const job = value.key ? String(value.key).split(":")[0] : "";
   return [
     `Look into this ${NAME} notice${job ? ` from the background job \`${job}\`` : ""} (jobs' code is under background/ in the composition).`,
@@ -395,7 +407,7 @@ export function amend(key, extra, cls) {
   return li;
 }
 
-export function notificationSeen(value, ev) {
+function notificationSeen(value, ev) {
   // One notice let go: its card clicked (key) or closed by its app (id).
   // "before" is only this page on screen, which is not having read a row.
   for (const li of el.stream.querySelectorAll(".kind-notice")) {
@@ -423,20 +435,24 @@ export function notificationRead(value, ev) {
      are one row, newest text first, until that row is seen: the next one then
      starts a new row. The run's keys ride along so a click reads all of them. */
   const group = `${value.app || NAME}\n${value.summary || ""}\n${value.terminal || ""}`;
-  const run = [...el.stream.querySelectorAll(".kind-notice:not(.seen)")].find((li) => li._group === group);
-  const bodies = run ? (run._bodies[0] === value.body ? run._bodies : [value.body, ...run._bodies]) : [value.body];
-  const keys = run ? [...run._keys, ev.timestamp] : [ev.timestamp];
+  const run = [...el.stream.querySelectorAll(".kind-notice:not(.seen)")].find((li) => li._group === group)
+    // The same text again, even after its row was seen: the new row carries the old one's count.
+    || [...el.stream.querySelectorAll(".kind-notice")].find((li) => li._same === same);
+  const { bodies, keys, count } = stackNotice(
+    run && { bodies: run._bodies, keys: run._keys, count: run._count || 1, ref: run._ref },
+    value.body, ev.timestamp, value.ref);
   run?.remove();
   // A notice its sender named (`ref`) replaces the row it sent under that name before: one row
   // per update, its "started" turned into its "done" (owner, 2026-12-09).
   for (const li of el.stream.querySelectorAll(".kind-notice")) {
     if (li._same === same || (value.ref && li._ref === value.ref)) li.remove();
   }
-  const shown = bodies.length > 1
-    ? [summary && `${summary} ×${bodies.length}`, bodies.join("\n")].filter(Boolean).join(" — ") : said;
+  const shown = count > 1
+    ? [summary ? `${summary} ×${count}` : `×${count}`, bodies.join("\n")].filter(Boolean).join(" — ") : said;
   const row = pushRow("notice", value.app || NAME, shown, ev.timestamp, undefined, rank);
   const sender = value.work ? "work" : value.mail ? "mail" : value.message ? "message"
-    : value.terminal ? "terminal" : value.open?.talk ? "talk" : "notice";
+    : value.terminal ? "terminal" : value.open?.talk ? "talk"
+    : value.open?.surface === "research" ? "research" : "notice";
   const tag = row.querySelector(".tag");
   row.dataset.notice = sender;
   const inDashboard = value.mail === "dashboard";
@@ -447,7 +463,7 @@ export function notificationRead(value, ev) {
   tag.setAttribute("aria-label", tag.title);
   countStream();
   // A run's row is never a repeat to drop: that would take its earlier messages with it.
-  Object.assign(row, { _key: ev.timestamp, _keys: keys, _group: group, _bodies: bodies,
+  Object.assign(row, { _key: ev.timestamp, _keys: keys, _group: group, _bodies: bodies, _count: count,
     _nid: value.id, _thread: ev.threadId, _same: bodies.length > 1 ? null : same,
     _at: ev.timestamp ? ev.timestamp * 1000 : Date.now(), _line: `${value.app || NAME}: ${said}`,
     _quiet: !!value.quiet, _ref: value.ref });
@@ -491,6 +507,7 @@ export function notificationRead(value, ev) {
     // `notice`, never sent quiet: its quiet is do not disturb, which hides the toast only.
     row._ask = askAbout(value, ev.timestamp);
     row.title = "Double-click to ask about it";
+    if (value.key) row.dataset.noticeKey = value.key; // the welcome tour rings the first-steps line by it
     if (value.tab && String(value.key).startsWith("health:")) {
       row._tab = { name: value.tab, alert: value.key.slice("health:".length) };
       row.title = `Double-click to open ${value.tab} with a message typed in, not sent`;
@@ -499,3 +516,25 @@ export function notificationRead(value, ev) {
   if (row.title) row.classList.add("to-terminal");
   if (!ev.replay && !value.quiet && !row.classList.contains("seen")) toastNotice(row, value);
 }
+
+seam.socket.on("security.event", (value, ev) => pushRow("security", value.event || "security", value, ev.timestamp));
+seam.socket.on("notification.seen", notificationSeen);
+seam.socket.on("notification", (value, ev) => {
+  notificationRead(value, ev);
+  // A reply's notice (gateway `_announce_reply`) landing while the cockpit is on screen was read here.
+  if (value.open?.talk && (value.app === NAME || value.app === "HAI OS") && !ev.replay) noticesSeen();
+});
+
+// The a2ui panels and page are drawn by a2ui.js, which panel.js imports: their Panels and frames sit
+// here instead, where a Panel can be built, and each frame's Activity row follows its drawing.
+const panels = new Panel("panels", { refresh: () => {} });
+const page = new Panel("page", { refresh: () => {} });
+panels.on("a2ui.panel", (value, ev) => {
+  a2uiPanel(value, ev);
+  // A research page arrives with its "Research finished" notice, which is its one Activity line.
+  if (ev.source !== "research") pushRow("panel", "panel", a2uiTitle(value), ev.timestamp);
+});
+page.on("a2ui.page", (value, ev) => {
+  a2uiPage(value, ev);
+  pushRow("page", "page", a2uiTitle(value), ev.timestamp);
+});

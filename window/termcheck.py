@@ -47,6 +47,7 @@ from surface import terminal  # noqa: E402
 from surface.name import NAME  # noqa: E402
 from surface.name import module_source as name_module  # noqa: E402
 from surface.pronis_env import env as read_env  # noqa: E402
+from surface.terminals import clipboard as terminal_clipboard  # noqa: E402
 from surface.terminals import records as terminal_records  # noqa: E402
 from surface.terminals import tmux as terminal_tmux  # noqa: E402
 
@@ -73,11 +74,18 @@ PAGE = b"""<!doctype html><html><head><meta charset="utf-8">
 <div id="terminal-launchers"></div>
 <div id="terminal-dirs"></div><div id="terminal-tabs"></div>
 <button id="terminal-save" hidden>save</button><button id="terminal-stop" hidden>stop</button>
-<span id="terminal-compact" hidden><button id="terminal-compact-on"></button>
-<input id="terminal-compact-k"></span>
 <label hidden><select id="terminal-ask-agent"></select></label><button id="terminal-max" hidden></button>
 <div id="terminal-screen"></div>
 <script src="vendor/xterm.js"></script><script src="vendor/xterm-addon-fit.js"></script>
+<script>/* F8 makes the page read as out of focus while it still gets the keys, as the real window did (2026-12-29).
+F9 and F10 stand for the window passing on KWin's word that the owner came in, or left. */
+addEventListener("keydown", (e) => {
+  if (!["F8", "F9", "F10"].includes(e.key)) return;
+  e.stopImmediatePropagation(); e.preventDefault();
+  if (e.key !== "F8") { window.pronisActive(e.key === "F9"); return; }
+  document.hasFocus = () => false;
+  dispatchEvent(new Event("blur"));
+}, true)</script>
 <script src="keyboard.js"></script><script src="terminal.js"></script>
 <script>window.webkit?.messageHandlers?.pronis?.postMessage({ placed: true })</script>
 </body></html>"""
@@ -148,7 +156,7 @@ def start_socket(table: dict) -> int:
             await connection.wait_closed()
 
     async def main():
-        async with websockets.serve(handler, "127.0.0.1", 0) as server:
+        async with websockets.serve(handler, "127.0.0.1", 0) as server, await terminal_clipboard.serve_shims():
             ready["port"] = server.sockets[0].getsockname()[1]
             await asyncio.Future()
 
@@ -210,8 +218,9 @@ def open_window(http_port: int, ws_port: int, session: str, state: pathlib.Path)
     run("xdotool", "mousemove", "--sync", str(g["X"] + g["WIDTH"] // 2), str(g["Y"] + 30),
         "click", "1")
     until(lambda: geometry()["WIDTH"] == DASHBOARD[0], 30)
-    # The page attached when tmux lists a client on the session.
-    attached = until(lambda: terminal._tmux("list-clients", "-t", session).stdout.strip(), 30)
+    # The page attached when tmux lists a client on the session. A busy box took over 30 s to load it
+    # (2026-12-29), and the wheel and drag then failed too, sent to a page not there yet.
+    attached = until(lambda: terminal._tmux("list-clients", "-t", session).stdout.strip(), 120)
     check(bool(attached), f"the cockpit window opened on {session} and attached to it")
     time.sleep(1.0)  # the first fit and resize round trip
     return proc, geometry()
@@ -223,7 +232,7 @@ def real_claude(http_port: int, ws_port: int, state: pathlib.Path, session_id: s
     call is made). It runs the owner's own install and settings, which is the
     point — the fixture only models what Claude Code did when it was measured,
     and this is how a new release is caught behaving differently."""
-    spec = {"argv": [str(pathlib.Path("~/.local/bin/claude").expanduser()),
+    spec = {"argv": ["claude",  # resolved on the tab's PATH, as terminals.toml does
                      "--resume", session_id, "--fork-session"],
             "cwd": str(ROOT.parent), "env": {}, "token_env": None, "title": "claude"}
     name = "hai-claude-1"
@@ -267,6 +276,9 @@ def real_claude(http_port: int, ws_port: int, state: pathlib.Path, session_id: s
 
 
 def main() -> int:
+    # Run from a cockpit tab, the clipboard stand-ins come first on PATH: the check's own xclip would be one.
+    os.environ["PATH"] = os.pathsep.join(
+        d for d in os.environ["PATH"].split(os.pathsep) if pathlib.Path(d).name != "clipshim")
     for tool in ("xdotool", "xclip", "tmux"):
         if not shutil.which(tool):
             print(f"SKIP: {tool} not installed, terminal check not run")
@@ -281,6 +293,9 @@ def main() -> int:
     if os.environ.get("XAUTHORITY"):
         virtual["XAUTHORITY"] = os.environ["XAUTHORITY"]
     terminal_tmux._desktop_env = lambda: dict(virtual)
+    # A pane reaches this display only through the shim, which the gateway answers while
+    # the page reports its window focused (the window under Xvfb has focus once it maps).
+    os.environ["PRONIS_CLIPBOARD_SOCKET"] = str(state / "clip.sock")
 
     table = table_for(state)
     httpd = http.server.ThreadingHTTPServer(
@@ -297,8 +312,8 @@ def main() -> int:
         cx, cy = g["X"] + g["WIDTH"] // 2, g["Y"] + g["HEIGHT"] // 2
         env_lines = (state / "fullscreen.log.env").read_text().splitlines()
         env = dict(line.split("=", 1) for line in env_lines)
-        check(env.get("DISPLAY") == virtual["DISPLAY"],
-              f"the pane has the desktop's DISPLAY, so xclip works in it: {env}")
+        check(not env.get("DISPLAY") and env.get("PRONIS_CLIPBOARD_SOCKET") == os.environ["PRONIS_CLIPBOARD_SOCKET"],
+              f"the pane has no DISPLAY, only the clipboard shim's socket, so xclip there is the shim: {env}")
         run("xdotool", "mousemove", "--sync", str(cx), str(cy))
         run("xdotool", "click", "--repeat", "3", "--delay", "80", "4")
         got = until(lambda: b"\x1b[<64;" in fs_log.read_bytes() and fs_log.read_bytes(), 5) or b""
@@ -315,6 +330,18 @@ def main() -> int:
         copied = until(lambda: clipboard() == b"fixture-selection-text" and clipboard(), 5)
         check(copied == b"fixture-selection-text",
               f"a drag in Claude Code's shape landed on the clipboard: {clipboard()!r}")
+
+        # The shim as a program in a pane runs it (no display, the socket only): the real xclip
+        # forks a daemon that holds the stdout it inherited, so a write that waits for it takes
+        # the gateway's whole timeout and exits 1 (measured with this xclip on Xvfb).
+        shim_env = {"PATH": os.environ["PATH"], "PRONIS_CLIPBOARD_SOCKET": os.environ["PRONIS_CLIPBOARD_SOCKET"]}
+        began = time.monotonic()
+        done = subprocess.run([str(terminal_clipboard.SHIM_DIR / "xclip"), "-selection", "clipboard", "-i"],
+                              input=b"written-by-the-shim", env=shim_env, capture_output=True, timeout=10)
+        took = time.monotonic() - began
+        check(done.returncode == 0 and took < 3,
+              f"a write through the shim exits 0 inside seconds, not the gateway timeout: rc={done.returncode} {took:.2f}s {done.stderr!r}")
+        check(clipboard() == b"written-by-the-shim", f"and it reached the clipboard: {clipboard()!r}")
 
         # Shift+drag is the terminal's own selection past a program that owns
         # the mouse; Ctrl+Shift+C copies it. The fixture's first row reads
@@ -350,8 +377,8 @@ def main() -> int:
               f"typing 'okay' on a real keyboard reached the program once: {got!r}")
 
         # Claude Code's image paste is its own Ctrl+V: the page passes ^V and
-        # the program reads the clipboard itself, which needs the pane to have
-        # the desktop's display. WebKitGTK hands a page nothing but text/plain
+        # the program reads the clipboard itself, through the pane's xclip shim, which
+        # the gateway answers while the window is focused. WebKitGTK hands a page nothing but text/plain
         # for a clipboard image (measured here), so there is no page-side path
         # in this window to fall back on.
         set_clipboard(PNG, "image/png")
@@ -366,6 +393,24 @@ def main() -> int:
         until(lambda: image.exists() and image.read_bytes() == PNG, 5)
         check(image.exists() and image.read_bytes() == PNG,
               "Ctrl+V with an image on the clipboard: the program read that exact image")
+
+        # The page can read as out of focus while the owner types in it: his key press counts.
+        image.unlink(missing_ok=True)
+        run("xdotool", "key", "F8")
+        check(bool(until(lambda: not terminal_clipboard.is_focused(), 5)),
+              "a page that says it is out of focus shuts the clipboard")
+        run("xdotool", "key", "--clearmodifiers", "ctrl+v")
+        until(lambda: image.exists() and image.read_bytes() == PNG, 5)
+        check(image.exists() and image.read_bytes() == PNG,
+              "Ctrl+V pasted the image though the page read as out of focus")
+
+        # KWin's word outranks the page's, for as long as the owner is there: no key needed.
+        run("xdotool", "key", "F9")
+        time.sleep(8)  # past the 5 s a key counts and the gateway's own 6 s
+        check(terminal_clipboard.is_focused(), "the clipboard stays open while KWin says the owner is in the window")
+        run("xdotool", "key", "F10")
+        check(bool(until(lambda: not terminal_clipboard.is_focused(), 1.5)),
+              "it shuts at once when KWin says he left")
 
         # Either chord is a new line, not a send: xterm alone sends both as CR.
         for chord in ("ctrl+Return", "shift+Return"):

@@ -3,6 +3,10 @@
 import { openReader, readerMessage, renderTurns } from "./reader.js";
 import { el, model, node, svg } from "./model.js";
 import { link, send } from "./wire.js";
+import { Panel } from "./panel.js";
+
+// app.js sends the first history request on every socket open, so this Panel has nothing of its own to ask.
+const past = new Panel("history", { refresh: () => {} });
 
 // -- past coding sessions (transcripts.py, over the socket) ------------------
 //
@@ -269,3 +273,8 @@ export function transcriptRead(value) {
     renderTurns(host, value);
   }
 }
+
+past.on("transcript.list", transcriptList);
+past.on("transcript.saved", transcriptSaved);
+past.on("transcript.deleted", transcriptDeleted);
+past.on("transcript.read", transcriptRead);

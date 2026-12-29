@@ -188,9 +188,13 @@ async def test_the_panel_answers_a_web_save_and_says_a_refusal_on_its_row(monkey
     handler = sharing.on_sharing_set
     await handler(gw, Connection(), None, {"web": good(domain="bad domain")})
     assert "hostname" in sent[-1]["web_error"] and sent[-1]["web"]["status"] == "off"
+    assert "web_saved" not in sent[-1]
     await handler(gw, Connection(), None, {"web": good()})
     assert "web_error" not in sent[-1] and sent[-1]["web"]["status"] == "pending"
+    assert sent[-1]["web_saved"] is True  # the panel empties its fields on this answer alone
     assert SECRET not in json.dumps(sent[-1])
+    await handler(gw, Connection(), None, {"web": {"on": True}})
+    assert sent[-1]["web_saved"] is False  # the switch alone saved no field
 
 
 def google_file(client=CLIENT, secret=SECRET) -> Path:
@@ -469,3 +473,13 @@ def test_saved_site_settings_start_setup_by_themselves_once_per_settings(tmp_pat
     monkeypatch.setattr(setup, "web_setup", web_setup)
     before = len(asked)
     assert asyncio.run(setup_handler.with_web(dict(state))) == state and len(asked) == before, "applied: nothing starts"
+
+
+async def test_the_view_says_which_countries_the_site_answers(monkeypatch):
+    web_door.change(good())
+    assert (await status(monkeypatch))["countries"] == []
+    web_door.path().write_text(json.dumps({**json.loads(web_door.path().read_text()), "countries": ["BE"]}))
+    assert (await status(monkeypatch))["countries"] == ["BE"]
+    # web.sh refuses a malformed list and changes nothing, so the panel never shows it as a filter
+    web_door.path().write_text(json.dumps({**json.loads(web_door.path().read_text()), "countries": ["be"]}))
+    assert (await status(monkeypatch))["countries"] == []

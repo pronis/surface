@@ -9,8 +9,8 @@ asserts from the window's own console log and the static server's request list:
   and a marker the page set on itself survived a close and a reopen;
 * the page saw itself hidden while the window was closed and visible again
   after, which is what keeps a notification from dimming unseen;
-* a cockpit left stale by a pull (HEAD moved while it was closed) is loaded
-  again on the next open, not shown;
+* a cockpit left stale by newer page code (a page file changed while it was
+  closed) is loaded again on the next open, not shown;
 * a notification from a terminal told the loaded page to select that tab
   (`window.openTerminal`) instead of loading the cockpit again, and a Messages
   notice told it to open Messages on its message (`window.openMessages`).
@@ -138,8 +138,8 @@ def main():
     token_file = state_dir / "token"
     token_file.write_text("selftest")
     log = tempfile.TemporaryFile("w+")
-    # The window runs from a throwaway git repo of its own files: the stale-page
-    # leg commits there to move HEAD, and the real checkout is never touched.
+    # The window runs from a throwaway copy of its own files: the stale-page leg
+    # writes a page file beside it, and the real checkout is never touched.
     # Laid out as a box has it (`<root>/surface/window`), so `name.py` finds `<root>/NAME`.
     copy = state_dir / "root" / "surface" / "win"
     copy.mkdir(parents=True)
@@ -147,10 +147,6 @@ def main():
     # Every module, never a list: a list missed kwin.py and the window never mapped.
     for module in HERE.glob("*.py"):
         (copy / module.name).write_bytes(module.read_bytes())
-    git = ["git", "-c", "user.name=keepcheck", "-c", "user.email=keepcheck@example.invalid"]
-    subprocess.run(["git", "init", "-q"], cwd=copy, check=True)
-    subprocess.run(["git", "add", "."], cwd=copy, check=True)
-    subprocess.run([*git, "commit", "-q", "-m", "one"], cwd=copy, check=True)
     script = read_env("PRONIS_WINDOW_PY") or str(copy / "window.py")
     proc = subprocess.Popen(
         [sys.executable, script, "--url", url,
@@ -308,18 +304,21 @@ def main():
         st.check(said is not None and f"id={marker}" in said,
                  f"the loaded page was asked to open Messages on that message: {said}")
         st.check(len(loads()) == 1, f"no second cockpit load for Messages: {loads()}")
-        # A pull moved HEAD while the cockpit was closed: the kept page is stale,
-        # so this open loads it again instead of showing it.
+        # Newer page code landed while the cockpit was closed (a pull, an edit): the kept
+        # page is stale, so this open loads it again instead of showing it.
+        # A commit alone is not newer page code (`shared.page_version`).
         # Messages is the addon's page, absent from core's index.html: Escape with its Cinny
         # view up (first Escape closes Messages, the next the cockpit) is not driven here.
         escape()
         st.check(until(lambda: size_is(st.SIZE)), "Escape closed it before the pull")
-        subprocess.run([*git, "commit", "-q", "--allow-empty", "-m", "two"], cwd=copy, check=True)
+        page = copy.parent / "cockpit" / "index.html"
+        page.parent.mkdir(exist_ok=True)
+        page.write_text("<!-- a newer page -->\n", encoding="utf-8")
         time.sleep(2)  # the card's popup and the window's reveal are over
         click_orb()
         st.check(until(lambda: size_is((1000, 700))), "the open after the pull showed the cockpit")
         st.check(until(lambda: len(loads()) == 2),
-                 f"the stale cockpit was loaded again after HEAD moved: {loads()}")
+                 f"the stale cockpit was loaded again after its page changed: {loads()}")
         # A web process ended under the window (a crash, or WebKit over its memory limit):
         # the window is transparent, so a dead view is no orb on screen at all (2026-11-29).
         escape()

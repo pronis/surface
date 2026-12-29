@@ -203,7 +203,7 @@ try {
   // frame was shown: 6 MB a minute, 2026-11-30), then draw again once one is.
   await value(`window.__raf = requestAnimationFrame; window.__held = [];
     window.requestAnimationFrame = (cb) => { __held.push(cb); return __held.length; }; true`);
-  await until(1500);
+  await until(2500); // it stops after 20 draws nobody saw: 1.7 s at 12 fps
   const off = await value("__avatar.frames");
   await until(1000);
   const offLater = await value("__avatar.frames");

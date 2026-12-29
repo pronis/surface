@@ -18,7 +18,7 @@ async def on_addons(
     gw, connection: ServerConnection, client: _Client, message: dict
 ) -> None:
     # Private like the setup card: nothing happened, the asking page alone needs the rows.
-    await gw.private_async(connection, "addons.read", marketplace.read)
+    gw._background(gw.private_async(connection, "addons.read", marketplace.read))
 
 
 @handles("addons.change", principal=COCKPIT_ONLY)

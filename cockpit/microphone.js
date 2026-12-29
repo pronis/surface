@@ -5,6 +5,7 @@ import { fitInput, setSpeaking } from "./compose.js";
 import { el } from "./model.js";
 import { showSaid } from "./dock.js";
 import { link } from "./wire.js";
+import { seam } from "./seam.js";
 
 // -- the microphone ---------------------------------------------------------
 
@@ -63,7 +64,7 @@ document.addEventListener("keydown", (e) => {
   press();
 });
 
-export function voiceToggle() {
+function voiceToggle() {
   /* The global hotkey, arriving from the compositor by way of the gateway
      rather than as a key this page could see. Only a visible page answers:
      every attached body is asked, and a cockpit left open in a background
@@ -71,7 +72,7 @@ export function voiceToggle() {
   if (document.visibilityState === "visible") press();
 }
 
-export function voicePartial(value) {
+function voicePartial(value) {
   // The growing hypothesis, into the box the final text lands in — and onto
   // the said line under the face, in the same "Heard: …" words the accurate
   // one uses. One line that refreshes: the partial is what the box has so
@@ -87,7 +88,7 @@ export function voicePartial(value) {
   }
 }
 
-export function voiceTranscript(value) {
+function voiceTranscript(value) {
   const prefix = voicePrefix || "";
   voicePrefix = null;
   if (value.error) {
@@ -106,7 +107,7 @@ export function voiceTranscript(value) {
   }
 }
 
-export function voiceSpeaking(value) {
+function voiceSpeaking(value) {
   /* The box is talking. `listen` is the gateway's open-mic setting: with it
      on the microphone opens by itself so talking over the reply is enough to
      cut it, and the first chunk of that recording is what stops the reply.
@@ -128,7 +129,7 @@ export function voiceSpeaking(value) {
    headset. Its recording has no page, so the gateway tells every page while one
    runs, and both microphone buttons light as if this page were recording; this
    page's own recording already lights them itself. */
-export function voiceListening(value) {
+function voiceListening(value) {
   if (microphone.recording) return;
   el.composeMic.classList.toggle("recording", !!value.active);
   el.headMic.classList.toggle("recording", !!value.active);
@@ -140,3 +141,9 @@ export function voiceListening(value) {
   }
   showSaid(value.active ? "Listening…" : "");
 }
+
+seam.socket.on("voice.toggle", () => voiceToggle());
+seam.socket.on("voice.partial", voicePartial);
+seam.socket.on("voice.transcript", voiceTranscript);
+seam.socket.on("voice.speaking", voiceSpeaking);
+seam.socket.on("sense.listening", voiceListening);

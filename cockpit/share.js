@@ -10,6 +10,7 @@
    folder (library.share); the page window cannot download. */
 
 import { sendQuiet } from "./wire.js";
+import { seam } from "./seam.js";
 import { NAME } from "./name.js";
 
 /* Every custom property the cockpit's stylesheets define on the root or a theme. */
@@ -181,3 +182,6 @@ export async function blueprintDocument(title, data, state) {
       + `{ data: ${JSON.stringify(data)}, state: ${JSON.stringify(state)}, name: ${JSON.stringify(NAME)}, standalone: true });\n`,
   });
 }
+
+seam.socket.on("library.shared", shared);
+seam.socket.on("library.revealed", revealed);

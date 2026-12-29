@@ -76,7 +76,7 @@ def _free_port() -> int:
 def test_a_sigterm_leaves_the_feed_for_the_next_gateway(tmp_path):
     """The real entry point: load at start, write on SIGTERM, still exit by the signal."""
     runtime, tokens = tmp_path / "run", tmp_path / "tokens"
-    runtime.mkdir()
+    runtime.mkdir(mode=0o700)  # a real XDG_RUNTIME_DIR is owner-only; the clipboard refuses any other
     tokens.mkdir()
     (tokens / "surface").write_text("t")
     (runtime / "pronis-surface-feed.json").write_text(json.dumps([NOTICE]))

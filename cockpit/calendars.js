@@ -20,6 +20,7 @@
    Morning drawer's Calendar tab alike. */
 
 import { openReader } from "./reader.js";
+import { seam } from "./seam.js";
 
 const $ = (id) => document.getElementById(id);
 
@@ -184,8 +185,8 @@ export function renderCalendars(list, mail) {
   $("cal-list").replaceChildren(...rows);
 }
 
-/** The reply to an add or a remove. */
-export function calendarsListed(value) {
+/** The reply to an add or a remove (the agenda section is morning.js's Panel, so this joins the seam). */
+function calendarsListed(value) {
   if (value?.error) {
     adding = false;
     setStatus(value.error, true);
@@ -200,6 +201,8 @@ export function calendarsListed(value) {
   renderCalendars(value?.calendars);
   send({ type: "morning" }); // the day's events now include (or lose) this calendar's
 }
+
+seam.socket.on("calendars.list", calendarsListed);
 
 export function initCalendars(sendFn) {
   send = sendFn;

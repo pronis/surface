@@ -163,5 +163,5 @@ async def test_a_broken_sharing_file_keeps_a_private_talk_here(monkeypatch):
     assert "model" not in chat.requests[-1]
 
 
-def test_only_the_note_and_day_readers_mark_a_talk():
-    assert gateway_module.SECRET_TOOLS == {"vault_read", "today"}
+def test_only_the_note_day_and_past_talk_readers_mark_a_talk():
+    assert gateway_module.SECRET_TOOLS == {"vault_read", "today", "past_talks"}

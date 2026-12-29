@@ -861,3 +861,32 @@ async def test_resume_idle_types_into_done_sessions_with_nothing_running(table, 
     await served
     assert typed == [("hai-claude-1", "resume"), ("hai-bash-1", "resume"), ("hai-claude-5", "resume")]
     assert reply == {"resumed": ["hai-claude-1", "hai-bash-1"], "idle": 3}
+
+
+async def test_many_open_tabs_share_one_read_of_the_session_list(table, monkeypatch):
+    """Every tab holds its own socket, and each one's watcher asked tmux and /proc for the
+    whole list once a second: ten open tabs kept a third of a core busy (2026-12-29)."""
+    monkeypatch.setattr(terminal_serve, "WATCH_S", 0.2)
+    state = {"reads": 0, "sessions": []}
+
+    def read(_table):
+        state["reads"] += 1
+        return {"sessions": list(state["sessions"])}
+
+    monkeypatch.setattr(terminal_serve, "_sessions_frame", read)
+    conns = [FakeConnection() for _ in range(10)]
+    served = [asyncio.ensure_future(terminal_serve.serve(c, "token", table)) for c in conns]
+    for c in conns:
+        await c.wait_for("sessions")
+    state["reads"] = 0
+    await asyncio.sleep(1.0)
+    reads = state["reads"]
+    # A change still reaches every one of them.
+    state["sessions"] = [{"name": "cat-1", "state": "done"}]
+    async with asyncio.timeout(5):
+        while not all(c.of_type("sessions")[-1]["sessions"] == state["sessions"] for c in conns):
+            await asyncio.sleep(0.02)
+    for c in conns:
+        c.hang_up()
+    await asyncio.gather(*served)
+    assert 1 <= reads <= 8, f"{reads} reads in 1 s for ten tabs, wanted about 5"

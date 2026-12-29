@@ -146,6 +146,20 @@ export const TOURS = {
           + "each in a tab that survives a reload. While a terminal has the keyboard, Control 1 to 9 switches between its tabs "
           + "instead of between pages. Beside it are the Activity panel, your past sessions and the trust dial. "
           + "That page has the longest tour of its own." },
+      { title: "Getting to know this computer", page: "coding",
+        // The line, unless a parked approval (#notify-stack, opaque over the top rows) covers it: then the panel.
+        target: () => {
+          const row = document.querySelector('#stream [data-notice-key="first-steps"]');
+          const r = row?.getBoundingClientRect();
+          const hit = r && document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+          return hit && row.contains(hit) ? row : document.querySelector('section[data-surface="activity"]');
+        },
+        text: `${NAME} first adapts to how you already use your computer; a change is suggested, and made only with your approval. `
+          + "A line in the Activity panel, get to know this computer, starts that: double-click it to type it in the terminal, "
+          + "press Enter, and the agent picked there first asks how you use the computer, then looks at your storage, "
+          + "applications, synchronisation and scheduled jobs without changing anything, "
+          + "tells you what it found, and asks before every change. "
+          + "What it does and what it sees is in the library under How-to." },
       { title: "Cockpit", page: "coding", target: mode("cockpit"), press: true, dim: false,
         text: "The Cockpit page is where you talk to me. Past talks are on the left and the live one on the right, "
           + "with your vault's latest notes and what I remember beside them." },
@@ -159,7 +173,7 @@ export const TOURS = {
         text: "The plus beside the pencil opens the Marketplace, where you add to the box." },
       { title: "Addons", market: "addons", target: marketTab("addons"),
         text: "Addons switch whole features on. Research, desktop hands and the morning brief are already on. "
-          + "Money, desktop senses, events and news, voice and messages stay off until you want them. "
+          + "Money, desktop senses, events and news, voice, messages and Backup and Recovery stay off until you want them. "
           + "Switching one on installs it in the background, and switching it off never deletes anything." },
       { title: "Companions", market: "addons", target: marketTab("companions"), press: true,
         text: `Companions are the programs that run beside ${NAME}: Obsidian for your notes, Syncthing, ActivityWatch, `
@@ -245,7 +259,7 @@ export const TOURS = {
           + "Type a number over one to set your own, or empty it to go back to the preset. "
           + "The two bars above them show today's spending against the daily cap and this month's against the monthly cap." },
       { title: "unsafe", target: "#trust-dial",
-        text: "unsafe is partner plus two things: Claude Code in the terminal runs without its permission prompts, "
+        text: "unsafe is partner plus two things: Claude Code in the terminal can be switched with Shift+Tab to bypass its permission prompts, "
           + "and the terminal offers a plain shell and Neovim. "
           + "It allows no more cloud use than partner does. "
           + "It starts locked: run pronis trust unlock-unsafe in a terminal on this computer before the dial will move there, "

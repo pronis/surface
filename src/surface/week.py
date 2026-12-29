@@ -30,7 +30,7 @@ MAX_NOTE_CHARS = 12000
 
 DAY_SYSTEM = (
     "From one day of the owner's journal, say in 2 to 4 short sentences what the day held: "
-    "what the owner worked on, what moved, what was left open, and how the owner said the "
+    "what the owner worked on, what moved, and how the owner said the "
     "day felt, in the owner's own words where the note has them. Use only the note."
 )
 WEEK_SYSTEM = (
@@ -39,14 +39,14 @@ WEEK_SYSTEM = (
     "5 to 8 short sentences addressed to 'you', each on its own line. Read the week as one "
     "span, never day by day: no sentence is about a single day, and no weekday or date is "
     "named. Group what the notes share into the week's few threads: what the week was "
-    "about, what moved across it and what kept coming back unfinished, then one pattern "
-    "across the days (energy, focus, where the time went), measured against the WHY's "
-    "order when it is given: whether the time went where the WHY ranks first. A number is a total for the "
+    "about and what moved across it, then one pattern across the days (energy, focus, where "
+    "the time went), read with the WHY when it is given: what the work is for, never a score "
+    "the week failed. A number is a total for the "
     "week or left out, never one day's figure. End with at most one thing the next week "
     "could hold, offered as 'you could', never an order: no 'should', 'must' or 'begin by'. "
     "Each sentence starts with a capital letter and ends with a full stop. Use only the "
     "notes, praise nothing by default, and never invent what the notes do not hold. "
-    "No lists, no markdown."
+    "No lists, no markdown. " + brief.RECORD_LIMITS
 )
 #: Said again when the first answer still walked through the days.
 RECAP_RETRY = (" Your last answer walked through the week day by day. Write it again as "
@@ -88,6 +88,9 @@ def notes(start: date) -> dict[str, str]:
             text = ""
         # Through split, so a section two boxes' syncs left twice is read once.
         _, owner, sections, stamps = day.split(text)
+        # The model's own Morning and Reflection read back as the owner's plans: its
+        # suggestions came back as "stalled threads" (2026-12-19). Facts and the owner's text stay.
+        sections = {h: s for h, s in sections.items() if "#llmwritten" not in h}
         text = day.compose("", owner, sections, stamps).strip() if owner or any(
             sections.values()) else ""
         if text:

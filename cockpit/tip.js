@@ -82,9 +82,32 @@
   });
   // Tab reaches the same help: shown at once, as the keyboard has no hover to wait out.
   // Only a keyboard focus (:focus-visible); a click's focus is the pointer's, already handled.
-  document.addEventListener("focusin", (e) => { if (e.target.matches?.(":focus-visible")) take(e.target, 0); });
+  // Only a focus the keyboard moved: a script's focus() (a view putting the cursor on its first control) matches
+  // :focus-visible after a key too, and would pop the help up with nobody asking.
+  let keyMoved = false;
+  document.addEventListener("keydown", (e) => {
+    if (!/^(Tab|Arrow|Home|End)/.test(e.key)) return;
+    keyMoved = true;
+    setTimeout(() => { keyMoved = false; });
+  }, true);
+  document.addEventListener("focusin", (e) => { if (keyMoved && e.target.matches?.(":focus-visible")) take(e.target, 0); });
   document.addEventListener("focusout", (e) => {
     if (host?.contains(e.target) && !host.contains(e.relatedTarget)) release();
+  });
+  // A tap has no hover to wait out: a lexicon word (lexicon.js) shows its definition on the click.
+  // A second tap on the word whose help is showing closes it; pointerdown's own hide would
+  // otherwise leave the click nothing to tell the two taps apart.
+  let tapped = false;
+  document.addEventListener("pointerdown", (e) => {
+    const word = e.target.closest?.(".term");
+    tapped = e.pointerType === "touch" && !!word && host === word && tip.classList.contains("on");
+  }, true);
+  document.addEventListener("click", (e) => {
+    const word = e.target.closest?.(".term");
+    if (!word) return;
+    if (tapped) { tapped = false; release(); return; }
+    take(word, 0);
+    if (host === word) { clearTimeout(timer); show(); }
   });
   // Acting on the element or moving the page dismisses the help, as a native one does.
   for (const type of ["pointerdown", "keydown", "wheel"]) document.addEventListener(type, hide, true);

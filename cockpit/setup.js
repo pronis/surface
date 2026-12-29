@@ -5,7 +5,9 @@ import { renderLight } from "./health.js";
 import { sendQuiet } from "./wire.js";
 import { NAME } from "./name.js";
 import { companionPicker } from "./companions.js";
-import { refreshStack, stackCuts } from "./header.js";
+import { checkStack, refreshStack, stackCuts } from "./header.js";
+import { marketplaceRun, renderApps } from "./marketplace.js";
+import { seam } from "./seam.js";
 
 // The card moves by its head (see "moving the card out of the way" below).
 const MOVE_HINT = "Drag to move · double-click to put it back";
@@ -307,7 +309,7 @@ export function renderSetup() {
     tick.onchange = () => {
       if (!sendQuiet({ type: "setup.auto_update", on: tick.checked })) tick.checked = !tick.checked;
     };
-    row.append(tick, node("span", null, "Update automatically from now on"));
+    row.append(tick, node("span", null, "Update automatically"));
     el.setup.append(row);
   }
   if (settling && !model.setupRunning) {
@@ -320,6 +322,7 @@ export function renderSetup() {
     now.type = "button";
     now.title = "restarts what changed and reloads this page";
     let armed = 0;
+    now.onpointerenter = now.onfocus = checkStack;
     now.onclick = () => {
       // Work it would cut off: the first press only says what, like the window menu's button.
       const cuts = stackCuts();
@@ -541,3 +544,15 @@ el.setup.addEventListener("dblclick", (e) => {
 });
 addEventListener("resize", placeSetup);
 placeSetup();
+
+seam.socket.on("setup.finished", () => setupFinished());
+seam.socket.on("setup.read", (value) => {
+  model.setup = value;
+  renderSetup();
+  renderApps();
+});
+// One listener for both owners of an addon run: the marketplace's row, then the setup card.
+seam.socket.on("addons.run", (value) => {
+  marketplaceRun(value);
+  setupRunUpdate(value);
+});

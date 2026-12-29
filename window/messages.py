@@ -55,7 +55,7 @@ PASTE_WORLD, PASTE_MAX_BYTES = "pronis-paste", 50 * 1024 * 1024
 PASTE_SCRIPT = """
 document.addEventListener('paste', ev => {
   const d = ev.clipboardData;
-  if (!ev.isTrusted || !d || d.files.length || d.getData('text/plain')) return;
+  if (!ev.isTrusted || !document.hasFocus() || !d || d.files.length || d.getData('text/plain')) return;
   // Nothing for WebKit's own paste to insert: the image arrives through the window.
   ev.preventDefault();
   const target = ev.target;

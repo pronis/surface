@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import sys
 
-from surface import runs, week
+from surface import llm, runs, week
 from surface.config import SURFACE, Config, token_for
 
 
@@ -20,7 +20,7 @@ def main() -> int:
     missing = (f", no note on {', '.join(result['missing'])}" if result.get("missing") else "")
     if result.get("error"):
         print(f"week-review: the week of {result['date']}: {result['error']}{missing}")
-        return 1
+        return llm.exit_status(1)
     print(f"week-review: the week of {result['date']} "
           f"{'kept' if result.get('cached') else 'written'}{missing}")
     if not result.get("cached"):

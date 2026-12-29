@@ -4,6 +4,7 @@ a custom one is frozen, a shell is gated."""
 from __future__ import annotations
 
 import os
+import tomllib
 from pathlib import Path
 
 import pytest
@@ -35,8 +36,8 @@ def test_the_shell_launcher_is_gated_on_the_environment_variable(tmp_path, monke
 
 @pytest.mark.parametrize("key", terminal_table.OPT_IN_LAUNCHERS)
 def test_the_experimental_dial_opts_in_to_the_shell(tmp_path, monkeypatch, key, unsafe_unlocked):
-    """On the experimental dial Claude Code already runs every command unasked,
-    so a token holder gains nothing from `shell` and it shows without the variable;
+    """On the experimental dial a Claude Code tab can be switched to run every command
+    unasked, so a token holder gains nothing from `shell` and it shows without the variable;
     the dial read fresh, so moving it back takes the launcher away again."""
     path = tmp_path / "terminals.toml"
     path.write_text(f'[terminals.{key}]\nargv = ["/usr/bin/zsh", "-l"]\ncwd = "~"\n')
@@ -205,7 +206,7 @@ def test_the_shipped_table_starts_nothing_that_takes_a_command(monkeypatch, tmp_
     assert [k for k, s in table.items() if s["sandbox"]] == ["omp-door"]
     # claude-shared is the person's own binary under the shared setup (D.168): its own
     # settings file laid over the profile, project setting sources only, and no MCP
-    # server but the one this repo declares. Losing any of these silently loads the
+    # server but the ones this composition names (its `.mcp.json` and context7). Losing any of these silently loads the
     # person's own settings beside the shared ones.
     assert table["claude-shared"]["claude_profile"].endswith("memoryfield/claude")
     hai_argv = table["claude-shared"]["argv"]
@@ -247,6 +248,20 @@ def test_the_shipped_table_names_no_home_but_this_ones():
         for arg in spec["argv"]:
             at = arg.find("/home/")
             assert at == -1 or arg[at:].startswith(home), f"{key}: {arg}"
+
+
+def test_a_shipped_launcher_from_outside_the_repo_is_found_on_the_path():
+    """A program the box installs itself starts by its bare name, so any install of
+    it works: the native installer's ~/.local/bin link, a mise shim, npm or a distro
+    package. `claude` was `~/.local/bin/claude`, and the button greyed out when
+    Omarchy's own claude-code package took over (/usr/bin/claude) and that link went."""
+    # The file as written, not load_table: a custom entry names whatever its owner chose.
+    shipped = tomllib.loads(Path(terminal_table.DEFAULT_TABLE).read_text())["terminals"]
+    assert "claude" in shipped and "claude-shared" in shipped, "the shipped table lost its claude entries"
+    for key, spec in shipped.items():
+        program = spec["argv"][0]
+        inside = program.startswith("~/.local/share/pronis/root/")
+        assert inside or not (program.startswith("~") or "/home/" in program), f"{key}: {program}"
 
 
 def test_a_flag_carrying_a_tilde_path_is_expanded_too():

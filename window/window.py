@@ -91,9 +91,9 @@ from shared import (  # noqa: E402,F401  (re-exported: the tests and checks read
     WEB_MEMORY_LIMIT_MB,
     WINDOW_STATE_FILE,
     WindowState,
+    adopt_version,
     anchored,
     beside,
-    checkout_head,
     cinny_base,
     coalesced,
     comfortable_zoom,
@@ -113,10 +113,12 @@ from shared import (  # noqa: E402,F401  (re-exported: the tests and checks read
     own_origin,
     own_pages,
     own_scope,
+    page_version,
     parse_size,
     read_token,
     read_window_options,
     read_window_scale,
+    read_window_share,
     read_window_size,
     token_script,
     top_right,
@@ -276,7 +278,9 @@ def kde_bind(key, toggle):
 def main(argv=None):
     args = parse_args(argv)
     # Only the saved size carries the dpi it was dragged at; a `--dashboard-size` or env one is taken as given.
-    args.dashboard_scale = read_window_scale() if args.dashboard_size == read_window_size() else None
+    saved = args.dashboard_size == read_window_size()
+    args.dashboard_scale = read_window_scale() if saved else None
+    args.dashboard_share = read_window_share() if saved else None
 
     backend = gdk_backend(os.environ)
     if backend:  # before gi opens the display
@@ -517,6 +521,14 @@ def main(argv=None):
         """The view on screen: the cockpit's at level 1, the orb's otherwise."""
         return cockpit_view if ui["level"] == 1 else orb_view
 
+    def tell_active():
+        """Tell the cockpit whether the owner is in it, which its clipboard rule asks
+        (keyboard.js, `pronisInWindow`). Only KWin's word; elsewhere the page judges alone."""
+        if kwin_session is not None:
+            inside = json.dumps(ui["level"] == 1 and kwin_session.is_in(TITLE))
+            cockpit_view.run_javascript(
+                f"window.pronisActive && window.pronisActive({inside})", None, None, None)
+
     def name_project(project):
         """Put the focused terminal's "<dir> : <launcher>" in front of the title.
 
@@ -584,6 +596,7 @@ def main(argv=None):
             return
         placement.set_full(False)
         ui["level"] = level
+        tell_active()
         # The stack belongs beside the orb, and the orb is changing size. The
         # question goes with it: the cockpit has its own approval bars, and the
         # orb page that posts this one is hidden (its messages are dropped).
@@ -612,7 +625,7 @@ def main(argv=None):
         else:
             name_project("")  # the orb shows no terminal
             ui["orb"] = wstate.orb_edge()
-            stale = head_moved(checkout_head(), loaded_at["orb"])
+            stale = head_moved(page_version(), loaded_at["orb"])
             args.size = placement.closed_size()  # this screen's, not the one the window started on
             placement.resize_to(args.size, SWAP_BLANK_MS if stale else REVEAL_MS)
             holder.set_visible_child(orb_view)
@@ -626,7 +639,7 @@ def main(argv=None):
             # What the orb page told the window while it was hidden was dropped:
             # it says it again (the dock's height, its button, a waiting question).
             if stale:
-                loaded_at["orb"] = checkout_head()
+                loaded_at["orb"] = page_version()
                 orb_view.load_uri(args.url)
             else:
                 orb_view.run_javascript(
@@ -1002,13 +1015,16 @@ def main(argv=None):
         threading.Thread(target=placement.watch_fullscreen, daemon=True).start()
 
     restack_soon = coalesced(GLib.idle_add, cards.restack)
+    pages.tell_active = tell_active
 
     def on_kwin_report(report):
         """KWin's word on where the window is. A work area known or changed puts the
         window back at its anchor (the first one arrives after the map, which was
         placed against the whole monitor); the orb moving, as under a drag, carries
         the notification stack with it, as `on_configure` does on X11."""
-        if report[0] == "areas":
+        if report[0] == "active":
+            tell_active()
+        elif report[0] == "areas":
             if not ui["full"]:
                 placement.anchor()
         elif report[1] == TITLE and report[2] is not None and cards.stack.get_children():
@@ -1019,9 +1035,10 @@ def main(argv=None):
     pages.wire(cockpit_view)
 
     # Each page draws its own stale mark (the orb's dot, the cockpit's refresh button);
-    # the window is the one that knows which HEAD each was loaded at.
+    # the window is the one that knows which page version each was loaded at.
     def tell_stale():
-        now = checkout_head()
+        now = page_version()
+        adopt_version(loaded_at, now)
         for view, name in ((orb_view, "orb"), (cockpit_view, "cockpit")):
             stale = "true" if head_moved(now, loaded_at[name]) else "false"
             view.run_javascript(f"window.pronisStale && window.pronisStale({stale})", None, None, None)
@@ -1041,7 +1058,7 @@ def main(argv=None):
                                 (Gtk.Settings.get_default(), "notify::gtk-xft-dpi")):
         source.connect(signal_name, lambda *_: refit_soon())
 
-    loaded_at["orb"] = checkout_head()
+    loaded_at["orb"] = page_version()
     orb_view.load_uri(args.url)
     win.show_all()
     # Messages starts syncing now, not on its first open: a first catch-up over

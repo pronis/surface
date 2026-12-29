@@ -8,7 +8,9 @@ by Syncthing. Every reader merges the two, the local file winning key by key;
 every cockpit write goes to the local file only (D.59).
 
 `jobs.toml` takes the same shape (D.95), with one difference: its overlay,
-`jobs.local.toml`, is per machine and Syncthing does not carry it.
+`jobs.local.toml`, is per machine and Syncthing does not carry it. Where that
+file and the runner's state are is the composition's `background/job_files.py`
+to say (D.218): it is run from source here, so the two never disagree.
 
 `background/trust.py`'s `load_dream` is the same merge for the composition's own
 readers, restated rather than imported for the reason `dial.py` gives. So is
@@ -23,6 +25,8 @@ import os
 import re
 import stat
 import tomllib
+from collections.abc import Generator
+from contextlib import contextmanager, nullcontext
 from pathlib import Path
 from types import ModuleType
 
@@ -43,7 +47,26 @@ class ObserverPolicyError(DreamFileError):
 
 def local_of(dream_toml: str | Path) -> Path:
     path = Path(dream_toml).expanduser()
-    return path.with_name(path.stem + ".local.toml")
+    places = _job_files(path)
+    return places.settings(path) if places else path.with_name(path.stem + ".local.toml")
+
+
+def state_of(jobs_toml: str | Path) -> Path:
+    """The folder holding the runner's `jobs_*.json`."""
+    path = Path(jobs_toml).expanduser()
+    places = _job_files(path)
+    return places.state(path) if places else path.parent
+
+
+@contextmanager
+def _editing(dream_toml: str | Path) -> Generator[Path]:
+    """The overlay to read, change and write back, locked, and not moved elsewhere meanwhile."""
+    path = Path(dream_toml).expanduser()
+    places = _job_files(path)
+    with places.in_use(path) if places else nullcontext():
+        target = local_of(path)
+        with statefile.locked(target):
+            yield target
 
 
 def merge(base: dict, over: dict) -> dict:
@@ -126,11 +149,26 @@ OBSERVER_TIMER = "pronis-observe.timer"
 
 
 def _observer_policy(path: Path) -> ModuleType | None:
-    """Load only the composition's source, never a job's repo, entrypoint or cached bytecode."""
     root = composition_root(path)
     if root is None:
         raise ValueError("untrusted jobs manifest")
-    source = root / "background/observe_timer.py"
+    return _composition_module(root, "observe_timer")
+
+
+def _job_files(path: Path) -> ModuleType | None:
+    """The composition's `job_files.py`; None for another file, a standalone manifest or an older
+    composition, whose files are beside the manifest."""
+    if path.name != "jobs.toml" or (root := composition_root(path)) is None:
+        return None
+    try:
+        return _composition_module(root, "job_files")
+    except (Exception, SystemExit) as exc:
+        raise DreamFileError(f"cannot run background/job_files.py: {exc}") from exc
+
+
+def _composition_module(root: Path, name: str) -> ModuleType | None:
+    """Load only the composition's source, never a job's repo, entrypoint or cached bytecode."""
+    source = root / f"background/{name}.py"
     directory = os.open(source.parent, os.O_DIRECTORY | os.O_NOFOLLOW)
     try:
         fd = os.open(source.name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=directory)
@@ -142,10 +180,10 @@ def _observer_policy(path: Path) -> ModuleType | None:
         if not stat.S_ISREG(os.fstat(fd).st_mode):
             raise ValueError("not a regular file")
         code = f.read()
-    policy = ModuleType("observe_timer")
-    policy.__file__ = str(source)
-    exec(compile(code, source, "exec", dont_inherit=True), vars(policy))
-    return policy
+    module = ModuleType(name)
+    module.__file__ = str(source)
+    exec(compile(code, source, "exec", dont_inherit=True), vars(module))
+    return module
 
 
 def _observer(path: Path, spec: dict) -> dict:
@@ -200,10 +238,9 @@ def write_many(dream_toml: str | Path, edits: list[tuple[str, str, object]]) -> 
     header is appended. Every edit lands or none does: a reader never sees half
     of a reordering.
     """
-    target = local_of(dream_toml)
     # The lock spans the read: two writers each reading the old text would
     # otherwise each write back only their own edit.
-    with statefile.locked(target):
+    with _editing(dream_toml) as target:
         try:
             before = target.read_text(encoding="utf-8")
         except FileNotFoundError:
@@ -222,8 +259,7 @@ def write_many(dream_toml: str | Path, edits: list[tuple[str, str, object]]) -> 
 def drop_table(dream_toml: str | Path, table: str) -> None:
     """Remove `[table]` and every `[table.<sub>]` from the local overlay, in one
     atomic write: a job added on this box is gone whole, its `env` with it."""
-    target = local_of(dream_toml)
-    with statefile.locked(target):
+    with _editing(dream_toml) as target:
         try:
             before = target.read_text(encoding="utf-8")
         except FileNotFoundError:

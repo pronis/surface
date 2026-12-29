@@ -252,7 +252,7 @@
   let refusals = 0;
   function copyText(text, via = "a copy") {
     if (!text) return;
-    if (!document.hasFocus()) {
+    if (!window.pronisInWindow()) {
       refusals += 1;
       if (performance.now() - lastRefusal < REFUSAL_EVERY_MS) return;
       const times = refusals > 1 ? ` (${refusals} times)` : "";
@@ -438,7 +438,7 @@
     // clipboard actually carries an image.
     host.addEventListener("paste", (event) => {
       // A paste carries the clipboard into the page: only from a window the owner is in.
-      if (!document.hasFocus()) { event.preventDefault(); event.stopPropagation(); return; }
+      if (!window.pronisInWindow()) { event.preventDefault(); event.stopPropagation(); return; }
       const item = [...(event.clipboardData?.items || [])].find((i) => i.type.startsWith("image/"));
       if (!item) return;
       event.preventDefault();
@@ -1264,11 +1264,20 @@
   // window is focused (`terminals/clipboard.py`): said at every change and repeated while
   // true, so a page that stops saying it, or reloads, reads as unfocused there.
   const FOCUS_BEAT_MS = 2000;
-  const reportFocus = () => sendCtl({ focus: document.hasFocus() });
+  let toldInWindow = false;
+  const reportFocus = () => {
+    toldInWindow = window.pronisInWindow();
+    sendCtl({ focus: toldInWindow });
+  };
   window.addEventListener("focus", reportFocus);
   window.addEventListener("blur", reportFocus);
   document.addEventListener("visibilitychange", reportFocus);
-  setInterval(() => { if (document.hasFocus()) reportFocus(); }, FOCUS_BEAT_MS);
+  // Before the key goes to the pane (capture, and keyboard.js has counted it already): a Ctrl+V
+  // makes Claude Code read the clipboard at once, so the next beat would be too late.
+  for (const kind of ["keydown", "pointerdown", "pointerup"]) {
+    window.addEventListener(kind, () => { if (!toldInWindow) reportFocus(); }, true);
+  }
+  setInterval(() => { if (toldInWindow || window.pronisInWindow()) reportFocus(); }, FOCUS_BEAT_MS);
 
   let controlRetry = 500;
   function connectControl() {

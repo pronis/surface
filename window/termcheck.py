@@ -77,6 +77,13 @@ PAGE = b"""<!doctype html><html><head><meta charset="utf-8">
 <label hidden><select id="terminal-ask-agent"></select></label><button id="terminal-max" hidden></button>
 <div id="terminal-screen"></div>
 <script src="vendor/xterm.js"></script><script src="vendor/xterm-addon-fit.js"></script>
+<script>/* F8 makes the page read as out of focus while it still gets the keys, as the real window did (2026-12-29). */
+addEventListener("keydown", (e) => {
+  if (e.key !== "F8") return;
+  e.stopImmediatePropagation(); e.preventDefault();
+  document.hasFocus = () => false;
+  dispatchEvent(new Event("blur"));
+}, true)</script>
 <script src="keyboard.js"></script><script src="terminal.js"></script>
 <script>window.webkit?.messageHandlers?.pronis?.postMessage({ placed: true })</script>
 </body></html>"""
@@ -383,6 +390,16 @@ def main() -> int:
         until(lambda: image.exists() and image.read_bytes() == PNG, 5)
         check(image.exists() and image.read_bytes() == PNG,
               "Ctrl+V with an image on the clipboard: the program read that exact image")
+
+        # The page can read as out of focus while the owner types in it: his key press counts.
+        image.unlink(missing_ok=True)
+        run("xdotool", "key", "F8")
+        check(bool(until(lambda: not terminal_clipboard.is_focused(), 5)),
+              "a page that says it is out of focus shuts the clipboard")
+        run("xdotool", "key", "--clearmodifiers", "ctrl+v")
+        until(lambda: image.exists() and image.read_bytes() == PNG, 5)
+        check(image.exists() and image.read_bytes() == PNG,
+              "Ctrl+V pasted the image though the page read as out of focus")
 
         # Either chord is a new line, not a send: xterm alone sends both as CR.
         for chord in ("ctrl+Return", "shift+Return"):

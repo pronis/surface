@@ -3,6 +3,10 @@
 import { openReader, renderEvents } from "./reader.js";
 import { el, model, node } from "./model.js";
 import { link } from "./wire.js";
+import { Panel } from "./panel.js";
+
+// app.js sends the first session request on every socket open, so this Panel has nothing of its own to ask.
+const replay = new Panel("replay", { refresh: () => {} });
 
 // -- replay (R8: pick a past session, scrub through its logged sequence) ----
 
@@ -47,3 +51,9 @@ el.replayLoad.onclick = () => {
   link.send({ type: "replay", sessionId });
 };
 el.replayScrubber.oninput = () => renderReplayAt(Number(el.replayScrubber.value));
+
+replay.on("session.list", (value) => {
+  model.replaySessions = value.sessions || [];
+  renderReplaySessions();
+});
+replay.on("session.replay", (value) => loadReplay(value.sessionId, value.events || []));

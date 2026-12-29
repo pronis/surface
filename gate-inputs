@@ -67,6 +67,8 @@ cockpit src/surface/__init__.py
 cockpit src/surface/agui.py
 cockpit src/surface/layout.py
 cockpit src/surface/name.py
+cockpit src/surface/panels.py
+cockpit src/surface/handlers/__init__.py
 cockpit src/surface/pronis_env.py
 cockpit src/surface/state.py
 cockpit src/surface/translate.py
@@ -86,6 +88,8 @@ window addons
 window ../machine/addons
 window ../machine/pronis_env.py
 window ../machine/backup
+window ../memory/addon.toml
+window ../memory/shared-memory.md
 window ../research/addon.toml
 window ../research/docs
 window ../research/scripts/addon-install.sh
@@ -146,6 +150,8 @@ window src/surface/statefile.py
 window src/surface/subscription.py
 window src/surface/terminal.py
 window src/surface/terminals/claude_profile.py
+window src/surface/terminals/clipboard.py
+window src/surface/terminals/clipshim
 window src/surface/terminals/__init__.py
 window src/surface/terminals/records.py
 window src/surface/terminals/serve.py

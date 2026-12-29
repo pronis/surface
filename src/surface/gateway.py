@@ -66,9 +66,10 @@ logger = logging.getLogger(__name__)
 
 #: Bus events a running Talk turn's own stream already carries.
 TURN_TOOL_EVENTS = frozenset({"tool_call_start", "tool_call_end", "tool_call_progress"})
-#: Tools whose output is the owner's notes or day: one that ran marks its talk secret for good.
-SECRET_TOOLS = frozenset({"vault_read", "today"})
-KEPT_HOME_NOTE = ("This talk read your notes or calendar, so it stays on this computer: the picked model "
+#: Tools whose output is the owner's notes, day or past talks: one that ran marks its talk
+#: secret for good.
+SECRET_TOOLS = frozenset({"vault_read", "today", "past_talks"})
+KEPT_HOME_NOTE = ("This talk read your notes, calendar or past talks, so it stays on this computer: the picked model "
                   "would have sent them off it, and the local model answers instead.")
 
 

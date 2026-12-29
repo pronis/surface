@@ -4,6 +4,7 @@ import { feedModels, feedShared, mount as mountModelSelect } from "./model-selec
 import { el, model } from "./model.js";
 import { setThinking } from "./research.js";
 import { link, sendQuiet } from "./wire.js";
+import { seam } from "./seam.js";
 
 // -- which model answers ----------------------------------------------------
 
@@ -331,3 +332,5 @@ export function sharedList(value) {
     setTimeout(() => sendQuiet({ type: "models.shared" }), SHARED_RETRY_MS);
   }
 }
+
+seam.socket.on("models.list", modelsList);

@@ -272,3 +272,39 @@ async def test_the_phone_asks_in_talk_and_sends_nothing_else(monkeypatch):
     assert refused == closed
     assert answered == [(("a2", "approve"), {"always": False, "message": ""})]
     assert "current" in listed and "talks" in listed
+
+
+@pytest.mark.parametrize(("tokens", "reaches"), [
+    ({GATEWAY: TOKEN}, True),  # the single shared secret: `gateway` counts as the owner (D.213)
+    ({"cockpit": TOKEN, GATEWAY: "gateway-secret"}, False),  # separate tokens: an agent is no owner
+])
+async def test_an_addons_talk_kind_reaches_the_gateway_only_on_the_shared_secret(monkeypatch, tokens, reaches):
+    """D.213 documents that on a box still on one shared secret an agent token can send a kind an
+    addon marked TALK (`prospects.answer`), as it can every owner kind: this pins that, so a
+    change to `Gateway.owner` cannot move it silently."""
+    from surface.gateway import TALK
+    from surface.handlers import Handler
+
+    got = []
+
+    async def answer(gw, connection, client, message):
+        got.append((client.principal, message["id"]))
+
+    monkeypatch.setitem(HANDLERS, "prospects.answer", Handler(answer, TALK))
+    secret = tokens[GATEWAY]
+    gateway = Gateway(Config(tokens=tokens, host="127.0.0.1", port=0), chat=chat_source([]))
+    async with gateway.serve() as server:
+        port = next(iter(server.sockets)).getsockname()[1]
+        async with connect(f"ws://127.0.0.1:{port}", additional_headers={"x-pronis-token": secret}) as ws:
+            await ws.send(json.dumps({"type": "prospects.answer", "id": "e1", "status": "accepted"}))
+            await ws.send(json.dumps({"type": "talk.list"}))
+            refused = None
+            while True:
+                frame = json.loads(await asyncio.wait_for(ws.recv(), 5))
+                if frame.get("name") == "refused":
+                    refused = frame["value"]["type"]
+                    break
+                if frame.get("name") == "talk.list":
+                    break
+    assert (got == [(GATEWAY, "e1")]) is reaches
+    assert (refused is None) is reaches

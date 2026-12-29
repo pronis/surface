@@ -88,6 +88,12 @@ MESSAGES_PANEL = {"addon": "messages", "id": "messages", "category": "Messages",
                   "js": "/addons/messages/messages.js",
                   "css": "/addons/messages/messages.css"}
 MESSAGES_SERVED = [True]
+#: What `panelcheck.py` (and any harness importing this one) adds to the fake gateway: more
+#: `/addons/panels.json` rows, files served by path, and answers to socket messages (a function
+#: of the message returning the frames to send back, or None to leave it to the gateway below).
+EXTRA_PANELS: list[dict] = []
+EXTRA_FILES: dict[str, Path] = {}
+EXTRA_ANSWERS: list = []
 #: How many times the page asked which addon panels there are (the last leg waits on it).
 PANELS_ASKED = [0]
 
@@ -750,7 +756,18 @@ LIBRARY_INDEX = {"tabs": [
             {"id": "claude", "title": "CLAUDE.md", "blurb": "The composition", "editable": True},
         ]},
     ]},
-]}
+],
+    # Fixture words for the lexicon marks: "bullet" is prose in a list item, "backend" is prose in
+    # a paragraph and part of a code span, "memory" only ever appears inside code.
+    "lexicon": [
+        {"term": "bullet", "forms": ["bullets"], "text": "One line of a list.", "mark": True},
+        {"term": "backend", "forms": [], "text": "The program that answers a model call.", "mark": True},
+        {"term": "memory", "forms": [], "text": "What the box keeps between chats.", "mark": True},
+        # In the handbook fixture's diagram label and prose; "box" is flagged `mark: no` and never marked.
+        {"term": "engine", "forms": [], "text": "The assistant's own program.", "mark": True},
+        {"term": "Talk", "forms": [], "text": "The panel for a conversation.", "mark": True},
+        {"term": "box", "forms": ["boxes"], "text": "One computer running it.", "mark": False},
+    ]}
 # The blueprint as the gateway sends it: kind "blueprint", its JSON as the text. The real data, so the
 # drawing, the inspector's library links and Ask an AI's Markdown are the ones the owner gets.
 BLUEPRINT_JSON = HERE.parents[1] / "docs" / "blueprint.json"
@@ -770,8 +787,9 @@ HANDBOOK_VIEW = {
             '<section id="what" data-label="What it is"><h2>What HAI OS is</h2>'
             '<p onclick="window.__hostile = 1">A box that works for its owner. <a data-doc="soul">SOUL.md</a> is its constitution.</p>'
             '<script>window.__hostile = 1</script></section>'
-            '<section id="parts" data-label="The parts"><h2>The parts</h2><p>Each part has a job.</p></section>'
-            '<section id="rules" data-label="The rules"><h2>The rules</h2><p>Hard stops come first.</p></section>'
+            '<section id="parts" data-label="The parts"><h2>The parts</h2><p>Each part has a job. The engine runs it, and the engine remembers it. This box is one.</p>'
+            '<figure><svg viewBox="0 0 200 40" role="img" aria-label="The parts"><text x="10" y="24">Engine</text></svg></figure></section>'
+            '<section id="rules" data-label="The rules"><h2>The rules</h2><p>Hard stops come first. Open the Talk panel, which the engine answers. Talk to us.</p></section>'
             '</article>',
 }
 PROSPECT_VIEW = {
@@ -1577,6 +1595,7 @@ class Handler(BaseHTTPRequestHandler):
         "/research.js": "research.js",
         "/overlay.js": "overlay.js",
         "/addons.js": "addons.js",
+        "/panel.js": "panel.js",
         "/marketplace.js": "marketplace.js",
         "/tour.js": "tour.js",
         "/tour-steps.js": "tour-steps.js",
@@ -1606,13 +1625,14 @@ class Handler(BaseHTTPRequestHandler):
         "/tailnet.js": "tailnet.js",
         "/sharing.js": "sharing.js",
         "/clearance.js": "clearance.js",
-        "/library.js": "library.js",
+        "/library.js": "library.js", "/lexicon.js": "lexicon.js",
         "/history.js": "history.js",
         "/setup.js": "setup.js",
         "/health.js": "health.js",
         "/replay.js": "replay.js",
         "/trust.js": "trust.js",
         "/ledger.js": "ledger.js",
+        "/classic.js": "classic.js",
         "/answering.js": "answering.js",
         "/compose.js": "compose.js",
         "/dock.js": "dock.js",
@@ -1667,7 +1687,9 @@ class Handler(BaseHTTPRequestHandler):
             PANELS_ASKED[0] += 1
             return self.addon(json.dumps([*([PROSPECTS_PANEL] if HAVE_PROSPECTS else []),
                                           *([MESSAGES_PANEL] if HAVE_MESSAGES and MESSAGES_SERVED[0]
-                                            else [])]).encode(), "application/json")
+                                            else []), *EXTRA_PANELS]).encode(), "application/json")
+        if path in EXTRA_FILES:
+            return self.addon(EXTRA_FILES[path].read_bytes(), self.types[EXTRA_FILES[path].suffix])
         if path in ("/addons/alpha/shot.png", "/addons/beta/shot.png", "/companion-images/obsidian.png"):
             return self.addon(card_png(), "image/png")
         if path in ("/addon-art/alpha.webp", "/addon-art/beta.webp"):
@@ -1796,6 +1818,11 @@ class Handler(BaseHTTPRequestHandler):
                 continue
             if message.get("type"):
                 seen.append(message["type"])
+            added = next((r for r in (answer(message) for answer in EXTRA_ANSWERS) if r is not None), None)
+            if added is not None:
+                for reply in added:
+                    send_frame(self.connection, json.dumps(reply).encode(), mask=False)
+                continue
             if message.get("type") in ("chat.regenerate", "voice.say"):
                 regen_frames.append(message)
                 continue
@@ -2218,6 +2245,8 @@ class Handler(BaseHTTPRequestHandler):
                                 "last_30_days": _USED}
                         if "pick_models" in message:
                             SHARING_VIEW["guests"][message["guest"]]["pick_models"] = message["pick_models"]
+                        if "videos" in message:
+                            SHARING_VIEW["guests"][message["guest"]]["videos"] = message["videos"]
                         SHARING_VIEW["guests"].pop(message.get("remove_guest"), None)
                         if "web" in message:
                             # web_door.change's refusal and the status it would read back
@@ -5010,6 +5039,20 @@ def main() -> int:
         # The file came off a disk: its script and handler attribute are rebuilt away, never reaching the DOM.
         if intro["hostile"] or intro["ran"]:
             return fail(f"markup outside the page's vocabulary reached the cockpit: {intro}")
+        # The lexicon marks the handbook too: a word's first use under each heading, never the diagram's
+        # own label (a span inside SVG <text> makes it vanish), never a word flagged `mark: no`, and
+        # "Talk" only in mid-sentence.
+        hand = cdp.evaluate(
+            "(() => { const r = document.querySelector('#reader-body .doc-page article.doc');"
+            " const label = r.querySelector('svg text');"
+            " return {terms: [...r.querySelectorAll('.term')].map((t) => t.textContent),"
+            " inSvg: r.querySelectorAll('svg .term, svg span').length,"
+            " label: label.textContent, drawn: label.getBBox().width > 10,"
+            " text: r.textContent.includes('This box is one.')}; })()")
+        if hand.get("terms") != ["engine", "Talk", "engine"] or hand.get("inSvg"):
+            return fail(f"the handbook's words were not marked once per heading, outside the diagram: {hand}")
+        if hand.get("label") != "Engine" or not hand.get("drawn") or not hand.get("text"):
+            return fail(f"marking the handbook changed a diagram label or its text: {hand}")
         if "click" not in (cdp.evaluate("(b => b.title || b.dataset.tip)(document.querySelector('#link .brand'))") or ""):
             return fail("the hai title does not say it opens anything")
         missed = click_real(cdp, "#reader-body .doc-page a[data-doc=soul]", "SOUL.md")
@@ -5098,6 +5141,130 @@ def main() -> int:
             return fail(f"the reader's prose does not fill its width: {read_only}")
         if not read_only.get("back"):
             return fail("a file opened from the library with no way back to it")
+        # The lexicon's words carry their definition: marked in prose, never inside code, and the
+        # definition is drawn on hover and on a tap.
+        marks = cdp.evaluate(
+            "(() => { const r = document.getElementById('reader-body');"
+            " return {words: [...r.querySelectorAll('.term')].map((t) => t.textContent),"
+            " inCode: r.querySelectorAll('code .term, .md-inline .term, h2 .term').length,"
+            " focusable: [...r.querySelectorAll('.term')].every((t) => t.tabIndex === 0),"
+            " code: [...r.querySelectorAll('.md-p .md-inline')].map((c) => c.textContent)}; })()")
+        if marks.get("words") != ["engine", "backend", "bullet"] or marks.get("inCode") or not marks.get("focusable"):
+            return fail(f"the lexicon's words were not marked in prose only: {marks}")
+        if marks.get("code") != ["[memory] default_backend"]:
+            return fail(f"marking a word changed the text of a code span: {marks}")
+        where = cdp.evaluate(
+            "(() => { const r = document.querySelector('#reader-body .term').getBoundingClientRect();"
+            " return {x: r.left + r.width / 2, y: r.top + r.height / 2}; })()")
+        cdp.call("Input.dispatchMouseEvent", type="mouseMoved", x=where["x"], y=where["y"])
+        shown = until(lambda: cdp.evaluate(
+            "(() => { const t = document.getElementById('tip');"
+            " return t && t.classList.contains('on') ? t.textContent : ''; })()"), bool, 3)
+        if shown != "engine\nThe assistant's own program.":
+            return fail(f"hovering a lexicon word did not show its definition: {shown!r}")
+        shot.with_name("cockpit-library-lexicon.png").write_bytes(
+            base64.b64decode(cdp.call("Page.captureScreenshot", format="png")["data"]))
+        described = cdp.evaluate(
+            "(() => { const t = document.querySelector('#reader-body .term');"
+            " const d = document.getElementById(t.getAttribute('aria-describedby'));"
+            " return d ? {text: d.textContent, hidden: !!d.closest('[hidden]')} : null; })()")
+        if described != {"text": "The assistant's own program.", "hidden": True}:
+            return fail(f"a lexicon word does not point at its own hidden description: {described}")
+        cdp.key("Escape", "Escape")
+        if until(lambda: cdp.evaluate("!document.getElementById('tip')?.classList.contains('on')"),
+                 lambda v: v is True, 3) is not True:
+            return fail("Escape did not hide a lexicon word's definition")
+        # Marking is per heading, skips controls and editable text, and is safe to run twice.
+        once = cdp.evaluate(
+            "(async () => { const m = await import('/lexicon.js'); const h = document.createElement('div');"
+            " h.innerHTML = '<p>One bullet and another bullet.</p><h2>Next</h2><p>A bullet again.</p>"
+            "<label>bullet</label><div contenteditable>bullet</div><div role=button>bullet</div>"
+            "<svg><text>bullet</text></svg><h2>Third</h2><p>Bullet once more.</p>"
+            "<h2>Fourth</h2><p>A bullet in view.</p><details id=shut><summary>More</summary>"
+            "<h3>Inside</h3><p>bullet shut</p></details><p>bullet after the details.</p>';"
+            " m.markTerms(h); const first = [...h.querySelectorAll('.term')].map((t) => t.textContent);"
+            " m.markTerms(h);"
+            " const inShut = h.querySelectorAll('#shut .term').length;"
+            " const fourth = [...h.querySelectorAll('.term')].filter((t) => t.closest('p')?.textContent.includes('in view')).length;"
+            " return {first, again: h.querySelectorAll('.term').length, inShut, fourth,"
+            " after: [...h.querySelectorAll('.term')].some((t) => t.closest('p')?.textContent.includes('after the details'))}; })()")
+        # Where the marks are: none in the closed details, one in the visible bullet, and a heading
+        # inside the closed body does not start a new section for the text after it.
+        if (once.get("first") != ["bullet", "bullet", "Bullet", "bullet"] or once.get("again") != 4
+                or once.get("inShut") != 0 or once.get("fourth") != 1 or once.get("after")):
+            return fail(f"the lexicon did not mark once per heading, repeatably, skipping a closed details: {once}")
+        # Opening a details inside a marked host marks its words; one outside every marked host (a chat
+        # tool call, the inbox) stays untouched.
+        opened = cdp.evaluate(
+            "(async () => { const m = await import('/lexicon.js'); const h = document.createElement('div');"
+            " h.innerHTML = '<p>Plain text.</p><details id=late><summary>More</summary><p>A bullet inside.</p></details>';"
+            " document.body.append(h); m.markTerms(h); const before = h.querySelectorAll('#late .term').length;"
+            " const tool = document.createElement('div');"
+            " tool.innerHTML = '<details class=msg-tool><summary>tool</summary><p>A bullet in a tool call.</p></details>';"
+            " document.body.append(tool);"
+            " const toggled = (d) => new Promise((go) => { d.addEventListener('toggle', () => setTimeout(go, 50), {once: true}); d.open = true; });"
+            " await toggled(h.querySelector('#late')); await toggled(tool.firstChild);"
+            " const r = {before, after: h.querySelectorAll('#late .term').length, tool: tool.querySelectorAll('.term').length};"
+            " h.remove(); tool.remove(); return r; })()")
+        if opened != {"before": 0, "after": 1, "tool": 0}:
+            return fail(f"opening a details did not mark inside a marked host only: {opened}")
+        cdp.call("Input.dispatchMouseEvent", type="mouseMoved", x=2, y=2)
+        until(lambda: cdp.evaluate("!document.getElementById('tip')?.classList.contains('on')"),
+              lambda v: v is True, 3)
+        cdp.click(where["x"], where["y"])
+        tapped = until(lambda: cdp.evaluate(
+            "document.getElementById('tip')?.classList.contains('on') ? document.getElementById('tip').textContent : ''"),
+            bool, 3)
+        if tapped != shown:
+            return fail(f"tapping a lexicon word did not show its definition: {tapped!r}")
+        # A second touch tap on the word whose definition is showing closes it again.
+        closed = cdp.evaluate(
+            "(() => { const t = document.querySelector('#reader-body .term');"
+            " t.dispatchEvent(new PointerEvent('pointerdown', {bubbles: true, pointerType: 'touch'}));"
+            " t.click(); return document.getElementById('tip').classList.contains('on'); })()")
+        if closed is not False:
+            return fail("a second tap on a lexicon word did not close its definition")
+        # A re-read index reaches words already drawn: a changed definition is refreshed, a dropped
+        # entry is plain text again with nothing pointing at its removed description, and terms that
+        # slug alike keep their own descriptions. The real index is read again at the end.
+        index = json.dumps(LIBRARY_INDEX["lexicon"])
+        reread = cdp.evaluate(
+            "(async () => { const m = await import('/lexicon.js'); const orig = " + index + ";"
+            " const t = document.querySelector('#reader-body .term'); const name = t.dataset.term;"
+            " const dangling = () => [...document.querySelectorAll('.term')]"
+            ".filter((s) => !document.getElementById(s.getAttribute('aria-describedby'))).length;"
+            " m.lexiconRead(orig.map((e) => e.term === name ? {...e, text: 'Changed.'} : e));"
+            " const changed = {title: t.title === name + '\\nChanged.', note: document.getElementById(t.getAttribute('aria-describedby'))?.textContent};"
+            " m.lexiconRead(orig.filter((e) => e.term !== name));"
+            " const dropped = {connected: t.isConnected, dangling: dangling(),"
+            " spans: [...document.querySelectorAll('.term')].filter((s) => s.dataset.term === name).length};"
+            " const h = document.createElement('div'); h.innerHTML = '<p>See C++ and a C# and a c# here.</p>';"
+            " document.body.append(h);"
+            " m.lexiconRead([{term: 'C++', forms: [], text: 'First.', mark: true},"
+            " {term: 'C#', forms: [], text: 'Second.', mark: true}, {term: 'c#', forms: [], text: 'Third.', mark: true}]);"
+            " m.markTerms(h);"
+            " const notes = [...h.querySelectorAll('.term')].map((s) => [s.textContent, document.getElementById(s.getAttribute('aria-describedby'))?.textContent]);"
+            " h.remove(); m.lexiconRead(orig);"
+            " return {changed, dropped, notes, restored: dangling()}; })()")
+        if (reread.get("changed") != {"title": True, "note": "Changed."}
+                or reread.get("dropped") != {"connected": False, "dangling": 0, "spans": 0}
+                or reread.get("notes") != [["C++", "First."], ["C#", "Second."], ["c#", "Third."]]
+                or reread.get("restored")):
+            return fail(f"a re-read lexicon index left stale or clashing words: {reread}")
+        # A box that is not the reader (research, marketplace) drawn before the index arrives: flagged
+        # with nothing marked, then marked once the index lands.
+        early = cdp.evaluate(
+            "(async () => { const m = await import('/lexicon.js'); const orig = " + index + ";"
+            " const h = document.createElement('div'); h.innerHTML = '<p>The backend runs.</p>';"
+            " document.body.append(h); m.lexiconRead([]);"
+            " const marks = m.markTerms(h);"
+            " const before = {flag: h.hasAttribute('data-lexicon'), marks, drawn: h.querySelectorAll('.term').length};"
+            " m.lexiconRead(orig);"
+            " const after = h.querySelectorAll('.term').length; h.remove();"
+            " return {before, after}; })()")
+        if early != {"before": {"flag": True, "marks": 0, "drawn": 0}, "after": 1}:
+            return fail(f"a page drawn before the lexicon index was not marked when it arrived: {early}")
+        cdp.call("Input.dispatchMouseEvent", type="mouseMoved", x=2, y=2)
         shot.with_name("cockpit-library-file.png").write_bytes(
             base64.b64decode(cdp.call("Page.captureScreenshot", format="png")["data"]))
         missed = cdp.evaluate(library_click_expr("#reader .reader-bar .reader-back", "Edit"))
@@ -5140,6 +5307,17 @@ def main() -> int:
         back = until(lambda: cdp.evaluate(LIBRARY_OPEN), lambda v: bool(v and v.get("rows")), 5)
         if not back or back.get("active") != ["Instructions"] or "SOUL.md" not in back["rows"]:
             return fail(f"back from CLAUDE.md did not return to the Instructions tab: {back}")
+        # The reader showed a page whose words were marked a moment ago; what it shows now is not that
+        # page, so a details opened in it (a chat's turn fold, a mail) marks nothing.
+        stale = cdp.evaluate(
+            "(async () => { const body = document.getElementById('reader-body');"
+            " const d = document.createElement('details'); d.innerHTML = '<summary>s</summary><p>A bullet.</p>';"
+            " body.append(d);"
+            " await new Promise((go) => { d.addEventListener('toggle', () => setTimeout(go, 50), {once: true}); d.open = true; });"
+            " const r = {flag: body.hasAttribute('data-lexicon'), marks: d.querySelectorAll('.term').length};"
+            " d.remove(); return r; })()")
+        if stale != {"flag": False, "marks": 0}:
+            return fail(f"the reader kept the lexicon flag of the page before it: {stale}")
 
         missed = cdp.evaluate(library_click_expr("#reader .reader-row", "SOUL.md"))
         if missed:
@@ -6432,6 +6610,13 @@ def main() -> int:
             return fail(f"dragging {drag_top} below the last job: slid {marked}, order {placed} at the drop"
                         f" and {dropped} after the answer, list top {rest_top} then {dropped_top},"
                         f" sent {jobs_frames[-1].get('change')}")
+        # The drop's answer repaints the list after the drop moved the row, and puts the dream
+        # numbers back above the first dream job: rows read before it lands sit higher by then,
+        # and the drag back aimed at their old place dropped one row short.
+        first_dream = next(j for j in want if j.startswith("dream-"))
+        until(lambda: cdp.evaluate("""(() => { let n = document.querySelector('#jobs-list > .job-dream');
+          while (n && !n.matches('.job')) n = n.nextElementSibling;
+          return n?.dataset.job ?? null; })()"""), lambda j: j == first_dream, 5)
         spots = grips()
         cdp.drag(*spots[drag_top][:2], 0, spots[want[0]][2] + 4 - spots[drag_top][1])
         dropped = until(lambda: cdp.evaluate(drag_names), lambda ids: ids == drag_order, 5)
@@ -7246,6 +7431,34 @@ def main() -> int:
                 "document.getElementById('trust-sharing').title"):
             return fail("the Trust panel does not say friends' boxes are in the egress record")
         # A listed guest's cap is edited in place, and "no cap" sends null: no remove and re-add.
+        # The videos tick sends its change; with pick_models ticked it shows ticked and disabled.
+        sharing_frames.clear()
+        videos_js = ("(() => { const i = document.querySelector('#sharing-guests"
+                     " [data-login=\"bo@example.test\"] .sharing-videos input');"
+                     " return [i.checked, i.disabled]; })()")
+        cdp.evaluate("document.querySelector('#sharing-guests [data-login=\"bo@example.test\"]"
+                     " .sharing-videos input').click()")
+        until(lambda: sharing_frames, bool, 5)
+        ticked = until(lambda: cdp.evaluate(videos_js), lambda v: v == [True, False], 5)
+        if sharing_frames != [{"type": "sharing.set", "guest": "bo@example.test", "videos": True}] \
+                or ticked != [True, False]:
+            return fail(f"ticking May make videos sent {sharing_frames}; the tick reads {ticked}")
+        sharing_frames.clear()
+        cdp.evaluate("document.querySelector('#sharing-guests [data-login=\"bo@example.test\"]"
+                     " .sharing-pick input').click()")
+        until(lambda: sharing_frames, bool, 5)
+        forced = until(lambda: cdp.evaluate(videos_js), lambda v: v == [True, True], 5)
+        if forced != [True, True]:
+            return fail(f"with May pick any model ticked, the videos tick reads {forced}")
+        cdp.evaluate("document.querySelector('#sharing-guests [data-login=\"bo@example.test\"]"
+                     " .sharing-videos input').click()")
+        sharing_frames.clear()
+        cdp.evaluate("document.querySelector('#sharing-guests [data-login=\"bo@example.test\"]"
+                     " .sharing-pick input').click()")
+        until(lambda: sharing_frames, bool, 5)
+        back = until(lambda: cdp.evaluate(videos_js), lambda v: v == [True, False], 5)
+        if back != [True, False]:
+            return fail(f"unticking May pick any model did not show the stored videos value: {back}")
         sharing_frames.clear()
         cdp.evaluate("""(() => { const box = document.querySelector(
             '#sharing-guests [data-login="bo@example.test"] .sharing-cap input[type=number]');
@@ -9601,6 +9814,48 @@ def main() -> int:
                 shot.with_name(f"cockpit-market-details-{theme}-{tab_width}.png").write_bytes(
                     base64.b64decode(cdp.call("Page.captureScreenshot", format="png")["data"]))
             cdp.call("Emulation.clearDeviceMetricsOverride")
+        # The jobs an addon brings are switched in its details (2026-12-27: Dreaming on, both its jobs still off, and
+        # nothing said so): off and saying so on the card, one jobs.save per press, a job with a warning on the second.
+        job = {"id": "radar-scan", "trigger": "idle", "enabled": False, "gates": [], "min_interval": "", "start": "",
+               "priority": 0, "status": None, "at": None, "ran_at": None, "description": "Scans a feed"}
+        jobs_added["radar-scan"] = job
+        jobs_kept = list(jobs_answered)
+        jobs_answered.clear()
+        send_frame(PAGE_SOCKET[0], json.dumps({"type": "CUSTOM", "name": "jobs.read", "value": {
+            **JOBS_VIEW, "jobs": [*JOBS_VIEW["jobs"], job]}}).encode(), mask=False)
+        job_row = "(() => { const s = document.querySelector('#market-addons .market-job [data-job=radar-scan]');" \
+                  " return s && [s.getAttribute('aria-checked'), s.closest('.market-job').textContent," \
+                  " document.activeElement === s]; })()"
+        drawn_job = until(lambda: cdp.evaluate(job_row), bool, 5)
+        if drawn_job != ["false", "radar-scanScans a feed", False]:
+            return fail(f"the details do not list the addon's job with its switch: {drawn_job}")
+        shot.with_name("cockpit-market-jobs.png").write_bytes(
+            base64.b64decode(cdp.call("Page.captureScreenshot", format="png")["data"]))
+        cdp.evaluate("(() => { const s = document.querySelector('#market-addons [data-job=radar-scan]'); s.focus(); s.click(); })()")
+        want_save = {"type": "jobs.save", "change": {"job": "radar-scan", "enabled": True}}
+        switched_job = until(lambda: jobs_frames and jobs_frames[-1] == want_save and cdp.evaluate(job_row),
+                             lambda v: bool(v) and v[0] == "true" and v[2], 5)
+        if not switched_job or switched_job[0] != "true" or not switched_job[2]:
+            return fail(f"the job's switch did not save, or lost the focus: {switched_job} {jobs_frames[-1:]}")
+        send_frame(PAGE_SOCKET[0], json.dumps({"type": "CUSTOM", "name": "jobs.read", "value": {
+            **JOBS_VIEW, "jobs": [*JOBS_VIEW["jobs"], {**job, "warns": "This posts for good."}]}}).encode(), mask=False)
+        until(lambda: cdp.evaluate(job_row), lambda v: bool(v) and v[0] == "false", 5)
+        before_warn = len(jobs_frames)
+        cdp.evaluate("document.querySelector('#market-addons [data-job=radar-scan]').click()")
+        warned = cdp.evaluate("document.querySelector('#market-addons .market-job .job-warn')?.textContent")
+        if warned != "This posts for good. Press again to go on." or len(jobs_frames) != before_warn:
+            return fail(f"a job with a warning was switched on at the first press: {warned!r} {jobs_frames[before_warn:]}")
+        cdp.evaluate("document.querySelector('#market-addons .market-back').click()")
+        off_line = cdp.evaluate("[...document.querySelectorAll('#market-addons .market-jobs-off')]"
+                                ".map((e) => [e.closest('[data-card]').dataset.card, e.textContent])")
+        if off_line != [["beta", "Its background job is off. Open this card to switch it on."]]:
+            return fail(f"the card does not say its jobs are off: {off_line}")
+        cdp.evaluate("document.querySelector('#market-addons [data-card=beta] .market-desc').click()")
+        del jobs_added["radar-scan"]
+        jobs_answered[:] = jobs_kept
+        send_frame(PAGE_SOCKET[0], json.dumps({"type": "CUSTOM", "name": "jobs.read",
+                   "value": (jobs_kept or [JOBS_VIEW])[-1]}).encode(), mask=False)
+        until(lambda: cdp.evaluate(job_row) is None, bool, 5)
         # Beta is on: its switch turns it off from the details view; the Marketplace stays open and the
         # state shows installing, then done. No terminal is started and the dialog is not closed.
         STACK_RESTARTING[:] = ["pronis-gateway"]
@@ -14287,7 +14542,9 @@ def main() -> int:
                 # controls under them are graded with the cards out of the way.
                 cdp.evaluate("document.getElementById('notify-stack').style.display = 'none'")
                 sel = f"{P} button, {P} select, {P} input"
-                covered = cdp.evaluate(COVERED % json.dumps(sel))
+                # The page is longer than the window: each control is scrolled to, as a person does.
+                covered = cdp.evaluate((COVERED % json.dumps(sel)).replace(
+                    "const r = el", "el.scrollIntoView({block: 'center'}); const r = el", 1))
                 overlapping = cdp.evaluate(OVERLAPPING % json.dumps(sel))
                 if covered["seen"] < 12 or covered["out"] or overlapping["out"]:
                     return fail(f"a Prospects control is covered or overlapped: "
@@ -15614,6 +15871,14 @@ def main() -> int:
                   "present and docked left of the tailnet dots with it on", flush=True)
         else:
             skip_messages("the dialog's presence switch")
+        # Every core panel section is a Panel (cockpit/panel.js): it owns the section, and a second
+        # one on it is refused. Only index.html's sections: an addon's page block may draw its own.
+        core = re.findall(r'<section[^>]*data-surface="([^"]+)"', (HERE / "index.html").read_text())
+        unowned = cdp.evaluate("(async () => { const {Panel} = await import('/panel.js');"
+                               f" return {json.dumps(core)}.filter((s) => !Panel.all.has(s)); }})()")
+        if len(core) < 30 or unowned:
+            return fail(f"core sections no Panel owns: {unowned!r} (of {len(core)})")
+        print(f"ok panels   each of the {len(core)} core sections is owned by its Panel", flush=True)
         # strip, activity, ledger, approvals, senses, panels, page, replay, trust:
         # every section of the roster but the compose box, which drives the turn
         # without being one of the rendered surfaces. Counted off the roster so

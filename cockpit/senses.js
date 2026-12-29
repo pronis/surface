@@ -1,6 +1,9 @@
 /* The senses feed: what the channels' triage decided, as a table. */
 
 import { el, MAX_SENSES, model, node } from "./model.js";
+import { Panel } from "./panel.js";
+
+const senses = new Panel("senses", { refresh: () => {} });
 
 // -- senses feed (Spec 2's ingest contract, triaged) -------------------------
 
@@ -33,7 +36,7 @@ export function renderSenses() {
 
 el.sensesDrops.addEventListener("click", () => { showDrops = !showDrops; renderSenses(); });
 
-export function senseMessage(value) {
+function senseMessage(value) {
   // Only in this table: the owner keeps senses out of the Activity stream.
   // A repeat of the same source, app, kind and decision folds into its row, which
   // moves to the top with the latest score and reason.
@@ -48,3 +51,5 @@ export function senseMessage(value) {
   model.senses.length = Math.min(model.senses.length, MAX_SENSES);
   renderSenses();
 }
+
+senses.on("sense.message", senseMessage);

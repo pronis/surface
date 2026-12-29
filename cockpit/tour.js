@@ -25,6 +25,7 @@ import { TOURS } from "./tour-steps.js";
 import { sendQuiet } from "./wire.js";
 import { NAME } from "./name.js";
 import { openMarketplace } from "./marketplace.js";
+import { seam } from "./seam.js";
 
 const MUTE = "pronis.tour.mute";    // "1": the tour is shown and written, never said
 const GAP = 14, EDGE = 12, PAD = 6;
@@ -392,3 +393,5 @@ window.pronisTours = {
   active: () => active && { name: active.name, index: active.index, steps: active.steps.length },
   cue: lightCue,
 };
+
+seam.socket.on("tour.state", tourState);

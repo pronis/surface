@@ -18,6 +18,11 @@
    other principal gets the refusal back in the note line.
    Every value is untrusted network input — textContent only, never innerHTML. */
 
+import { Panel } from "./panel.js";
+
+// app.js sends policy on every socket open, so this Panel has nothing of its own to ask.
+const gate = new Panel("gate", { refresh: () => {} });
+
 const $ = (id) => document.getElementById(id);
 
 const node = (tag, cls, text) => {
@@ -145,3 +150,5 @@ export function initGate(sendFn) {
     $("gate-tool").value = "";
   };
 }
+
+gate.on("policy.read", gateRead);

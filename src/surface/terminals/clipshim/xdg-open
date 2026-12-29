@@ -1,0 +1,11 @@
+#!/bin/sh
+# `xdg-open` for a cockpit pane, which has no display (`surface/terminals/tmux.py`, DESKTOP_VARS): the
+# user manager, which holds the desktop's, opens the link. Without it a link clicked in Claude Code said
+# "couldn't open your browser". A display variable that is set, even to nothing, is the memoryfield's
+# desktop gate keeping an agent's own commands off the screen: those get the real program and its refusal.
+if [ -n "${DISPLAY+set}${WAYLAND_DISPLAY+set}" ]; then
+	command -p xdg-open "$@"
+	exit
+fi
+# KillMode: a browser this starts must outlive the opener.
+exec systemd-run --user --collect --quiet --same-dir -p KillMode=process -- xdg-open "$@"

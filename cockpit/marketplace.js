@@ -10,6 +10,8 @@
    Pressing an addon card (not its switch) opens its details in place of the grid: the switch in the
    heading, the picture, the full description, what it adds and needs, and beside them the
    addon's own page (`addons.doc`), rendered in place so reading it never leaves the Marketplace.
+   The details of an addon that is on also carry a switch per background job it brings, the Background panel's
+   own (`jobs.save`); its card says when all of them are off.
    Companions: one card per companion app of the setup check, its version at the top right and
    one action: Install, "Update to <version>" when the installed copy is older than its pin
    (`outdated`), or a quiet Installed. A press sends `companions.install` (one id, never a list);
@@ -27,9 +29,14 @@ import { model, node } from "./model.js";
 import { sendQuiet } from "./wire.js";
 import { NAME } from "./name.js";
 import { renderMarkdown } from "./reader.js";
-import { mountBlueprintPage } from "./library.js";
+import { markTerms } from "./lexicon.js";
+import { libraryFile, mountBlueprintPage } from "./library.js";
+import { seam } from "./seam.js";
+import { Panel } from "./panel.js";
+import { pressedTwice } from "./jobs.js";
 
 const SURFACE = "marketplace";
+const panel = new Panel(SURFACE, { refresh: () => {} });
 const TABS = ["addons", "companions", "blueprint"];
 let rows = null;      // the last `addons.read` value: { addons: [...] } or { error }
 let clicked = null;   // the addon id the last change was asked for, which the reply's error belongs to
@@ -42,6 +49,9 @@ let blueprintLoaded = false;
 let detail = null;    // the addon id whose details replace the grid
 const pages = new Map();  // addon id -> its `addons.doc` answer ({text} or {error}); absent while not asked
 let pageAsked = null;     // the addon whose page the next `library.file` answer is
+let jobRows = new Map();  // job id -> its `jobs.read` row
+let jobAsked = false; // a job switch pressed here is waiting for its answer
+let jobError = "";    // why the last one was refused
 let runs = {};        // the gateway's background runs: { addons: {state, error}, companions: {...} }
 let ranKind = null;   // the run this page started, whose result the status line reports
 let waitStart = 0;    // polls still allowed to read "idle" right after a start (the run may not have begun)
@@ -173,6 +183,59 @@ function addonSwitch(addon) {
   return toggle;
 }
 
+/** The background jobs an addon that is on brings, as the Background panel lists them. */
+const addonJobs = (addon) => (addon.enabled ? addon.adds?.jobs || [] : []).map((j) => jobRows.get(j.id)).filter(Boolean);
+
+/** On the card: an addon whose jobs are all off does nothing in the background, which its own switch cannot say. */
+function jobsOff(addon) {
+  const jobs = addonJobs(addon);
+  if (!jobs.length || jobs.some((j) => j.enabled)) return [];
+  return [node("span", "market-state market-jobs-off", jobs.length > 1
+    ? `Its ${jobs.length} background jobs are off. Open this card to switch them on.`
+    : "Its background job is off. Open this card to switch it on.")];
+}
+
+/** In the details: each job with its switch, the same one the Background panel has. */
+function jobSwitches(addon) {
+  const jobs = addonJobs(addon);
+  if (!jobs.length) return [];
+  const box = node("section", "market-jobs");
+  box.append(node("h4", "market-jobs-title", "Background jobs"));
+  for (const job of jobs) {
+    const row = node("div", "market-job");
+    const toggle = node("button", "market-switch");
+    toggle.type = "button";
+    toggle.dataset.job = job.id;
+    toggle.setAttribute("role", "switch");
+    toggle.setAttribute("aria-checked", String(job.enabled));
+    toggle.setAttribute("aria-label", `${job.id} background job`);
+    toggle.title = job.enabled ? "Turn this job off" : "Turn this job on";
+    toggle.onclick = () => {
+      if (!job.enabled && !pressedTwice(job, row, toggle)) return;
+      if (!sendQuiet({ type: "jobs.save", change: { job: job.id, enabled: !job.enabled } })) return;
+      jobAsked = true;
+      toggle.setAttribute("aria-checked", String(!job.enabled));
+    };
+    const text = node("div", "market-job-text");
+    text.append(node("b", null, job.id), node("span", "market-state", job.description || ""));
+    row.append(text, toggle);
+    box.append(row);
+  }
+  if (jobError) box.append(node("p", "market-error", jobError));
+  return [box];
+}
+
+/** `jobs.read` and `jobs.saved`: redrawn only when a switch moved or a press here was answered, so the panel's
+ *  minute poll never takes away a warning waiting for its second press. */
+function marketplaceJobs(value) {
+  const answered = jobAsked;
+  if (answered) jobError = value.error ? `Not switched: ${value.error}` : "";
+  jobAsked = false;
+  const before = jobRows;
+  if (!value.error) jobRows = new Map((value.jobs || []).map((j) => [j.id, j]));
+  if (answered || jobRows.size !== before.size || [...jobRows].some(([id, j]) => before.get(id)?.enabled !== j.enabled)) renderAddons();
+}
+
 /** Under the card's text, only what the switch cannot say: what the press is doing, or that on means a download. */
 function addonState(addon) {
   const run = runs.addons?.state;
@@ -230,7 +293,7 @@ function addonCard(addon, failure) {
   if (badges.childElementCount) li.prepend(badges);
   // A required app it does not bring itself (Tailscale for Messages) is named too, so it is seen before the switch.
   const needed = (addon.needs || []).filter((a) => !addon.brings?.some((b) => b.id === a.id));
-  li.querySelector(".market-desc").after(...withLine(addon.brings), ...withLine(needed, "Needs "), ...addonState(addon));
+  li.querySelector(".market-desc").after(...withLine(addon.brings), ...withLine(needed, "Needs "), ...addonState(addon), ...jobsOff(addon));
   li.querySelector(".market-body").append(...suggestions(addon));
   return li;
 }
@@ -412,6 +475,7 @@ function addonPage(addon) {
     box.append(node("p", "market-error", got.error));
   } else {
     renderMarkdown(box, got.text);
+    markTerms(box);
     // The page's own "# Title" repeats the name the details already head the text with.
     if (box.firstElementChild?.matches("h2.md-h")) box.firstElementChild.remove();
   }
@@ -445,7 +509,7 @@ function addonDetails(addon, failure) {
   }
   const box = detailShell(addon.name, addon.image || addon.art, addonChips(addon), addon.description, facts,
     [...addonState(addon), addonSwitch(addon)], addonProblem(addon, failure), addonPage(addon));
-  box.querySelector(".market-cols").before(...suggestions(addon));
+  box.querySelector(".market-cols").before(...suggestions(addon), ...jobSwitches(addon));
   return box;
 }
 
@@ -567,6 +631,7 @@ function appProblem(option) {
 
 function openDetail(id) {
   detail = id;
+  jobError = "";
   pages.delete(id);  // each opening reads the page as it is on disk now
   renderAll();
   document.querySelector("#market-addons .market-back")?.focus();
@@ -609,7 +674,7 @@ function renderAddons() {
   // The focus survives a redraw (a press and each poll redraw): it goes back to the same control.
   const had = document.activeElement?.closest?.("#market-addons") ? document.activeElement : null;
   const where = had && { id: had.closest("[data-card]")?.dataset.card, cls: had.classList[0],
-    key: had.dataset.get || had.dataset.later };
+    key: had.dataset.get || had.dataset.later || had.dataset.job };
   if (open) box.replaceChildren(addonDetails(open, rows.error && open.id === clicked ? rows.error : null));
   else {
     const grid = node("div", "market-grid");
@@ -620,7 +685,7 @@ function renderAddons() {
   if (where?.cls) {
     const scope = where.id ? box.querySelector(`[data-card="${CSS.escape(where.id)}"]`) : box;
     const same = where.key && scope?.querySelector(`.${CSS.escape(where.cls)}[data-get="${CSS.escape(where.key)}"],`
-      + `.${CSS.escape(where.cls)}[data-later="${CSS.escape(where.key)}"]`);
+      + `.${CSS.escape(where.cls)}[data-later="${CSS.escape(where.key)}"],.${CSS.escape(where.cls)}[data-job="${CSS.escape(where.key)}"]`);
     (same || scope?.querySelector(`.${CSS.escape(where.cls)}`))?.focus();
   }
 }
@@ -831,12 +896,12 @@ function renderRun() {
   renderRestart();
 }
 
-/** The addons switched here whose engine tools only load on a gateway restart. */
+/** The addons switched here that change what the engine loads as it starts: its tools, or core code reading the switch. */
 function needsEngine() {
-  return (rows?.addons || []).filter((a) => switched.has(a.id) && a.adds?.tools?.length);
+  return (rows?.addons || []).filter((a) => switched.has(a.id) && (a.adds?.tools?.length || a.adds?.restart));
 }
 
-/** Beside the tabs, and only when justified: the gateway is stale and a switch made here changed its tools. */
+/** Beside the tabs, and only when justified: the gateway is stale and a switch made here changed what it loads. */
 function renderRestart() {
   const slot = $("market-restart");
   if (!slot) return;
@@ -856,7 +921,7 @@ function restartControl(names) {
   const go = node("button", "chip market-restart", armed ? "Restart anyway" : "Restart engine");
   go.type = "button";
   go.title = cuts.length ? "Something is running that a restart would cut: the first press only asks"
-    : "Restart the gateway, so the engine loads the tools of the addons switched here";
+    : "Restart the gateway, so the engine picks up the addons switched here";
   go.onclick = () => {
     if (cuts.length && !armed) {
       armedUntil = Date.now() + ARM_MS;
@@ -879,6 +944,7 @@ document.addEventListener("pronis:stack", (e) => {
 export function marketplaceAsk() {
   sendQuiet({ type: "addons" });
   sendQuiet({ type: "setup" });
+  sendQuiet({ type: "jobs" });
 }
 
 /** A `library.file` answer the Marketplace asked for (an addon's page, the Blueprint tab); false when the reader did. */
@@ -964,3 +1030,12 @@ $("market-addons")?.closest("section")?.addEventListener("pronis:panel-open", ()
 });
 showTab("addons");
 renderAddons();
+
+// One listener for both owners of a library file: an addon's blueprint, else the library.
+seam.socket.on("library.file", (value) => {
+  if (!marketplaceFile(value)) libraryFile(value);
+});
+
+panel.on("addons.read", marketplaceRead);
+panel.on("jobs.read", marketplaceJobs);
+panel.on("jobs.saved", marketplaceJobs);

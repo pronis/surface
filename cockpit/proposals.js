@@ -1,3 +1,5 @@
+import { seam } from "./seam.js";
+
 /* The evening's list of changes the machine made or proposes (D.83), under the
    memory review on the Morning page. The gateway runs the composition's machine/proposals.py
    (src/surface/proposals.py); every reply is the fresh list:
@@ -188,3 +190,5 @@ export function initProposals(sendFn) {
     act(null, "keep-applied");
   };
 }
+
+seam.socket.on("proposals.listed", proposalsRead);

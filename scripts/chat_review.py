@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import sys
 
-from surface import brief, runs
+from surface import brief, llm, runs
 from surface.config import SURFACE, Config, token_for
 
 
@@ -23,7 +23,7 @@ def main() -> int:
         return 0
     if result.get("error"):
         print(f"chat-review: {result['date']}: {result['error']}")
-        return 1
+        return llm.exit_status(1)
     print(f"chat-review: {result['date']} "
           f"{'kept' if result.get('cached') else 'written' if result.get('text') else 'no chat today'}")
     if result.get("text") and not result.get("cached"):

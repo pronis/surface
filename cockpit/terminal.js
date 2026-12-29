@@ -241,9 +241,27 @@
   // The clipboard write every copy path ends in. An OSC 52 lands a moment
   // after the mouse-up that caused it, still inside that gesture, which is
   // what the async API needs (window/termcheck.py proves it in WebKitGTK);
-  // execCommand is only for a browser without the async API.
-  function copyText(text) {
+  // execCommand is only for a browser without the async API. The window's focus
+  // is read here, at every write: a program in a background tab does not get
+  // the clipboard, and the refusal is said once on the status chip and logged
+  // by the gateway, never kept to be replayed when the window is next focused.
+  // At most one chip and one log line per tab every REFUSAL_EVERY_MS, with the count since:
+  // a program that loops on OSC 52 must not flood the status chip or the gateway's log.
+  const REFUSAL_EVERY_MS = 10000;
+  let lastRefusal = -Infinity;
+  let refusals = 0;
+  function copyText(text, via = "a copy") {
     if (!text) return;
+    if (!document.hasFocus()) {
+      refusals += 1;
+      if (performance.now() - lastRefusal < REFUSAL_EVERY_MS) return;
+      const times = refusals > 1 ? ` (${refusals} times)` : "";
+      lastRefusal = performance.now();
+      refusals = 0;
+      flash(`${via} refused${times}: the cockpit window is not in focus`, true);
+      sendCtl({ refused: `${via}${times}` });
+      return;
+    }
     const fallback = () => {
       const area = document.createElement("textarea");
       area.value = text;
@@ -419,6 +437,8 @@
     // it. Plain text paste is untouched — nothing here fires unless the
     // clipboard actually carries an image.
     host.addEventListener("paste", (event) => {
+      // A paste carries the clipboard into the page: only from a window the owner is in.
+      if (!document.hasFocus()) { event.preventDefault(); event.stopPropagation(); return; }
       const item = [...(event.clipboardData?.items || [])].find((i) => i.type.startsWith("image/"));
       if (!item) return;
       event.preventDefault();
@@ -451,7 +471,7 @@
       if (!payload || payload === "?") return true;
       try {
         const bytes = Uint8Array.from(atob(payload), (c) => c.charCodeAt(0));
-        copyText(new TextDecoder().decode(bytes));
+        copyText(new TextDecoder().decode(bytes), "OSC 52 copy");
       } catch { /* not base64: nothing to copy */ }
       return true;
     });
@@ -1099,6 +1119,7 @@
   // between the control socket and a tab's, and a tab socket getting a
   // `sessions` push the control socket missed must still update the row.
   function handleCommon(msg) {
+    if (msg.clipboard_refused) { flash(msg.clipboard_refused, true); return true; }
     if (msg.launchers) { buttons(msg.launchers); return true; }
     if (msg.cwd) { dirs(msg); return true; }
     if (msg.sessions) { reconcileTabs(msg.sessions); return true; }
@@ -1239,10 +1260,23 @@
     };
   }
 
+  // The gateway lets a pane's `xclip` through only while it was told, a moment ago, that this
+  // window is focused (`terminals/clipboard.py`): said at every change and repeated while
+  // true, so a page that stops saying it, or reloads, reads as unfocused there.
+  const FOCUS_BEAT_MS = 2000;
+  const reportFocus = () => sendCtl({ focus: document.hasFocus() });
+  window.addEventListener("focus", reportFocus);
+  window.addEventListener("blur", reportFocus);
+  document.addEventListener("visibilitychange", reportFocus);
+  setInterval(() => { if (document.hasFocus()) reportFocus(); }, FOCUS_BEAT_MS);
+
   let controlRetry = 500;
   function connectControl() {
     controlSocket = new WebSocket(GATEWAY);
-    controlSocket.onopen = () => controlSocket.send(JSON.stringify({ token: token() }));
+    controlSocket.onopen = () => {
+      controlSocket.send(JSON.stringify({ token: token() }));
+      reportFocus();
+    };
     controlSocket.onmessage = (ev) => {
       let msg;
       try { msg = JSON.parse(ev.data); } catch { return; }

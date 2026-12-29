@@ -32,8 +32,11 @@
 # is all there is.
 [terminals.claude]
 title = "Claude Code — the agent this is built with"
+# Bare `claude`, found on the tab's PATH (tmux.USER_BIN, then the service's), so
+# whichever install the box has starts: the native installer's ~/.local/bin link,
+# a mise shim, npm, or a distro package such as Omarchy's claude-code in /usr/bin.
 argv = [
-  "~/.local/bin/claude",
+  "claude",
   "--settings", "~/.local/share/pronis/root/machine/policy/claude_hooks.json",
 ]
 cwd = "~/.local/share/pronis/root"
@@ -67,7 +70,7 @@ cwd = "~/.local/share/pronis/root"
 title = "Claude Code — the shared Pronis setup, none of your own settings"
 claude_profile = "~/.local/share/pronis/root/memoryfield/claude"
 argv = [
-  "~/.local/bin/claude",
+  "claude",
   "--settings", "~/.local/share/pronis/root/machine/policy/claude_shared_settings.json",
   "--setting-sources", "project",
   "--strict-mcp-config",

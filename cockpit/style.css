@@ -1261,6 +1261,11 @@ button[disabled] { cursor: default; opacity: .5; }
 .a2ui-unknown { color: var(--bad); font-size: var(--fs-1); border: 1px dashed var(--bad); border-radius: 3px; padding: 1px 6px; }
 .a2ui-error { color: var(--bad); font-size: var(--fs-1); border: 1px dashed var(--bad); border-radius: 3px; padding: 1px 6px; }
 .a2ui-unresolved { color: var(--dim); font-style: italic; }
+/* A Panel's body (panel.js): the tree is the panel, so its root draws no second frame. */
+.panel-body > .a2ui-panel { border: 0; padding: 0; background: none; }
+.a2ui-button { margin: 4px 6px 4px 0; }
+.a2ui-button.armed, .panel-body button.armed { border-color: var(--bad); color: var(--ink); }
+.panel-error { margin: 0 0 6px; color: var(--bad); font-size: var(--fs-1); }
 .kind-panel .tag, .stream > .row[data-notice="research"] > .tag { color: var(--think); border-color: rgba(var(--violet), .35); background: rgba(var(--violet), .08); }
 .kind-page .tag { color: var(--accent); border-color: rgba(var(--teal), .3); background: rgba(var(--teal), .07); }
 
@@ -1863,6 +1868,12 @@ html[data-mode="light"] .market { --sel: #0b8576; --sel-rgb: 11, 133, 118; --sel
 .market-suggest .market-error { flex: 1 1 100%; margin: 0; }
 .market-suggest .market-progress { flex: 1 1 100%; }
 .market-detail > .market-suggest { margin: 0 0 14px; }
+/* An addon's background jobs in its details: a line each, its switch at the right. */
+.market-jobs { max-width: 75ch; margin: 0 0 18px; }
+.market-jobs-title { margin: 0 0 4px; font-size: var(--fs-1); color: var(--ink); }
+.market-job { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; padding: 10px 0; border-top: 1px solid var(--line); }
+.market-job-text { flex: 1 1 0; min-width: 0; display: grid; gap: 2px; }
+.market-job > .job-warn { flex: 1 1 100%; margin: 0; padding: 0; }
 .market-goes { display: flex; align-items: center; gap: 8px; min-height: 24px; }
 .market-goes > :first-child { white-space: nowrap; }
 .market-goes .market-install { padding: 1px 10px; font-size: var(--fs-1); }
@@ -2940,6 +2951,13 @@ button.job-gate:hover .job-gate-dot { opacity: .9; }
   opacity: 0; transition: opacity var(--t) var(--ease);
 }
 #tip.on { opacity: 1; }
+
+/* A lexicon word (lexicon.js): marked on every page the library draws. The underline is faint
+   enough to read past, and firms up when the pointer or the keyboard is on the word. */
+.term { text-decoration: underline dotted; text-decoration-thickness: 1px; text-underline-offset: .22em;
+  text-decoration-color: rgba(var(--teal), .4); cursor: help; }
+.term:hover, .term:focus-visible { text-decoration-color: rgb(var(--teal)); }
+.term:focus-visible { outline: 1px solid rgba(var(--teal), .7); outline-offset: 2px; border-radius: 2px; }
 
 /* The daily times drawer: open while the caret says so (header.js), over the music deck and
    the shutdown line, which moves into the drawer as .time-status while it is open. */

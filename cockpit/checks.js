@@ -16,6 +16,7 @@
 
 import { $, node } from "./model.js";
 import { NAME } from "./name.js";
+import { seam } from "./seam.js";
 
 const READ_EVERY_MS = 30000;
 const FOLLOWED_MS = 20000; // the runner writes its state every 15 s at the latest
@@ -732,3 +733,9 @@ export function initChecks(sendFn) {
   setInterval(read, READ_EVERY_MS);
   document.addEventListener("pronis:layout", read);
 }
+
+seam.socket.on("health.state", checksRead);
+seam.socket.on("health.saved", checksSaved);
+seam.socket.on("health.told", (value, ev) => checksTold(ev.value));
+seam.socket.on("health.space", checksSpace);
+seam.socket.on("health.cleaned", checksCleaned);

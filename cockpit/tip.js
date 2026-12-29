@@ -86,6 +86,21 @@
   document.addEventListener("focusout", (e) => {
     if (host?.contains(e.target) && !host.contains(e.relatedTarget)) release();
   });
+  // A tap has no hover to wait out: a lexicon word (lexicon.js) shows its definition on the click.
+  // A second tap on the word whose help is showing closes it; pointerdown's own hide would
+  // otherwise leave the click nothing to tell the two taps apart.
+  let tapped = false;
+  document.addEventListener("pointerdown", (e) => {
+    const word = e.target.closest?.(".term");
+    tapped = e.pointerType === "touch" && !!word && host === word && tip.classList.contains("on");
+  }, true);
+  document.addEventListener("click", (e) => {
+    const word = e.target.closest?.(".term");
+    if (!word) return;
+    if (tapped) { tapped = false; release(); return; }
+    take(word, 0);
+    if (host === word) { clearTimeout(timer); show(); }
+  });
   // Acting on the element or moving the page dismisses the help, as a native one does.
   for (const type of ["pointerdown", "keydown", "wheel"]) document.addEventListener(type, hide, true);
   addEventListener("blur", release);

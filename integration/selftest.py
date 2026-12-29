@@ -49,6 +49,8 @@ os.environ["XDG_RUNTIME_DIR"] = str(_home)
 os.environ["XDG_STATE_HOME"] = str(_home / ".local" / "state")
 # A cockpit terminal inherits pronis-surface.service's shared folder, which outranks the line above.
 os.environ.pop("PRONIS_TALKS_DIR", None)
+# The same for its clipboard socket, which every open tab uses.
+os.environ.pop("PRONIS_CLIPBOARD_SOCKET", None)
 sys.path.insert(0, str(ROOT / "src"))
 sys.path.insert(0, str(ROOT / "cockpit"))
 
@@ -131,6 +133,7 @@ STATIC = {
     "/replay.js": "cockpit/replay.js",
     "/trust.js": "cockpit/trust.js",
     "/ledger.js": "cockpit/ledger.js",
+    "/classic.js": "cockpit/classic.js",
     "/answering.js": "cockpit/answering.js",
     "/compose.js": "cockpit/compose.js",
     "/dock.js": "cockpit/dock.js",

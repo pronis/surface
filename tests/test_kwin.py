@@ -175,6 +175,22 @@ def test_reports_fill_the_cache_the_placement_reads():
             session.take(bad)
 
 
+def test_the_owner_is_in_the_window_only_while_kwin_says_so_and_the_screen_is_unlocked():
+    """The page's own `document.hasFocus()` said no while he typed there, and his pastes were refused (2026-12-29)."""
+    changes = []
+    session = kwin.Session(TITLES, on_change=changes.append)
+    assert not session.is_in("Window avatar")  # nothing said yet
+    assert session.take('{"kind": "active", "title": "Window avatar"}') == ("active", "Window avatar")
+    assert session.is_in("Window avatar") and not session.is_in("Window toast")
+    session.lock(True)
+    assert not session.is_in("Window avatar")
+    session.lock(False)
+    assert session.is_in("Window avatar")
+    assert changes == [("active", "Window avatar")] * 2  # the lock and the unlock are both passed on
+    session.take('{"kind": "active", "title": null}')
+    assert not session.is_in("Window avatar")
+
+
 def test_a_report_from_anyone_but_kwin_is_ignored():
     changes = []
     session = kwin.Session(TITLES, on_change=changes.append)

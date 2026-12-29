@@ -139,6 +139,14 @@ def main():
           mine is not None and mine["above"] and mine["noBorder"] and mine["skipTaskbar"], mine)
     grade("the focus stayed with the other window",
           mine is not None and not mine["active"] and seen.get(OTHER, {}).get("active"), seen)
+    grade("KWin says the owner is not in the window", not session.is_in(TITLE), session.active)
+    activate = "for (const w of workspace.windowList()) if (w.caption.endsWith({t})) workspace.activeWindow = w;"
+    kwin_script(folder, "enter", activate.format(t=json.dumps(TITLE)))
+    settle()
+    grade("KWin says he is in it once it has the focus", session.is_in(TITLE), session.active)
+    kwin_script(folder, "leave", activate.format(t=json.dumps(OTHER)))
+    settle()
+    grade("and no longer once he left", not session.is_in(TITLE), session.active)
     grade("pinned: KWin will not tile it", mine is not None and mine["resizable"] is False, mine)
     grade("the frame reported back is KWin's", session.geometry(0, TITLE) == tuple(want),
           session.geometry(0, TITLE))

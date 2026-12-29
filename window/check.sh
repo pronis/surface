@@ -57,6 +57,8 @@ sub options env XVFB_FROM=170 ./optionscheck.sh
 sub kwinfocus ./kwinfocuscheck.sh
 # The native window placed, kept above and pinned against tiling by KWin scripts (kwinplacecheck.sh).
 sub kwinplace ./kwinplacecheck.sh
+# The page told by KWin whether the owner is in the window: its clipboard rule (kwinactivecheck.py).
+sub kwinactive ./kwinplacecheck.sh kwinactivecheck.py
 # The cockpit terminal inside this same window: wheel, copy and paste through
 # tmux to a program and the clipboard (termcheck.py).
 sub term env XVFB_FROM=190 ./termcheck.sh
@@ -66,7 +68,7 @@ sub download env XVFB_FROM=210 ./downloadcheck.sh
 sub paste env XVFB_FROM=230 ./pastecheck.sh
 wait
 failed=""
-for name in music window keep consent options kwinfocus kwinplace term download paste; do
+for name in music window keep consent options kwinfocus kwinplace kwinactive term download paste; do
   [ -f "$out/$name.log" ] || continue
   cat "$out/$name.log"
   [ "$(cat "$out/$name.rc" 2>/dev/null)" = 0 ] || failed="$failed $name"

@@ -77,10 +77,12 @@ PAGE = b"""<!doctype html><html><head><meta charset="utf-8">
 <label hidden><select id="terminal-ask-agent"></select></label><button id="terminal-max" hidden></button>
 <div id="terminal-screen"></div>
 <script src="vendor/xterm.js"></script><script src="vendor/xterm-addon-fit.js"></script>
-<script>/* F8 makes the page read as out of focus while it still gets the keys, as the real window did (2026-12-29). */
+<script>/* F8 makes the page read as out of focus while it still gets the keys, as the real window did (2026-12-29).
+F9 and F10 stand for the window passing on KWin's word that the owner came in, or left. */
 addEventListener("keydown", (e) => {
-  if (e.key !== "F8") return;
+  if (!["F8", "F9", "F10"].includes(e.key)) return;
   e.stopImmediatePropagation(); e.preventDefault();
+  if (e.key !== "F8") { window.pronisActive(e.key === "F9"); return; }
   document.hasFocus = () => false;
   dispatchEvent(new Event("blur"));
 }, true)</script>
@@ -400,6 +402,14 @@ def main() -> int:
         until(lambda: image.exists() and image.read_bytes() == PNG, 5)
         check(image.exists() and image.read_bytes() == PNG,
               "Ctrl+V pasted the image though the page read as out of focus")
+
+        # KWin's word outranks the page's, for as long as the owner is there: no key needed.
+        run("xdotool", "key", "F9")
+        time.sleep(8)  # past the 5 s a key counts and the gateway's own 6 s
+        check(terminal_clipboard.is_focused(), "the clipboard stays open while KWin says the owner is in the window")
+        run("xdotool", "key", "F10")
+        check(bool(until(lambda: not terminal_clipboard.is_focused(), 1.5)),
+              "it shuts at once when KWin says he left")
 
         # Either chord is a new line, not a send: xterm alone sends both as CR.
         for chord in ("ctrl+Return", "shift+Return"):

@@ -1267,18 +1267,22 @@
   // window is focused (`terminals/clipboard.py`): said at every change and repeated while
   // true, so a page that stops saying it, or reloads, reads as unfocused there.
   const FOCUS_BEAT_MS = 2000;
-  let toldInWindow = false;
+  let toldInWindow = false, toldAt = -Infinity;
   const reportFocus = () => {
     toldInWindow = window.pronisInWindow();
+    toldAt = performance.now();
     sendCtl({ focus: toldInWindow });
   };
+  window.addEventListener("pronis:active", reportFocus); // the window's word (keyboard.js)
   window.addEventListener("focus", reportFocus);
   window.addEventListener("blur", reportFocus);
   document.addEventListener("visibilitychange", reportFocus);
   // Before the key goes to the pane (capture, and keyboard.js has counted it already): a Ctrl+V
   // makes Claude Code read the clipboard at once, so the next beat would be too late.
   for (const kind of ["keydown", "pointerdown", "pointerup"]) {
-    window.addEventListener(kind, () => { if (!toldInWindow) reportFocus(); }, true);
+    window.addEventListener(kind, () => {
+      if (!toldInWindow || performance.now() - toldAt > FOCUS_BEAT_MS) reportFocus(); // a late beat too
+    }, true);
   }
   setInterval(() => { if (toldInWindow || window.pronisInWindow()) reportFocus(); }, FOCUS_BEAT_MS);
 

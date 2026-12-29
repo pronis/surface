@@ -193,7 +193,17 @@ def watch_js(pid: int, bus_name: str, titles) -> str:
         # card would take the next sentence typed elsewhere. `before` is the window
         # that had the focus until this one took it.
         "let before = null, current = workspace.activeWindow;\n"
-        "workspace.windowActivated.connect(a => { if (a !== current) { before = current; current = a; } });\n"
+        # Which of these windows the owner is in, null for another app's. The page asks for it:
+        # WebKit's `document.hasFocus()` said no while he typed there (2026-12-29).
+        "let told;\n"
+        "function active() {\n"
+        "  const t = suffix(workspace.activeWindow);\n"
+        "  if (t !== told) { told = t; send({kind: 'active', title: t}); }\n"
+        "}\n"
+        "workspace.windowActivated.connect(a => {\n"
+        "  if (a !== current) { before = current; current = a; }\n"
+        "  active();\n"
+        "});\n"
         "function adopt(w, mapping) {\n"
         "  if (!w || w.pid !== pid) return;\n"
         "  const own = () => {\n"
@@ -208,7 +218,7 @@ def watch_js(pid: int, bus_name: str, titles) -> str:
         "  if (mapping && suffix(w) !== null && workspace.activeWindow === w && before && !before.deleted)\n"
         "    workspace.activeWindow = before;\n"
         "  w.frameGeometryChanged.connect(() => report(w));\n"
-        "  w.captionChanged.connect(() => { own(); report(w); });\n"
+        "  w.captionChanged.connect(() => { own(); report(w); active(); });\n"
         "  report(w);\n"
         "}\n"
         "workspace.windowAdded.connect(w => { adopt(w, true); dock(w); });\n"
@@ -221,6 +231,7 @@ def watch_js(pid: int, bus_name: str, titles) -> str:
         "workspace.virtualScreenGeometryChanged.connect(areas);\n"
         "for (const w of workspace.windowList()) { adopt(w, false); dock(w); }\n"
         "areas();\n"
+        "active();\n"
     )
 
 
@@ -241,13 +252,15 @@ def place_js(pid: int, x: int, y: int, size, title: str) -> str:
 
 
 def parse_report(text: str):
-    """The watcher's report as `("frame", title, (x, y, w, h) | None)` or
-    `("areas", [((x, y, w, h) geometry, (x, y, w, h) area), ...])`; KWinError otherwise."""
+    """The watcher's report as `("frame", title, (x, y, w, h) | None)`,
+    `("active", title | None)` or `("areas", [((x, y, w, h) geometry, (x, y, w, h) area), ...])`; KWinError otherwise."""
     try:
         data = json.loads(text)
         if data["kind"] == "frame":
             frame = data["frame"]
             return "frame", str(data["title"]), None if frame is None else tuple(_ints(frame, 4))
+        if data["kind"] == "active":
+            return "active", None if data["title"] is None else str(data["title"])
         if data["kind"] == "areas":
             return "areas", [(tuple(_ints(s["geometry"], 4)), tuple(_ints(s["area"], 4)))
                              for s in data["screens"]]
@@ -262,7 +275,8 @@ class Session:
 
     `on_change(report)` runs on the GLib main loop after each report, with
     `parse_report`'s tuple: ("areas", ...) when a screen's work area is known or
-    changed, ("frame", title, frame) when a window moved, mapped or went away.
+    changed, ("frame", title, frame) when a window moved, mapped or went away,
+    ("active", title) when the owner entered one of these windows or left it (None).
     """
 
     def __init__(self, titles, on_change=None, run=None, script_dir=None):
@@ -272,6 +286,8 @@ class Session:
         self.script_dir = script_dir
         self.frames: dict[str, tuple[int, ...]] = {}
         self.screens: list[tuple[tuple[int, ...], tuple[int, ...]]] = []
+        self.active: str | None = None
+        self.locked = False
         self.kwin_owner = None
         self.conn = None
 
@@ -288,6 +304,10 @@ class Session:
             self.kwin_owner = owner.unpack()[0]
             info = Gio.DBusNodeInfo.new_for_xml(NODE_XML).interfaces[0]
             self.conn.register_object(OBJECT_PATH, info, self._on_call, None, None)
+            # A locked screen leaves the window active in KWin. KWin is Plasma's screen locker too.
+            self.conn.signal_subscribe(
+                self.kwin_owner, "org.freedesktop.ScreenSaver", "ActiveChanged", "/ScreenSaver", None,
+                Gio.DBusSignalFlags.NONE, lambda *call: self.lock(call[5].unpack()[0]))
         except GLib.Error as exc:
             raise KWinError(exc.message) from exc
         _run_script(watch_js(os.getpid(), self.conn.get_unique_name(), self.titles),
@@ -311,9 +331,19 @@ class Session:
                 self.frames.pop(title, None)
             else:
                 self.frames[title] = frame
+        elif report[0] == "active":
+            self.active = report[1]
         else:
             self.screens = report[1]
         return report
+
+    def lock(self, locked: bool) -> None:
+        self.locked = locked
+        self.on_change(("active", self.active))
+
+    def is_in(self, title: str) -> bool:
+        """Whether the owner is in the window titled `title` now, at an unlocked screen."""
+        return self.active == title and not self.locked
 
     def place(self, pid: int, x: int, y: int, size, title: str) -> bool:
         """Always True: the script itself waits for the window to map."""

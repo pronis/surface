@@ -521,6 +521,14 @@ def main(argv=None):
         """The view on screen: the cockpit's at level 1, the orb's otherwise."""
         return cockpit_view if ui["level"] == 1 else orb_view
 
+    def tell_active():
+        """Tell the cockpit whether the owner is in it, which its clipboard rule asks
+        (keyboard.js, `pronisInWindow`). Only KWin's word; elsewhere the page judges alone."""
+        if kwin_session is not None:
+            inside = json.dumps(ui["level"] == 1 and kwin_session.is_in(TITLE))
+            cockpit_view.run_javascript(
+                f"window.pronisActive && window.pronisActive({inside})", None, None, None)
+
     def name_project(project):
         """Put the focused terminal's "<dir> : <launcher>" in front of the title.
 
@@ -588,6 +596,7 @@ def main(argv=None):
             return
         placement.set_full(False)
         ui["level"] = level
+        tell_active()
         # The stack belongs beside the orb, and the orb is changing size. The
         # question goes with it: the cockpit has its own approval bars, and the
         # orb page that posts this one is hidden (its messages are dropped).
@@ -1006,13 +1015,16 @@ def main(argv=None):
         threading.Thread(target=placement.watch_fullscreen, daemon=True).start()
 
     restack_soon = coalesced(GLib.idle_add, cards.restack)
+    pages.tell_active = tell_active
 
     def on_kwin_report(report):
         """KWin's word on where the window is. A work area known or changed puts the
         window back at its anchor (the first one arrives after the map, which was
         placed against the whole monitor); the orb moving, as under a drag, carries
         the notification stack with it, as `on_configure` does on X11."""
-        if report[0] == "areas":
+        if report[0] == "active":
+            tell_active()
+        elif report[0] == "areas":
             if not ui["full"]:
                 placement.anchor()
         elif report[1] == TITLE and report[2] is not None and cards.stack.get_children():

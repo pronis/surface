@@ -42,7 +42,7 @@ class Pages:
     `cockpit_url`, `placement`, `shown`, `music`, `show_dashboard`, `show_ask`,
     `show_toast`, `focus_source`, `cinny_hide`, `on_cinny`, `open_terminal`, `open_messages`,
     `open_talk`, `name_project`, `on_window_message`, `grab`, `on_press`,
-    `on_motion`, `on_release`."""
+    `on_motion`, `on_release`, `tell_active`."""
 
     def __init__(self, win, state, context, page_origins, hand_token, token_pages, on_hyprland):
         self.win = win
@@ -311,6 +311,7 @@ class Pages:
             f"window.pronisMini && window.pronisMini({json.dumps(self.state.small())})", None, None, None)
         self.cockpit_view.run_javascript(
             f"window.pronisWindowOptions && window.pronisWindowOptions({state})", None, None, None)
+        self.tell_active()  # a page that just loaded knows nothing yet
 
     def on_load(self, view, event):
         # A new cockpit document has no Messages dialog open: the view over it goes.

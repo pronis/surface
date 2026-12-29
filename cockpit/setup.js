@@ -5,7 +5,7 @@ import { renderLight } from "./health.js";
 import { sendQuiet } from "./wire.js";
 import { NAME } from "./name.js";
 import { companionPicker } from "./companions.js";
-import { refreshStack, stackCuts } from "./header.js";
+import { checkStack, refreshStack, stackCuts } from "./header.js";
 import { marketplaceRun, renderApps } from "./marketplace.js";
 import { seam } from "./seam.js";
 
@@ -322,6 +322,7 @@ export function renderSetup() {
     now.type = "button";
     now.title = "restarts what changed and reloads this page";
     let armed = 0;
+    now.onpointerenter = now.onfocus = checkStack;
     now.onclick = () => {
       // Work it would cut off: the first press only says what, like the window menu's button.
       const cuts = stackCuts();

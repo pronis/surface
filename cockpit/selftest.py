@@ -676,6 +676,8 @@ focus_frames: list[dict] = []
 stack_frames: list[dict] = []
 # What the fake gateway answers `stack.check` with: the work a forced restart would cut.
 STACK_CUTS: list[str] = []
+# When the page asked `stack.check`.
+STACK_CHECKS: list[float] = []
 SHUTDOWN_BUSY = "claude-1"
 #: The cockpit's own gateway socket while it is connected, so a request handled
 #: on another thread can push an event at it — which is what a global hotkey is,
@@ -2282,6 +2284,7 @@ class Handler(BaseHTTPRequestHandler):
                     send_frame(self.connection, json.dumps(reply).encode(), mask=False)
                 continue
             if message.get("type") == "stack.check":
+                STACK_CHECKS.append(time.time())
                 reply = {"type": "CUSTOM", "name": "stack.check",
                          "value": {"restarting": list(STACK_RESTARTING), "cuts": list(STACK_CUTS)}}
                 send_frame(self.connection, json.dumps(reply).encode(), mask=False)
@@ -10212,8 +10215,16 @@ def main() -> int:
             cdp.click(at["x"], at["y"])
             return ""
         for selector, tab in (("#head-market", "addons"),):
-            # The + sits in the window menu: opened first, as the owner opens it.
-            cdp.evaluate("document.getElementById('head-win-menu').hidden && document.getElementById('head-win').click()")
+            # The + sits in the window menu: opened first, as the owner opens it. The way there asks
+            # what a restart would cut off, since the page's own check is only once a minute.
+            cdp.evaluate(HEAD_MENU_CLOSE)
+            for reach in ("['pointerenter', 'pointerleave'].forEach(t =>"
+                          " document.getElementById('head-win-wrap').dispatchEvent(new PointerEvent(t)))",
+                          "document.getElementById('head-win').click()"):
+                asked = len(STACK_CHECKS)
+                cdp.evaluate(reach)
+                if not until(lambda n=asked: len(STACK_CHECKS) > n, bool, 3):
+                    return fail(f"opening the window menu did not ask what a restart would cut off: {reach}")
             problem = press(selector)
             if problem:
                 return fail(problem)

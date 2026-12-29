@@ -8,6 +8,8 @@ there is the shim; the owner is in the window, in another app, or the page reloa
 from __future__ import annotations
 
 import asyncio
+import base64
+import contextlib
 import importlib.util
 import io
 import os
@@ -326,38 +328,80 @@ def test_a_wayland_desktop_is_asked_through_wayland_though_it_has_an_x_display_t
     """KWin hands the clipboard to X programs only while an X window is active, and the cockpit
     window is a Wayland one: xclip then finds nothing in a clipboard that holds a screenshot."""
     through = [sys.executable, "-m", "surface.wlclip"]
-    assert _argv(monkeypatch, "read", mime="image/png") == [
-        *through, "wl-paste", "--no-newline", "--type", "image/png"]
-    assert _argv(monkeypatch, "read", mime="TARGETS") == [*through, "wl-paste", "--list-types"]
+    assert _argv(monkeypatch, "read", mime="image/png") == ["wl-paste", "--no-newline", "--type", "image/png"]
+    assert _argv(monkeypatch, "read", mime="TARGETS") == ["wl-paste", "--list-types"]
     assert _argv(monkeypatch, "write") == [*through, "wl-copy", "--type", "text/plain"]
     assert _argv(monkeypatch, "write", mime="image/png") == [*through, "wl-copy", "--type", "image/png"]
 
 
-def test_a_compositor_without_the_windowless_protocol_gets_the_real_program(monkeypatch, tmp_path):
-    """Its registry names a seat and no `ext_data_control`, as Sway's older releases do."""
+@contextlib.contextmanager
+def _compositor(monkeypatch, tmp_path, *replies: bytes):
+    """A Wayland socket that answers each batch of requests with the next reply, then only listens."""
     path = tmp_path / "wayland-9"
     server = socket.socket(socket.AF_UNIX)
     server.bind(str(path))
     server.listen()
+    left = threading.Event()
 
-    def compositor():
-        conn, _ = server.accept()
-        with conn:
-            conn.recv(4096)
-            conn.sendall(desk_idle._message(2, 0, struct.pack("=I", 1) + desk_idle._string("wl_seat")
-                                            + struct.pack("=I", 9))
-                         + desk_idle._message(3, 0, struct.pack("=I", 0)))
+    def serve():
+        while True:
+            try:
+                conn, _ = server.accept()
+            except OSError:
+                return
+            with conn:
+                for reply in replies:
+                    conn.recv(4096)
+                    conn.sendall(reply)
+                left.wait(5)  # a descriptor sent now stays in the socket, open and unwritten
 
-    thread = threading.Thread(target=compositor, daemon=True)
-    thread.start()
-    ran = []
-    monkeypatch.setattr(wlclip.os, "execvp", lambda prog, argv: ran.append((prog, argv)))
+    threading.Thread(target=serve, daemon=True).start()
     monkeypatch.setenv("WAYLAND_DISPLAY", str(path))
-    monkeypatch.setenv("XDG_RUNTIME_DIR", str(tmp_path))
-    wlclip.main(["wl-paste", "--no-newline", "--type", "image/png"])
-    thread.join(5)
-    server.close()
-    assert ran == [("wl-paste", ["wl-paste", "--no-newline", "--type", "image/png"])]
+    monkeypatch.setattr(clipboard, "_desktop", lambda: dict(os.environ))
+    try:
+        yield
+    finally:
+        left.set()
+        server.shutdown(socket.SHUT_RDWR)
+        server.close()
+
+
+def _globals(*names: str) -> bytes:
+    return b"".join(desk_idle._message(2, 0, struct.pack("=I", i) + desk_idle._string(name) + struct.pack("=I", 9))
+                    for i, name in enumerate(names, 1)) + _done(3)
+
+
+def _done(sync: int) -> bytes:
+    return desk_idle._message(sync, 0, struct.pack("=I", 0))
+
+
+def test_a_compositor_without_the_windowless_protocol_gets_the_real_program(monkeypatch, tmp_path):
+    """Its registry names a seat and no `ext_data_control`, as Sway's older releases do."""
+    fake = tmp_path / "wl-paste"
+    fake.write_text('#!/bin/sh\nprintf "%s" "$*"\n')
+    fake.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{tmp_path}:{os.environ['PATH']}")
+    with _compositor(monkeypatch, tmp_path, _globals("wl_seat")):
+        reply = clipboard.run({"op": "read", "mime": "image/png"})
+        assert base64.b64decode(reply["data"]) == b"--no-newline --type image/png"
+        # A server started before a change runs this file from disk: the command stays (2026-12-29).
+        ran = []
+        monkeypatch.setattr(wlclip.os, "execvp", lambda prog, argv: ran.append((prog, argv)))
+        wlclip.main(["wl-paste", "--no-newline", "--type", "image/png"])
+        assert ran == [("wl-paste", ["wl-paste", "--no-newline", "--type", "image/png"])]
+
+
+def test_a_program_that_never_hands_over_what_it_copied_ends_in_an_error_in_time(monkeypatch, tmp_path):
+    offer = 0xFF000000
+    held = (desk_idle._message(6, 0, struct.pack("=I", offer)) + desk_idle._message(offer, 0, desk_idle._string("image/png"))
+            + desk_idle._message(6, 1, struct.pack("=I", offer)) + _done(7))
+    monkeypatch.setattr(clipboard, "TOOL_TIMEOUT_S", 0.3)
+    monkeypatch.setattr(clipboard.shutil, "which", lambda prog, path=None: "/bin/" + prog)
+    with _compositor(monkeypatch, tmp_path, _globals("wl_seat", wlclip.MANAGER), held):
+        began = time.monotonic()
+        reply = clipboard.run({"op": "read", "mime": "image/png"})
+        assert "did not hand it over" in reply["error"], reply
+        assert time.monotonic() - began < 1.5
 
 
 def test_xclip_still_answers_where_wayland_cannot(monkeypatch):

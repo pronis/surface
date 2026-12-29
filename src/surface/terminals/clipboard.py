@@ -40,6 +40,7 @@ from collections.abc import AsyncIterator, Callable
 from pathlib import Path
 from typing import Any
 
+from surface import desk_idle, wlclip
 from surface.pronis_env import env as read_env
 
 logger = logging.getLogger(__name__)
@@ -135,8 +136,9 @@ def _tool(op: str, selection: str, mime: str, env: dict[str, str]) -> list[str] 
     x = bool(env.get("DISPLAY")) and has("xclip")
     gnome = "GNOME" in env.get("XDG_CURRENT_DESKTOP", "").upper().split(":")
     prog = "wl-copy" if op == "write" else "wl-paste"
-    # Through `wlclip`: run by itself, wl-paste may open a window that takes the focus from the cockpit.
-    through = [sys.executable, "-m", "surface.wlclip", prog]
+    # A write goes through `wlclip`: by itself wl-copy may open a window that takes the focus from
+    # the cockpit. So may wl-paste, which is why `run` asks `wlclip` first and this only after.
+    through = [sys.executable, "-m", "surface.wlclip", prog] if op == "write" else [prog]
     if env.get("WAYLAND_DISPLAY") and selection != "secondary" and not (gnome and x) and has(prog):
         argv = [*through, *(["--primary"] if selection == "primary" else [])]
         if op == "write":
@@ -169,6 +171,19 @@ def run(request: dict[str, Any]) -> dict[str, Any]:
         _forget_desktop()  # the display may have come up since it was read
         return {"error": "this computer has no clipboard program for the desktop"}
     name = argv[3] if argv[0] == sys.executable else argv[0]  # the program's, not `wlclip`'s interpreter
+    out = None
+    try:
+        if name == "wl-paste" and (display := desk_idle.socket_path(env)):
+            # Here, not in a process: Python's start is 50 ms, and one image paste reads several times.
+            with contextlib.suppress(wlclip.Unsupported):
+                out = wlclip.read(display, primary=selection == "primary", mime=mime or None,
+                                  timeout=max(0.1, deadline - time.monotonic()))
+    except (OSError, LookupError) as exc:
+        if isinstance(exc, OSError):
+            _forget_desktop()
+        return {"error": f"{name}: {exc}"}
+    if out is not None:
+        return _read_reply(out, request)
     try:
         # A write must not hold a pipe: xclip (and wl-copy) fork a child that owns the selection
         # and keeps the stdout and stderr they inherited, so `run` would wait out its timeout
@@ -189,8 +204,11 @@ def run(request: dict[str, Any]) -> dict[str, Any]:
         if any(w in said.lower() for w in DISPLAY_LOST):
             _forget_desktop()
         return {"error": f"{name}: {said or f'found nothing to {op} for {mime or selection}'}"}
-    out = done.stdout or b""
-    if op == "read" and request.get("no_newline") is True:
+    return _read_reply(done.stdout or b"", request)
+
+
+def _read_reply(out: bytes, request: dict[str, Any]) -> dict[str, Any]:
+    if request["op"] == "read" and request.get("no_newline") is True:
         out = out.removesuffix(b"\n")  # xclip -r trims on output too
     return {"ok": True, "data": base64.b64encode(out).decode()}
 

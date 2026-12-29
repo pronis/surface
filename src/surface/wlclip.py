@@ -1,4 +1,4 @@
-"""`wl-paste` and `wl-copy` that never open a window, for `terminals/clipboard.py`.
+"""The Wayland clipboard read and written without a window, for `terminals/clipboard.py`.
 
 wl-clipboard 2.2.1 (Ubuntu 26.04) knows only the older `zwlr_data_control` protocol. KWin 6.6
 offers `ext_data_control_v1` instead, so there wl-paste and wl-copy open a small window and take
@@ -6,8 +6,11 @@ the focus to reach the clipboard. The cockpit lost its focus at each read, and t
 the same paste was refused as "not in focus" (2026-12-29). This speaks `ext_data_control_v1`
 itself, on the socket like `desk_idle.py`; a compositor without it gets the real program.
 
-    python -m surface.wlclip wl-paste [--primary] [--list-types | --no-newline] [--type MIME]
-    python -m surface.wlclip wl-copy [--primary] --type MIME < data
+    read(path, primary=False, mime="image/png", timeout=5)          # in the server: a paste reads several times
+    python -m surface.wlclip wl-copy [--primary] --type MIME < data  # a process of its own
+    python -m surface.wlclip wl-paste [--primary] [--list-types | --type MIME]
+
+The last is how a server started before 2026-12-29 18:30 reads, from this file on disk.
 
 The copy forks and serves its data until another copy replaces it, as wl-copy does.
 """
@@ -16,11 +19,12 @@ from __future__ import annotations
 
 import argparse
 import os
-import shutil
+import select
 import socket
 import struct
 import sys
 import threading
+import time
 
 from surface.desk_idle import _message, _messages, _read_string, _string, socket_path
 
@@ -72,38 +76,54 @@ def _wanted(offered: list[str], mime: str | None) -> str | None:
     return (text + offered + [None])[0]
 
 
-def paste(sock: socket.socket, args) -> int:
-    events = _messages(sock)
-    _bind(sock, events)
-    done = _SOURCE  # no source here, and the compositor refuses an id that skips one
-    sock.sendall(_sync(done))
-    offers: dict[int, list[str]] = {}
-    chosen = 0
-    for obj, op, body in _until(events, done):
-        if obj == _DEVICE and op == 0:  # data_offer
-            offers[struct.unpack("=I", body)[0]] = []
-        elif obj == _DEVICE and op == (3 if args.primary else 1):  # primary_selection, selection
-            chosen = struct.unpack("=I", body)[0]
-        elif obj in offers and op == 0:  # offer: one type
-            offers[obj].append(_read_string(body, 0)[0])
-    offered = offers.get(chosen, [])
-    if not offered:
-        print("Nothing is copied", file=sys.stderr)
-        return 1
-    if args.list_types:
-        print("\n".join(offered))
-        return 0
-    mime = _wanted(offered, args.type)
-    if mime is None:
-        print(f"Clipboard content is not available as requested type \"{args.type}\"", file=sys.stderr)
-        return 1
-    ours, theirs = os.pipe()
-    socket.send_fds(sock, [_message(chosen, 0, _string(mime))], [theirs])  # receive
-    os.close(theirs)  # else the read below never ends
-    with os.fdopen(ours, "rb") as data:
-        shutil.copyfileobj(data, sys.stdout.buffer)
-    sys.stdout.flush()
-    return 0
+def read(path: str, *, primary: bool, mime: str | None, timeout: float) -> bytes:
+    """What is copied, as `mime` (None: text if there is any); `TARGETS` lists the types, one a line.
+    LookupError says why there is nothing to give; OSError, that the compositor could not be asked."""
+    end = time.monotonic() + timeout
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as sock:
+        sock.settimeout(timeout)
+        try:
+            sock.connect(path)
+        except OSError as exc:
+            raise OSError(f"Failed to connect to a Wayland server: {exc}") from exc
+        events = _messages(sock)
+        _bind(sock, events)
+        done = _SOURCE  # no source here, and the compositor refuses an id that skips one
+        sock.sendall(_sync(done))
+        offers: dict[int, list[str]] = {}
+        chosen = 0
+        for obj, op, body in _until(events, done):
+            if obj == _DEVICE and op == 0:  # data_offer
+                offers[struct.unpack("=I", body)[0]] = []
+            elif obj == _DEVICE and op == (3 if primary else 1):  # primary_selection, selection
+                chosen = struct.unpack("=I", body)[0]
+            elif obj in offers and op == 0:  # offer: one type
+                offers[obj].append(_read_string(body, 0)[0])
+        offered = offers.get(chosen, [])
+        if not offered:
+            raise LookupError("Nothing is copied")
+        if mime == "TARGETS":
+            return "".join(f"{m}\n" for m in offered).encode()
+        wanted = _wanted(offered, mime)
+        if wanted is None:
+            raise LookupError(f"Clipboard content is not available as requested type \"{mime}\"")
+        ours, theirs = os.pipe()
+        try:
+            try:
+                socket.send_fds(sock, [_message(chosen, 0, _string(wanted))], [theirs])  # receive
+            finally:
+                os.close(theirs)  # else the read below never ends
+            got = bytearray()
+            while True:
+                # The program that copied writes the data itself, and may be stuck.
+                if not select.select([ours], [], [], max(0.0, end - time.monotonic()))[0]:
+                    raise TimeoutError("the program that copied this did not hand it over in time")
+                chunk = os.read(ours, 1 << 20)
+                if not chunk:
+                    return bytes(got)
+                got += chunk
+        finally:
+            os.close(ours)
 
 
 def _give(fd: int, data: bytes) -> None:
@@ -158,16 +178,20 @@ def main(argv: list[str]) -> int:
         path = socket_path(dict(os.environ))
         if path is None:
             raise Unsupported
+        if args.program == "wl-paste":
+            sys.stdout.buffer.write(read(path, primary=args.primary, timeout=5.0,
+                                         mime="TARGETS" if args.list_types else args.type))
+            return 0
         with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as sock:
             try:
                 sock.connect(path)
             except OSError as exc:
                 print(f"Failed to connect to a Wayland server: {exc}", file=sys.stderr)
                 return 1
-            return paste(sock, args) if args.program == "wl-paste" else copy(sock, args)
+            return copy(sock, args)
     except Unsupported:
         os.execvp(args.program, argv)
-    except OSError as exc:
+    except (OSError, LookupError) as exc:
         print(exc, file=sys.stderr)
         return 1
 

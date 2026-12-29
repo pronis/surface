@@ -19,6 +19,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 
 import gi
 
@@ -136,8 +137,10 @@ def main() -> None:
 
         grade("a picture is copied", ask("write", "image/png", picture) == b"")
         grade("its type is listed", ask("read", "TARGETS").split() == [b"image/png"])
-        grade("five reads in a row give that exact picture",
-              all(ask("read", "image/png") == picture for _ in range(5)))
+        began = time.perf_counter()
+        same = all(ask("read", "image/png") == picture for _ in range(5))
+        clipboard.run({"op": "read", "mime": "TARGETS"})  # what a paste asks first
+        grade(f"five reads in a row give that exact picture ({(time.perf_counter() - began) * 1000:.0f} ms)", same)
         ask("write", "", "deux\nlignes é\n".encode())
         grade("text comes back exact, its last newline too, whatever type asks",
               all(ask("read", m) == "deux\nlignes é\n".encode() for m in ("", "UTF8_STRING", "text/plain")))

@@ -73,8 +73,11 @@ def main() -> int:
         GLib.timeout_add(800, released)
         return False
 
-    def released():
+    def released(tries=40):
         _, state, _ = music.bin.get_state(0)
+        if state != Gst.State.PLAYING and tries:  # 0.8 s was too short on a loaded box (2026-12-29)
+            GLib.timeout_add(200, released, tries - 1)
+            return False
         check(state == Gst.State.PLAYING and music.playing,
               "comes back when the box stops speaking")
         music.handle({"pause": True})

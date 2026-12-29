@@ -17,6 +17,7 @@
    click on the orb away, and is the only thing here that loads another page. */
 
 import { createMicrophone } from "./mic.js";
+import { modelConsent } from "./state.js";
 import { createLink } from "../gateway.js";
 import { quietButton } from "../quiet.js";
 
@@ -112,6 +113,8 @@ const asks = new Map();
    print; a row reaching this page some other way may carry them flat. Both are
    read, payload first, so the card names the tool rather than "action". */
 function askLines(value) {
+  const consent = modelConsent(value);
+  if (consent) return consent;
   const payload = value.payload || {};
   const what = payload.tool || value.tool || payload.action || value.action
     || value.capability || value.summary || value.description || "a tool call";

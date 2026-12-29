@@ -63,6 +63,9 @@ def leg(st, cdp) -> str | None:
         doc["pages"][-1]["items"] = items
         return doc
 
+    # A run's progress is watched by the Marketplace leg of selftest.py; here only its end matters,
+    # and each poll the page makes costs 1.5 s.
+    st.BETA["polls_to_done"] = 1
     room = with_last([{"surface": other, "x": 0, "y": 0, "w": 4, "h": 4}])
     full = with_last([{"surface": other, "x": 0, "y": 0, "w": 12, "h": 12}])
     named = with_last([{"surface": other, "x": 0, "y": 0, "w": 4, "h": 4}, {"surface": "radar", "x": 8, "y": 0, "w": 4, "h": 4}])
@@ -82,8 +85,10 @@ def leg(st, cdp) -> str | None:
 
     def open_details() -> None:
         cdp.evaluate("window.pronisPanels.open('marketplace')")
-        st.until(lambda: cdp.evaluate("!!document.querySelector('#market-addons [data-card=beta] .market-open')"), bool, 10)
-        cdp.evaluate("document.querySelector('#market-addons [data-card=beta] .market-open').click()")
+        # The Marketplace opens on the details it was left on: there is no card to press then.
+        st.until(lambda: cdp.evaluate(
+            "!!document.querySelector('#market-addons .market-detail, #market-addons [data-card=beta] .market-open')"), bool, 10)
+        cdp.evaluate("document.querySelector('#market-addons [data-card=beta] .market-open')?.click()")
 
     def switch(on: bool) -> str | None:
         """Press the details switch (the warning arms a switch-on first) and wait for the run to finish."""
@@ -563,6 +568,6 @@ def leg(st, cdp) -> str | None:
 
     # The fake gateway goes back to what every other leg expects.
     st.LAYOUT_ANSWER[0] = st.TEST_LAYOUT
-    st.BETA.update(on=True, polls=0)
+    st.BETA.update(on=True, polls=0, polls_to_done=3)
     st.EXTRA_PANELS[:] = []
     return None

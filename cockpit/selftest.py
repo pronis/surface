@@ -411,8 +411,8 @@ ADDON_ROWS = [
 ]
 
 #: The Marketplace's background apply (marketplace.py `_RUNS`) as the fake gateway plays it: the beta addon
-#: is switched on or off by a press, `polls` counts the page's `addons.run` asks, and the third one answers done.
-BETA = {"on": True, "polls": 0}
+#: is switched on or off by a press, `polls` counts the page's `addons.run` asks, and the `polls_to_done`th answers done.
+BETA = {"on": True, "polls": 0, "polls_to_done": 3}
 GAMMA_ON = [False]  # the gamma addon, switchable too for the legs that need two addons just switched on
 RUN_ASKS: list[dict] = []
 DOC_ASKS: list[dict] = []
@@ -2075,7 +2075,7 @@ class Handler(BaseHTTPRequestHandler):
                     state = "idle"
                 else:
                     BETA["polls"] += 1
-                    state = "done" if BETA["polls"] >= 3 else "running"
+                    state = "done" if BETA["polls"] >= BETA["polls_to_done"] else "running"
                 companions = app_run_value()
                 if message.get("log") and message.get("kind") == "companions":
                     companions["log"] = "$ companions.sh --only obsidian\nobsidian: checksum mismatch\n"
@@ -6293,7 +6293,7 @@ def main() -> int:
         left = until(lambda: cdp.evaluate(page_ids), lambda ids: new_page not in ids, 5)
         if left != pages_before:
             return fail(f"a second click on the armed × did not delete the page: {left}")
-        until(lambda: cdp.evaluate("document.body.dataset.mode"), lambda m: m == "cockpit", 5)
+        until(lambda: cdp.evaluate("document.body.dataset.mode"), lambda m: m in pages_before, 5)
 
         frames_before_restore = len(layout_frames)
         restore = center_of("#edit-restore")
@@ -7702,7 +7702,8 @@ def main() -> int:
                  "Tiny-Model-1B · nobody waiting")):
             SHARED_VIEW["load"] = pronis_load
             cdp.evaluate("document.getElementById('sharing-remote-check').click()")
-            seen = until(lambda: cdp.evaluate(load_js)[0][1], lambda v, shown=shown: v == shown, 5)
+            # In a list: until() never accepts a bare None, which is what an empty load reads.
+            seen = until(lambda: [cdp.evaluate(load_js)[0][1]], lambda v, shown=shown: v == [shown], 5)[0]
             if seen != shown or any(w in (seen or "") for w in ("free", "busy")):
                 return fail(f"a friend's box with load {pronis_load} reads {seen!r}, not {shown!r}")
         SHARED_VIEW["load"] = keep
@@ -15337,7 +15338,7 @@ def main() -> int:
             return fail(f"a held message's card does not show the message: {card}")
         cdp.evaluate("[...document.querySelectorAll('.approval')].find((x) => x.dataset.approval"
                      ".startsWith('held:') && x.checkVisibility()).querySelector('.approve').click()")
-        if until(lambda: cdp.evaluate(held_card), lambda c: c is None, 5) is not None:
+        if until_none(lambda: cdp.evaluate(held_card), 5) is not None:
             return fail("an answered held message kept its card")
         if [(a["decision"], a.get("shown")) for a in held_answers] != [("approve", HELD_MESSAGE)]:
             return fail(f"the answer did not carry the message it was given on: {held_answers}")
@@ -15348,7 +15349,7 @@ def main() -> int:
         if not until(lambda: cdp.evaluate(held_card), bool, 5):
             return fail("a second held message got no card")
         HELD_OPEN[0] = False
-        if until(lambda: cdp.evaluate(held_card), lambda c: c is None, 15) is not None:
+        if until_none(lambda: cdp.evaluate(held_card), 15) is not None:
             return fail("a held message's card outlived its dialog")
         send_frame(PAGE_SOCKET[0], json.dumps(held_notice).encode(), mask=False)
         if until(lambda: cdp.evaluate(held_card), bool, 2):

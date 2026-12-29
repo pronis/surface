@@ -1222,6 +1222,14 @@ def test_a_broken_job_files_is_said_and_nothing_is_saved(observer):
     assert not overlay(files[0]).exists()
 
 
+def test_a_save_that_cannot_lock_the_job_files_is_refused(observer, tmp_path):
+    files, policy, _ = observer
+    policy.with_name("job_files.py").write_text(JOB_FILES.replace("held.touch()", "raise PermissionError('read-only')"))
+    with pytest.raises(JobsError, match="nothing was saved.*read-only"):
+        save(*files, {"job": "dream-tick", "enabled": False})
+    assert not (tmp_path / "config/jobs.local.toml").exists() and not overlay(files[0]).exists()
+
+
 def test_the_real_job_files_reads_from_source(observer, tmp_path):
     """The composition's own file, when this checkout sits in one: what surface calls exists there."""
     real = Path(__file__).resolve().parents[2] / "background/job_files.py"

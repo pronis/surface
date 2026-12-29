@@ -26,7 +26,7 @@ import re
 import stat
 import tomllib
 from collections.abc import Generator
-from contextlib import contextmanager, nullcontext
+from contextlib import ExitStack, contextmanager
 from pathlib import Path
 from types import ModuleType
 
@@ -63,7 +63,12 @@ def _editing(dream_toml: str | Path) -> Generator[Path]:
     """The overlay to read, change and write back, locked, and not moved elsewhere meanwhile."""
     path = Path(dream_toml).expanduser()
     places = _job_files(path)
-    with places.in_use(path) if places else nullcontext():
+    with ExitStack() as held:
+        if places:
+            try:
+                held.enter_context(places.in_use(path))
+            except OSError as exc:
+                raise DreamFileError(f"nothing was saved, the job files cannot be locked: {exc}") from exc
         target = local_of(path)
         with statefile.locked(target):
             yield target

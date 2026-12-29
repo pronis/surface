@@ -159,16 +159,20 @@ const count = n => Number.isSafeInteger(n) && n >= 0;
 const CREDENTIAL = /(?:^|[./:_-])(?:sk|pk|api|gh[pousr]|github_pat|hf|token|key|password|bearer|secret|xox[a-z]|xapp)[:_-]|(?:^|[./:_-])(?:AKIA|ASIA)[A-Z0-9]{16}(?=$|[./:_-])/i;
 const SECRET = /(?:bearer|token|password|secret|key):.{8}|(?:sk|pk|api)[_-][a-z0-9]{20}|gh[pousr]_[a-z0-9_]{36}/i;
 const PERSONAL = /\b(?:\d{3}-\d{2}-\d{4}|(?:\d{4}-?){3}\d{4}|1?[2-9]\d{2}[.-]?\d{3}[.-]?\d{4})\b/;
-// Match only the known shared box/model format, as in the Engine's card.
-const SHARED_ID = /^shared\/(?=[a-z0-9-]{1,32}\/)[a-z][a-z0-9]*(?:-[a-z0-9]+)*\/([a-zA-Z0-9._:-]{1,64})(?![\s\S])/;
-const MODEL_PART = /^[a-zA-Z0-9]+(?:[-_][a-zA-Z0-9]+|\.[0-9]+)*$/;
+// The Engine's own rules (security/model_egress.py): a friend's shared/<box>/<model>,
+// whose model may itself be a path, or a cloud's <vendor>/<model>. openrouter/ is
+// left out: its rows (auto) pick the model themselves.
+const FRIEND_ID = /^shared\/(?=[a-z][a-z0-9-]{0,31}\/)[a-z0-9]+(?:-[a-z0-9]+)*\/([a-zA-Z0-9._:/-]{1,64})(?![\s\S])/;
+const CLOUD_ID = /^(?!(?:shared|box|openrouter)\/)(?=[a-z0-9-]{1,32}\/)[a-z0-9]+(?:-[a-z0-9]+)*\/([a-zA-Z0-9._:-]{1,64})(?![\s\S])/;
+const MODEL_PART = /^[a-zA-Z0-9]+(?:[-_][a-zA-Z0-9]+|\.[0-9]+[a-zA-Z]?)*$/;
 
-function safeSharedId(id) {
-  const label = typeof id === "string" && SHARED_ID.exec(id)?.[1];
-  if (!label || CREDENTIAL.test(id) || SECRET.test(id) || PERSONAL.test(id)) return false;
-  const parts = label.split(":");
-  return parts.length <= 2 && parts.every(part => MODEL_PART.test(part))
-    && !SHIFTING_MODELS.has(parts[0].toLowerCase());
+function safeModelId(id) {
+  if (typeof id !== "string" || CREDENTIAL.test(id) || SECRET.test(id) || PERSONAL.test(id)) return false;
+  const friend = FRIEND_ID.exec(id)?.[1];
+  const [model, ...tags] = (friend ?? CLOUD_ID.exec(id)?.[1] ?? "").split(":");
+  const parts = (friend ? model.replace(/\.gguf$/, "") : model).split("/");
+  return parts.length <= 4 && tags.length <= 1 && [...parts, ...tags].every(part => MODEL_PART.test(part))
+    && !id.split(":")[0].split("/").slice(1).some(part => SHIFTING_MODELS.has(part.toLowerCase()));
 }
 
 const quantity = (n, kind) => `${n} ${kind}${n === 1 ? "" : "s"}`;
@@ -234,7 +238,7 @@ export function modelConsent(value) {
   const review = inventory(args?.review);
   const hasImages = args?.has_images === true || review?.hasImages;
   const knownTextOnly = !hasImages && (args?.has_images === false || review?.complete);
-  const safeId = safeSharedId(id);
+  const safeId = safeModelId(id);
   const pinned = safeId && knownTextOnly;
   const destination = hasImages ? "Outside your devices → recipient not pinned"
     : pinned ? `Outside your devices → ${id}`

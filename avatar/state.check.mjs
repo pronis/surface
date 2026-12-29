@@ -93,6 +93,15 @@ const { createAvatarBridge, modelConsent } = await import("./state.js");
     assert.match(image.message, /This request only/);
     assert.doesNotMatch(image.message, /rest of this turn/);
   }
+  // The Engine's test_model_egress.py names the same ones: a card per answer, not per call.
+  for (const model of ["deepseek/deepseek-v4.1-flash", "deepseek/deepseek-v4-pro",
+    "deepseek/deepseek-v4-pro-0813", "qwen/qwen3.8-27b", "z-ai/glm-5.3-flash",
+    "google/gemma-4-31b-it", "google/gemma-4-31b-it:free", "shared/ada/org/model-a",
+    "shared/ada/box/tiiny/Qwen/Qwen3.6-35B-A3B", "shared/ada/Qwen3.5-0.8B-Q4_K_M.gguf"]) {
+    const named = modelConsent({ tool, arguments: { ...args, model } }).message;
+    assert.ok(named.startsWith(`Outside your devices → ${model}\n`), model);
+    assert.match(named, /rest of this turn/);
+  }
   for (const suffix of ["model:", ":latest", "model:a:b", "any:latest", "model:private.host",
     "model:token-hidden", `model:AKIA${"0".repeat(16)}`, `model:ASIA${"0".repeat(16)}_test`,
     `model:${"a".repeat(59)}`, "model:1\n"]) {
@@ -113,7 +122,11 @@ const { createAvatarBridge, modelConsent } = await import("./state.js");
   const shared = "shared/demo-tiiny/Qwen4-35B-A3B-Uncensored";
   assert.ok(destination(shared).includes(shared));
   for (const id of ["private-workstation.local", "shared/private-workstation.local/model-a",
-    "unrecognized/model-a", "shared/demo-host/private-host.local",
+    "vendor/private-host.local", "shared/demo-host/private-host.local",
+    "shared/demo-host/org/private-host.local", "shared/demo-host//model-a",
+    "/home/hidden/model-a.gguf", "vendor/nested/model-a", "Vendor/model-a",
+    "openrouter/auto", "box/model-a", "shared/model-a", "vendor/any",
+    "shared/demo-host/org/any", `vendor/sk-${"X".repeat(24)}`, `vendor/${"x".repeat(65)}`,
     `shared/demo-host/AKIA${"0".repeat(16)}`, `shared/demo-host/xoxb-${"0".repeat(16)}`]) {
     const unsafe = modelConsent({ tool, arguments: { ...args, model: id } });
     assert.ok(!unsafe.message.includes(id), "an unsupported destination must stay hidden");

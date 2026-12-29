@@ -1,6 +1,7 @@
 /* Approvals (R1): the cards, the notices beside them, and the answer back. */
 
 import { clip, el, model, node } from "./model.js";
+import { modelConsent } from "./avatar/state.js";
 import { link, sendQuiet } from "./wire.js";
 import { seam } from "./seam.js";
 import { Panel } from "./panel.js";
@@ -29,20 +30,31 @@ function approvalCard(id, value) {
   const card = node("div", "approval");
   card.dataset.approval = id;
   const payload = value.payload || {};
-  card.append(node("h3", null, String(approvalWhat(value, "action"))));
+  const consent = modelConsent(value);
   const who = payload.agent || value.agent_name || value.agent || value.agent_id;
-  const meta = node("p", "meta", [who, value.risk && "risk: " + value.risk].filter(Boolean).join(" · "));
-  card.append(meta);
-  // A chat send's arguments name a text file: the asking hook reads it and says
-  // who gets what, and that is what the owner approves, so it is shown whole.
-  if (payload.preview) card.append(node("pre", "message", String(payload.preview)));
-  const detail = payload.arguments ?? value.arguments ?? value.detail ?? value.reason;
-  if (detail !== undefined) card.append(node("code", "preview", clip(detail)));
+  const risk = value.risk ? "risk: " + value.risk : consent && value.tier && "tier: " + value.tier;
+  const meta = [who || (consent && "Agent not reported"), risk].filter(Boolean).join(" · ");
+  card.append(node("h3", null, consent ? consent.what : String(approvalWhat(value, "action"))),
+              node("p", "meta", meta));
+  if (consent) {
+    card.classList.add("model-consent");
+    const review = node("p", "message", consent.message);
+    review.tabIndex = 0;
+    review.title = "Scroll to review the messages before deciding";
+    card.append(review);
+  } else {
+    // A chat send's arguments name a text file: the asking hook reads it and says
+    // who gets what, and that is what the owner approves, so it is shown whole.
+    if (payload.preview) card.append(node("pre", "message", String(payload.preview)));
+    const detail = payload.arguments ?? value.arguments ?? value.detail ?? value.reason;
+    if (detail !== undefined) card.append(node("code", "preview", clip(detail)));
+  }
   const buttons = node("div", "buttons");
   const answered = model.answering.has(id);
   card.classList.toggle("answered", answered);
   for (const decision of ["approve", "deny"]) {
-    const b = node("button", decision, decision === "approve" ? "Approve" : "Deny");
+    const b = node("button", decision, decision === "approve" ? consent?.approve || "Approve" : "Deny");
+    if (consent) b.title = decision === "approve" ? "Approve private data sharing" : "Do not send";
     b.dataset.decision = decision;
     b.disabled = answered;
     // Clicked, never focused: the card goes the moment it is answered, and the
@@ -129,8 +141,9 @@ export function approvalRequested(value, ev) {
     model.approvals.set(id, value);
     renderApprovals();
   }
-  const asked = fromTerminal(pushRow("approval", approvalWhat(value, id),
-          (value.payload || {}).arguments ?? value.arguments ?? value.detail, ev.timestamp,
+  const consent = modelConsent(value);
+  const asked = fromTerminal(pushRow("approval", consent?.what ?? approvalWhat(value, id),
+          consent?.message ?? value.payload?.arguments ?? value.arguments ?? value.detail, ev.timestamp,
           "approval:" + id),
     value.terminal, ev.timestamp);
   asked._asked = asked._full;
@@ -141,7 +154,7 @@ export function approvalResolved(value, ev) {
   model.approvals.delete(id);
   model.answering.delete(id);
   renderApprovals();
-  approvalOutcome(id, approvalWhat(value, id), value.decision || "resolved", ev.timestamp, true);
+  approvalOutcome(id, modelConsent(value)?.what ?? approvalWhat(value, id), value.decision || "resolved", ev.timestamp, true);
 }
 
 /* A held message's card stands for a dialog in a terminal, which closes without a word to

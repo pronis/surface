@@ -228,7 +228,7 @@ def read(jobs_toml: str, dream_toml: str, runs: str | Path | None = None) -> dic
     except OSError as exc:
         raise JobsError(f"can't read {dream_toml}: {exc}") from exc
     try:
-        status = json.loads(jobs_path.with_name(STATUS_STORE).read_text(encoding="utf-8"))
+        status = json.loads((dreamfile.state_of(jobs_path) / STATUS_STORE).read_text(encoding="utf-8"))
     except (OSError, ValueError):
         status = {}
     if not isinstance(status, dict):

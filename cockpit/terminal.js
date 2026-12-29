@@ -618,7 +618,10 @@
   // alone — a table title's description after " — " belongs on the launcher's
   // tooltip, not on a tab.
   function paint(tab) {
-    tab.btn.textContent = tab.task || tab.title?.split(" — ")[0] || tab.name || tab.key;
+    // Written only when it changes: every socket's list repaints every tab, and setting the
+    // same text again still lays the row out and shows a frame.
+    const text = tab.task || tab.title?.split(" — ")[0] || tab.name || tab.key;
+    if (tab.btn.textContent !== text) tab.btn.textContent = text;
     tab.btn.title = [tab.name, tab.title, tab.task, tab.failed ? "failed" : tab.state, tab.shells && "command running"]
       .filter(Boolean).join(" — ");
     // The dot before the name (style.css): working, waiting on the owner, done.

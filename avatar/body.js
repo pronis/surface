@@ -840,10 +840,12 @@
   // with no compositor consumer, so a rAF-driven loop reports frames:0 and
   // never advances there. setTimeout runs under virtual time the same as
   // in a real foregrounded tab, just not vsync-aligned.
-  // Idle is a slow pulse and a blink: 20 fps reads the same as 60 and costs a
-  // third (the canvas is software-drawn with a 22px shadow blur, and the window
-  // is always on screen). Hidden draws nothing at all.
-  const TICK_MS = 16, IDLE_TICK_MS = 50, HIDDEN_TICK_MS = 250;
+  // The states that last with nobody watching (a slow pulse, a slow sweep) draw at
+  // 20 fps, which reads the same as 60 at half the cost: each frame shown repaints the
+  // cockpit's window, 80% of a core at 60 and 38% at 20 (2026-12-29, virtual KWin). Working
+  // is one of them, since one terminal agent keeps it lit all day. Hidden draws nothing.
+  const TICK_MS = 16, CALM_TICK_MS = 50, HIDDEN_TICK_MS = 250;
+  const CALM = ["idle", "working", "research"];
   // A screen switched off stops frames but does not hide the page, and WebKit keeps
   // every canvas draw until a frame is shown: the orb grew 6 MB a minute, then on
   // wake jumped to 1.8 GB with its face gone (2026-11-30). So drawing stops
@@ -879,7 +881,7 @@
   function tick() {
     if (!framePending) { framePending = true; requestAnimationFrame(shown); }
     if (unshown < UNSHOWN_MAX) { unshown++; loop(); }
-    setTimeout(tick, document.hidden ? HIDDEN_TICK_MS : state === "idle" && !cueName ? IDLE_TICK_MS : TICK_MS);
+    setTimeout(tick, document.hidden ? HIDDEN_TICK_MS : CALM.includes(state) && !cueName ? CALM_TICK_MS : TICK_MS);
   }
 
   function init() {

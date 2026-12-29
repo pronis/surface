@@ -10970,7 +10970,11 @@ def main() -> int:
         # At rest the line shows nothing that moves faster than a minute, so it presents
         # at most one frame in 2s: under XWayland each presented frame copies the whole
         # window whatever it draws.
-        cdp.evaluate("window.__lineDraws = 0; const c = CanvasRenderingContext2D.prototype;"
+        cdp.evaluate("window.__lineDraws = 0; window.__lineAsks = 0;"
+                     " const ask = window.requestAnimationFrame.bind(window);"
+                     " window.requestAnimationFrame = (f) => { if (f.name === 'draw') window.__lineAsks++;"
+                     " return ask(f); };"
+                     " const c = CanvasRenderingContext2D.prototype;"
                      " const o = c.clearRect; c.clearRect = function (...a) {"
                      " if (this.canvas.id === 'day-line') window.__lineDraws++;"
                      " return o.apply(this, a); }")
@@ -10978,6 +10982,10 @@ def main() -> int:
         draws = cdp.evaluate("window.__lineDraws")
         if draws > 1:
             return fail(f"an idle day line drew {draws} times in 2s, wanted at most 1")
+        # Asking for a frame costs one too, drawn or not: at rest only the clock's tick asks.
+        asks = cdp.evaluate("window.__lineAsks")
+        if asks > 4:
+            return fail(f"an idle day line asked for {asks} frames in 2s, wanted at most 4")
         # Music draws every frame, the spectrum rising from the line. The window reports
         # it (pronisMusic); the legs below run with it on, so their zero counts mean frozen.
         draws = cdp.evaluate("""new Promise((done) => {
@@ -10986,16 +10994,18 @@ def main() -> int:
         if draws < 20:
             return fail(f"with music playing the day line drew {draws} times in 1s, wanted 20 or more")
         # Typing in the journal stops it: a canvas frame costs WebKitGTK far more than
-        # a keystroke, and the keys queued behind the line's.
+        # a keystroke, and the keys queued behind the line's. One draw is allowed here and in
+        # the two legs below: the page's five-minute refresh redraws the line, frozen or not,
+        # and a slow run reaches these legs just as it lands (2026-12-29).
         focused = cdp.evaluate("(() => { const e = document.getElementById('journal-entry');"
                                " e.focus(); window.__lineDraws = 0;"
                                " return document.activeElement === e; })()")
         time.sleep(1)
         draws = cdp.evaluate("(() => { const n = window.__lineDraws;"
                              " document.getElementById('journal-entry').blur(); return n; })()")
-        if not focused or draws:
+        if not focused or draws > 1:
             return fail(f"the day line drew {draws} times in 1s while the journal had the focus"
-                        f" (focused: {focused}), wanted 0")
+                        f" (focused: {focused}), wanted at most 1")
         # A resize with the focus held still redraws it once: a canvas resized is
         # cleared, and a frozen line stayed blank.
         resized = cdp.evaluate("""new Promise((done) => {
@@ -11017,8 +11027,17 @@ def main() -> int:
         time.sleep(1)
         draws = cdp.evaluate("(() => { const n = window.__lineDraws;"
                              " delete document.body.dataset.edit; return n; })()")
-        if draws:
-            return fail(f"the day line drew {draws} times in 1s in edit mode, wanted 0")
+        if draws > 1:
+            return fail(f"the day line drew {draws} times in 1s in edit mode, wanted at most 1")
+        # Frozen with music on, it asks again four times a second, however often it was woken.
+        asks = cdp.evaluate("""(async () => {
+          const wait = (ms) => new Promise((done) => setTimeout(done, ms));
+          document.body.dataset.edit = '1';
+          for (let i = 0; i < 5; i++) { window.pronisMusic({playing: true, src: 'none'}); await wait(40); }
+          window.__lineAsks = 0; await wait(1000); const n = window.__lineAsks;
+          delete document.body.dataset.edit; return n; })()""")
+        if not 1 <= asks <= 7:
+            return fail(f"a frozen day line asked for {asks} frames in 1s, wanted 1 to 7")
         # And a scroll, anywhere on the page: each of its frames repaints the
         # scroller on the CPU, and the line's frames queued ahead of the wheel's.
         draws = cdp.evaluate("""new Promise((done) => {
@@ -11031,8 +11050,8 @@ def main() -> int:
           }, 50);
         })""")
         cdp.evaluate("window.pronisMusic({playing: false, src: 'none'})")
-        if draws:
-            return fail(f"the day line drew {draws} times in 1s of scrolling, wanted 0")
+        if draws > 1:
+            return fail(f"the day line drew {draws} times in 1s of scrolling, wanted at most 1")
         if not dawn["head_wired"] or dawn["track"] not in dawn["head_music"]:
             return fail(f"the music deck is not in the header: {dawn}")
         if dawn["brief"] \

@@ -343,6 +343,7 @@ const tell = (music) => host.postMessage({ music });
 window.pronisMusic = (state) => {
   if (state.bands) { hostBands = state.bands; return; }
   playing = !!state.playing;
+  wakeLine();
   if (!playing) hostBands = null;
   // The window moved on to the next track, or another page started one.
   const id = srcs().includes(state.src) ? trackId
@@ -519,6 +520,7 @@ function typeGreeting() {
 function wake() {
   store(DAWN_KEY, today());
   bootAt = performance.now();
+  wakeLine();
   document.body.classList.remove("dawn-boot");
   void document.body.offsetWidth;
   document.body.classList.add("dawn-boot");
@@ -584,7 +586,7 @@ function sizeLine() {
   c.height = Math.max(1, Math.round(box.height * dpr));
   line.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   lineColours();
-  line.resized = true;
+  redrawLine();
 }
 
 // Timed events only: an all-day one has no start (agenda.py) and no place on the line,
@@ -594,7 +596,7 @@ function lineEvents(events) {
   line.events = line.items
     .map((e) => { const from = minutes(e.start), to = minutes(e.end); return { from, to: to > from ? to : DAY_END }; });
   setHover(null);
-  line.resized = true;
+  redrawLine();
 }
 
 // -- the day line's hover card: what a block or the sunset arc is, and how far from now
@@ -634,7 +636,7 @@ function setHover(hit, open = false) {
   if (hit === line.hover && open === line.open) return;
   line.hover = hit;
   line.open = open;
-  line.resized = true;
+  redrawLine();
   const card = $("day-card");
   if (!card) return;
   card.classList.toggle("open", open);
@@ -718,16 +720,31 @@ const SCROLL_HOLD_MS = 250;
 let scrolledAt = -Infinity;
 document.addEventListener("scroll", () => { scrolledAt = performance.now(); }, { capture: true, passive: true });
 
-// At rest the line changes once a minute, so it is drawn once a minute: under
-// XWayland every presented frame copies the whole window (CLAUDE.md). Music and the
-// wake sweep draw every frame. A resize clears the canvas, so it gets one frame even
-// while frozen.
-function draw(now) {
+// At rest the line changes once a minute, so it is drawn once a minute: every presented
+// frame repaints the window (CLAUDE.md), and a frame asked for costs even when nothing is
+// drawn in it, so only a moving line asks for the next one. Whatever changes the line
+// calls `wakeLine`, and so does the page's one-second tick. Music and the wake sweep draw
+// every frame. A resize clears the canvas, so it gets one frame even while frozen.
+let lineAsked = false, lineRetry = 0;
+function wakeLine() {
+  if (lineAsked) return;
+  lineAsked = true;
   requestAnimationFrame(draw);
+}
+function redrawLine() { line.resized = true; wakeLine(); }
+
+function draw(now) {
+  lineAsked = false;
   if (!line.ctx || !line.shown || document.hidden) return;
-  if (!line.resized && (typing() || document.body.dataset.edit
-      || now - scrolledAt < SCROLL_HOLD_MS)) return;
   const sweeping = bootAt && now - bootAt < 1400;
+  if (!line.resized && (typing() || document.body.dataset.edit
+      || now - scrolledAt < SCROLL_HOLD_MS)) {
+    // One retry at a time: the clock's tick comes through here too, and each would add its own.
+    clearTimeout(lineRetry);
+    if (playing || sweeping) lineRetry = setTimeout(wakeLine, SCROLL_HOLD_MS);
+    return;
+  }
+  if (playing || sweeping) wakeLine();
   // What a still frame shows: the minute, the half of the day, whether music plays.
   const drawn = `${Math.floor(Date.now() / 60000)} ${document.body.dataset.phase} ${playing}`;
   if (!playing && !sweeping && !line.resized && drawn === line.drawn) return;
@@ -1205,7 +1222,7 @@ function renderWeather(w) {
   const el = $("dawn-weather");
   el.hidden = !w;
   line.sunset = w?.sunset ? minutes(w.sunset) : null;
-  line.resized = true;
+  redrawLine();
   if (w) el.textContent = `${w.temp}° ${w.sky}, ${w.low}–${w.high}°`
     + (w.rain >= 30 ? `, rain ${w.rain}%` : "");
 }
@@ -1925,12 +1942,12 @@ export function initMorning(sendFn) {
   });
   sizeLine();
   // A theme switch repaints it in the new theme's colours.
-  new MutationObserver(() => { lineColours(); line.resized = true; })
+  new MutationObserver(() => { lineColours(); redrawLine(); })
     .observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme", "data-mode"] });
   // Told when the line shows or hides, never asked each frame: checkVisibility() there
   // forced a style and layout pass every frame on every page (Lighthouse, 2026-11-07).
-  new IntersectionObserver(([e]) => { line.shown = e.isIntersecting; }).observe(line.canvas);
-  requestAnimationFrame(draw);
+  new IntersectionObserver(([e]) => { line.shown = e.isIntersecting; wakeLine(); }).observe(line.canvas);
+  wakeLine();
   // The Inbox's own answers keep "Waiting on you" current; once one has come,
   // morning.read's copy (cached for its refresh) never paints over it.
   document.addEventListener("pronis:inbox", (e) => { inboxLive = true; renderWaiting(e.detail); });
@@ -2053,7 +2070,7 @@ export function initMorning(sendFn) {
   // A page opened while the window plays: show it playing, not stopped.
   if (host) tell({ state: true });
   tick();
-  setInterval(tick, 1000);
+  setInterval(() => { tick(); wakeLine(); }, 1000);
   setInterval(() => {
     // A past day is stored and does not change: only today is read again.
     if (viewDate) return;

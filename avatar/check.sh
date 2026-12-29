@@ -167,8 +167,9 @@ for name, d in zip(names, dumps):
     assert d["fallback"] is True, (name, "this body is always the procedural orb, no art asset to fall back from", d)
     print(f"ok {name:<9} frames={d['frames']} viseme={d['viseme']} cue={d['cue']}")
 
-assert dumps[0]["frames"] < dumps[1]["frames"] * 0.6, ("idle redraws as often as an active state", dumps[0], dumps[1])
-print("ok idle      redraws at a lower rate than an active state")
+for i in (0, 3, 5):  # the states that last minutes or hours with nobody watching
+    assert dumps[i]["frames"] < dumps[1]["frames"] * 0.6, (names[i], "redraws as often as an active state", dumps[i], dumps[1])
+print("ok idle, research and working redraw at a lower rate than an active state")
 
 v1 = json.loads(sys.argv[7])
 v2 = json.loads(sys.argv[8])

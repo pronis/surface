@@ -158,7 +158,9 @@ def _pane_desktop() -> dict[str, str]:
     display only where the box opted in."""
     if _panes_see_display():
         return _desktop_env()
-    return {"PRONIS_CLIPBOARD_SOCKET": str(clipboard.socket_path())}
+    # Claude Code runs no opener for a clicked link when it sees neither a display nor `BROWSER`;
+    # `xdg-open` here is the one beside the clipboard shims, which asks the desktop session.
+    return {"PRONIS_CLIPBOARD_SOCKET": str(clipboard.socket_path()), "BROWSER": "xdg-open"}
 
 
 def _child_env(spec: dict[str, Any], token: str) -> dict[str, str]:

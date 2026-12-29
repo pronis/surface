@@ -214,8 +214,8 @@ def check(folder: Path, shot: str | None) -> dict:
     profile = tempfile.mkdtemp(prefix="panelcheck-")
     browser = subprocess.Popen(
         [st.chrome_binary(), "--headless=old", "--no-sandbox", "--disable-crash-reporter",
-         "--mute-audio", "--ozone-platform=headless", "--enable-unsafe-swiftshader",
-         "--use-angle=swiftshader", "--in-process-gpu", "--hide-scrollbars",
+         # Software raster, as in selftest.py: swiftshader stalled the page past the 20 s devtools wait.
+         "--mute-audio", "--ozone-platform=headless", "--disable-gpu", "--hide-scrollbars",
          "--window-size=1440,900", f"--user-data-dir={profile}",
          f"--remote-debugging-port={st.DEBUG_PORT}",
          "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1", "about:blank"],

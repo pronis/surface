@@ -700,6 +700,23 @@ def test_a_session_claude_never_titled_is_named_by_its_first_prompt(stores):
     assert len(title) <= transcripts.PROMPT_TITLE_CAP
 
 
+def test_a_session_of_only_bang_commands_is_named_by_its_first_command(stores):
+    """Eight runs of `! echo <url>` listed as "(untitled session)" (owner, 2026-12-28)."""
+    claude, _ = stores
+    path = claude / "a" / "f8503e97.jsonl"
+    commands = [
+        {"type": "user", "message": {"role": "user", "content": "<bash-input> echo https://example.org/zz</bash-input>"}},
+        {"type": "user", "message": {"role": "user", "content":
+            "<bash-stdout>https://example.org/zz</bash-stdout><bash-stderr></bash-stderr>"}},
+        {"type": "user", "message": {"role": "user", "content": "<bash-input>ls</bash-input>"}},
+    ]
+    write_jsonl(path, commands)
+    assert transcripts.sessions()[0]["title"] == "! echo https://example.org/zz"
+    # The owner's own words name it better than a command run before them.
+    write_jsonl(path, [*commands, {"type": "user", "message": {"role": "user", "content": "why is that link dead"}}])
+    assert transcripts.sessions()[0]["title"] == "why is that link dead"
+
+
 def test_a_rename_outranks_the_ai_title_written_after_it(stores):
     claude, _ = stores
     path = claude_session(claude, "a", "f8503e97")

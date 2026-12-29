@@ -397,14 +397,16 @@ async def test_with_every_switch_off_senses_is_asked_rarely_until_one_is_changed
 def test_heat_blames_the_tab_that_keeps_the_processor_busy(tabs, monkeypatch):
     scope = tabs.open("claude-1", anon=BUSY)
     tabs.open("claude-2")
+    now = [100.0]
+
     def work(seconds):  # three cores' worth while the two readings are taken
-        time.sleep(0.05)
+        now[0] += 0.05
         (scope / "cpu.stat").write_text(f"usage_usec {1000 + 3 * 50_000}\n")
 
-    monkeypatch.setattr(usage, "time", SimpleNamespace(sleep=work, monotonic=time.monotonic))
+    monkeypatch.setattr(usage, "time", SimpleNamespace(sleep=work, monotonic=lambda: now[0]))
     name, cores = usage.heaviest("cpu")
     assert name == "claude-1"
-    assert 1.5 < cores <= 3
+    assert cores == pytest.approx(3)
 
 
 def test_a_tab_without_a_scope_of_its_own_has_no_figures(tabs):

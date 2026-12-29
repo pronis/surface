@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import sys
 
-from surface import brief, facts, proposals, runs
+from surface import brief, facts, llm, proposals, runs
 from surface.config import SURFACE, Config, token_for
 
 
@@ -23,12 +23,12 @@ def main() -> int:
     out = brief.work(token)
     if out.get("error"):
         print(f"work-summary: {out['error']}")
-        return 1
+        return llm.exit_status(1)
     # Cached after its first writing: later runs only read it back.
     evening = brief.read(token, "dusk")
     if evening.get("error"):
         print(f"work-summary: the reflection: {evening['error']}")
-        return 1
+        return llm.exit_status(1)
     def ask(system: str, user: str) -> str:
         return brief.chat(token, system, user)
 
@@ -36,7 +36,7 @@ def main() -> int:
         graded, reviewed = facts.grade(ask), proposals.review(ask)
     except Exception as exc:  # noqa: BLE001 - one plain line for the runner
         print(f"work-summary: the memory review: {type(exc).__name__}: {str(exc)[:160]}")
-        return 1
+        return llm.exit_status(1)
     print(f"work-summary: {len(out['repos'])} repositories summarised, "
           f"the reflection {'kept' if evening.get('cached') else 'written'}, "
           f"{graded} facts graded, {reviewed} changes reviewed")

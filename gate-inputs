@@ -158,3 +158,4 @@ window src/surface/terminals/serve.py
 window src/surface/terminals/table.py
 window src/surface/terminals/tmux.py
 window src/surface/transcripts.py
+window src/surface/wlclip.py

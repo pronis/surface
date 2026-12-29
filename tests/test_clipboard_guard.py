@@ -14,13 +14,16 @@ import os
 import shutil
 import socket
 import stat
+import struct
 import sys
 import tempfile
+import threading
 import time
 from pathlib import Path
 
 import pytest
 
+from surface import desk_idle, wlclip
 from surface.terminals import clipboard
 from surface.terminals import serve as terminal_serve
 from surface.terminals import tmux as terminal_tmux
@@ -322,10 +325,39 @@ def _argv(monkeypatch, op, selection="clipboard", mime="", **env):
 def test_a_wayland_desktop_is_asked_through_wayland_though_it_has_an_x_display_too(monkeypatch):
     """KWin hands the clipboard to X programs only while an X window is active, and the cockpit
     window is a Wayland one: xclip then finds nothing in a clipboard that holds a screenshot."""
-    assert _argv(monkeypatch, "read", mime="image/png") == ["wl-paste", "--no-newline", "--type", "image/png"]
-    assert _argv(monkeypatch, "read", mime="TARGETS") == ["wl-paste", "--list-types"]
-    assert _argv(monkeypatch, "write") == ["wl-copy", "--type", "text/plain"]
-    assert _argv(monkeypatch, "write", mime="image/png") == ["wl-copy", "--type", "image/png"]
+    through = [sys.executable, "-m", "surface.wlclip"]
+    assert _argv(monkeypatch, "read", mime="image/png") == [
+        *through, "wl-paste", "--no-newline", "--type", "image/png"]
+    assert _argv(monkeypatch, "read", mime="TARGETS") == [*through, "wl-paste", "--list-types"]
+    assert _argv(monkeypatch, "write") == [*through, "wl-copy", "--type", "text/plain"]
+    assert _argv(monkeypatch, "write", mime="image/png") == [*through, "wl-copy", "--type", "image/png"]
+
+
+def test_a_compositor_without_the_windowless_protocol_gets_the_real_program(monkeypatch, tmp_path):
+    """Its registry names a seat and no `ext_data_control`, as Sway's older releases do."""
+    path = tmp_path / "wayland-9"
+    server = socket.socket(socket.AF_UNIX)
+    server.bind(str(path))
+    server.listen()
+
+    def compositor():
+        conn, _ = server.accept()
+        with conn:
+            conn.recv(4096)
+            conn.sendall(desk_idle._message(2, 0, struct.pack("=I", 1) + desk_idle._string("wl_seat")
+                                            + struct.pack("=I", 9))
+                         + desk_idle._message(3, 0, struct.pack("=I", 0)))
+
+    thread = threading.Thread(target=compositor, daemon=True)
+    thread.start()
+    ran = []
+    monkeypatch.setattr(wlclip.os, "execvp", lambda prog, argv: ran.append((prog, argv)))
+    monkeypatch.setenv("WAYLAND_DISPLAY", str(path))
+    monkeypatch.setenv("XDG_RUNTIME_DIR", str(tmp_path))
+    wlclip.main(["wl-paste", "--no-newline", "--type", "image/png"])
+    thread.join(5)
+    server.close()
+    assert ran == [("wl-paste", ["wl-paste", "--no-newline", "--type", "image/png"])]
 
 
 def test_xclip_still_answers_where_wayland_cannot(monkeypatch):

@@ -57,7 +57,8 @@ sub options env XVFB_FROM=170 ./optionscheck.sh
 sub kwinfocus ./kwinfocuscheck.sh
 # The native window placed, kept above and pinned against tiling by KWin scripts (kwinplacecheck.sh).
 sub kwinplace ./kwinplacecheck.sh
-# The page told by KWin whether the owner is in the window: its clipboard rule (kwinactivecheck.py).
+# The page told by KWin whether the owner is in the window: its clipboard rule, and
+# the clipboard read and written without taking its focus (kwinactivecheck.py).
 sub kwinactive ./kwinplacecheck.sh kwinactivecheck.py
 # The cockpit terminal inside this same window: wheel, copy and paste through
 # tmux to a program and the clipboard (termcheck.py).

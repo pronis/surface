@@ -5,10 +5,12 @@ The real window.py (native Wayland) in kwinplacecheck.sh's private KWin, with a 
 loads the real cockpit/keyboard.js and posts what `pronisInWindow` answers. The clipboard rule
 follows that answer: on 2026-12-29 the page read as out of focus while the owner was in it, and
 his image pastes were refused. Here the page always reads so, and only KWin's word can open it.
+Then the clipboard itself, as the gateway uses it (`clipboard.run`): it never takes the focus.
 
     sh window/kwinplacecheck.sh kwinactivecheck.py
 """
 
+import base64
 import http.server
 import json
 import os
@@ -21,18 +23,24 @@ import threading
 import gi
 
 gi.require_version("Gtk", "3.0")
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "src"))
 import kwinplacecheck as place  # noqa: E402
 from gi.repository import Gtk  # noqa: E402
 from kwinplacecheck import OTHER, TITLE, kwin_script, settle  # noqa: E402
 
-KEYBOARD = pathlib.Path(__file__).resolve().parent.parent / "cockpit" / "keyboard.js"
+from surface.terminals import clipboard  # noqa: E402
+
+KEYBOARD = ROOT / "cockpit" / "keyboard.js"
 # The orb page opens the cockpit as a notification's click does.
 ORB = b"""<!doctype html><script>onload = () => setTimeout(() =>
   webkit.messageHandlers.pronis.postMessage({terminal: "claude-1"}), 500)</script>"""
 COCKPIT = b"""<!doctype html><script>document.hasFocus = () => false</script>
 <script src="keyboard.js"></script><script>
 webkit.messageHandlers.pronis.postMessage({placed: true});
-setInterval(() => fetch("/said", {method: "POST", body: JSON.stringify(window.pronisInWindow())}), 100)
+const say = () => fetch("/said", {method: "POST", body: JSON.stringify(window.pronisInWindow())});
+setInterval(say, 100);
+addEventListener("pronis:active", say); // a loss of a few milliseconds falls between two ticks
 </script>"""
 SAID: list[bool] = []
 
@@ -110,6 +118,32 @@ def main() -> None:
         grade("he leaves: the page says so", said(False))
         go(TITLE)
         grade("he comes back: open again", said(True))
+        # wl-paste opened a window of its own at each read, so a paste's second read was refused (2026-12-29).
+        path = os.pathsep.join(d for d in os.environ["PATH"].split(os.pathsep)
+                               if pathlib.Path(d).name != "clipshim")  # a cockpit tab's stand-ins
+        clipboard._desktop = lambda: dict(os.environ, PATH=path, PYTHONPATH=str(ROOT / "src"))
+        picture = b"\x89PNG\r\n\x1a\n" + os.urandom(3 * 2**20)  # more than a pipe holds at once
+        since = len(SAID)
+
+        def ask(op, mime="", data=b""):
+            answer: dict = {}
+            work = threading.Thread(target=lambda: answer.update(clipboard.run(
+                {"op": op, "mime": mime, "data": base64.b64encode(data).decode()})))
+            work.start()
+            while work.is_alive():
+                settle(0.05)
+            return base64.b64decode(answer["data"]) if "data" in answer else answer.get("error")
+
+        grade("a picture is copied", ask("write", "image/png", picture) == b"")
+        grade("its type is listed", ask("read", "TARGETS").split() == [b"image/png"])
+        grade("five reads in a row give that exact picture",
+              all(ask("read", "image/png") == picture for _ in range(5)))
+        ask("write", "", "deux\nlignes é\n".encode())
+        grade("text comes back exact, its last newline too, whatever type asks",
+              all(ask("read", m) == "deux\nlignes é\n".encode() for m in ("", "UTF8_STRING", "text/plain")))
+        grade("a type nobody copied is an error in words", "not available" in str(ask("read", "image/png")))
+        settle(1.0)
+        grade("the cockpit kept the focus through all of it", len(SAID) > since and all(SAID[since:]))
     finally:
         proc.terminate()
         proc.wait(10)

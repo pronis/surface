@@ -33,6 +33,7 @@ import os
 import shutil
 import stat
 import subprocess
+import sys
 import tempfile
 import time
 from collections.abc import AsyncIterator, Callable
@@ -134,8 +135,10 @@ def _tool(op: str, selection: str, mime: str, env: dict[str, str]) -> list[str] 
     x = bool(env.get("DISPLAY")) and has("xclip")
     gnome = "GNOME" in env.get("XDG_CURRENT_DESKTOP", "").upper().split(":")
     prog = "wl-copy" if op == "write" else "wl-paste"
+    # Through `wlclip`: run by itself, wl-paste may open a window that takes the focus from the cockpit.
+    through = [sys.executable, "-m", "surface.wlclip", prog]
     if env.get("WAYLAND_DISPLAY") and selection != "secondary" and not (gnome and x) and has(prog):
-        argv = [prog, *(["--primary"] if selection == "primary" else [])]
+        argv = [*through, *(["--primary"] if selection == "primary" else [])]
         if op == "write":
             return [*argv, "--type", mime or "text/plain"]  # untyped, it would guess: text as HTML
         if mime == "TARGETS":
@@ -165,6 +168,7 @@ def run(request: dict[str, Any]) -> dict[str, Any]:
     if argv is None:
         _forget_desktop()  # the display may have come up since it was read
         return {"error": "this computer has no clipboard program for the desktop"}
+    name = argv[3] if argv[0] == sys.executable else argv[0]  # the program's, not `wlclip`'s interpreter
     try:
         # A write must not hold a pipe: xclip (and wl-copy) fork a child that owns the selection
         # and keeps the stdout and stderr they inherited, so `run` would wait out its timeout
@@ -179,12 +183,12 @@ def run(request: dict[str, Any]) -> dict[str, Any]:
             said = words.read(ERROR_CHARS).decode(errors="replace").strip()
     except (OSError, subprocess.SubprocessError) as exc:
         _forget_desktop()
-        return {"error": f"{argv[0]}: {exc}"}
+        return {"error": f"{name}: {exc}"}
     if done.returncode != 0:
         # An empty selection is no reason to read the desktop again; a lost display is.
         if any(w in said.lower() for w in DISPLAY_LOST):
             _forget_desktop()
-        return {"error": f"{argv[0]}: {said or f'found nothing to {op} for {mime or selection}'}"}
+        return {"error": f"{name}: {said or f'found nothing to {op} for {mime or selection}'}"}
     out = done.stdout or b""
     if op == "read" and request.get("no_newline") is True:
         out = out.removesuffix(b"\n")  # xclip -r trims on output too

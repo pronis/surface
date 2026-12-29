@@ -45,11 +45,16 @@ def _read_string(body: bytes, at: int) -> tuple[str, int]:
     return text, at + 4 + n + (-n % 4)
 
 
-def _messages(sock: socket.socket):
-    """Yield (object, opcode, body) for each event; ends when the socket closes."""
+def _messages(sock: socket.socket, fds: list[int] | None = None):
+    """Yield (object, opcode, body) for each event; ends when the socket closes.
+    `fds` collects the descriptors that came with them, in order."""
     buf = b""
     while True:
-        chunk = sock.recv(65536)
+        if fds is None:
+            chunk = sock.recv(65536)
+        else:
+            chunk, came, _flags, _addr = socket.recv_fds(sock, 65536, 28)  # libwayland sends at most 28
+            fds += came
         if not chunk:
             return
         buf += chunk

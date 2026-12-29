@@ -61,7 +61,7 @@ LIMITS = {
     "max_body_bytes": (4 * 1024 * 1024, 256 * 1024 * 1024),
     "requests_per_login": (1, 64),
     "guest_turn_after": (3, 1000),
-    "queue_wait_s": (600, 86_400),
+    "queue_wait_s": (4 * 3600, 86_400),
 }
 #: A linked device's id as context mints it; checked before anything is forwarded.
 _DEVICE_ID = re.compile(r"^[0-9a-f]{12}$")

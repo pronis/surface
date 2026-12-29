@@ -42,14 +42,14 @@ def test_a_missing_file_is_off_and_nobody_named():
         "priority": "strict", "background_yield": "everyone", "background_wait": "turns", "owner_first": False,
         "owner_swap": True, "private_talks": "yours",
         "max_tokens": 4096, "max_body_bytes": 4 * 1024 * 1024, "requests_per_login": 1,
-        "guest_turn_after": 3, "queue_wait_s": 600}
+        "guest_turn_after": 3, "queue_wait_s": 14_400}
 
 
 def test_the_door_limits_are_set_kept_and_read_back_as_context_reads_them(file):
     file.write_text(json.dumps({"max_tokens": "lots", "requests_per_login": 0}))
     # What context would not take reads as the default it falls back to.
     assert [sharing.normalized(sharing.read())[k] for k in sharing.LIMITS] == [
-        4096, 4 * 1024 * 1024, 1, 3, 600]
+        4096, 4 * 1024 * 1024, 1, 3, 14_400]
 
     state = sharing.change({"max_tokens": 512, "max_body_bytes": 1024 * 1024,
                             "requests_per_login": 3})

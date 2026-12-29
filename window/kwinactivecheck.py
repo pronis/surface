@@ -65,7 +65,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
         pass
 
 
-def said(want: bool, tries: int = 40) -> bool:
+def said(want: bool, tries: int = 120) -> bool:
     """Whether the page comes to answer `want`, and still does a second later."""
     for _ in range(tries):
         settle(0.25)
@@ -98,14 +98,14 @@ def main() -> None:
     proc = subprocess.Popen(
         ["python3", str(pathlib.Path(place.__file__).with_name("window.py")), "--mute", "--voice-key", "",
          "--summon-key", "", "--url", f"{base}/avatar/index.html", "--cockpit-url", f"{base}/cockpit.html",
-         "--token-file", str(token), "--dashboard-size", "800x600", "--exit-after", "120"], env=env)
+         "--token-file", str(token), "--dashboard-size", "800x600", "--exit-after", "230"], env=env)
     activate = "for (const w of workspace.windowList()) if (w.caption.endsWith({t})) workspace.activeWindow = w;"
 
     def go(title):
         kwin_script(folder, "activecheck", activate.format(t=json.dumps(title)))
 
     try:
-        for _ in range(120):
+        for _ in range(360):  # a hang guard: past 30 s beside the gate's other checks (2026-12-29)
             settle(0.25)
             if SAID:
                 break

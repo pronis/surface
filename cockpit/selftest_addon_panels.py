@@ -505,6 +505,62 @@ def leg(st, cdp) -> str | None:
     cdp.evaluate("window.pronisPanels.close('marketplace')")
     st.until(lambda: cdp.evaluate(GRID), lambda v: v and not v["grid"], 5)
 
+    # -- (k) a redraw gives the focus back to the same chip button, not the card's first chip -------------------
+    # The card of a failed run shows the non-focusable "new" chip before its "Log" button, both `chip …`: the focus a redraw restores
+    # must be keyed by the button's own class, or it lands on the span (and so on the page) at the next poll.
+    if why := load(room, on=True):
+        return why
+    cdp.evaluate("window.pronisPanels.open('marketplace')")
+    st.until(lambda: cdp.evaluate(f"!!document.querySelector('{CARD} .market-switch')"), bool, 10)
+    cdp.evaluate(f"({PRESS})('{CARD} .market-switch')")
+    if not st.until(lambda: cdp.evaluate("document.getElementById('market-run').textContent"), lambda v: "done" in v, 20):
+        return "(k) the switch-off on the card did not finish"
+    failed_read = {"addons": st.current_rows(), "run": {"addons": {"state": "failed", "error": "apply exited 1"},
+                                                         "companions": {"state": "idle", "error": None}}}
+    st.send_frame(st.PAGE_SOCKET[0], json.dumps({"type": "CUSTOM", "name": "addons.read", "value": failed_read}).encode(), mask=False)
+    LOG = f"{CARD} .market-log"
+    if not st.until(lambda: cdp.evaluate(f"!!document.querySelector('{LOG}')"), bool, 5):
+        return "(k) the card of a failed run shows no Log button"
+    if not cdp.evaluate(f"document.querySelector('{CARD} .chip') !== document.querySelector('{LOG}')"
+                        f" && !!document.querySelector('{CARD} .market-new')"):
+        return "(k) the card does not draw the new chip before Log, so the check would prove nothing"
+    for _ in range(2):
+        cdp.evaluate(f"document.querySelector('{LOG}').focus(); window.__log = document.querySelector('{LOG}')")
+        st.send_frame(st.PAGE_SOCKET[0], json.dumps({"type": "CUSTOM", "name": "addons.read", "value": failed_read}).encode(), mask=False)
+        if not st.until(lambda: cdp.evaluate(f"document.querySelector('{LOG}') !== window.__log"), bool, 5):
+            return "(k) a catalogue read did not redraw the card, so the focus check would prove nothing"
+        if not cdp.evaluate(f"document.activeElement === document.querySelector('{LOG}')"):
+            return ("(k) a redraw took the focus off the Log button: "
+                    + str(cdp.evaluate("document.activeElement?.tagName + '.' + document.activeElement?.className")))
+    st.BETA.update(on=True, polls=0)
+    cdp.evaluate("window.pronisPanels.close('marketplace')")
+
+    # -- (l) real Tab reaches the card's Add to dashboard after a switch-on --------------------------------------
+    if why := load(room, on=False):
+        return why
+    cdp.evaluate("window.pronisPanels.open('marketplace')")
+    st.until(lambda: cdp.evaluate(f"!!document.querySelector('{CARD} .market-switch')"), bool, 10)
+    del st.addons_change_frames[:]
+    for _ in range(2):  # the warning arms the first press
+        cdp.evaluate(f"document.querySelector('{CARD} .market-switch').click()")
+        if st.until(lambda: list(st.addons_change_frames), bool, 1.5):
+            break
+    if not st.until(lambda: cdp.evaluate("document.getElementById('market-run').textContent"), lambda v: "done" in v, 20) \
+            or not st.until(lambda: cdp.evaluate(f"!!document.querySelector('{CARD} .market-add-dashboard')"), bool, 10):
+        return "(l) the switch-on on the card did not finish with an Add to dashboard offer"
+    cdp.evaluate(f"document.querySelector('{CARD} .market-switch').focus()")
+    path = []
+    for _ in range(12):
+        for kind in ("rawKeyDown", "keyUp"):
+            cdp.call("Input.dispatchKeyEvent", type=kind, key="Tab", code="Tab", windowsVirtualKeyCode=9)
+        path.append(cdp.evaluate("document.activeElement?.tagName + '.' + document.activeElement?.className"))
+        if "market-add-dashboard" in path[-1]:
+            break
+    else:
+        return f"(l) Tab from the switch never reached Add to dashboard: {path}"
+    st.BETA.update(on=True, polls=0)
+    cdp.evaluate("window.pronisPanels.close('marketplace')")
+
     # The fake gateway goes back to what every other leg expects.
     st.LAYOUT_ANSWER[0] = st.TEST_LAYOUT
     st.BETA.update(on=True, polls=0)

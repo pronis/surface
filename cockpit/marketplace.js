@@ -820,9 +820,10 @@ function renderAddons() {
   if (rows.error && !rows.addons) { box.replaceChildren(node("p", "market-error", rows.error)); return; }
   if (!rows.addons.length) { box.replaceChildren(node("p", "market-empty", "No addons in the catalogue yet.")); return; }
   const open = rows.addons.find((a) => a.id === detail);
-  // The focus survives a redraw (a press and each poll redraw): it goes back to the same control.
+  // The focus survives a redraw (a press and each poll redraw): it goes back to the same control, found by its own market- class
+  // (every chip button starts with `chip`, which the card's non-focusable chips share).
   const had = document.activeElement?.closest?.("#market-addons") ? document.activeElement : null;
-  const where = had && { id: had.closest("[data-card]")?.dataset.card, cls: had.classList[0],
+  const where = had && { id: had.closest("[data-card]")?.dataset.card, cls: [...had.classList].find((c) => c.startsWith("market-")) || had.classList[0],
     key: had.dataset.get || had.dataset.later || had.dataset.job, place: had.dataset.place || had.dataset.placeNote };
   if (open) {
     box.replaceChildren(addonDetails(open, rows.error && open.id === clicked ? rows.error : null));

@@ -279,6 +279,18 @@ async def test_a_pane_gets_the_clipboard_shim_and_never_the_display(tmp_path, mo
         await s
 
 
+async def test_a_test_pane_never_gets_the_live_clipboard_socket(tmp_path):
+    """With no socket named, a pane falls back to the running cockpit's own, which writes the
+    fixture's text to the owner's real clipboard whenever the cockpit window is in focus."""
+    conn, served, _ = await _launched(_fixture_table(tmp_path), "classic")
+    env = await _until(lambda: _env_file(tmp_path, "classic"))
+    given = Path(env["PRONIS_CLIPBOARD_SOCKET"])
+    live = Path(os.environ.get("XDG_RUNTIME_DIR") or f"/tmp/pronis-{os.getuid()}") / "pronis-clipboard.sock"
+    assert given.name and given != live and not given.exists(), given
+    conn.hang_up()
+    await served
+
+
 async def test_a_display_the_old_server_will_not_drop_is_warned_about(tmp_path, monkeypatch, caplog):
     """A server older than the guard holds DISPLAY globally; if tmux refuses to drop it, the owner's log says so."""
     table = _fixture_table(tmp_path)
@@ -304,6 +316,7 @@ async def test_PRONIS_TAB_DISPLAY_gives_panes_the_desktop_again(tmp_path, monkey
     is back, the shim is not, and the clipboard guard no longer covers that pane."""
     table = _fixture_table(tmp_path)
     monkeypatch.setenv("PRONIS_TAB_DISPLAY", "1")
+    monkeypatch.delenv("PRONIS_CLIPBOARD_SOCKET")  # the server would hand it on; this pane never copies
     monkeypatch.setattr(terminal_tmux, "_desktop_env", lambda: {"DISPLAY": ":77", "XAUTHORITY": "/tmp/xauth-test"})
     conn, served, _ = await _launched(table, "classic")
     env = await _until(lambda: _env_file(tmp_path, "classic"))

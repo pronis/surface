@@ -65,7 +65,7 @@ sys.addaudithook(_no_live_service)
 
 
 @pytest.fixture(autouse=True)
-def no_desktop(monkeypatch):
+def no_desktop(monkeypatch, tmp_path):
     """No test reaches the owner's desktop. `_desktop_env` reads DISPLAY from the user manager,
     which holds the real one even when this process has none, so a pane's fixture xclip wrote
     `fixture-selection-text` to the real clipboard. With no names to read it answers {} for
@@ -73,8 +73,10 @@ def no_desktop(monkeypatch):
     inherits the tmux server's environment: a bare `pytest` from a desktop shell carries it. A check
     that needs a display starts its own Xvfb."""
     monkeypatch.setattr(terminal_tmux, "DESKTOP_VARS", ())
-    for name in ("DISPLAY", "WAYLAND_DISPLAY", "XAUTHORITY", "PRONIS_CLIPBOARD_SOCKET"):
+    for name in ("DISPLAY", "WAYLAND_DISPLAY", "XAUTHORITY"):
         monkeypatch.delenv(name, raising=False)
+    # Named, never unset: unset means the running cockpit's socket, which writes the real clipboard.
+    monkeypatch.setenv("PRONIS_CLIPBOARD_SOCKET", str(tmp_path / "no-clipboard.sock"))
     # Run from a cockpit tab, the clipboard stand-ins come first on PATH and would answer for the real tools.
     monkeypatch.setenv("PATH", os.pathsep.join(
         d for d in os.environ.get("PATH", "").split(os.pathsep) if Path(d).name != "clipshim"))

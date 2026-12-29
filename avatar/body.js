@@ -841,10 +841,10 @@
   // never advances there. setTimeout runs under virtual time the same as
   // in a real foregrounded tab, just not vsync-aligned.
   // The states that last with nobody watching (a slow pulse, a slow sweep) draw at
-  // 20 fps, which reads the same as 60 at half the cost: each frame shown repaints the
+  // 12 fps, the owner's choice for the processor it saves: each frame shown repaints the
   // cockpit's window, 80% of a core at 60 and 38% at 20 (2026-12-29, virtual KWin). Working
   // is one of them, since one terminal agent keeps it lit all day. Hidden draws nothing.
-  const TICK_MS = 16, CALM_TICK_MS = 50, HIDDEN_TICK_MS = 250;
+  const TICK_MS = 16, CALM_TICK_MS = 83, HIDDEN_TICK_MS = 250;
   const CALM = ["idle", "working", "research"];
   // A screen switched off stops frames but does not hide the page, and WebKit keeps
   // every canvas draw until a frame is shown: the orb grew 6 MB a minute, then on

@@ -341,7 +341,9 @@ def _rank(p: dict, now: datetime) -> float:
 
 def grade(token: str, now: datetime | None = None) -> dict:
     """Grade the unread mail not graded yet and keep the best of it for the page.
-    `{graded, important, unread}`; raises `RankError` when every batch failed."""
+    `{graded, important, unread, failed}`, `failed` counting the batches left ungraded (asked and
+    failed, or never asked after a refusal), plus `engine_error` when the engine's mail could not
+    be read; raises `RankError` when no batch was answered."""
     now = now or datetime.now(UTC)
     notes = criteria()
     version = hashlib.sha256(f"{SYSTEM}\0{notes}\0{llm.pick(settings=True)}\0{RECURRING}/{RECUR_PENALTY}/{CONFIRMATION.pattern}/{OBLIGATION.pattern}/{morning.SENDING_SERVICE.pattern}/bulk/{OWN_THREAD_BONUS}"
@@ -376,20 +378,25 @@ def grade(token: str, now: datetime | None = None) -> dict:
         if key(m) not in scores and OWN_NOTICE.match(str(m.get("subject", ""))):
             scores[key(m)] = 0
     todo = [m for m in unread if key(m) not in scores]
-    failures, graded = [], 0
+    failures, graded, answered = [], 0, 0
     for start in range(0, len(todo), BATCH):
         batch = todo[start:start + BATCH]
+        got = None
         for attempt in range(1, TRIES + 1):
             try:
                 got = score(token, batch, notes)
                 break
             except Exception as exc:  # noqa: BLE001 - a failed batch is graded again next run
-                if attempt < TRIES:
+                if attempt < TRIES and not llm.refused():
                     time.sleep(RETRY_WAIT_S)
                     continue
                 failures.append(f"{type(exc).__name__}: {str(exc)[:120]}")
-        else:
+                break
+        if got is None:
+            if llm.refused():
+                break  # no model here is cleared for this job's kind: the later batches would be refused too
             continue
+        answered += 1
         graded += len(got)
         for i, points in got.items():
             m = batch[i]
@@ -398,7 +405,7 @@ def grade(token: str, now: datetime | None = None) -> dict:
             if m["own_thread"]:
                 points = min(10, points + OWN_THREAD_BONUS)
             scores[key(m)] = points
-    if todo and len(failures) == -(-len(todo) // BATCH):
+    if todo and not answered:
         raise RankError(f"no batch could be graded ({failures[0]})")
     # From the scores, so mail graded before `NEAR` existed is kept without asking the model again.
     # A starred unread mail is one the owner kept on purpose: 10, whatever the model said, and
@@ -430,7 +437,7 @@ def grade(token: str, now: datetime | None = None) -> dict:
             "scores": {k: v for k, v in scores.items() if k in unread_keys},
             "picks": kept_picks, "shapes": shapes, "threads": threads})
     return {"graded": graded, "important": sum(p["score"] >= BAR for p in kept_picks), "unread": len(unread),
-            "failed": len(failures),
+            "failed": -(-len(todo) // BATCH) - answered,  # a refusal leaves later batches unasked
             **({"engine_error": str(engine["error"])} if engine.get("error") else {})}
 
 

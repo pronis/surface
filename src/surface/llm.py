@@ -105,6 +105,12 @@ def exit_status(code: int) -> int:
     return NOT_CLEARED_NAMED_EXIT
 
 
+def refused() -> bool:
+    """Whether this run's latest call was refused as `model_not_cleared`. A refusal does not clear
+    in seconds, so a caller stops asking instead of retrying; `exit_status` still reads it."""
+    return _refusal is not None
+
+
 class AskError(RuntimeError):
     """The tier did not answer; the message is what the lane said."""
 

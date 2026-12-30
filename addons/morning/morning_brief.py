@@ -5,7 +5,8 @@ model the Jobs panel picks for it (`PRONIS_JOB_MODEL`). The mail rating (`mail_r
 grades only mail not graded yet, so most runs ask the model nothing; the page reads what it
 kept and never asks the model itself. The dawn text is written once a day (`brief.read`
 caches it), so the page opens on it; the two chat parts (a local model only) follow it.
-Prints one line, exits 1 on an error.
+The job is `human` work (`jobs.toml`): it exits 75, waiting, while no reachable model is cleared
+for it, and 76 when the model its own setting names is not. Prints one line, exits 1 on any other error.
 """
 
 from __future__ import annotations
@@ -13,7 +14,7 @@ from __future__ import annotations
 import sys
 
 from morning import mail_rank
-from surface import brief, runs
+from surface import brief, llm, runs
 from surface.config import SURFACE, Config, token_for
 
 
@@ -37,11 +38,11 @@ def main() -> int:
         mail = mail_rank.grade(token)
     except mail_rank.RankError as exc:
         print(f"morning-brief: the mail rating: {exc}")
-        return 1
+        return llm.exit_status(1)
     dawn = brief.read(token, "dawn")
     if dawn.get("error"):
         print(f"morning-brief: the dawn text: {dawn['error']}")
-        return 1
+        return llm.exit_status(1)
     print(f"morning-brief: {mail['graded']} of {mail['unread']} unread mails graded"
           + (f" ({mail['failed']} batches failed, tried again next run)" if mail["failed"] else "")
           + f", {mail['important']} important, "

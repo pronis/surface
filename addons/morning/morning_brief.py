@@ -5,7 +5,8 @@ model the Jobs panel picks for it (`PRONIS_JOB_MODEL`). The mail rating (`mail_r
 grades only mail not graded yet, so most runs ask the model nothing; the page reads what it
 kept and never asks the model itself. The dawn text is written once a day (`brief.read`
 caches it), so the page opens on it; the two chat parts (a local model only) follow it.
-Prints one line, exits 1 on an error.
+The job is `human` work (`jobs.toml`): it exits 75, waiting, while no reachable model is cleared
+for it, and 76 when the model its own setting names is not. Prints one line, exits 1 on any other error.
 """
 
 from __future__ import annotations

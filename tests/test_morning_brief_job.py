@@ -95,6 +95,26 @@ def test_a_dawn_text_refused_as_not_cleared_exits_waiting_through_the_real_brief
     assert len(job.posts) == 1  # no mail to rate, so the one call was the dawn text's
 
 
+def test_a_refusal_after_a_graded_batch_counts_every_batch_left_ungraded(job, monkeypatch, capsys):
+    from morning import mail_rank
+
+    refuse = llm.httpx.post
+
+    def first_answers(url, **kw):
+        if job.posts:
+            return refuse(url, **kw)
+        job.posts.append(url)
+        answer = "\n".join(f"{n}: 2" for n in range(1, mail_rank.BATCH + 1))
+        return httpx.Response(200, json={"choices": [{"message": {"content": answer}}]},
+                              request=httpx.Request("POST", url))
+    monkeypatch.setattr(llm.httpx, "post", first_answers)
+    count = 2 * mail_rank.BATCH + 1  # three batches: one graded, one refused, one never asked
+    job.mail["accounts"] = [{"name": "me@x.org", "messages": [_imap(uid) for uid in range(1, count + 1)]}]
+    out = mail_rank.grade("tok")
+    assert len(job.posts) == 2  # batch one, then batch two's refusal; batch three is never asked
+    assert out["graded"] == mail_rank.BATCH and out["failed"] == 2
+
+
 def test_a_failure_with_no_refusal_behind_it_is_still_a_failure(job, monkeypatch, capsys):
     monkeypatch.setattr(brief, "read", lambda token, part: {"error": "wrong token"})
     assert job.main() == 1

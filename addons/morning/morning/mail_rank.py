@@ -435,7 +435,7 @@ def grade(token: str, now: datetime | None = None) -> dict:
             "scores": {k: v for k, v in scores.items() if k in unread_keys},
             "picks": kept_picks, "shapes": shapes, "threads": threads})
     return {"graded": graded, "important": sum(p["score"] >= BAR for p in kept_picks), "unread": len(unread),
-            "failed": len(failures),
+            "failed": -(-len(todo) // BATCH) - answered,  # a refusal leaves later batches unasked
             **({"engine_error": str(engine["error"])} if engine.get("error") else {})}
 
 

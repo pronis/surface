@@ -36,7 +36,7 @@ import { initProposals } from "./proposals.js";
 import { briefAsk, initMorning, readJournal } from "./morning.js";
 import { qs, GATEWAY, MAX_CHAT, STOPPED_REPLY, $, el, model, applyPatch, tokensOf } from "./model.js";
 import { sendQuiet, link, useLink } from "./wire.js";
-import { doing, startDoing, endDoing, noticesSeen, oneLine, showSaid } from "./dock.js";
+import { doing, startDoing, endDoing, resetDoing, noticesSeen, oneLine, showSaid } from "./dock.js";
 import {
   msgNodes, transcriptReset, addBubble, appendBubble, stopControls,
   talkReplyOpened, talkReplyClosed, setSpeaking, toolCallStarted, toolCallArgs, toolCallDone, saidSoFar,
@@ -185,7 +185,7 @@ function handle(ev) {
       // What is running is what the snapshot says: a RUN_FINISHED missed while offline would pin
       // the dock busy for good. The replay that follows drops a RUN_STARTED already drawn, so the
       // runs still going are put back from the ledger here, and RUN_STARTED never doubles one.
-      doing.length = 0;
+      resetDoing();
       for (const [id, row] of model.runs) if (row.status === "running") startDoing("run:" + id, "run " + id);
       // voice.speaking is never replayed: a page opened mid-reply learns it here.
       setSpeaking(model.state.avatar?.mode === "speaking");

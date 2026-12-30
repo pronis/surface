@@ -15,10 +15,21 @@ import { link } from "./wire.js";
    rather than falsely reporting an idle box. */
 export const doing = [];
 
+// Most tool calls end within two seconds, between model turns of many: drawn as they came, each
+// name blinked. The line changes only once what it would say has held this long.
+const SETTLE_MS = 2000;
+let settling = null;
+let label = "";
+
 function showDoing() {
-  const top = doing[doing.length - 1];
-  el.dockDoing.textContent = top ? top.label : "";
-  el.dockDoing.classList.toggle("busy", Boolean(top));
+  const now = doing.at(-1)?.label || "";
+  if (now === label) return;
+  label = now;
+  clearTimeout(settling);
+  settling = setTimeout(() => {
+    el.dockDoing.textContent = label;
+    el.dockDoing.classList.toggle("busy", Boolean(label));
+  }, SETTLE_MS);
 }
 
 export function startDoing(key, label) {
@@ -30,6 +41,12 @@ export function startDoing(key, label) {
 export function endDoing(key) {
   const i = doing.findIndex((d) => d.key === key);
   if (i >= 0) doing.splice(i, 1);
+  showDoing();
+}
+
+/** Forget everything unfinished: a reconnect may have missed the ends. */
+export function resetDoing() {
+  doing.length = 0;
   showDoing();
 }
 

@@ -341,7 +341,9 @@ def _rank(p: dict, now: datetime) -> float:
 
 def grade(token: str, now: datetime | None = None) -> dict:
     """Grade the unread mail not graded yet and keep the best of it for the page.
-    `{graded, important, unread}`; raises `RankError` when no batch was answered."""
+    `{graded, important, unread, failed}`, `failed` counting the batches left ungraded (asked and
+    failed, or never asked after a refusal), plus `engine_error` when the engine's mail could not
+    be read; raises `RankError` when no batch was answered."""
     now = now or datetime.now(UTC)
     notes = criteria()
     version = hashlib.sha256(f"{SYSTEM}\0{notes}\0{llm.pick(settings=True)}\0{RECURRING}/{RECUR_PENALTY}/{CONFIRMATION.pattern}/{OBLIGATION.pattern}/{morning.SENDING_SERVICE.pattern}/bulk/{OWN_THREAD_BONUS}"

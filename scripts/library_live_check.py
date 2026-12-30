@@ -154,6 +154,7 @@ def main() -> int:
     # Chrome can still be writing its profile as it dies.
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as profile:
         browser = subprocess.Popen([
+            "setpriv", "--pdeathsig", "KILL", "--",  # dies with this script, even a killed one
             chrome(), "--headless", "--no-sandbox", "--mute-audio", "--no-first-run",
             "--disable-gpu", f"--user-data-dir={profile}", "--remote-debugging-port=0", "about:blank",
         ], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)

@@ -4082,6 +4082,11 @@ def dismiss_setup(cdp) -> bool:
     return False
 
 
+# Goes before every browser launched here: the kernel then kills it when the script that started it
+# dies, however it dies. A `finally` is skipped by a SIGTERM or a SIGKILL, and Chrome then stays for days.
+DIES_WITH_PARENT = ("setpriv", "--pdeathsig", "KILL", "--")
+
+
 def chrome_binary() -> str:
     """Playwright's headless shell, and the reason every launch says --no-sandbox.
 
@@ -4120,7 +4125,7 @@ def main() -> int:
     profile = tempfile.mkdtemp(prefix="cockpit-profile-")
     shot = Path(tempfile.gettempdir()) / "cockpit-selftest.png"
     browser = subprocess.Popen(
-        [chrome_binary(), "--headless=old", "--no-sandbox", "--disable-crash-reporter",
+        [*DIES_WITH_PARENT, chrome_binary(), "--headless=old", "--no-sandbox", "--disable-crash-reporter",
          # A check plays the morning music; it must never reach the speakers. Nor the box's
          # sound server at all: a fake output still runs the mic's audio callbacks, where
          # PipeWire stuck in D state starved them ("no voice frame", 2026-11-1x).

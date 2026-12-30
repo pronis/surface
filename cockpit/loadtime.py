@@ -40,7 +40,7 @@ HERE = pathlib.Path(__file__).resolve().parent
 # window/ carries its own selftest.py, so cockpit/'s is imported before
 # window/ is on the path at all: window puts it back at the front.
 sys.path.insert(0, str(HERE))
-from selftest import CDP, chrome_binary, free_port  # noqa: E402
+from selftest import CDP, DIES_WITH_PARENT, chrome_binary, free_port  # noqa: E402
 
 sys.path.insert(0, str(HERE.parent / "window"))
 from shared import default_token_file, own_origin, read_token, token_script  # noqa: E402
@@ -349,7 +349,7 @@ def main():
 
     profile = tempfile.mkdtemp(prefix="cockpit-loadtime-")
     browser = subprocess.Popen(
-        [chrome_binary(), "--headless=old", "--no-sandbox", "--disable-crash-reporter",
+        [*DIES_WITH_PARENT, chrome_binary(), "--headless=old", "--no-sandbox", "--disable-crash-reporter",
          # A check plays the morning music; it must never reach the speakers.
          "--mute-audio",
          "--ozone-platform=headless", "--window-size=1440,900", f"--user-data-dir={profile}",

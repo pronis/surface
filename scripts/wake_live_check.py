@@ -152,6 +152,7 @@ def main() -> int:
     args = parser.parse_args()
     with tempfile.TemporaryDirectory() as profile:
         browser = subprocess.Popen([
+            "setpriv", "--pdeathsig", "KILL", "--",  # dies with this script, even a killed one
             chrome(), "--headless", "--no-sandbox", "--mute-audio", "--no-first-run",
             f"--user-data-dir={profile}", "--remote-debugging-port=0",
             "--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream",

@@ -213,7 +213,7 @@ def check(folder: Path, shot: str | None) -> dict:
     threading.Thread(target=server.serve_forever, daemon=True).start()
     profile = tempfile.mkdtemp(prefix="panelcheck-")
     browser = subprocess.Popen(
-        [st.chrome_binary(), "--headless=old", "--no-sandbox", "--disable-crash-reporter",
+        [*st.DIES_WITH_PARENT, st.chrome_binary(), "--headless=old", "--no-sandbox", "--disable-crash-reporter",
          # Software raster, as in selftest.py: swiftshader stalled the page past the 20 s devtools wait.
          "--mute-audio", "--ozone-platform=headless", "--disable-gpu", "--hide-scrollbars",
          "--window-size=1440,900", f"--user-data-dir={profile}",

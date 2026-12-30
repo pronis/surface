@@ -345,7 +345,7 @@ def main() -> int:
     profile = tempfile.mkdtemp(prefix="integration-profile-")
     shot = Path(tempfile.gettempdir()) / "hai-integration.png"
     browser = subprocess.Popen(
-        [cockpit.chrome_binary(), "--headless=old", "--no-sandbox", "--disable-crash-reporter",
+        [*cockpit.DIES_WITH_PARENT, cockpit.chrome_binary(), "--headless=old", "--no-sandbox", "--disable-crash-reporter",
          # A check plays the morning music; it must never reach the speakers.
          "--mute-audio",
          # Software raster: the pages draw no WebGL, and swiftshader halved the cockpit leg's speed.

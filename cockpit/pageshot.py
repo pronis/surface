@@ -38,7 +38,7 @@ def main() -> int:
     threading.Thread(target=server.serve_forever, daemon=True).start()
     profile = tempfile.mkdtemp(prefix="pageshot-")
     browser = subprocess.Popen(
-        [st.chrome_binary(), "--headless=old", "--no-sandbox", "--disable-crash-reporter",
+        [*st.DIES_WITH_PARENT, st.chrome_binary(), "--headless=old", "--no-sandbox", "--disable-crash-reporter",
          "--mute-audio", "--ozone-platform=headless", "--enable-unsafe-swiftshader",
          "--use-angle=swiftshader", "--in-process-gpu", "--hide-scrollbars",
          f"--window-size={width},900", f"--user-data-dir={profile}",

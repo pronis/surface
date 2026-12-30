@@ -49,7 +49,7 @@ SEED_URL = "http://127.0.0.1:18704/a2ui-catalog.json"
 def seed(profile: str, wake: bool) -> None:
     """Write Morning's phase (and, without `wake`, today's dawn) into the profile."""
     browser = subprocess.Popen(
-        [selftest.chrome_binary(), "--headless=new", "--no-sandbox", "--mute-audio",
+        [*selftest.DIES_WITH_PARENT, selftest.chrome_binary(), "--headless=new", "--no-sandbox", "--mute-audio",
          f"--user-data-dir={profile}", f"--remote-debugging-port={selftest.DEBUG_PORT}",
          "about:blank"],
         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,

@@ -12,7 +12,7 @@ import { join } from "node:path";
 
 const [browser, origin] = process.argv.slice(2);
 const profile = mkdtempSync(join(process.env.TMPDIR || tmpdir(), "click-check-"));
-const chrome = spawn(browser, ["--headless=old", "--no-sandbox", "--disable-crash-reporter",
+const chrome = spawn("setpriv", ["--pdeathsig", "KILL", "--", browser, "--headless=old", "--no-sandbox", "--disable-crash-reporter",
   "--ozone-platform=headless", "--mute-audio", "--remote-debugging-port=0",
   "--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE 127.0.0.1", `--user-data-dir=${profile}`,
   "about:blank"], { stdio: ["ignore", "ignore", "pipe"] });

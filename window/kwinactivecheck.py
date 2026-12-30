@@ -76,6 +76,19 @@ def said(want: bool, tries: int = 120) -> bool:
     return False
 
 
+def paints_on_cpu(window: int) -> bool:
+    """Whether every web process of the window was started with WebKit's CPU painting."""
+    asked = []
+    for proc in pathlib.Path("/proc").glob("[0-9]*"):
+        try:
+            name, rest = (proc / "stat").read_text().rsplit(")", 1)
+            if name.endswith("(WebKitWebProces") and int(rest.split()[1]) == window:
+                asked.append(b"WEBKIT_SKIA_ENABLE_CPU_RENDERING=1" in (proc / "environ").read_bytes().split(b"\0"))
+        except OSError:  # ended meanwhile
+            continue
+    return bool(asked) and all(asked)
+
+
 def main() -> None:
     failures = []
 
@@ -111,6 +124,7 @@ def main() -> None:
             if SAID:
                 break
         grade("the cockpit page opened", bool(SAID))
+        grade("its pages paint on the CPU, so no graphics cache builds up", paints_on_cpu(proc.pid))
         go(OTHER)
         grade("another window has the focus: the page says he is not in it", said(False))
         go(TITLE)

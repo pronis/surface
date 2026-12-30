@@ -419,6 +419,10 @@ def main(argv=None):
     # blocks of 128 KB and up in mmap, returned on free. Set before the web processes spawn,
     # which inherit it; this process read its own malloc settings at start.
     os.environ.setdefault("MALLOC_MMAP_THRESHOLD_", "131072")
+    # Painted on the GPU, a page keeps a graphics cache per painting thread that WebKit 2.52 never
+    # empties, hidden or under memory pressure: the cockpit held 1.5 GB of it and a Messages view
+    # 0.6 GB (2026-12-30, Intel, where that is system RAM). The CPU paints; the GPU still composites.
+    os.environ.setdefault("WEBKIT_SKIA_ENABLE_CPU_RENDERING", "1")
     pressure = WebKit2.MemoryPressureSettings.new()
     pressure.set_memory_limit(WEB_MEMORY_LIMIT_MB)
     data_dir, cache_dir = window_dirs()

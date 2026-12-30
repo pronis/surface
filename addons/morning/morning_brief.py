@@ -13,7 +13,7 @@ from __future__ import annotations
 import sys
 
 from morning import mail_rank
-from surface import brief, runs
+from surface import brief, llm, runs
 from surface.config import SURFACE, Config, token_for
 
 
@@ -37,11 +37,11 @@ def main() -> int:
         mail = mail_rank.grade(token)
     except mail_rank.RankError as exc:
         print(f"morning-brief: the mail rating: {exc}")
-        return 1
+        return llm.exit_status(1)
     dawn = brief.read(token, "dawn")
     if dawn.get("error"):
         print(f"morning-brief: the dawn text: {dawn['error']}")
-        return 1
+        return llm.exit_status(1)
     print(f"morning-brief: {mail['graded']} of {mail['unread']} unread mails graded"
           + (f" ({mail['failed']} batches failed, tried again next run)" if mail["failed"] else "")
           + f", {mail['important']} important, "

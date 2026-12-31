@@ -359,7 +359,9 @@ def main():
             st.run("import", "-window", "root", str(HERE / "shots" / "window-close-asked.png"))
         st.check(proc.poll() is None and size(wid) == st.SIZE, "asking neither closed nor grew the window")
         time.sleep(0.6)  # past the double-click time, or the press counts as one
-        press_button(wid, "win-close")
+        # No mousemove: the pointer is there already, and Ubuntu 24.04's xdotool `--sync` waits
+        # 15 s for it to move, past the 6 s the question stands.
+        st.run("xdotool", "click", "1")
         st.check(until(lambda: proc.poll() is not None, 10) and proc.returncode == 0,
                  f"the second press closed the window with exit 0: {proc.returncode}")
 

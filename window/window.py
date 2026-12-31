@@ -747,6 +747,10 @@ def main(argv=None):
             set_options(asked["options"])
         if asked.get("minimise") is True:
             minimise()
+        # The orb's close button, pressed twice. Exit 0, which `Restart=on-failure` leaves
+        # ended: the summon key, `window-toggle` or `pronis up` starts the unit again.
+        if asked.get("close") is True:
+            Gtk.main_quit()
         if asked.get("face") in FACE_NAMES:
             pages.set_face(asked["face"])
         # The cockpit's module script can run after the load's FINISHED, whose
@@ -924,7 +928,7 @@ def main(argv=None):
 
     win.connect("key-press-event", on_key)
 
-    # A close collapses to the orb; it must never end the process. GTK3 destroys
+    # The compositor's close collapses to the orb; it must never end the process. GTK3 destroys
     # the window on the default `delete-event`, the `destroy` handler above then
     # quits the main loop, and the unit's `Restart=on-failure` does not bring an
     # exit 0 back — which is how the window went away on 2026-09-11 and stayed

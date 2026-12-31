@@ -131,6 +131,43 @@ try {
   assert.equal((await quiet({ type: "dnd", on: false }))[0], "");
   console.log("ok quiet     off, do not disturb and focus mode look apart on the orb");
 
+  // Hide and close at the top right: one press hides; close asks on its first press, says how the
+  // orb comes back, and takes the question back by itself. A double click is one press.
+  const press = (id, detail = 1) => value(`__posts.length = 0;
+    document.getElementById("${id}").dispatchEvent(new MouseEvent("click", { detail: ${detail}, bubbles: true }));
+    [JSON.stringify(__posts.filter((m) => m.window)), document.getElementById("win-say").hidden, document.getElementById("win-say").textContent]`);
+  const HIDE = '[{"window":{"minimise":true}}]', CLOSE = '[{"window":{"close":true}}]';
+  await value("pronisWindowOptions({ summon: 'SUPER + F10' })");
+  assert.deepEqual((await press("win-hide")).slice(0, 2), [HIDE, true]);
+  const asked = await press("win-close");
+  assert.deepEqual(asked.slice(0, 2), ["[]", false], "the first press only asks");
+  assert.match(asked[2], /again.*SUPER \+ F10/s);
+  assert.equal((await press("win-close", 2))[0], "[]", "a double click does not confirm");
+  assert.equal((await press("win-close"))[0], CLOSE);
+  assert.equal((await press("win-close"))[0], "[]", "asked afresh after a close");
+  await value("pronisShown()");
+  assert.equal(await value("document.getElementById('win-say').hidden"), true, "back from the cockpit, nothing is armed");
+  await value(`pronisWindowOptions({ summon: "" }); window.__real = setTimeout;
+    window.setTimeout = (f, ms, ...a) => { window.__late = () => f(...a); return 0; }`);
+  assert.match((await press("win-close"))[2], /pronis up/, "no key bound: the terminal is named");
+  await value("window.setTimeout = __real; __late()");
+  assert.equal((await press("win-close"))[0], "[]", "the question ran out, so the next press asks again");
+  await value("pronisShown()");
+  // A waiting question keeps the window on screen: the button says so instead of doing nothing.
+  await value("__link.asks.set('q', {}); 0");
+  const held = await press("win-hide");
+  assert.deepEqual(held.slice(0, 2), ["[]", false]);
+  assert.match(held[2], /question/);
+  await value("__link.asks.delete('q'); pronisShown()");
+  // Clear of each other and of the ring's dot, inside the page, on the narrowest orb.
+  await call("Emulation.setDeviceMetricsOverride", { width: 120, height: 188, deviceScaleFactor: 1, mobile: false });
+  const [hideBox, closeBox, dotBox] = await value(`["win-hide", "win-close", "link"].map((i) => {
+    const r = document.getElementById(i).getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom]; })`);
+  assert.ok(hideBox[2] - hideBox[0] >= 16 && hideBox[2] <= closeBox[0] && closeBox[2] <= 120, `${hideBox} ${closeBox}`);
+  assert.ok(Math.max(hideBox[3], closeBox[3]) <= dotBox[1], `the dot is covered: ${closeBox} ${dotBox}`);
+  await call("Emulation.clearDeviceMetricsOverride");
+  console.log("ok window    hide is one press, close is two and says the way back");
+
   // The wake word's service records with no page of its own (the composition's D.145): the
   // mic lights while it does, as if this page were recording (2026-11-19).
   const lit = (active) => value(`__link.feed({ type: "CUSTOM", name: "sense.listening",

@@ -302,15 +302,16 @@ class Pages:
         self.tell_pages()
 
     def tell_pages(self):
-        """Say the options to both pages: the orb draws its mini look, the cockpit's
-        window controls show what is on. Both are loaded whether or not one is on screen."""
+        """Say the options to both pages: the orb draws its mini look and names
+        the summon key, the cockpit's window controls show what is on. Both are loaded whether or not one is on screen."""
         state = json.dumps({
             **self.options, "summon": self.summon,
             "minutes": self.args.minimise_minutes, "face": read_face()})
         self.orb_view.run_javascript(
             f"window.pronisMini && window.pronisMini({json.dumps(self.state.small())})", None, None, None)
-        self.cockpit_view.run_javascript(
-            f"window.pronisWindowOptions && window.pronisWindowOptions({state})", None, None, None)
+        for page in (self.orb_view, self.cockpit_view):
+            page.run_javascript(
+                f"window.pronisWindowOptions && window.pronisWindowOptions({state})", None, None, None)
         self.tell_active()  # a page that just loaded knows nothing yet
 
     def on_load(self, view, event):

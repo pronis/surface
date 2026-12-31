@@ -36,6 +36,7 @@ from surface.terminals.table import (
     _user_table_path,
     add_custom_terminal,
     load_table,
+    reads_commands_interactively,
     remove_custom_terminal,
 )
 
@@ -268,13 +269,13 @@ def _sessions_frame(table: dict[str, dict[str, Any]]) -> dict[str, Any]:
         "list-sessions", "-F",
         f"#{{session_created}}\t#{{session_name}}\t#{{session_path}}\t#{{{tmux.STATE_OPTION}}}"
         f"\t#{{{tmux.SESSION_ID_OPTION}}}\t#{{window_activity}}\t#{{pane_dead}}\t#{{pane_dead_status}}\t#{{pane_dead_signal}}\t#{{pane_pid}}"
-        f"\t#{{{tmux.STATE_AT_OPTION}}}\t#{{pid}}\t{tmux.TITLE_FORMAT}",
+        f"\t#{{{tmux.STATE_AT_OPTION}}}\t#{{pid}}\t#{{pane_tty}}\t#{{{tmux.SHELL_STATE_OPTION}}}\t{tmux.TITLE_FORMAT}",
     )
     sessions = []
     open_tabs: dict[str, dict[str, str]] = {}
     for line in sorted(listed.stdout.splitlines()):
-        _, name, cwd, state, session_id, stamp, dead, status, killed_by, pid, since, server, task = (
-            line.split("\t", 12) + [""] * 12)[:13]
+        _, name, cwd, state, session_id, stamp, dead, status, killed_by, pid, since, server, tty, kept, task = (
+            line.split("\t", 14) + [""] * 14)[:15]
         if not (match := tmux.SESSION_RE.match(name)):
             continue
         key = tmux.canonical_key(match.group("key"))
@@ -289,13 +290,20 @@ def _sessions_frame(table: dict[str, dict[str, Any]]) -> dict[str, Any]:
         # (terminal.tmux.conf), so the pane outlives its program: the tab
         # row would read that stillness as an agent still working.
         state = "done" if dead == "1" else tmux.effective_state(state, tmux._stamp(stamp), name=name)
+        shells = state == "done" and dead != "1" and tmux.runs_shell(pid)
+        if dead != "1" and key in table and reads_commands_interactively(table[key]["argv"]):
+            own, began, jobs, prompt = tmux.shell_tab(name, pid, tty, kept, tmux._stamp(stamp))
+            # An agent typed into the shell speaks for itself, but only while it runs: its last
+            # word stays on the pane after it, older than whatever command came next.
+            if prompt or not state or not (since.isdigit() and int(since) > int(began)):
+                state, since, shells = own, began, jobs
         sessions.append({
             "name": name,
             "key": key,
             "title": table.get(key, {}).get("title", name),
             "task": task,
             "state": state,
-            "shells": state == "done" and dead != "1" and tmux.runs_shell(pid),
+            "shells": shells,
             # A launcher that exited non-zero, or was killed (a signal and no status), is
             # done too, but must not read as a success.
             "failed": dead == "1" and (status not in ("", "0") or killed_by != ""),

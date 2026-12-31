@@ -66,10 +66,11 @@ Wire protocol, several live terminals, one socket attached to at most one:
               on connect, on change, pushed to every open socket, not only the
               one that caused it, and again whenever a `task` or `state`
               changes; `task` is the title the program set, "" until it does;
-              `state` is "working"|"waiting"|"done" from the agent's hooks, or "";
-              `shells` is true while a done agent still runs a command it
-              left in the background; `since` is the hooks' stamp of the
-              last state change, "" before the first
+              `state` is "working"|"waiting"|"done" from the agent's hooks, or for a
+              plain shell from the kernel (`tmux.shell_state`), or "";
+              `shells` is true while a done agent or shell still runs a command
+              it left in the background; `since` is the stamp of the last
+              state change, "" before the first
           {"started": "<key>", "session": "<name>", "title": "..."}
           {"attached": "<name>", "key": "<key>", "title": "..."}
           {"output": "<text>"}   history replay, then the live stream

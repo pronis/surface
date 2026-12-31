@@ -1566,6 +1566,7 @@ def accept_key(key: str) -> str:
 
 class Handler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
+    disable_nagle_algorithm = True  # header and body are two writes: without it each kept-alive answer waits 40 ms
     static = {
         "/": "index.html", "/index.html": "index.html",
         "/app.js": "app.js", "/gateway.js": "gateway.js",
@@ -4028,9 +4029,9 @@ def until(fn, want, seconds=20.0):
         value = fn()
         if value is not None and want(value):
             return value
-        # Most answers land within a frame or two: poll fast first, then back off to a quarter second.
+        # Most answers land within a frame or two: poll fast first, then back off a little.
         time.sleep(pause)
-        pause = min(pause * 2, 0.25)
+        pause = min(pause * 2, 0.05)
     return value
 
 
@@ -4043,7 +4044,7 @@ def until_none(fn, seconds=20.0):
     value, pause = fn(), 0.02
     while value is not None and time.time() < deadline:
         time.sleep(pause)
-        pause = min(pause * 2, 0.25)
+        pause = min(pause * 2, 0.05)
         value = fn()
     return value
 
@@ -5483,12 +5484,12 @@ def main() -> int:
         f10_on = until(lambda: cdp.evaluate(HEAD_MIC_STATE), lambda s: s["recording"], 20)
         if not f10_on or not f10_on["recording"]:
             return fail(f"F10 did not start a recording: {f10_on}")
+        if until(lambda: len(voice_frames), lambda n: n > frames_before_f10, 20) <= frames_before_f10:
+            return fail("F10's recording sent no voice frame to the fake gateway")
         cdp.key("F10", "F10")
         f10_off = until(lambda: cdp.evaluate(HEAD_MIC_STATE), lambda s: not s["recording"], 5)
         if not f10_off or f10_off["recording"]:
             return fail(f"F10 again did not stop the recording: {f10_off}")
-        if not until(lambda: len(voice_frames), lambda n: n > frames_before_f10, 5):
-            return fail("F10's recording sent no voice frame to the fake gateway")
         cdp.evaluate(CLEAR_COMPOSE)
 
         # The global hotkey reaches the page as an event, not as a key: the
@@ -9984,7 +9985,6 @@ def main() -> int:
                    " || b.top < pic.top || b.bottom > pic.bottom || (b.right > knob.left && b.left < knob.right && b.bottom > knob.top" \
                    " && b.top < knob.bottom); }).length;" \
                    " return {lines, apart, chips: chips.length, cut: n.scrollWidth > n.clientWidth, card: Math.round(n.closest('.market-card').offsetWidth)}; })()"
-        longest = max(names, key=len)
         wide_lines, cards = [], set()
         # 0: the pane held to two columns at style.css's 248px minimum, the narrowest a card gets.
         for width in (None, 390, 830, 0):
@@ -9995,19 +9995,20 @@ def main() -> int:
                 cdp.evaluate("document.getElementById('market-addons').style.width = 'calc(2 * 248px + 16px + 8px)'")
             for theme in THEME_IDS:
                 cdp.evaluate(look_js(f"{theme}-dark"))
-                # The chips a real addon carries (every one the composition ships is supported): its stability, the longest
-                # word, alone and after the "new" mark.
-                for name, new in [(n, f) for n in names for f in (False, True)]:
-                    rows = [{**r, "name": name, "new": new, "tier": "supported", "stability": "experimental"}
-                            if r["id"] == "beta" else r for r in current_rows()]
+                for new in (False, True):
+                    beta = next(r for r in current_rows() if r["id"] == "beta")
+                    rows = [{**beta, "id": f"n{i}", "name": n, "new": new, "tier": "supported", "stability": "experimental"}
+                            for i, n in enumerate(names)]
                     send_frame(PAGE_SOCKET[0], json.dumps({"type": "CUSTOM", "name": "addons.read",
                                "value": {"addons": rows}}).encode(), mask=False)
-                    got = until(lambda name=name: cdp.evaluate(one_line % json.dumps(name)),
-                                lambda v, new=new: bool(v) and v["chips"] == 1 + new, 5)
-                    cards.add(got and got["card"])
-                    if not got or got["chips"] != 1 + new or got["lines"] != 1 or got["apart"] or got["cut"]:
-                        wide_lines.append((width, theme, name, new, got))
-                    if name == longest and new and theme == THEME_IDS[0]:
+                    every = "[" + ",".join(one_line.replace("data-card=beta", f"data-card=n{i}") % json.dumps(n)
+                                           for i, n in enumerate(names)) + "]"
+                    for name, got in zip(names, until(lambda every=every: cdp.evaluate(every),
+                                         lambda v, new=new: all(g and g["chips"] == 1 + new for g in v), 5), strict=True):
+                        cards.add(got and got["card"])
+                        if not got or got["chips"] != 1 + new or got["lines"] != 1 or got["apart"] or got["cut"]:
+                            wide_lines.append((width, theme, name, new, got))
+                    if new and theme == THEME_IDS[0]:
                         shot.with_name(f"cockpit-market-name-{'wide' if width is None else width or 'narrowest'}.png").write_bytes(
                             base64.b64decode(cdp.call("Page.captureScreenshot", format="png")["data"]))
         cdp.evaluate("document.getElementById('market-addons').style.width = ''")
@@ -15280,7 +15281,7 @@ def main() -> int:
 
         cdp.call("Page.navigate",
                  url=f"http://127.0.0.1:{PORT}/index.html?gw=ws://127.0.0.1:{PORT}/ws"
-                     f"&token=selftest&mode=research&terminal={live[0]}")
+                     f"&token=selftest&poll-ms=300&mode=research&terminal={live[0]}")
         followed = until(lambda: cdp.evaluate(tab_state), opened(live[0]), 10)
         if not opened(live[0])(followed):
             return fail(f"?terminal={live[0]} did not open coding on that tab: {followed}")
@@ -15653,7 +15654,7 @@ def main() -> int:
         # terminal is on screen and typed into, which is how the owner meets one.
         cdp.call("Page.navigate",
                  url=f"http://127.0.0.1:{PORT}/index.html?gw=ws://127.0.0.1:{PORT}/ws"
-                     f"&token=selftest&mode=coding&terminal={live[-1]}")
+                     f"&token=selftest&poll-ms=300&mode=coding&terminal={live[-1]}")
         floated = until(lambda: cdp.evaluate(NOTICES),
                         lambda n: n.get("mode") == "coding" and n.get("ids") == ["a-2", "a-1"], 10)
         if floated.get("panel") or floated.get("ids") != ["a-2", "a-1"]:

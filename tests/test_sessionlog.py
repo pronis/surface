@@ -89,3 +89,33 @@ def test_a_store_made_without_auto_vacuum_is_converted_on_open(tmp_path):
     log = SessionLog(path)
     assert log._conn.execute("PRAGMA auto_vacuum").fetchone()[0] == 1
     assert log.replay("a") == [{}]
+
+
+def test_a_store_from_before_wal_keeps_its_rows_and_an_outside_reader_still_reads_it(tmp_path):
+    """The gateway writes one row per streamed token on its event loop: each once waited for the
+    disk (27 ms). The composition's activity.py opens the same file read-only, gateway up or down."""
+    import sqlite3
+
+    path = tmp_path / "sessions.db"
+    old = sqlite3.connect(path)
+    old.execute("PRAGMA auto_vacuum = FULL")
+    old.execute("CREATE TABLE events (id INTEGER PRIMARY KEY AUTOINCREMENT,"
+                "session_id TEXT NOT NULL, payload TEXT NOT NULL)")
+    old.execute("INSERT INTO events (session_id, payload) VALUES ('a', '{\"seq\": 1}')")
+    old.commit()
+    old.close()
+
+    def outside():
+        db = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+        try:
+            return db.execute("SELECT count(*) FROM events").fetchone()[0]
+        finally:
+            db.close()
+
+    log = SessionLog(path)
+    assert log._conn.execute("PRAGMA journal_mode").fetchone()[0] == "wal"
+    log.append("a", {"seq": 2})
+    assert log.replay("a") == [{"seq": 1}, {"seq": 2}]
+    assert outside() == 2
+    log._conn.close()
+    assert outside() == 2

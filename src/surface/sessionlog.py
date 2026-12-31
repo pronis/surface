@@ -15,7 +15,6 @@ one, so every session that survives is still a complete, replayable recording.
 from __future__ import annotations
 
 import json
-import os
 import sqlite3
 import threading
 from pathlib import Path
@@ -42,6 +41,9 @@ class SessionLog:
             # A store made before the pragma was set: only a VACUUM applies it, and
             # without it a delete never shrinks the file and pruning would drop everything.
             self._conn.execute("VACUUM")
+        # Every streamed token is one append, on the event loop: without WAL each waits for the disk.
+        self._conn.execute("PRAGMA journal_mode = WAL")
+        self._conn.execute("PRAGMA synchronous = NORMAL")
         self._conn.execute(
             "CREATE TABLE IF NOT EXISTS events ("
             "id INTEGER PRIMARY KEY AUTOINCREMENT,"
@@ -79,11 +81,9 @@ class SessionLog:
     # -- pruning --------------------------------------------------------------
 
     def _size_bytes(self) -> int:
-        if self._path == ":memory:":
-            page_count = self._conn.execute("PRAGMA page_count").fetchone()[0]
-            page_size = self._conn.execute("PRAGMA page_size").fetchone()[0]
-            return page_count * page_size
-        return os.path.getsize(self._path)
+        # Not the file's size: in WAL mode it lags until the next checkpoint.
+        page_count = self._conn.execute("PRAGMA page_count").fetchone()[0]
+        return page_count * self._conn.execute("PRAGMA page_size").fetchone()[0]
 
     def _prune(self) -> None:
         if self._size_bytes() <= self.max_bytes:

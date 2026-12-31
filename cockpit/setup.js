@@ -423,7 +423,7 @@ let follow = null; // {timer, seen, idle}: the poll of the run being followed
 
 export function followCompanions() {
   if (follow) { follow.idle = 0; return; }
-  follow = { timer: setInterval(() => sendQuiet({ type: "addons.run", kind: "companions" }), 1500), seen: false, idle: 0 };
+  follow = { timer: setInterval(() => sendQuiet({ type: "addons.run", kind: "companions" }), Number(new URLSearchParams(location.search).get("poll-ms")) || 1500), seen: false, idle: 0 };
   sendQuiet({ type: "addons.run", kind: "companions" });
 }
 

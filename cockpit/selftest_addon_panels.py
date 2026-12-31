@@ -52,7 +52,7 @@ LAST_PAGE = "(() => { const p = window.CockpitLayout.pages.at(-1); return { id: 
 
 
 def leg(st, cdp) -> str | None:
-    url = f"http://127.0.0.1:{st.PORT}/?gw=ws://127.0.0.1:{st.PORT}/ws&token=selftest&mode=cockpit"
+    url = f"http://127.0.0.1:{st.PORT}/?gw=ws://127.0.0.1:{st.PORT}/ws&token=selftest&mode=cockpit&poll-ms=300"
     st.EXTRA_FILES["/addons/beta/radar.html"] = FIXTURE / "radar.html"
     st.EXTRA_FILES["/addons/beta/radar.js"] = FIXTURE / "radar.js"
     base = st.gate_layout()
@@ -96,7 +96,9 @@ def leg(st, cdp) -> str | None:
         st.BETA["polls"] = 0
         for _ in range(2):
             cdp.evaluate("document.querySelector('#market-addons .market-detail .market-switch').click()")
-            if st.until(lambda: list(st.addons_change_frames), bool, 1.5 if on else 5):
+            st.until(lambda: st.addons_change_frames or cdp.evaluate(
+                "document.querySelector('#market-addons .market-detail .market-switch')?.title === 'Press again to turn on'"), bool, 5)
+            if st.addons_change_frames:
                 break
         if not st.addons_change_frames:
             return "the switch sent no addons.change"

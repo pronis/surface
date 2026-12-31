@@ -196,3 +196,53 @@ def test_the_goal_and_bridge_lanes_are_read_and_labelled(tmp_path):
     assert {r["id"]: r["label"] for r in runs.read(src)} == {
         "goal:g": "goal · fix it", "bridge:b": "bridge · whatsapp"}
     assert "goal" in runs.SOURCES and "bridge" not in runs.SOURCES  # the Messages addon adds its lane
+
+
+def test_a_record_is_read_on_from_where_the_last_read_stopped(tmp_path, monkeypatch):
+    """The jobs' record was 37 MB on 2026-12-31, and every panel answer parsed all of it."""
+    src = _sources(tmp_path)
+    _write(src["job"], *({"id": f"r{i}", "job": "stores", "at": f"2026-09-28T10:00:{i:02}+00:00", "status": "done"}
+                         for i in range(50)))
+    assert [r["at"] for r in runs.read(src)] == ["2026-09-28T10:00:49+00:00"]
+
+    parsed = []
+    monkeypatch.setattr(runs.json, "loads", lambda line, real=json.loads: parsed.append(line) or real(line))
+    _write(src["job"], {"id": "r50", "job": "stores", "at": "2026-09-28T11:00:00+00:00", "status": "failed"})
+    assert [r["status"] for r in runs.read(src)] == ["failed"]
+    assert len(parsed) == 1
+
+
+def test_a_line_caught_half_written_is_read_once_it_is_whole(tmp_path):
+    src = _sources(tmp_path)
+    _write(src["job"], {"id": "a", "job": "x", "at": "2026-09-28T10:00:00+00:00", "status": "running"})
+    whole = json.dumps({"id": "a", "job": "x", "at": "2026-09-28T10:00:00+00:00", "status": "done"}) + "\n"
+    with src["job"].open("a") as handle:
+        handle.write(whole[:40])
+    assert [r["status"] for r in runs.read(src)] == ["running"]
+    with src["job"].open("a") as handle:
+        handle.write(whole[40:])
+    assert [r["status"] for r in runs.read(src)] == ["done"]
+    assert runs.open_job_runs(src["job"]) == []
+
+
+def test_a_record_cut_short_replaced_or_removed_starts_over(tmp_path):
+    src = _sources(tmp_path)
+    old = [{"id": f"r{i}", "job": f"j{i}", "at": f"2026-09-28T10:00:0{i}+00:00", "status": "running"} for i in range(3)]
+    _write(src["job"], *old)
+    assert len(runs.read(src)) == 3
+    src["job"].write_text(json.dumps(old[2]) + "\n")  # shorter
+    assert [r["id"] for r in runs.read(src)] == ["job:j2"]
+    longer = tmp_path / "longer.jsonl"
+    _write(longer, *({**old[0], "id": f"n{i}", "job": f"new{i}"} for i in range(5)))
+    longer.replace(src["job"])
+    assert {r["id"] for r in runs.read(src)} == {f"job:new{i}" for i in range(5)}
+    src["job"].unlink()
+    assert runs.read(src) == [] and runs.open_job_runs(src["job"]) == []
+
+
+def test_a_run_opened_long_ago_is_still_open(tmp_path):
+    path = tmp_path / "runs.jsonl"
+    _write(path, {"id": "long", "job": "dream", "status": "running", "pid": 1},
+           *(row for i in range(300) for row in ({"id": f"s{i}", "job": "stores", "status": "running", "pid": 1},
+                                                 {"id": f"s{i}", "job": "stores", "status": "done"})))
+    assert [r["id"] for r in runs.open_job_runs(path)] == ["long"]

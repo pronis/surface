@@ -490,7 +490,7 @@ async def test_talk_failure_is_one_note_not_an_answer(monkeypatch, kind, expecte
     assert gateway._speak_task is not None
     await gateway._speak_task
     events = gateway.log.replay(gateway.translator.session_id)
-    assert [r["status"] for r in runs._lines(runs.TALK_TURNS)] == ["running", "failed"]
+    assert [r["status"] for r in map(json.loads, runs.TALK_TURNS.read_text().splitlines())] == ["running", "failed"]
     error, = [e for e in events if e["type"] == AG.RUN_ERROR]
     assert expected in error["message"]
     assert not [e for e in events if e["type"] == AG.RUN_FINISHED]

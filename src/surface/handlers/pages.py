@@ -340,11 +340,13 @@ def read_work(gw, client, when=None):
     if past := day.parse_date(when):
         # The summaries a past day kept; the model is not asked for the rest.
         kept = brief.work_cached(day.noon(past)) or {}
-        return {"date": past.isoformat(), "repos": kept.get("repos") or {},
-                "overall": kept.get("overall") or ""}
+        repos = kept.get("repos") or {}
+        return {"date": past.isoformat(), "repos": repos, "overall": kept.get("overall") or "",
+                "places": brief.places(list(repos), now=False)}
     kept = brief.work_cached() or {}
-    return {"date": time.strftime("%Y-%m-%d"), "repos": kept.get("repos") or {},
-            "overall": kept.get("overall") or ""}
+    repos = kept.get("repos") or {}
+    return {"date": time.strftime("%Y-%m-%d"), "repos": repos, "overall": kept.get("overall") or "",
+            "places": brief.places(list(repos))}
 
 
 def rank_mail(gw, client):

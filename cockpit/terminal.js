@@ -250,9 +250,23 @@
   const REFUSAL_EVERY_MS = 10000;
   let lastRefusal = -Infinity;
   let refusals = 0;
-  function copyText(text, via = "a copy") {
+  // The one exception: a mouse release in a tab is the owner's copy, and the program's OSC 52 may
+  // come after he left for the window to paste in (2026-12-31: refused, so a copy got lost).
+  // That release lets one text through, which the gateway writes: the browser lets no page
+  // write out of focus. Only in the cockpit's own window, whose gateway is on his desktop.
+  const RELEASE_COUNTS_MS = 5000;
+  const ownWindow = () => Boolean(window.webkit?.messageHandlers?.pronis);
+  function releasedFor(tab, text) {
+    const release = tab?.release;
+    if (!release || performance.now() - release.at > RELEASE_COUNTS_MS) return false;
+    release.text ??= text; // Claude Code sends the same copy twice, through tmux and by itself
+    return release.text === text;
+  }
+  function copyText(text, via = "a copy", tab = null) {
     if (!text) return;
+    const his = releasedFor(tab, text);
     if (!window.pronisInWindow()) {
+      if (his && ownWindow()) { sendCtl({ copy: text }); return; }
       refusals += 1;
       if (performance.now() - lastRefusal < REFUSAL_EVERY_MS) return;
       const times = refusals > 1 ? ` (${refusals} times)` : "";
@@ -269,7 +283,11 @@
       const had = document.activeElement;
       document.body.append(area);
       area.select();
-      try { document.execCommand("copy"); } finally { area.remove(); had?.focus?.(); }
+      let copied = false;
+      try { copied = document.execCommand("copy"); } finally { area.remove(); had?.focus?.(); }
+      if (copied) return;
+      if (ownWindow()) sendCtl({ copy: text });
+      else flash(`${via} did not reach the clipboard`, true);
     };
     if (navigator.clipboard?.writeText) navigator.clipboard.writeText(text).catch(fallback);
     else fallback();
@@ -486,10 +504,13 @@
       if (!payload || payload === "?") return true;
       try {
         const bytes = Uint8Array.from(atob(payload), (c) => c.charCodeAt(0));
-        copyText(new TextDecoder().decode(bytes), "OSC 52 copy");
+        copyText(new TextDecoder().decode(bytes), "OSC 52 copy", tab);
       } catch { /* not base64: nothing to copy */ }
       return true;
     });
+    host.addEventListener("pointerup", (e) => {
+      if (e.isTrusted && e.button === 0) tab.release = { at: performance.now(), text: null };
+    }, true);
     // Shift+drag is xterm's own selection past a program that has the mouse;
     // Ctrl+Shift+C copies it, the way every Linux terminal does. Ctrl+Shift+V
     // is left to the browser, whose paste event xterm turns into a bracketed

@@ -28,6 +28,7 @@ import shutil
 import subprocess
 import sys
 import termios
+import time
 import tty
 
 SELECTION = "fixture-selection-text"
@@ -64,6 +65,8 @@ def main() -> None:
                     pressed = True
                 elif kind == b"m" and pressed:
                     pressed = False
+                    if os.path.exists(log_path + ".slow"):
+                        time.sleep(1.5)  # a busy box: the copy comes well after the release
                     copy(SELECTION)
     finally:
         termios.tcsetattr(0, termios.TCSADRAIN, saved)

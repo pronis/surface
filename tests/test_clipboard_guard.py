@@ -158,6 +158,22 @@ async def test_a_refusal_reaches_every_page_as_a_notice(table):
     await served
 
 
+async def test_a_copy_the_page_hands_over_is_written_and_a_failure_is_said(table, desktop, monkeypatch):
+    conn = FakeConnection({"copy": "h\u00e9llo"})
+    served = asyncio.ensure_future(terminal_serve.serve(conn, "token", table))
+    async with asyncio.timeout(5):
+        while not list(desktop.glob("writes")):
+            await asyncio.sleep(0.02)
+    assert (next(desktop.glob("clipboard.*"))).read_bytes() == "h\u00e9llo".encode()
+    monkeypatch.setattr(clipboard, "_desktop", dict)
+    conn.push({"copy": "lost"})
+    async with asyncio.timeout(5):
+        while not any("did not reach the clipboard" in str(f) for f in conn.frames):
+            await asyncio.sleep(0.02)
+    conn.hang_up()
+    await served
+
+
 # Through the shim, to the (fake) display.
 
 async def test_focused_write_and_read_reach_the_clipboard(gateway, desktop):

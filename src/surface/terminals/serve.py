@@ -536,6 +536,15 @@ async def serve(
                 logger.warning("clipboard: the page refused %s, its window is not in focus", msg["refused"][:40])
                 continue
 
+            if isinstance(msg.get("copy"), str):
+                # The owner's own copy, which the page may not write itself (terminal.js, `copyText`).
+                data = base64.b64encode(msg["copy"].encode(errors="replace")).decode()
+                done = await asyncio.to_thread(clipboard.run, {"op": "write", "data": data})
+                if "error" in done:
+                    logger.warning("clipboard: a copy from the page failed: %s", done["error"])
+                    await connection.send(json.dumps({"error": f"the copy did not reach the clipboard: {done['error']}"}))
+                continue
+
             if isinstance(msg.get("cd"), str):
                 # Answered whether or not something is running: a directory
                 # chosen now is where the next launcher starts.

@@ -412,6 +412,30 @@ def main() -> int:
         check(bool(until(lambda: not terminal_clipboard.is_focused(), 1.5)),
               "it shuts at once when KWin says he left")
 
+        # Release the mouse, go straight to the window to paste in: the program's copy comes after
+        # he left and was refused (2026-12-31). The release is his, so that one copy still lands.
+        slow = state / "fullscreen.log.slow"
+        slow.touch()
+        set_clipboard(b"sentinel-before-drag", "UTF8_STRING")
+        run("xdotool", "mousemove", "--sync", str(cx), str(cy), "mousedown", "1")
+        for dx in (10, 40, 80):
+            run("xdotool", "mousemove", "--sync", str(cx + dx), str(cy))
+            time.sleep(0.05)
+        run("xdotool", "mouseup", "1")
+        run("xdotool", "key", "F10")
+        check(clipboard() == b"sentinel-before-drag", "the window was left before the copy came")
+        copied = until(lambda: clipboard() == b"fixture-selection-text" and clipboard(), 5)
+        check(bool(copied), f"a copy he made just before leaving the window landed: {clipboard()!r}")
+        slow.unlink()
+        # That copy only: another one a program sends while he is away changes nothing.
+        other = state / "other-copy"
+        other.write_text("not-his-copy")
+        client = terminal._tmux("list-clients", "-t", "fullscreen-1", "-F", "#{client_name}").stdout.split()[0]
+        terminal._tmux("load-buffer", "-w", "-t", client, str(other))
+        time.sleep(1.5)
+        check(clipboard() == b"fixture-selection-text",
+              f"a program's own copy while he is away is still refused: {clipboard()!r}")
+
         # Either chord is a new line, not a send: xterm alone sends both as CR.
         for chord in ("ctrl+Return", "shift+Return"):
             before = fs_log.read_bytes()

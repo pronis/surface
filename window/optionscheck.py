@@ -16,8 +16,8 @@ window and the saved state file:
   the first press and ends the process with exit 0 on the second;
 * the tray icon, on a private session bus (optionscheck.sh starts one): a stub
   StatusNotifierWatcher records the registration while the window is hidden, the
-  item's properties are read, `Activate` brings the window back, and the item
-  is gone from the bus.
+  item's properties are read, a restarted watcher is told of it again, `Activate`
+  brings the window back, and the item is gone from the bus.
 
 Pages are served with one injected script that relays commands from this process to
 the window's message handler, exactly as the cockpit's menu posts them.
@@ -157,8 +157,12 @@ def tray_leg(proc, wid):
         invocation.return_value(None)
 
     bus.register_object("/StatusNotifierWatcher", xml, on_call, None, None)
-    Gio.bus_own_name_on_connection(bus, "org.kde.StatusNotifierWatcher",
-                                   Gio.BusNameOwnerFlags.NONE, None, None)
+
+    def own_watcher():
+        return Gio.bus_own_name_on_connection(bus, "org.kde.StatusNotifierWatcher",
+                                              Gio.BusNameOwnerFlags.NONE, None, None)
+
+    watcher = own_watcher()
     loop = GLib.MainLoop()
     threading.Thread(target=loop.run, daemon=True).start()
 
@@ -183,6 +187,12 @@ def tray_leg(proc, wid):
              f"tray: the item answers its properties: {shown}")
     pixmaps = got.get("IconPixmap") or [(0, 0, b"")]
     st.check(pixmaps[0][0] > 0 and len(pixmaps[0][2]) > 0, "tray: the item carries an icon")
+    # The bar restarts (Omarchy's shell does on an update): its new watcher starts with an empty list.
+    seen.clear()
+    Gio.bus_unown_name(watcher)
+    st.check(until(lambda: not owned("org.kde.StatusNotifierWatcher"), 10), "tray: the watcher is gone")
+    own_watcher()
+    st.check(until(lambda: seen == [item], 10), f"tray: a restarted watcher is told of the item again: {seen}")
     st.check(proc.poll() is None and not st.toplevels(), "tray: still hidden before the click")
     call(item, "/StatusNotifierItem", "org.kde.StatusNotifierItem", "Activate",
          GLib.Variant("(ii)", (0, 0)), None)

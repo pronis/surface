@@ -4,8 +4,9 @@ A minimised window has no pixels left to click, so while it is hidden the window
 shows this icon in the system tray (Omarchy's quickshell `Tray` widget, KDE
 Plasma's tray) and a left click summons it. The protocol is two D-Bus calls: own
 `org.kde.StatusNotifierItem-<pid>-1`, export `/StatusNotifierItem`, then tell the
-`org.kde.StatusNotifierWatcher` the name. Dropping the name is how the icon goes
-away, so nothing here draws or keeps state beyond one bus connection.
+`org.kde.StatusNotifierWatcher` the name, again for each watcher that appears: a bar
+that restarts starts with an empty list. Dropping the name is how the icon goes away,
+so nothing here draws or keeps state beyond one bus connection.
 
 No watcher on the bus means no tray: `show` logs one line and the other ways back
 (key, signal, timer, a question) are untouched. Never raises, never blocks: every
@@ -91,6 +92,7 @@ class Tray:
         self.conn = None
         self.reg = None
         self.owner = None
+        self.watch = None
         self.props = None
 
     def show(self):
@@ -105,13 +107,16 @@ class Tray:
                 ITEM_PATH, info, self._on_call, lambda *a: self.props.get(a[-1]), None)
             self.owner = Gio.bus_own_name_on_connection(
                 self.conn, BUS_NAME.format(pid=os.getpid()), Gio.BusNameOwnerFlags.NONE,
-                self._announce, None)
+                self._follow_watcher, None)
         except Exception as exc:  # no session bus, or no GLib: carry on without a tray
             self.log(f"no tray icon: {exc}")
             self.hide()
 
     def hide(self):
         from gi.repository import Gio
+        if self.watch is not None:
+            Gio.bus_unwatch_name(self.watch)
+            self.watch = None
         if self.owner is not None:
             Gio.bus_unown_name(self.owner)
             self.owner = None
@@ -119,15 +124,23 @@ class Tray:
             self.conn.unregister_object(self.reg)
         self.reg = self.conn = None
 
+    def _follow_watcher(self, conn, name):
+        """Name owned: only now can a watcher follow it, so tell each one that appears."""
+        from gi.repository import Gio
+
+        self.watch = Gio.bus_watch_name_on_connection(
+            conn, WATCHER[0], Gio.BusNameWatcherFlags.AUTO_START,
+            lambda *_: self._announce(conn, name),
+            lambda *_: self.log("no tray to show the icon in, until one starts"))
+
     def _announce(self, conn, name):
-        """Name owned: only now can the watcher follow it, so tell it."""
         from gi.repository import Gio, GLib
 
         def done(_conn, result):
             try:
                 conn.call_finish(result)
-            except GLib.Error as exc:  # nothing owns the watcher name: there is no tray
-                self.log(f"no tray to show the icon in: {exc.message}")
+            except GLib.Error as exc:
+                self.log(f"the tray did not take the icon: {exc.message}")
 
         conn.call(*WATCHER[:3], "RegisterStatusNotifierItem", GLib.Variant("(s)", (name,)),
                   None, Gio.DBusCallFlags.NONE, 2000, None, done)

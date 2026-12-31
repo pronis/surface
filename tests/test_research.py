@@ -121,12 +121,25 @@ async def test_a_deeper_run_is_given_longer_before_it_is_killed(monkeypatch):
     await research.run("q", sources=12, timeout=5.0)
     await research.run("q", sources=12, depth="extended")
     per = research.PER_SOURCE_S
-    # Each place is a pass over the sources, and the presentation step is one more call;
-    # extended reads the web once per angle (at most 4) and splits them in one more call.
-    assert bounds == [3 * per + per, 12 * per + per, 36 * per + per, 5.0, 48 * per + 2 * per]
-    # One slow call per source and the presentation, each at research's longest wait
-    # (240 s): the first run's bound covers them, which 600 s did not.
-    assert per >= 240 and bounds[0] >= 4 * 240
+    # Each place is a pass over the sources, a web pass ranks its results first, and the
+    # presentation step is one more call; extended reads the web once per angle (at most 4)
+    # and splits them in one more call.
+    assert bounds == [5 * per, 14 * per, 38 * per, 5.0, (48 + 4 + 2) * per]
+    assert per >= 240  # research's longest wait for one call
+
+
+async def test_only_a_run_that_reads_the_web_is_given_time_to_rank(monkeypatch):
+    bounds = []
+
+    async def invoke(argv, timeout, env=None, on_progress=None):
+        bounds.append(timeout)
+        return {}
+
+    monkeypatch.setattr(research, "_invoke", invoke)
+    await research.run("q", where=("code",))
+    await research.run("q", where=None)
+    per = research.PER_SOURCE_S
+    assert bounds == [4 * per, 11 * per]
 
 
 async def test_the_bound_follows_the_model_call_timeout_setting(monkeypatch):
@@ -141,7 +154,7 @@ async def test_the_bound_follows_the_model_call_timeout_setting(monkeypatch):
     await research.run("q")
     monkeypatch.setenv("PRONIS_RESEARCH_MODEL_TIMEOUT_S", "soon")
     await research.run("q")
-    assert bounds == [4 * 400.0, 4 * research.PER_SOURCE_S]
+    assert bounds == [5 * 400.0, 5 * research.PER_SOURCE_S]
 
 
 async def test_a_json_error_on_a_failed_exit_is_raised_as_that_message():

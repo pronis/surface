@@ -198,8 +198,6 @@ let bootAt = 0;
 let lastDay = null;
 // work.read: one summary per repository, and the day's work as a whole.
 let lastWork = null;
-// The commit count the last {type:"work"} was sent for: ask again only when it moves.
-let workAskedFor = -1;
 // Repositories the owner opened; a refresh redraws the list and keeps them open.
 const openRepos = new Set();
 // The text the last journal.save sent, recorded as the base once it lands.
@@ -1783,8 +1781,8 @@ function repoCost(cost) {
 }
 
 // Where a repository's work is when it is not all here (brief.places).
-function repoPlace(repo) {
-  const place = lastWork?.places?.[repo];
+function repoPlace(work, repo) {
+  const place = work?.places?.[repo];
   if (!place) return [];
   const s = node("span", "day-place", place);
   s.title = "Commits reach your other computers once they are pushed; a repository has to be cloned here to be kept up to date.";
@@ -1809,10 +1807,12 @@ function renderDay(d) {
   };
   // What another computer summarised and this one saw no commit of: named with its summary, nothing to open.
   const here = new Set(d.commits.map((r) => r.repo));
-  const elsewhere = Object.entries(lastWork?.repos || {}).filter(([repo]) => !here.has(repo));
+  // Only that day's own: a page left open past midnight still holds yesterday's until the answer comes.
+  const work = d.date && lastWork?.date !== d.date ? null : lastWork;
+  const elsewhere = Object.entries(work?.repos || {}).filter(([repo]) => !here.has(repo));
   if (d.commits.length || elsewhere.length) {
     items.push(node("li", "mail-section", "Work"));
-    if (lastWork?.overall) items.push(node("li", "day-overall", lastWork.overall));
+    if (work?.overall) items.push(node("li", "day-overall", work.overall));
     // Each repository is one closed line: its name, how much it moved and the
     // model's summary of it. Opening it lists its commits newest first, each
     // with the first line of its body under the subject.
@@ -1828,9 +1828,9 @@ function renderDay(d) {
       });
       const summary = document.createElement("summary");
       const head = node("span", "day-repo-head", `${r.repo}: ${n(r.subjects.length, "commit")}${size}`);
-      head.append(...repoCost(r.cost), ...repoPlace(r.repo));
+      head.append(...repoCost(r.cost), ...repoPlace(work, r.repo));
       summary.append(head);
-      const resume = lastWork?.repos?.[r.repo];
+      const resume = work?.repos?.[r.repo];
       // Until the model has answered, the newest subject stands in, dimmed.
       summary.append(node("span", `day-repo-resume${resume ? "" : " pending"}`, resume || r.subjects[0]));
       const commits = [];
@@ -1847,7 +1847,7 @@ function renderDay(d) {
     }
     for (const [repo, resume] of elsewhere) {
       const head = node("span", "day-repo-head", repo);
-      const place = repoPlace(repo);
+      const place = repoPlace(work, repo);
       head.append(...(place.length ? place : [node("span", "day-place", "no commit here that day")]));
       const li = node("li", "day-repo-item day-repo-away");
       li.append(head, node("span", "day-repo-resume", resume));
@@ -1903,7 +1903,6 @@ function setView(date) {
   viewDate = date;
   if (date) viewed.add(date);
   last = lastDay = lastWork = null;
-  workAskedFor = -1;
   briefs.dawn = briefs.dusk = null;
   swap = null;
   // Each day has its own week and chats: the ones on hand belonged to the day left.
@@ -2183,8 +2182,6 @@ export function briefAsk() {
   for (const part of Object.keys(briefs)) if (briefs[part] === "pending") briefs[part] = null;
   for (const part of Object.keys(extras)) if (extras[part] === "pending") extras[part] = null;
   if (swap) askExtra(swap);
-  // The work answer may have been lost with the old socket: the day's reply asks again.
-  workAskedFor = -1;
   if (phase() === "dusk") askDay();
   if (viewDate) ask("morning");
   askBrief();
@@ -2200,9 +2197,8 @@ function dayRead(value) {
   remember("day", value);
   renderBrief();
   renderDay(value);
-  // Asked for with no commit here too: the day's work may all be on another computer.
-  const commits = value.commits.reduce((n, r) => n + r.subjects.length, 0);
-  if (commits !== workAskedFor && ask("work")) workAskedFor = commits;
+  // With every day answer, whatever was committed here: the other computer's summaries land at their own time.
+  ask("work");
   if (viewDate) {
     // A refresh never takes back what the owner is typing into that day.
     if (pastBase === null || $("journal-entry").value.trim() === pastBase) {

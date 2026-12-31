@@ -11591,6 +11591,20 @@ def main() -> int:
                 or dusk["overall"] != "Two repos <b>moved</b>." or dusk["injected_work"]
                 or dusk["opened"] != [False, False] or dusk["shown_rows"] != 5):
             return fail(f"the repositories are not closed lines carrying their summary: {dusk}")
+        # A page left open past midnight: the new day, with no commit here yet, never shows the old day's work.
+        day_list = ("[...document.querySelectorAll('#day-list .mail-section, #day-list .day-repo-head')]"
+                    ".map((e) => e.textContent)")
+        def day_frame(value):
+            send_frame(PAGE_SOCKET[0], json.dumps(
+                {"type": "CUSTOM", "name": "day.read", "value": value}).encode(), mask=False)
+        day_frame({**DAY_VIEW, "date": "2026-10-08", "commits": []})
+        until(lambda: cdp.evaluate(day_list), lambda rows: "pronis" not in " ".join(rows), 5)
+        time.sleep(0.5)  # the work answer the page asked for with it, still the old day's
+        midnight = cdp.evaluate(day_list)
+        if not midnight or "Work" in midnight:
+            return fail(f"the day after a day of work shows the old work: {midnight}")
+        day_frame(DAY_VIEW)
+        until(lambda: cdp.evaluate(day_list), lambda rows: "Work" in rows, 5)
         cdp.evaluate("document.querySelector('#day-list details.day-repo > summary').click()")
         commit_rows = until(lambda: cdp.evaluate(
             "[...document.querySelectorAll('#day-list .mail-row')]"

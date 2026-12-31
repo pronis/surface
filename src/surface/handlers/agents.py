@@ -15,7 +15,7 @@ import httpx
 from websockets.asyncio.server import ServerConnection
 from websockets.exceptions import ConnectionClosed
 
-from surface import ceiling, choices, coding, models, research, sources
+from surface import ceiling, chats, choices, coding, models, research, sources
 from surface.agui import EventType as AG
 from surface.agui import event
 from surface.config import COCKPIT, GATEWAY, OMP
@@ -34,7 +34,7 @@ _PASSING = ("did not answer", "timed out", "refused", "owner_first",
             "502", "503", "504")
 # An answer that waiting does not change (a spent budget is 402 or 403), though it also reads
 # "did not answer".
-_REFUSED = re.compile(r"HTTP Error 40[0-7]\b")
+_REFUSED = re.compile(r"did not answer: HTTP Error 40[0-7]\b")
 
 ANSWER_CLAIMS = 8  # findings a talk's answer lists: the Research panel shows them all
 NOTE_CHARS = 300  # of a failure's text in the talk: the Research panel holds the whole of it
@@ -292,10 +292,14 @@ async def _run_research(
     either way, which a raised exception here would not do.
     """
     private = "vault" in (where or ())
-    # Its question may carry what the talk read, as a chat turn's would (pronis D.129).
-    secret = from_talk and bool(gw._talk_meta.get("secret"))
+    # Its question may carry what the talk read, as a chat turn's would (pronis D.129). Only a
+    # turn of the open talk is known to have read nothing: an @jarvis answer, open or in the
+    # background, holds other people's messages.
+    secret = from_talk and (
+        talk is None or chats.jarvis_running()
+        or bool(gw._talk_meta.get("secret") or gw._talk_meta.get("local_only")))
     # A run Talk started (the engine's `research` tool) is Talk's work: under a limit that rules
-    # out models paid per token, research's cloud critic stays off. A run the owner starts from
+    # out models paid per token, the run skips its ranking and any cloud model set for research. A run the owner starts from
     # the Research panel is his own and not limited.
     local_models = from_talk and ceiling.read() in (ceiling.LOCAL, ceiling.SUBSCRIPTION)
 
@@ -326,7 +330,9 @@ async def _run_research(
             # The notes it reads go no further than a talk that read them may (the Sharing panel).
             if await _leaves_box(pick, gw.config):
                 pick = ""
-                why = "The picked model could send your notes to someone else's computer"
+                why = ("The question may carry private notes or messages, which stay off the"
+                       " picked model" if secret else
+                       "The picked model could send your notes to someone else's computer")
         if not why:
             purpose, why = await _cloud_purpose(gw, pick)
         if purpose and any(place != "web" for place in where or ()):
@@ -341,8 +347,8 @@ async def _run_research(
             return await research.run(
                 question, sources=sources, where=where, selection=selection, depth=depth,
                 model=pick if pick.startswith((choices.BOX, choices.SHARED)) else None,
-                # "" once a step has said the local model answers: no setting may undo that.
-                escalate=purpose or ("" if why else None),
+                # "" for a pick, or a step that said the local model answers: no setting may undo it.
+                escalate=purpose or ("" if pick or why else None),
                 on_progress=step, asked_by=asked_by, local_models=local_models,
             )
 

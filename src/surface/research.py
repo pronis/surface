@@ -214,7 +214,6 @@ async def run(
     starts, not here) — this function's job is only to run the CLI and hand
     back what it says. ``model``, when given, is the one every model call names;
     ``escalate``, one of ``ESCALATABLE``, sends every call to that cloud model instead, which
-which
     research refuses unless ``where`` is the web alone, and "" sends none there;
     ``on_progress``, when given, gets each step of the run as it happens.
     ``local_models`` keeps every call on the owner's own computers: no critic, which ranks

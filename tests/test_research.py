@@ -20,7 +20,7 @@ import pytest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
 
-from surface import research, sources  # noqa: E402
+from surface import chats, research, sources  # noqa: E402
 from surface.name import NAME  # noqa: E402
 
 # Echoes back whatever subcommand and arguments it was called with, so a test
@@ -686,7 +686,12 @@ async def test_a_cloud_pick_does_the_whole_research_run_when_it_reads_only_the_w
     ("cloud:cheap", "gateway", {"limit": "subscription"}, "", "outside the Talk limit"),
     ("cloud:cheap", "gateway", {}, "cheap", "reads the web only"),
     # A talk that read the owner's notes: its question goes no further than its turns may.
-    ("cloud:cheap", "gateway", {"secret": True}, "", "could send your notes"),
+    ("cloud:cheap", "gateway", {"secret": True}, "", "may carry private notes"),
+    # An @jarvis talk holds a room's messages, open here or answering in the background; a run
+    # no open turn asked for may be one of those.
+    ("cloud:cheap", "gateway", {"local_only": True}, "", "may carry private notes"),
+    ("cloud:cheap", "gateway", {"jarvis": True}, "", "may carry private notes"),
+    ("cloud:cheap", "gateway", {"turn": False}, "", "may carry private notes"),
     # The panel's own question is not the talk's, whatever talk is open.
     ("cloud:cheap", "cockpit", {"secret": True}, "cheap", "reads the web only"),
     ("cloud:cheap", "cockpit", {"cloud": {"configured": False, "local_only": True}}, "",
@@ -700,6 +705,7 @@ async def test_a_cloud_pick_does_the_whole_research_run_when_it_reads_only_the_w
         {"purpose": "cheap", "model": "deepseek/flash"}]}}, "cheap", "reads the web only"),
     ("best", "cockpit", {}, "", "for the chat only"),
     ("box/desk/qwen", "cockpit", {"down": True}, "", "computer is not running it"),
+    ("box/desk/qwen", "cockpit", {}, "", None),  # the box does it all, nothing to say
 ])
 async def test_a_pick_that_cannot_do_the_research_is_said_and_stays_local(
     tmp_path, monkeypatch, talk_ceiling_file, pick, who, case, purpose, said
@@ -730,7 +736,11 @@ async def test_a_pick_that_cannot_do_the_research_is_said_and_stays_local(
     steps = []
     async with gateway.serve() as server:
         gateway._pick = pick
-        gateway._talk_meta["secret"] = case.get("secret", False)
+        gateway._talk_meta.update({k: True for k in ("secret", "local_only") if case.get(k)})
+        monkeypatch.setattr(chats, "jarvis_running", lambda talk_id="": case.get("jarvis", False))
+        turn = asyncio.create_task(asyncio.sleep(30))
+        if case.get("turn", True):
+            gateway._turn = turn
         if case.get("down"):
             gateway._box_rows = [{"name": "desk", "state": "down"}]
         url = f"ws://127.0.0.1:{next(iter(server.sockets)).getsockname()[1]}"
@@ -744,7 +754,8 @@ async def test_a_pick_that_cannot_do_the_research_is_said_and_stays_local(
                 if frame.get("name") in ("research.done", "research.error"):
                     break
     assert frame["value"] == {"purpose": purpose}
-    assert len(steps) == 1 and said in steps[0], steps
+    turn.cancel()
+    assert steps == [] if said is None else len(steps) == 1 and said in steps[0], steps
 
 
 async def test_a_research_run_streams_each_step_to_the_window(running, tmp_path, monkeypatch):
@@ -832,6 +843,26 @@ async def test_a_cloud_model_that_refuses_is_not_asked_again(running, tmp_path, 
     assert names[-1] == "research.error" and not any("Trying again" in n for n in names)
 
 
+async def test_a_question_that_quotes_a_refusal_is_not_read_as_one(running, tmp_path, monkeypatch):
+    async def options(_config, **_kwargs):
+        return {"configured": True, "local_only": False, "routes": []}
+
+    monkeypatch.setattr(sources, "cloud_options", options)
+    running[0]._pick = "cloud:cheap"
+    frames = []
+    emit = running[0].emit
+
+    async def seen(events):
+        frames.extend(events)
+        await emit(events)
+
+    monkeypatch.setattr(running[0], "emit", seen)
+    await _retry_run(running, tmp_path, monkeypatch,
+                     ["nothing readable was found for 'fix HTTP Error 403 in nginx'"])
+    errors = [f["value"]["error"] for f in frames if f.get("name") == "research.error"]
+    assert errors and "budget" not in errors[0]
+
+
 async def test_a_retry_that_fails_too_ends_failed_and_starts_no_third_run(
     running, tmp_path, monkeypatch
 ):
@@ -896,10 +927,12 @@ async def test_research_keeps_the_menus_any_shared_at_every_limit(
     gateway = Gateway(Config(tokens=tokens, host="127.0.0.1", port=0))
     gateway._pick = "shared/any"
     async with gateway.serve() as server:
+        turn = gateway._turn = asyncio.create_task(asyncio.sleep(30))  # the talk that asks
         url = f"ws://127.0.0.1:{next(iter(server.sockets)).getsockname()[1]}"
         async with connect(url, additional_headers={"x-pronis-token": tokens["gateway"]}) as ws:
             await drain_snapshot(ws)
             await ws.send(json.dumps({"type": "research.run", "question": "why is the sky blue?"}))
             done = (await next_named(ws, "research.done"))["value"]
 
+    turn.cancel()
     assert done["model"] == sent

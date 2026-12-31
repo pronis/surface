@@ -139,8 +139,10 @@ def test_an_agent_in_the_shell_speaks_only_while_it_runs(shell, line):
 
 def test_a_program_name_cut_inside_a_letter_is_read(shell, tmp_path):
     program = tmp_path / ("\u00e9" * 8)
-    program.symlink_to("/usr/bin/sleep")
-    shell.run(f"{program} 30")
+    # A script of that name, not a renamed `sleep`: Ubuntu's Rust coreutils refuse to run under another name.
+    program.write_text("#!/bin/sh\nsleep 30\n")
+    program.chmod(0o755)
+    shell.run(str(program))
     shell.state("working")
 
 

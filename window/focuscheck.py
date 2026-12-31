@@ -32,6 +32,7 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO / "cockpit"))
 import selftest as st  # noqa: E402
+from shared import TITLE  # noqa: E402  (the script's own directory)
 
 PORT = 38751
 st.PORT = PORT
@@ -87,8 +88,9 @@ class H(st.Handler):
         if path == "/probe.js":
             return self._send(PROBE_JS.encode(), "text/javascript")
         if path.startswith("/avatar/"):
-            f = REPO / path.lstrip("/")
-            if f.is_file():
+            # picked from a listing, so the requested path never reaches the disk
+            files = (p for p in (REPO / "avatar").rglob("*") if p.is_file())
+            if f := next((p for p in files if f"/{p.relative_to(REPO).as_posix()}" == path), None):
                 return self._send(
                     f.read_bytes(),
                     {".html": "text/html", ".js": "text/javascript", ".css": "text/css"}.get(
@@ -221,7 +223,7 @@ def main():
         ),
     )
     try:
-        wid = until(lambda: run("xdotool", "search", "--name", st.TITLE).split(), 60)[0]
+        wid = until(lambda: run("xdotool", "search", "--name", TITLE).split(), 60)[0]
 
         def geo():
             out = run("xdotool", "getwindowgeometry", "--shell", wid)

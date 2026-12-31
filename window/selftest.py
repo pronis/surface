@@ -96,6 +96,13 @@ def run(*cmd):
     return subprocess.run(cmd, capture_output=True, text=True)
 
 
+def point(x, y, *then):
+    """Move the pointer to x, y and wait until it is there, then the rest of xdotool's words
+    (a click). `--sync` waits for a move, so with the pointer already there it sat out 15 s."""
+    there = {f"X={x}", f"Y={y}"} <= set(run("xdotool", "getmouselocation", "--shell").stdout.split())
+    return run("xdotool", "mousemove", *(() if there else ("--sync",)), str(x), str(y), *then)
+
+
 def prop(wid, name):
     out = run("xprop", "-id", wid, name).stdout.strip()
     return None if not out or "not found" in out else out

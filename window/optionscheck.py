@@ -267,7 +267,7 @@ def main():
     def drag(wid):
         start_at = st.geometry(wid)
         x, y = start_at["X"] + start_at["WIDTH"] // 2, start_at["Y"] + start_at["HEIGHT"] // 2 - 20
-        st.run("xdotool", "mousemove", "--sync", str(x), str(y), "mousedown", "1")
+        st.point(x, y, "mousedown", "1")
         for step in (40, 160, 320):
             st.run("xdotool", "mousemove", "--sync", str(x - step), str(y + step // 2))
             time.sleep(0.1)
@@ -308,8 +308,7 @@ def main():
         # A right click on the closed orb switches it small, and on the small one back.
         def right_click(wid):
             g = st.geometry(wid)
-            st.run("xdotool", "mousemove", "--sync", str(g["X"] + g["WIDTH"] // 2),
-                   str(g["Y"] + g["HEIGHT"] // 2 - (0 if size(wid) == mini else 20)), "click", "3")
+            st.point(g["X"] + g["WIDTH"] // 2, g["Y"] + g["HEIGHT"] // 2 - (0 if size(wid) == mini else 20), "click", "3")
         right_click(wid)
         st.check(until(lambda: size(wid) == mini), f"right click made the orb small: {size(wid)}")
         st.check(json.loads(state.read_text())["options"]["mini"] is True,
@@ -319,13 +318,12 @@ def main():
         # the cockpit opens, and back off after a right click on the orb in between.
         def cockpit_shows(pressed):
             g = st.geometry(wid)
-            st.run("xdotool", "mousemove", "--sync", str(g["X"] + g["WIDTH"] // 2),
-                   str(g["Y"] + g["HEIGHT"] // 2), "click", "1")
+            st.point(g["X"] + g["WIDTH"] // 2, g["Y"] + g["HEIGHT"] // 2, "click", "1")
             st.check(until(lambda: size(wid) == (1000, 700)), f"the cockpit opened: {size(wid)}")
             PRESSED.clear()
             seen = until(lambda: PRESSED and PRESSED[-1] == pressed and PRESSED[-1], 20)
             st.check(seen == pressed, f"the cockpit's small-orb button shows "
-                     f"{PRESSED[-1:] or 'nothing'}, want {pressed}")
+                     f"{PRESSED[-1:] or 'nothing'} after {len(PRESSED)} reports, want {pressed}")
             st.run("xdotool", "windowfocus", str(wid))
             st.run("xdotool", "key", "--clearmodifiers", "Escape")
         cockpit_shows("true")
@@ -353,8 +351,7 @@ def main():
             box = until(lambda: BUTTONS.get(name))
             st.check(box, f"the orb page shows {name}")
             g = st.geometry(wid)
-            st.run("xdotool", "mousemove", "--sync", str(g["X"] + round(box[0])),
-                   str(g["Y"] + round(box[1])), "click", "1")
+            st.point(g["X"] + round(box[0]), g["Y"] + round(box[1]), "click", "1")
         proc, log, wid, state = start(None)
         until(lambda: size(wid) == st.SIZE)
         BUTTONS.clear()
@@ -407,8 +404,7 @@ def main():
 
         def open_cockpit(wid):
             g = st.geometry(wid)
-            st.run("xdotool", "mousemove", "--sync", str(g["X"] + g["WIDTH"] // 2),
-                   str(g["Y"] + g["HEIGHT"] // 2 - 20), "click", "1")
+            st.point(g["X"] + g["WIDTH"] // 2, g["Y"] + g["HEIGHT"] // 2 - 20, "click", "1")
 
         def key(wid, name):
             st.run("xdotool", "windowfocus", str(wid))

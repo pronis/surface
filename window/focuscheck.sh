@@ -23,4 +23,4 @@ if ! command -v openbox >/dev/null 2>&1 \
   echo "SKIP: no window manager (openbox, or kwin_x11 + dbus-run-session) installed, focus check not run"
   exit 0
 fi
-exec xvfb-run -a -s "-screen 0 1600x1000x24 -extension GLX" python3 focuscheck.py
+exec xvfb-run -a -s "-screen 0 1600x1000x24 -extension GLX -noreset" python3 focuscheck.py

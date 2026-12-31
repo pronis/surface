@@ -421,9 +421,10 @@ document.addEventListener("pronis:terminal-gone", (e) => {
    "pronis:companions-run" event (the terminal's offer buttons listen for it). */
 let follow = null; // {timer, seen, idle}: the poll of the run being followed
 
+// `poll-ms` is the selftest's, as in marketplace.js: the window never sets it.
 export function followCompanions() {
   if (follow) { follow.idle = 0; return; }
-  follow = { timer: setInterval(() => sendQuiet({ type: "addons.run", kind: "companions" }), 1500), seen: false, idle: 0 };
+  follow = { timer: setInterval(() => sendQuiet({ type: "addons.run", kind: "companions" }), Number(new URLSearchParams(location.search).get("poll-ms")) || 1500), seen: false, idle: 0 };
   sendQuiet({ type: "addons.run", kind: "companions" });
 }
 

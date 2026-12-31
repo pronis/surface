@@ -10,7 +10,7 @@ from pathlib import Path
 import httpx
 import pytest
 
-from surface import agent_spend, boxes, dnd, inbox, morning, privacy, runs, sources, talks
+from surface import agent_spend, boxes, dnd, inbox, jobs, morning, privacy, runs, sources, talks
 from surface.handlers import inbox as inbox_area
 from surface.terminals import records as terminal_records
 from surface.terminals import table as terminal_table
@@ -143,6 +143,12 @@ def privacy_in_tmp(monkeypatch, tmp_path):
 def talk_turns_in_tmp(monkeypatch, tmp_path):
     """A Talk turn writes its run row: never the owner's records."""
     monkeypatch.setattr(runs, "TALK_TURNS", tmp_path / "talk-turns.jsonl")
+
+
+@pytest.fixture(autouse=True)
+def job_runs_in_tmp(monkeypatch, tmp_path):
+    """The Jobs panel asks the runner's record which jobs run now: never the owner's."""
+    monkeypatch.setattr(jobs, "JOB_RUNS", tmp_path / "job-runs.jsonl")
 
 
 @pytest.fixture(autouse=True)

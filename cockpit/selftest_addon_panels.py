@@ -52,7 +52,7 @@ LAST_PAGE = "(() => { const p = window.CockpitLayout.pages.at(-1); return { id: 
 
 
 def leg(st, cdp) -> str | None:
-    url = f"http://127.0.0.1:{st.PORT}/?gw=ws://127.0.0.1:{st.PORT}/ws&token=selftest&mode=cockpit"
+    url = f"http://127.0.0.1:{st.PORT}/?gw=ws://127.0.0.1:{st.PORT}/ws&token=selftest&mode=cockpit&poll-ms=300"
     st.EXTRA_FILES["/addons/beta/radar.html"] = FIXTURE / "radar.html"
     st.EXTRA_FILES["/addons/beta/radar.js"] = FIXTURE / "radar.js"
     base = st.gate_layout()
@@ -64,7 +64,7 @@ def leg(st, cdp) -> str | None:
         return doc
 
     # A run's progress is watched by the Marketplace leg of selftest.py; here only its end matters,
-    # and each poll the page makes costs 1.5 s.
+    # so the fake run finishes on its first poll.
     st.BETA["polls_to_done"] = 1
     room = with_last([{"surface": other, "x": 0, "y": 0, "w": 4, "h": 4}])
     full = with_last([{"surface": other, "x": 0, "y": 0, "w": 12, "h": 12}])
@@ -99,7 +99,9 @@ def leg(st, cdp) -> str | None:
         st.BETA["polls"] = 0
         for _ in range(2):
             cdp.evaluate("document.querySelector('#market-addons .market-detail .market-switch').click()")
-            if st.until(lambda: list(st.addons_change_frames), bool, 1.5 if on else 5):
+            st.until(lambda: st.addons_change_frames or cdp.evaluate(
+                "document.querySelector('#market-addons .market-detail .market-switch')?.title === 'Press again to turn on'"), bool, 5)
+            if st.addons_change_frames:
                 break
         if not st.addons_change_frames:
             return "the switch sent no addons.change"
@@ -338,6 +340,7 @@ def leg(st, cdp) -> str | None:
     if cdp.evaluate("!!document.querySelector('#market-addons .market-suggest')"):
         return "(g) a lone status line is drawn inside the boxed offer row"
     SHOT(cdp, "details-placed-mouse")
+    st.until(lambda: st.layout_frames, bool, 5)  # the save can land after the page has said so
     if len(st.layout_frames) != 1:
         return f"(g) the press after edit mode saved {len(st.layout_frames)} layouts, not one"
     # A press from a button drawn before the panel was placed (a second window, a slow hand): nothing moves, and it says so.

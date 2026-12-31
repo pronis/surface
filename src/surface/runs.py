@@ -33,6 +33,7 @@ import json
 import logging
 import os
 import sys
+import threading
 import uuid
 from collections.abc import AsyncIterator, Mapping
 from datetime import UTC, datetime
@@ -68,22 +69,74 @@ LIMIT = 50
 POLL_INTERVAL = 5.0
 
 
-def _lines(path: Path) -> list[dict]:
-    """One record's rows. A missing file is no runs; a torn line (a writer caught
-    mid-append) is skipped, and the rest of the record still reads."""
-    try:
-        text = path.read_text(encoding="utf-8")
-    except OSError:
-        return []
-    rows = []
-    for line in text.splitlines():
+class _Record:
+    """What one record says so far. The jobs' is never cut (37 MB and half a second to parse on one
+    box), and the ledger's poll and the Jobs panel both keep asking: each read goes on from where
+    the last one stopped. A missing file is no runs, a torn line is skipped, and a last line
+    still being written waits for the next read."""
+
+    def __init__(self, lane: str) -> None:
+        self.lane = lane
+        self.lock = threading.Lock()
+        self._forget()
+
+    def _forget(self) -> None:
+        self.offset, self.tail = 0, b""
+        #: The newest line of each ledger row, of each run still open, and each job run's job.
+        self.latest: dict[str, dict] = {}
+        self.open: dict[str, dict] = {}
+        self.job_of: dict[str, str] = {}
+
+    def catch_up(self, path: Path) -> None:
         try:
-            row = json.loads(line)
+            with path.open("rb") as handle:
+                handle.seek(self.offset - len(self.tail))
+                if handle.read(len(self.tail)) != self.tail:  # cut short or replaced: not the file it was
+                    self._forget()
+                    handle.seek(0)
+                for line in handle:
+                    if not line.endswith(b"\n"):
+                        break
+                    self.offset, self.tail = self.offset + len(line), line
+                    self._take(line)
+        except OSError:
+            self._forget()
+
+    def _take(self, line: bytes) -> None:
+        try:
+            raw = json.loads(line)
         except ValueError:
-            continue
-        if isinstance(row, dict):
-            rows.append(row)
-    return rows
+            return
+        run_id = str(raw.get("id") or raw.get("at") or "") if isinstance(raw, dict) else ""
+        if not run_id:
+            return
+        if raw.get("status") == "running":
+            self.open[run_id] = raw
+        else:
+            self.open.pop(run_id, None)
+        if self.lane == "job":
+            # A job recurs (`stores` on every idle pass): one row per job, which
+            # its latest run replaces, rather than hundreds a day.
+            self.job_of[run_id] = sys.intern(str(raw.get("job") or run_id))
+            run_id = self.job_of[run_id]
+        self.latest[run_id] = raw
+
+
+_records: dict[tuple[str, Path], _Record] = {}
+
+
+def _record(lane: str, path: Path) -> tuple[dict[str, dict], list[dict], dict[str, str]]:
+    """One record read up to now: the newest line per ledger row, the runs with no closing
+    line, and the job each job run belongs to."""
+    record = _records.setdefault((lane, path), _Record(lane))
+    with record.lock:  # the poll and a panel's request read on different threads
+        record.catch_up(path)
+        return dict(record.latest), list(record.open.values()), record.job_of
+
+
+def open_job_runs(path: Path) -> list[dict]:
+    """The `running` line of every job run that has no closing line, alive or not."""
+    return _record("job", path)[1]
 
 
 def _append(path: Path, row: dict) -> None:
@@ -155,15 +208,9 @@ def read(sources: Mapping[str, Path] | None = None, limit: int = LIMIT) -> list[
     rows: dict[str, dict] = {}
     job_of: dict[str, str] = {}
     for lane, path in (SOURCES if sources is None else sources).items():
-        for raw in _lines(path):
-            run_id = str(raw.get("id") or raw.get("at") or "")
-            if not run_id:
-                continue
-            if lane == "job":
-                # A job recurs (`stores` on every idle pass): one row per job, which
-                # its latest run replaces, rather than hundreds a day.
-                job_of[run_id] = str(raw.get("job") or run_id)
-                run_id = job_of[run_id]
+        latest, _, jobs = _record(lane, path)
+        job_of.update(jobs)
+        for run_id, raw in latest.items():
             rows[f"{lane}:{run_id}"] = {
                 "id": f"{lane}:{run_id}",
                 "lane": lane,

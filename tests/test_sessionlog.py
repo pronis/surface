@@ -5,6 +5,12 @@ from __future__ import annotations
 from surface.sessionlog import SessionLog
 
 
+def _on_disk(log, path):
+    """The store's size once every row has left the -wal file, which `stat` alone would miss."""
+    log._conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+    return path.stat().st_size
+
+
 def test_replay_returns_the_appended_sequence_in_order():
     log = SessionLog()
     events = [{"type": "RUN_STARTED", "seq": i} for i in range(1, 6)]
@@ -36,7 +42,7 @@ def test_pruning_drops_the_oldest_whole_session_and_respects_the_cap(tmp_path):
         for i in range(5):
             log.append(session_id, {"seq": i, "padding": padding})
 
-    assert path.stat().st_size <= 32_000
+    assert _on_disk(log, path) <= 32_000
     remaining = log.sessions()
     assert 1 < len(remaining) < 30
     assert "session-0" not in remaining
@@ -73,7 +79,7 @@ def test_a_prune_never_vacuums_and_leaves_headroom_below_the_cap(tmp_path):
     # Low water: after a prune the next one is not due at once.
     gaps = [b - a for a, b in zip(pruned_at, pruned_at[1:], strict=False)]
     assert gaps and min(gaps) >= 40, gaps
-    assert path.stat().st_size <= 100_000
+    assert _on_disk(log, path) <= 100_000
 
 
 def test_a_store_made_without_auto_vacuum_is_converted_on_open(tmp_path):
@@ -89,3 +95,52 @@ def test_a_store_made_without_auto_vacuum_is_converted_on_open(tmp_path):
     log = SessionLog(path)
     assert log._conn.execute("PRAGMA auto_vacuum").fetchone()[0] == 1
     assert log.replay("a") == [{}]
+
+
+def test_a_store_from_before_wal_keeps_its_rows_and_an_outside_reader_still_reads_it(tmp_path):
+    """The gateway writes one row per streamed token on its event loop: each once waited for the
+    disk (27 ms). The composition's activity.py opens the same file read-only, gateway up or down."""
+    import sqlite3
+
+    path = tmp_path / "sessions.db"
+    old = sqlite3.connect(path)
+    old.execute("PRAGMA auto_vacuum = FULL")
+    old.execute("CREATE TABLE events (id INTEGER PRIMARY KEY AUTOINCREMENT,"
+                "session_id TEXT NOT NULL, payload TEXT NOT NULL)")
+    old.execute("INSERT INTO events (session_id, payload) VALUES ('a', '{\"seq\": 1}')")
+    old.commit()
+    old.close()
+
+    def outside():
+        db = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+        try:
+            return db.execute("SELECT count(*) FROM events").fetchone()[0]
+        finally:
+            db.close()
+
+    log = SessionLog(path)
+    assert log._conn.execute("PRAGMA journal_mode").fetchone()[0] == "wal"
+    log.append("a", {"seq": 2})
+    assert log.replay("a") == [{"seq": 1}, {"seq": 2}]
+    assert outside() == 2
+    log._conn.close()
+    assert outside() == 2
+
+
+def test_the_wal_file_shrinks_again_after_an_outside_reader_held_it_open(tmp_path):
+    import sqlite3
+
+    path = tmp_path / "sessions.db"
+    log = SessionLog(path)
+    log.append("a", {"seq": 0})
+    reader = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
+    reader.execute("BEGIN")
+    reader.execute("SELECT count(*) FROM events").fetchone()
+    for i in range(1500):
+        log.append("a", {"seq": i, "padding": "x" * 4000})
+    wal = path.with_name("sessions.db-wal")
+    assert wal.stat().st_size > 5_000_000, "the reader held nothing back, so nothing was graded"
+    reader.close()
+    for i in range(3):
+        log.append("a", {"seq": i})
+    assert wal.stat().st_size <= 4_194_304

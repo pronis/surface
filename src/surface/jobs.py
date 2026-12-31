@@ -52,6 +52,7 @@ from . import dreamfile, library
 from .dreamfile import set_key
 from .name import NAME
 from .runs import alive as run_alive
+from .runs import open_job_runs
 
 #: Must match `background/runner.py`'s `check_job_gates` names. Restated rather
 #: than imported, for the reason `dial.py` gives for its own copy.
@@ -129,22 +130,10 @@ def running(runs: str | Path | None = None) -> dict[str, dict]:
     be live and its `/proc` argv must be the one the runner recorded, since a
     pid alone could have been reused by something else.
     """
-    last: dict[str, dict] = {}
-    try:
-        text = Path(runs or JOB_RUNS).read_text(encoding="utf-8")
-    except OSError:
-        return {}
-    for line in text.splitlines():
-        try:
-            row = json.loads(line)
-        except ValueError:
-            continue
-        if isinstance(row, dict) and isinstance(row.get("id"), str):
-            last[row["id"]] = row
     alive: dict[str, dict] = {}
-    for row in last.values():
+    for row in open_job_runs(Path(runs or JOB_RUNS)):
         pid, argv = row.get("pid"), row.get("argv")
-        if row.get("status") != "running" or isinstance(pid, bool) or not isinstance(pid, int):
+        if not isinstance(row.get("id"), str) or isinstance(pid, bool) or not isinstance(pid, int):
             continue
         if argv is not None and run_alive(pid, argv) and isinstance(row.get("job"), str):
             alive[row["job"]] = {"run": row["id"], "since": row.get("at"), "pid": pid}

@@ -710,7 +710,7 @@ async def test_a_spoken_ask_starts_one_turn_on_the_gateways_own_history(tmp_path
     gateway._chat = answers
     async with gateway.serve() as server:
         url = f"ws://127.0.0.1:{server.sockets[0].getsockname()[1]}"
-        async with connect(url, additional_headers={"x-pronis-token": "t"}) as ws:
+        async with connect(url, max_queue=None, additional_headers={"x-pronis-token": "t"}) as ws:
             seen = set()
             while seen < {"STATE_SNAPSHOT", "MESSAGES_SNAPSHOT"}:
                 seen.add(json.loads(await ws.recv())["type"])

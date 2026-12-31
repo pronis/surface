@@ -6,10 +6,12 @@ import asyncio
 import contextlib
 import json
 import logging
+import re
 import uuid
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+import httpx
 from websockets.asyncio.server import ServerConnection
 from websockets.exceptions import ConnectionClosed
 
@@ -30,6 +32,9 @@ RETRY_S = 180  # a run the model did not answer starts again once, this long aft
 # What research reports when context (:18701) did not answer; any other failure is the run's own.
 _PASSING = ("did not answer", "timed out", "refused", "owner_first",
             "502", "503", "504")
+# An answer that waiting does not change (a spent budget is 402 or 403), though it also reads
+# "did not answer".
+_REFUSED = re.compile(r"HTTP Error 40[0-7]\b")
 
 ANSWER_CLAIMS = 8  # findings a talk's answer lists: the Research panel shows them all
 NOTE_CHARS = 300  # of a failure's text in the talk: the Research panel holds the whole of it
@@ -243,23 +248,36 @@ async def on_research_stop(
         gw._research_task.cancel()
 
 
-async def _cloud_purpose(gw, pick: str) -> str | None:
-    """The purpose of the cloud model ``pick`` names: None when it names no cloud or
-    subscription model, "" for one research cannot run on."""
-    if pick.startswith(models.CLOUD_PREFIX):
-        purpose = pick.removeprefix(models.CLOUD_PREFIX)
-    elif pick.startswith(choices.TIER):
+async def _cloud_purpose(gw, pick: str) -> tuple[str, str]:
+    """The purpose of the cloud model ``pick`` names, and why it cannot run research: both ""
+    when the pick is no cloud or subscription model."""
+    cannot = "The picked model cannot do research"
+    tier = None
+    if pick.startswith(choices.TIER):
         name = pick.removeprefix(choices.TIER)
         tier = next((t for t in await asyncio.to_thread(coding.tiers)
-                     if t.get("name") == name), {})
+                     if t.get("name") == name), None)
+        if tier is None:  # the list reads empty when it could not be read
+            return "", "The picked model could not be looked up"
         kind = choices.tier_kind(tier)
-        if kind == "local":
-            return None
-        purpose = choices.route_for(tier, await sources.cloud_options(gw.config)) \
-            if kind == "cloud" else ""
-    else:
-        return None
-    return purpose if purpose in research.ESCALATABLE else ""
+        if kind != "cloud":
+            return "", "" if kind == "local" else cannot
+    elif not pick.startswith(models.CLOUD_PREFIX):
+        return "", ""
+    try:
+        cloud = await sources.cloud_options(gw.config)
+    except (httpx.HTTPError, ValueError) as exc:
+        logger.warning("research could not read the cloud models: %s", exc)
+        return "", "The cloud models could not be read"
+    if not cloud["configured"]:
+        return "", ("Privacy mode keeps cloud models off" if cloud["local_only"]
+                    else "No cloud key is set")
+    if tier is None:
+        purpose = pick.removeprefix(models.CLOUD_PREFIX)
+    else:  # only among research's own purposes: another one may be set to the same model
+        purpose = choices.route_for(tier, {"routes": [
+            r for r in cloud["routes"] if r["purpose"] in research.ESCALATABLE]})
+    return (purpose, "") if purpose in research.ESCALATABLE else ("", cannot)
 
 
 async def _run_research(
@@ -274,6 +292,8 @@ async def _run_research(
     either way, which a raised exception here would not do.
     """
     private = "vault" in (where or ())
+    # Its question may carry what the talk read, as a chat turn's would (pronis D.129).
+    secret = from_talk and bool(gw._talk_meta.get("secret"))
     # A run Talk started (the engine's `research` tool) is Talk's work: under a limit that rules
     # out models paid per token, research's cloud critic stays off. A run the owner starts from
     # the Research panel is his own and not limited.
@@ -291,42 +311,49 @@ async def _run_research(
         await gw.emit([shown])
 
     try:
-        # The header's pick when it is a box's or a friend's model: research then uses it
-        # like the chat does, rather than this computer's own card (2026-11-11).
+        # The header's pick makes every call of the run, like the chat's (2026-11-11); each time
+        # it cannot, the run says so rather than switching silently.
         await gw._place_pick(gw._pick)
         pick = gw._effective_pick()
-        if private and pick.startswith(choices.SHARED):
+        purpose, why = "", ""
+        if gw._pick and not pick:
+            why = ("The picked model's computer is not running it" if gw._within_limit(gw._pick)
+                   else "The picked model is outside the Talk limit")
+        elif pick == choices.BEST:
+            why = "Best chooses a model for the chat only"
+        elif secret or (private and pick.startswith(choices.SHARED)):
             from surface.gateway import _leaves_box  # gateway -> agents: a cycle at import time
             # The notes it reads go no further than a talk that read them may (the Sharing panel).
             if await _leaves_box(pick, gw.config):
                 pick = ""
-                await step("The picked model could send your notes to someone else's computer,"
-                           " so the local model answers.")
-
-        # A cloud model does the whole run or none of it, and never sees the owner's own files;
-        # each time it cannot, the run says so rather than switching silently.
-        purpose = await _cloud_purpose(gw, pick)
-        if purpose == "":
-            await step("The picked model cannot do research, so the local model answers.")
-        elif purpose and any(place != "web" for place in where or ()):
-            purpose = None
-            await step("This run reads your own files, which stay off cloud models,"
-                       " so the local model answers.")
-        elif purpose:
+                why = "The picked model could send your notes to someone else's computer"
+        if not why:
+            purpose, why = await _cloud_purpose(gw, pick)
+        if purpose and any(place != "web" for place in where or ()):
+            purpose, why = "", "This run reads your own files, which stay off cloud models"
+        if purpose:
             where = ["web"]
             await step("The picked cloud model does this run, so it reads the web only.")
+        elif why:
+            await step(f"{why}, so the local model answers.")
 
         async def ask() -> dict:
             return await research.run(
                 question, sources=sources, where=where, selection=selection, depth=depth,
                 model=pick if pick.startswith((choices.BOX, choices.SHARED)) else None,
-                escalate=purpose or None, on_progress=step, asked_by=asked_by, local_models=local_models,
+                # "" once a step has said the local model answers: no setting may undo that.
+                escalate=purpose or ("" if why else None),
+                on_progress=step, asked_by=asked_by, local_models=local_models,
             )
 
         try:
             result = await ask()
         except Exception as exc:  # noqa: BLE001 - only the proxy's silence is tried again
-            if not any(mark in str(exc) for mark in _PASSING):
+            if purpose and _REFUSED.search(str(exc)):
+                raise research.ResearchError(
+                    "The cloud model refused this run. Its budget may be spent: pick another"
+                    f" model in the header, or wait for the budget to reset. ({exc})") from exc
+            if _REFUSED.search(str(exc)) or not any(mark in str(exc) for mark in _PASSING):
                 raise
             logger.warning("research.run failed, trying again once: %s", exc)
             # A progress step, not an error: the run still counts as going until the retry ends.

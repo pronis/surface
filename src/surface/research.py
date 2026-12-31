@@ -214,7 +214,8 @@ async def run(
     starts, not here) — this function's job is only to run the CLI and hand
     back what it says. ``model``, when given, is the one every model call names;
     ``escalate``, one of ``ESCALATABLE``, sends every call to that cloud model instead, which
-    research refuses unless ``where`` is the web alone;
+which
+    research refuses unless ``where`` is the web alone, and "" sends none there;
     ``on_progress``, when given, gets each step of the run as it happens.
     ``local_models`` keeps every call on the owner's own computers: no critic, which ranks
     the search results on a cloud model in a research not yet updated (pronis D.207), and no `PRONIS_RESEARCH_ESCALATE` (a run Talk starts
@@ -249,7 +250,7 @@ async def run(
     # `--` ends the options, so a question that starts with a dash is still the question.
     tail += ["--", question]
     extra = {MODEL_ENV: model} if model else {}
-    if escalate:
+    if escalate is not None:  # "" keeps a purpose set in the environment off this run
         extra[ESCALATE_ENV] = escalate
     if local_models:
         extra[ESCALATE_ENV] = ""  # research reads an empty value as off

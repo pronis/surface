@@ -15,6 +15,7 @@ import os
 import sys
 import textwrap
 
+import httpx
 import pytest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
@@ -632,11 +633,11 @@ CLAUDE_TIER = {"name": "sonnet", "runner": "claude", "model": "sonnet"}
     ("cloud:reason", ["web"], "reason", "web", "reads the web only"),
     ("tier:flash", None, "cheap", "web", "reads the web only"),
     # The owner's own files never go to a cloud model, whatever is picked.
-    ("cloud:cheap", ["vault"], None, "vault", "your own files"),
-    ("cloud:cheap", ["web", "docs"], None, "web,docs", "your own files"),
+    ("cloud:cheap", ["vault"], "", "vault", "your own files"),
+    ("cloud:cheap", ["web", "docs"], "", "web,docs", "your own files"),
     # Research cannot run on these: said, never a silent switch.
-    ("cloud:code", None, None, None, "cannot do research"),
-    ("tier:sonnet", None, None, None, "cannot do research"),
+    ("cloud:code", None, "", None, "cannot do research"),
+    ("tier:sonnet", None, "", None, "cannot do research"),
     ("", None, None, None, None),
 ])
 async def test_a_cloud_pick_does_the_whole_research_run_when_it_reads_only_the_web(
@@ -678,6 +679,72 @@ async def test_a_cloud_pick_does_the_whole_research_run_when_it_reads_only_the_w
                 break
     assert frame["value"] == {"purpose": purpose, "model": None, "where": places}
     assert (said is None and not steps) or any(said in text for text in steps), steps
+
+
+@pytest.mark.parametrize(("pick", "who", "case", "purpose", "said"), [
+    ("cloud:cheap", "cockpit", {"limit": "local"}, "", "outside the Talk limit"),
+    ("cloud:cheap", "gateway", {"limit": "subscription"}, "", "outside the Talk limit"),
+    ("cloud:cheap", "gateway", {}, "cheap", "reads the web only"),
+    # A talk that read the owner's notes: its question goes no further than its turns may.
+    ("cloud:cheap", "gateway", {"secret": True}, "", "could send your notes"),
+    # The panel's own question is not the talk's, whatever talk is open.
+    ("cloud:cheap", "cockpit", {"secret": True}, "cheap", "reads the web only"),
+    ("cloud:cheap", "cockpit", {"cloud": {"configured": False, "local_only": True}}, "",
+     "Privacy mode"),
+    ("tier:flash", "cockpit", {"cloud": {"configured": False}}, "", "No cloud key"),
+    ("cloud:cheap", "cockpit", {"cloud": None}, "", "could not be read"),
+    ("tier:gone", "cockpit", {}, "", "could not be looked up"),
+    # Another purpose set to the same model comes first in the list.
+    ("tier:flash", "cockpit", {"cloud": {"routes": [
+        {"purpose": "code", "model": "deepseek/flash"},
+        {"purpose": "cheap", "model": "deepseek/flash"}]}}, "cheap", "reads the web only"),
+    ("best", "cockpit", {}, "", "for the chat only"),
+    ("box/desk/qwen", "cockpit", {"down": True}, "", "computer is not running it"),
+])
+async def test_a_pick_that_cannot_do_the_research_is_said_and_stays_local(
+    tmp_path, monkeypatch, talk_ceiling_file, pick, who, case, purpose, said
+):
+    from surface import coding
+
+    async def options(_config, **_kwargs):
+        if "cloud" in case and case["cloud"] is None:
+            raise httpx.ConnectError("context is down")
+        return {"configured": True, "local_only": False,
+                "routes": [{"purpose": "cheap", "model": "deepseek/flash"}],
+                **case.get("cloud", {})}
+
+    monkeypatch.setattr(sources, "cloud_options", options)
+    monkeypatch.setattr(coding, "tiers", lambda: [FLASH_TIER, CLAUDE_TIER])
+    if "limit" in case:
+        talk_ceiling_file.write_text(json.dumps({"ceiling": case["limit"]}))
+    script = tmp_path / "ask.py"
+    script.write_text(
+        "import json, os\n"
+        "print(json.dumps({'purpose': os.environ.get('PRONIS_RESEARCH_ESCALATE')}))\n"
+    )
+    monkeypatch.setenv("PRONIS_RESEARCH_CLI", f"{sys.executable} {script}")
+    # Set on the unit, it must not undo what the step says.
+    monkeypatch.setenv("PRONIS_RESEARCH_ESCALATE", "reason")
+    tokens = {"cockpit": TOKEN, "gateway": "gateway-token"}
+    gateway = Gateway(Config(tokens=tokens, host="127.0.0.1", port=0))
+    steps = []
+    async with gateway.serve() as server:
+        gateway._pick = pick
+        gateway._talk_meta["secret"] = case.get("secret", False)
+        if case.get("down"):
+            gateway._box_rows = [{"name": "desk", "state": "down"}]
+        url = f"ws://127.0.0.1:{next(iter(server.sockets)).getsockname()[1]}"
+        async with connect(url, additional_headers={"x-pronis-token": tokens[who]}) as ws:
+            await drain_snapshot(ws)
+            await ws.send(json.dumps({"type": "research.run", "question": "q"}))
+            while True:
+                frame = json.loads(await asyncio.wait_for(ws.recv(), 10))
+                if frame.get("name") == "research.progress":
+                    steps.append(frame["value"]["text"])
+                if frame.get("name") in ("research.done", "research.error"):
+                    break
+    assert frame["value"] == {"purpose": purpose}
+    assert len(steps) == 1 and said in steps[0], steps
 
 
 async def test_a_research_run_streams_each_step_to_the_window(running, tmp_path, monkeypatch):
@@ -749,6 +816,20 @@ async def test_a_run_that_failed_for_its_own_reason_is_not_tried_again(
     names, calls = await _retry_run(running, tmp_path, monkeypatch, ["no sources were found"])
     assert calls == 1
     assert names == ["research.error"]
+
+
+@pytest.mark.parametrize("code", [402, 403])
+async def test_a_cloud_model_that_refuses_is_not_asked_again(running, tmp_path, monkeypatch, code):
+    # A spent budget (2026-12-31) read as "did not answer" and waited three minutes to fail again.
+    async def options(_config, **_kwargs):
+        return {"configured": True, "local_only": False, "routes": []}
+
+    monkeypatch.setattr(sources, "cloud_options", options)
+    running[0]._pick = "cloud:cheap"
+    refused = f"context proxy at http://127.0.0.1:18701 did not answer: HTTP Error {code}: no"
+    names, calls = await _retry_run(running, tmp_path, monkeypatch, [refused])
+    assert calls == 1
+    assert names[-1] == "research.error" and not any("Trying again" in n for n in names)
 
 
 async def test_a_retry_that_fails_too_ends_failed_and_starts_no_third_run(

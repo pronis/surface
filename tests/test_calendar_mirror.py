@@ -189,6 +189,11 @@ def test_pending_invite_is_marked_tentative_once(world):
     assert "STATUS:CONFIRMED" in unfolded(world.body("acc@example.com"))
 
 
+def test_a_pending_summary_is_marked_after_its_quoted_parameters():
+    marked = mirror._clean(['SUMMARY;LANGUAGE="en:gb":Intro'], mark=True)
+    assert 'SUMMARY;LANGUAGE="en:gb":(?) Intro' in marked
+
+
 def test_override_travels_with_its_master_and_zone_with_its_events(world):
     world.run()
     series = world.body("series@example.com")

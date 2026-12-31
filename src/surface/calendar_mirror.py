@@ -259,7 +259,7 @@ def _clean(ev: list[str], mark: bool) -> list[str]:
         elif depth == 0 and (name in _REWRITE or (mark and name == "STATUS")):
             continue
         elif depth == 0 and mark and name == "SUMMARY":
-            line, summary = re.sub(r"^([^:]*(?:\"[^\"]*\"[^:]*)*:)", r"\1(?) ", line, count=1), True
+            line, summary = re.sub(r'^((?:[^:"]|"[^"]*")*:)', r"\1(?) ", line, count=1), True
         out.append(line)
     added = [f"DESCRIPTION:{_escape(text)}"] if (text := _description(ev)) else []
     if mark:

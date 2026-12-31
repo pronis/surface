@@ -12,6 +12,7 @@ import shutil
 import signal
 import socket
 import subprocess
+import termios
 import threading
 import time
 from pathlib import Path
@@ -97,6 +98,11 @@ STATE_OPTION = "@hai_state"
 #: resets on the next finish (`cockpit/terminal.js` paint).
 STATE_AT_OPTION = "@hai_state_at"
 STATES = frozenset({"working", "waiting", "done"})
+
+#: What a shell tab last did (working, waiting, quiet, done) and since when: no hook speaks
+#: for a shell, so `shell_tab` reads the kernel and keeps the edge here, on the
+#: pane, where it outlives the gateway and ends with the shell.
+SHELL_STATE_OPTION = "@shell_state"
 
 #: The Claude Code launchers: `[terminals.claude]`, the owner's own as he runs it
 #: everywhere else, and `[terminals.claude-shared]`, the same binary with this
@@ -439,7 +445,8 @@ def _children(pid: str, proc: Path) -> list[str]:
 def _stat(pid: str, proc: Path) -> tuple[str, list[str]] | None:
     """`(comm, the fields after it)`, the first of those being the state."""
     try:
-        comm, _, rest = (proc / pid / "stat").read_text().partition("(")[2].rpartition(")")
+        # The kernel cuts a name at 15 bytes, which can be the middle of a letter.
+        comm, _, rest = (proc / pid / "stat").read_text(errors="replace").partition("(")[2].rpartition(")")
     except OSError:
         return None
     return comm, rest.split()
@@ -482,6 +489,121 @@ def command_ticks(pid: str, proc: Path = Path("/proc")) -> int | None:
                 total += sum(int(n) for n in stat[1][11:15])
         todo.extend(_children(child, proc))
     return total
+
+
+#: How old a child of a shell at its prompt must be to count as a job left running:
+#: a zsh prompt that reads git in the background starts one after every command, for
+#: well under a second (seen with oh-my-zsh, 2026-12-31).
+JOB_MIN_S = 2.0
+
+
+def _age_s(stat: list[str]) -> float:
+    # After `)`, starttime is 19, in ticks since boot, sleep included.
+    return time.clock_gettime(time.CLOCK_BOOTTIME) - int(stat[19]) / os.sysconf("SC_CLK_TCK")
+
+
+def _asks(pid: str, proc: Path) -> bool:
+    """Whether `pid` sits in a blocking read of its terminal.
+
+    `wait_woken` is where the kernel parks a terminal read, and a network read
+    too: a program holding a socket is not believed."""
+    try:
+        if (proc / pid / "wchan").read_text() != "wait_woken":
+            return False
+        return not any(os.readlink(fd).startswith("socket:") for fd in (proc / pid / "fd").iterdir())
+    except OSError:
+        return False
+
+
+def _tty_flags(tty: str) -> int | None:
+    """The terminal's local modes (termios' lflag); None when it is gone."""
+    try:
+        fd = os.open(tty, os.O_RDONLY | os.O_NOCTTY | os.O_NONBLOCK)
+    except OSError:
+        return None
+    try:
+        return termios.tcgetattr(fd)[3]
+    except termios.error:
+        return None
+    finally:
+        os.close(fd)
+
+
+def _in_front(pid: str, foreground: str, proc: Path) -> list[tuple[str, list[str]]]:
+    """`(pid, stat fields)` of every process under the shell `pid` in the group `foreground`."""
+    out, todo = [], _children(pid, proc)
+    while todo:
+        child = todo.pop()
+        stat = _stat(child, proc)
+        if stat and stat[1][2] == foreground:
+            out.append((child, stat[1]))
+        todo.extend(_children(child, proc))
+    return out
+
+
+def shell_state(pid: str, tty: str, *, drawing: bool, proc: Path = Path("/proc")) -> tuple[str, bool]:
+    """`(state, jobs)` of the interactive shell `pid`, from the kernel alone.
+
+    `state` is "prompt", "working", "waiting" (its command wants a line or a
+    password) or "" (a full-screen program sitting quiet: an editor, a pager, an
+    ssh session; whether it waits or works cannot be told from outside). `jobs`
+    is whether a job left in the background is running.
+
+    shortcut: a shell started inside the shell reads as the command it is, and
+    what the shell does itself (`read`, `x=$(...)`, a loop of its own commands)
+    as the prompt; shell hooks would tell, at the price of writing into the
+    owner's shell configuration.
+    """
+    stat = _stat(pid, proc)
+    if not stat:
+        return "", False
+    # After `)`: state, ppid, pgrp, session, tty_nr, tpgid.
+    pgrp, tty_nr, foreground = stat[1][2], stat[1][4], stat[1][5]
+    if foreground == pgrp:
+        kids = [s[1] for c in _children(pid, proc) if (s := _stat(c, proc))]
+        # Job control gives every job a process group of its own.
+        return "prompt", any(k[2] != pgrp and k[4] == tty_nr and k[0] not in "ZTt"
+                             and _age_s(k) >= JOB_MIN_S for k in kids)
+    flags = _tty_flags(tty)
+    if flags is None:
+        return "", False
+    if not flags & termios.ICANON:
+        return ("working" if drawing else ""), False
+    if not flags & termios.ECHO:
+        return "waiting", False  # a password prompt: `sudo` runs as root and shows nothing else
+    asks = any(_asks(child, proc) for child, _ in _in_front(pid, foreground, proc))
+    return ("waiting" if asks else "working"), False
+
+
+def command_began(pid: str, proc: Path = Path("/proc")) -> int | None:
+    """When the command in front of the shell `pid` started, in nanoseconds like
+    `STATE_AT_OPTION`; None at the prompt. The oldest process still there dates it: a
+    pipe's first program, which names the group, often ends before the rest."""
+    stat = _stat(pid, proc)
+    if not stat or stat[1][5] == stat[1][2]:
+        return None
+    ages = [_age_s(fields) for _, fields in _in_front(pid, stat[1][5], proc)]
+    return time.time_ns() - int(max(ages) * 1e9) if ages else None
+
+
+def shell_tab(name: str, pid: str, tty: str, kept: str, activity: float | None) -> tuple[str, str, bool]:
+    """`(state, since, jobs)` for the tab row, `kept` being its `SHELL_STATE_OPTION`.
+
+    A shell nothing was run in has no state, like an agent nobody has prompted;
+    one whose command ended is done, stamped once so the page can tell a finish
+    it has shown from a new one.
+    """
+    drawing = activity is not None and time.time() - activity <= ACTIVE_WITHIN_S
+    state, jobs = shell_state(pid, tty, drawing=drawing)
+    was, _, since = kept.partition(" ")
+    prompt = state == "prompt"
+    now = (state or "quiet") if not prompt else "done" if was else ""
+    if now != was:
+        since = str(time.time_ns())
+        _tmux("set-option", "-p", "-t", f"={name}:", SHELL_STATE_OPTION, f"{now} {since}")
+    if prompt:
+        state = "done" if now or jobs else ""
+    return state, since, jobs
 
 
 #: Where `machine/policy/pane_state.sh` records a pane's running subagents, one

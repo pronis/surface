@@ -153,7 +153,7 @@ async def test_a_launcher_killed_by_a_signal_is_done_and_failed(tmp_path):
 def test_tmux_is_told_to_collect_a_dead_program_it_has_no_status_for(
         monkeypatch, table, dead, status, killed_by, nudged):
     """tmux before 3.6 can miss the signal that its program ended, and then never learns how."""
-    line = "\t".join(["1", "echo-1", "/tmp", "", "", "", dead, status, killed_by, "4321", "", "987", "a title"])
+    line = "\t".join(["1", "echo-1", "/tmp", "", "", "", dead, status, killed_by, "4321", "", "987", "/dev/pts/9", "", "a title"])
     monkeypatch.setattr(terminal_tmux, "_tmux", lambda *a: subprocess.CompletedProcess(a, 0, line + "\n", ""))
     sent = []
     monkeypatch.setattr(terminal_serve.os, "kill", lambda pid, sig: sent.append((pid, sig)))

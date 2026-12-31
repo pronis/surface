@@ -1033,10 +1033,19 @@ def places(repos: list[str], now: bool = True) -> dict[str, str]:
     """Where a repository's work is, for those of `repos` it is not all here: not on this computer, or, `now`,
     in commits a computer has not pushed (what each box's git_sync wrote in `projects/<host>.json`)."""
     root = day.code_root()
-    out = {r: "not on this computer" for r in repos if not (root / r / ".git").exists()}
+
+    def cloned(repo: str) -> bool:
+        try:
+            return (root / repo / ".git").exists()
+        except OSError:  # a shared file's name this disk cannot hold
+            return False
+
+    out = {r: "not on this computer" for r in repos if not cloned(r)}
     if not now:
         return out
     for path in sorted((work_dir().parent / "projects").glob("*.json")):
+        if ".sync-conflict-" in path.name:  # Syncthing's copy of a file already read
+            continue
         try:
             standing = json.loads(path.read_text(encoding="utf-8"))["repos"].items()
         except (OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
@@ -1046,6 +1055,8 @@ def places(repos: list[str], now: bool = True) -> dict[str, str]:
         for repo, state in standing:
             if repo in repos and isinstance(state, dict) and state.get("state") in ("unpushed", "diverged"):
                 n = state.get("count")
+                if not isinstance(n, int) or n < 1:
+                    continue
                 said = f"{n} commit{'' if n == 1 else 's'} only on {where}, not pushed"
                 out[repo] = f"{out[repo]}, {said}" if repo in out else said
     return out

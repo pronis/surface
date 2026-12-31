@@ -1280,8 +1280,9 @@ def past_view(message: dict) -> dict:
             return {"part": message["part"], "date": when, "chats": 12, "cached": True,
                     "text": PAST_CHATS if message["part"] == "chats" else PAST_CONDUCT}
         return {"part": message["part"], "date": when, "absent": True}
-    if kind == "work":
-        return {"date": when, "repos": {}, "overall": ""}
+    if kind == "work":  # two days ago every commit was made on the other computer
+        return {"date": when, "repos": {} if kept else {"away": "Moved elsewhere."}, "overall": "",
+                "places": {} if kept else {"away": "not on this computer"}}
     return {**MEMORY_VIEW, "date": when, "today": []}
 #: The texts the owner rewrote a part to ({type:"brief.edit"}), as sent.
 BRIEF_EDITS: list[dict] = []
@@ -12166,7 +12167,9 @@ def main() -> int:
         cdp.evaluate("document.getElementById('day-prev').click()")
         gone = until(lambda: cdp.evaluate(PAST_VIEW),
                      lambda v: v["date"] == TWO_DAYS_AGO and not v["agenda"]
-                     and v["reflection"] == "No brief was kept for that day.", 5)
+                     and v["reflection"] == "No brief was kept for that day." and v["day"], 5)
+        if gone["day"] != ["Work", "awaynot on this computer"]:
+            return fail(f"a day worked only on the other computer lost its Work list: {gone['day']}")
         if (gone["reflection"] != "No brief was kept for that day."
                 or gone["note"] or gone["agenda"]):
             return fail(f"a day with nothing kept did not say so: {gone}")

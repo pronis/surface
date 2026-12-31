@@ -1848,7 +1848,7 @@ function renderDay(d) {
     for (const [repo, resume] of elsewhere) {
       const head = node("span", "day-repo-head", repo);
       const place = repoPlace(repo);
-      head.append(...(place.length ? place : [node("span", "day-place", "from your other computer")]));
+      head.append(...(place.length ? place : [node("span", "day-place", "no commit here that day")]));
       const li = node("li", "day-repo-item day-repo-away");
       li.append(head, node("span", "day-repo-resume", resume));
       items.push(li);
@@ -2200,8 +2200,9 @@ function dayRead(value) {
   remember("day", value);
   renderBrief();
   renderDay(value);
+  // Asked for with no commit here too: the day's work may all be on another computer.
   const commits = value.commits.reduce((n, r) => n + r.subjects.length, 0);
-  if (commits && commits !== workAskedFor && ask("work")) workAskedFor = commits;
+  if (commits !== workAskedFor && ask("work")) workAskedFor = commits;
   if (viewDate) {
     // A refresh never takes back what the owner is typing into that day.
     if (pastBase === null || $("journal-entry").value.trim() === pastBase) {

@@ -426,6 +426,10 @@ def test_the_page_says_where_work_that_is_not_all_here_is(box, monkeypatch, tmp_
         "unasked": state("unpushed", 9)}}))
     (tmp_path / "projects" / "laptop.json").write_text(json.dumps({"repos": {"site": state("unpushed", 2)}}))
     (tmp_path / "projects" / "broken.json").write_text("[]")
+    (tmp_path / "projects" / "desk.sync-conflict-20261231-120000-ABCDEFG.json").write_text(
+        json.dumps({"repos": {"app": state("unpushed", 4)}}))
+    (tmp_path / "projects" / "odd.json").write_text(json.dumps({"repos": {"level": {"state": "unpushed"}}}))
+    assert brief.places(["x" * 300]) == {"x" * 300: "not on this computer"}
     repos = ["app", "site", "level", "gone"]
     assert brief.places(repos) == {
         "app": "1 commit only on desk, not pushed", "site": "2 commits only on this computer, not pushed",

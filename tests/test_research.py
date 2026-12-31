@@ -692,6 +692,7 @@ async def test_a_cloud_pick_does_the_whole_research_run_when_it_reads_only_the_w
     ("cloud:cheap", "gateway", {"local_only": True}, "", "may carry private notes"),
     ("cloud:cheap", "gateway", {"jarvis": True}, "", "may carry private notes"),
     ("cloud:cheap", "gateway", {"turn": False}, "", "may carry private notes"),
+    ("", "gateway", {"secret": True}, "", None),
     # The panel's own question is not the talk's, whatever talk is open.
     ("cloud:cheap", "cockpit", {"secret": True}, "cheap", "reads the web only"),
     ("cloud:cheap", "cockpit", {"cloud": {"configured": False, "local_only": True}}, "",
@@ -896,12 +897,14 @@ async def test_a_run_talk_starts_under_the_talk_limit_keeps_off_the_cloud(
     tokens = {"cockpit": TOKEN, "gateway": "gateway-token"}
     gateway = Gateway(Config(tokens=tokens, host="127.0.0.1", port=0))
     async with gateway.serve() as server:
+        turn = gateway._turn = asyncio.create_task(asyncio.sleep(30))  # the talk that asks
         url = f"ws://127.0.0.1:{next(iter(server.sockets)).getsockname()[1]}"
         async with connect(url, additional_headers={"x-pronis-token": tokens[who]}) as ws:
             await drain_snapshot(ws)
             await ws.send(json.dumps({"type": "research.run", "question": "why is the sky blue?"}))
             done = (await next_named(ws, "research.done"))["value"]
 
+    turn.cancel()
     assert ("--no-critic" in done["argv"]) is local
     assert done["escalate"] == ("" if local else "reason")
 

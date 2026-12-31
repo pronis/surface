@@ -347,8 +347,8 @@ async def _run_research(
             return await research.run(
                 question, sources=sources, where=where, selection=selection, depth=depth,
                 model=pick if pick.startswith((choices.BOX, choices.SHARED)) else None,
-                # "" for a pick, or a step that said the local model answers: no setting may undo it.
-                escalate=purpose or ("" if pick or why else None),
+                # "" for a pick, a private talk or a step that said local: no setting may undo it.
+                escalate=purpose or ("" if pick or why or secret else None),
                 on_progress=step, asked_by=asked_by, local_models=local_models,
             )
 

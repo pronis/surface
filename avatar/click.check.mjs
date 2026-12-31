@@ -157,7 +157,9 @@ try {
   await value("pronisShown()");
   assert.equal(await value("document.getElementById('win-say').hidden"), true, "back from the cockpit, nothing is armed");
   await value(`pronisWindowOptions({ summon: "" }); window.__real = setTimeout;
-    window.setTimeout = (f, ms, ...a) => { window.__late = () => f(...a); return 0; }`);
+    window.setTimeout = (f, ms, ...a) => { // the page's other timers keep running
+      if (ms !== 6000) return __real(f, ms, ...a);
+      window.__late = () => f(...a); return 0; }`);
   assert.match((await press("win-close"))[2], /pronis up/, "no key bound: the terminal is named");
   await value("window.setTimeout = __real; __late()");
   assert.equal((await press("win-close"))[0], "[]", "the question ran out, so the next press asks again");

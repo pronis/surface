@@ -43,7 +43,9 @@ else
 fi
 # GLX off: Xvfb segfaults in this box's EGL stack while initialising it, and
 # nothing here needs it — the page renders in software.
-sub window xvfb-run -a -n 110 -s "-screen 0 1280x900x24 -extension GLX" python3 selftest.py
+# -noreset: else the server resets when its last client leaves. That can kill openbox as it
+# connects, and the scale the check set is then forgotten.
+sub window xvfb-run -a -n 110 -s "-screen 0 1280x900x24 -extension GLX -noreset" python3 selftest.py
 # Messages (Cinny) storage across a window restart is the messages addon's check, hand-run from
 # texting (integration/cinnycheck.py): core's gate does not depend on an addon.
 # The cockpit page staying loaded, and seeing itself hidden, while the window is

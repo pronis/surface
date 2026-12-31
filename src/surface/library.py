@@ -44,7 +44,17 @@ from pathlib import Path
 
 from surface.pronis_env import env as read_env
 
-from . import addon_seam, desktop, facts, lexicon, mail_picks, prospects, soul, statefile
+from . import (
+    addon_seam,
+    desktop,
+    facts,
+    lexicon,
+    mail_picks,
+    memory_pages,
+    prospects,
+    soul,
+    statefile,
+)
 from .name import NAME
 
 logger = logging.getLogger(__name__)
@@ -63,6 +73,7 @@ KEPT_VERSIONS = 50
 HOW_TO = "how-to"
 DOCUMENTATION = "documentation"
 INSTRUCTIONS = "instructions"
+MEMORY = "memory"
 
 
 class LibraryError(LookupError):
@@ -390,8 +401,17 @@ def index() -> dict:
                 "hub": entry.hub,
             })
         tabs.append({"id": tab, "title": title, "groups": groups})
+    tabs.append({"id": MEMORY, "title": "Memory", "groups": memory_pages.groups()})
     # The words the reader marks with their definition; none when the composition has no lexicon.
     return {"tabs": tabs, "lexicon": lexicon.terms(root() / "docs" / "lexicon.md")}
+
+
+def _page(call, *args) -> dict:
+    """A Memory-tab call (memory_pages.py), its refusals as the library's own."""
+    try:
+        return call(*args)
+    except memory_pages.PageError as exc:
+        raise LibraryError(str(exc)) from exc
 
 
 def _entry(entry_id: object) -> Entry:
@@ -447,7 +467,9 @@ def _linked(asked: str) -> dict:
 def read(entry_id: object) -> dict:
     """One entry's text, and what the reader needs to decide whether to offer
     a Save: its cap, and for the constitution whether the vault has drifted.
-    An id the manifest lacks is a link's path (`_linked`), read-only."""
+    An id the manifest lacks is a link's path (`_linked`), read-only; `memory:<id>` is a page."""
+    if isinstance(entry_id, str) and entry_id.startswith(memory_pages.PREFIX):
+        return _page(memory_pages.read, entry_id)
     if isinstance(entry_id, str) and entry_id not in BY_ID and entry_id.endswith(LINKED_SUFFIXES):
         return _linked(entry_id)
     entry = _entry(entry_id)
@@ -555,7 +577,9 @@ def commit_saved(files: list[Path], title: str) -> dict:
 def write(entry_id: object, text: object, base: object = None) -> dict:
     """Save one entry and commit it; a file the prompt reads gets the
     constitution's guard. `base` is the text the editor opened with, which only
-    the fact store uses: the engine writes it while the editor is open."""
+    the fact store and the memory pages use: another writer changes them while the editor is open."""
+    if isinstance(entry_id, str) and entry_id.startswith(memory_pages.PREFIX):
+        return _page(memory_pages.write, entry_id, text, base)
     entry = _entry(entry_id)
     if entry.addon:
         raise LibraryError(f"{entry.title} comes with its addon and is changed in the addon's repository")

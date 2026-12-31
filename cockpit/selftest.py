@@ -9113,7 +9113,7 @@ def main() -> int:
             # grid animates its own height), so this waits for the painted
             # height rather than reading it on the tick the rows changed.
             return until(lambda: cdp.evaluate(tail_probe),
-                         lambda t: t["h"] >= t["rows"] * t["cell"], seconds)
+                         lambda t: t["h"] >= t["rows"] * t["cell"] - 1, seconds)  # less than a pixel: the browser rounds
 
         # Leaving and re-entering edit mode on a page whose cell height does
         # not change is the case GridStack will not repaint on its own:
@@ -9124,7 +9124,7 @@ def main() -> int:
             press_pencil(cdp)
         cycled = tail_room()
         if (not cycled or cycled["rows"] <= cycled["deep"]
-                or cycled["h"] < cycled["rows"] * cycled["cell"]):
+                or cycled["h"] < cycled["rows"] * cycled["cell"] - 1):
             return fail(f"re-entering edit mode left the long page without its tail: {cycled}")
 
         # A one-row panel is barely taller than the "x" itself, so its two

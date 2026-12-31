@@ -313,7 +313,7 @@ def main():
             PRESSED.clear()
             seen = until(lambda: PRESSED and PRESSED[-1] == pressed and PRESSED[-1], 20)
             st.check(seen == pressed, f"the cockpit's small-orb button shows "
-                     f"{PRESSED[-1:] or 'nothing'}, want {pressed}")
+                     f"{PRESSED[-1:] or 'nothing'} after {len(PRESSED)} reports, want {pressed}")
             st.run("xdotool", "windowfocus", str(wid))
             st.run("xdotool", "key", "--clearmodifiers", "Escape")
         cockpit_shows("true")

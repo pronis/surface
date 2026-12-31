@@ -6301,6 +6301,8 @@ def main() -> int:
             return fail(f"a second click on the armed × did not delete the page: {left}")
         until(lambda: cdp.evaluate("document.body.dataset.mode"), lambda m: m in pages_before, 5)
 
+        # The delete's own save can land after the strip has changed: counted late, it read as Restore's.
+        until(lambda: layout_frames, lambda f: f and all(p["id"] != new_page for p in f[-1]["layout"]["pages"]), 5)
         frames_before_restore = len(layout_frames)
         restore = center_of("#edit-restore")
         cdp.click(restore["x"], restore["y"])
@@ -9295,7 +9297,7 @@ def main() -> int:
         tail = tail_room()
         if tail["rows"] <= tail["deep"] or not tail["free"]:
             return fail(f"a fitted page in edit mode has no room below its panels: {tail}")
-        if tail["h"] < tail["rows"] * fitted_cell:
+        if tail["h"] < tail["rows"] * fitted_cell - 1:  # the browser rounds a height to 1/64 px; a missing row is 17 px
             return fail(f"the grid does not stand as tall as the rows it counts: {tail}")
         # A text box is written from a control the page shows, not from a
         # double-click nothing advertises: the pencil has to be on screen in

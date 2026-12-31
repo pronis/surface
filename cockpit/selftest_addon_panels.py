@@ -337,6 +337,7 @@ def leg(st, cdp) -> str | None:
     if cdp.evaluate("!!document.querySelector('#market-addons .market-suggest')"):
         return "(g) a lone status line is drawn inside the boxed offer row"
     SHOT(cdp, "details-placed-mouse")
+    st.until(lambda: st.layout_frames, bool, 5)  # the save can land after the page has said so
     if len(st.layout_frames) != 1:
         return f"(g) the press after edit mode saved {len(st.layout_frames)} layouts, not one"
     # A press from a button drawn before the panel was placed (a second window, a slow hand): nothing moves, and it says so.

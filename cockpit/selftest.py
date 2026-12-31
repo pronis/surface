@@ -93,6 +93,8 @@ MESSAGES_SERVED = [True]
 #: `/addons/panels.json` rows, files served by path, and answers to socket messages (a function
 #: of the message returning the frames to send back, or None to leave it to the gateway below).
 EXTRA_PANELS: list[dict] = []
+#: How many {type:"work"} the fake gateway answered.
+WORK_ASKS = [0]
 EXTRA_FILES: dict[str, Path] = {}
 EXTRA_ANSWERS: list = []
 #: How many times the page asked which addon panels there are (the last leg waits on it).
@@ -1171,7 +1173,8 @@ MAIL_SEEN: list[dict] = []
 #: What the fake gateway answers {type:"work"} with (brief.work's shape); loci has
 #: no summary yet, so its newest subject stands in. Markup proves it renders as text.
 WORK_VIEW = {"date": "2026-10-07", "overall": "Two repos <b>moved</b>.",
-             "repos": {"pronis": "One and two <img src=x> landed."}}
+             "repos": {"pronis": "One and two <img src=x> landed.", "away": "Moved elsewhere."},
+             "places": {"loci": "2 commits only on desk, not pushed", "away": "not on this computer"}}
 #: What the fake gateway answers {type:"memory.review"} with (facts.py's shape),
 #: and the lists the page asked it to archive. One fact is markup, to prove it
 #: renders as text.
@@ -1279,8 +1282,9 @@ def past_view(message: dict) -> dict:
             return {"part": message["part"], "date": when, "chats": 12, "cached": True,
                     "text": PAST_CHATS if message["part"] == "chats" else PAST_CONDUCT}
         return {"part": message["part"], "date": when, "absent": True}
-    if kind == "work":
-        return {"date": when, "repos": {}, "overall": ""}
+    if kind == "work":  # two days ago every commit was made on the other computer
+        return {"date": when, "repos": {} if kept else {"away": "Moved elsewhere."}, "overall": "",
+                "places": {} if kept else {"away": "not on this computer"}}
     return {**MEMORY_VIEW, "date": when, "today": []}
 #: The texts the owner rewrote a part to ({type:"brief.edit"}), as sent.
 BRIEF_EDITS: list[dict] = []
@@ -2423,6 +2427,7 @@ class Handler(BaseHTTPRequestHandler):
                 send_frame(self.connection, json.dumps(reply).encode(), mask=False)
                 continue
             if message.get("type") == "work":
+                WORK_ASKS[0] += 1
                 reply = {"type": "CUSTOM", "name": "work.read", "value": WORK_VIEW}
                 send_frame(self.connection, json.dumps(reply).encode(), mask=False)
                 continue
@@ -11586,11 +11591,29 @@ def main() -> int:
         want_day = ["feat: one", "fix: two", "docs: three", "konsole", "brave", "konsole: pronis",
                     "1 coding and research run"]
         want_repos = ["pronis: 2 commits, 3 files +40 −2$0.25 paid$12.40 API equiv.2k local tokens",
-                      "loci: 1 commit, 1 file +5 −0"]
-        if (dusk["resumes"] != ["One and two <img src=x> landed.", "docs: three"]
+                      "loci: 1 commit, 1 file +5 −02 commits only on desk, not pushed",
+                      "awaynot on this computer"]
+        if (dusk["resumes"] != ["One and two <img src=x> landed.", "docs: three", "Moved elsewhere."]
                 or dusk["overall"] != "Two repos <b>moved</b>." or dusk["injected_work"]
                 or dusk["opened"] != [False, False] or dusk["shown_rows"] != 5):
             return fail(f"the repositories are not closed lines carrying their summary: {dusk}")
+        # A page left open past midnight: the new day, with no commit here yet, never shows the old day's work.
+        day_list = ("[...document.querySelectorAll('#day-list .mail-section, #day-list .day-repo-head')]"
+                    ".map((e) => e.textContent)")
+        def day_frame(value):
+            send_frame(PAGE_SOCKET[0], json.dumps(
+                {"type": "CUSTOM", "name": "day.read", "value": value}).encode(), mask=False)
+        asked = WORK_ASKS[0]
+        day_frame({**DAY_VIEW, "date": "2026-10-08", "commits": []})
+        if not until(lambda: WORK_ASKS[0] > asked, bool, 5):
+            return fail("a day with no commit here did not ask for its work")
+        time.sleep(0.5)  # that answer, still the old day's, reaches the page
+        midnight = cdp.evaluate(day_list)
+        if not midnight or "Work" in midnight:
+            return fail(f"the day after a day of work shows the old work: {midnight}")
+        day_frame(DAY_VIEW)
+        if "Work" not in (until(lambda: cdp.evaluate(day_list), lambda rows: "Work" in rows, 5) or []):
+            return fail("the day's work did not come back with its own day")
         cdp.evaluate("document.querySelector('#day-list details.day-repo > summary').click()")
         commit_rows = until(lambda: cdp.evaluate(
             "[...document.querySelectorAll('#day-list .mail-row')]"
@@ -12167,7 +12190,9 @@ def main() -> int:
         cdp.evaluate("document.getElementById('day-prev').click()")
         gone = until(lambda: cdp.evaluate(PAST_VIEW),
                      lambda v: v["date"] == TWO_DAYS_AGO and not v["agenda"]
-                     and v["reflection"] == "No brief was kept for that day.", 5)
+                     and v["reflection"] == "No brief was kept for that day." and v["day"], 5)
+        if gone["day"] != ["Work", "awaynot on this computer"]:
+            return fail(f"a day worked only on the other computer lost its Work list: {gone['day']}")
         if (gone["reflection"] != "No brief was kept for that day."
                 or gone["note"] or gone["agenda"]):
             return fail(f"a day with nothing kept did not say so: {gone}")

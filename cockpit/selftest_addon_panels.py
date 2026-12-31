@@ -81,6 +81,9 @@ def leg(st, cdp) -> str | None:
             return "the page did not load"
         if served and not st.until(lambda: cdp.evaluate("!!document.querySelector('#grid > section[data-surface=radar]')"), bool, 10):
             return "the radar panel was not mounted into the grid"
+        # Its script loads after the section: details opened before it listens are never counted as an opening.
+        if served and not st.until(lambda: cdp.evaluate("!!document.querySelector('section[data-surface=radar]')?.dataset.opened"), bool, 10):
+            return "the radar panel's own script did not run"
         return None
 
     def open_details() -> None:

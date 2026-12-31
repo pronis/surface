@@ -145,6 +145,8 @@ try {
   assert.equal(await value("getComputedStyle(document.getElementById('win')).pointerEvents"), "none", "unseen, they take no press");
   assert.deepEqual((await press("win-hide")).slice(0, 2), [HIDE, true]);
   const asked = await press("win-close");
+  assert.equal(await value(`(({ left, top, width, height }) => document.elementFromPoint(left + width / 2, top + height / 2).id)(
+    document.getElementById("win-say").getBoundingClientRect())`), "win-say", "a press on the question reaches nothing under it");
   assert.deepEqual(asked.slice(0, 2), ["[]", false], "the first press only asks");
   assert.match(asked[2], /again.*any app.*SUPER \+ F10.*pronis up/s);
   assert.equal(await value(`document.getElementById("win-close").dispatchEvent(

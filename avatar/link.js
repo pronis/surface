@@ -157,13 +157,17 @@ function winSay(text, asking = false) {
 }
 window.pronisWindowOptions = (o) => {
   summonKey = o.summon || "";
-  $("win-hide").title = `Hide the orb. The tray icon${summonKey ? ` or ${summonKey}` : ""} brings it back`;
+  const ways = ["the tray icon", summonKey, o.minutes > 0 && `waiting ${o.minutes} minutes`].filter(Boolean);
+  $("win-hide").title = `Hide the orb. Back by: ${ways.join(", ")}`;
+  $("win").hidden = false; // only a window that calls this can close
+  reportHole();
 };
 if (window.webkit?.messageHandlers?.pronis) {
   const post = (msg) => window.webkit.messageHandlers.pronis.postMessage({ window: msg });
-  window.pronisWindowOptions({});
-  $("win-close").title = "Close the orb and the cockpit (asks first). Everything else keeps running";
-  $("win").hidden = false;
+  $("win-close").title = "Close the orb, the cockpit, the music and every app's popups (asks first). "
+    + "Jobs and terminals keep running";
+  // A held Enter repeats its click: only the first is a press.
+  $("win-close").onkeydown = (e) => { if (e.repeat) e.preventDefault(); };
   $("win-hide").onclick = () => {
     // The window stays up while a question waits (window.py minimise): say why nothing moved.
     if (asks.size) return winSay("Answer the waiting question first, then hide the orb.");
@@ -172,7 +176,8 @@ if (window.webkit?.messageHandlers?.pronis) {
   };
   $("win-close").onclick = (e) => {
     if (!$("win").classList.contains("asking")) {
-      winSay(`Press × again to close. ${summonKey || "“pronis up” in a terminal"} brings it back.`, true);
+      winSay(`${asks.size ? "A question is waiting. " : ""}Press × again to close: no popups from any app until `
+        + `${summonKey ? `${summonKey} or ` : ""}“pronis up” brings it back.`, true);
     } else if (e.detail < 2) { // a double click is one press, never the confirmation
       winSay("");
       post({ close: true });

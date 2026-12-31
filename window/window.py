@@ -789,7 +789,8 @@ def main(argv=None):
     DRAG_SLOP = 6  # px of travel before a press is a move, not a click
 
     def on_orb(event):
-        if any(x <= event.x < x + w and y <= event.y < y + h for x, y, w, h in ui["hole"]):
+        # The page's buttons over the orb take the left button only.
+        if event.button != 3 and any(x <= event.x < x + w and y <= event.y < y + h for x, y, w, h in ui["hole"]):
             return False
         return ui["orb"] is not None and event.y <= ui["orb"]
 
@@ -866,8 +867,8 @@ def main(argv=None):
         except (ImportError, ValueError) as exc:  # no GStreamer typelib: the page plays it itself
             print(f"window: no music player: {exc}", file=sys.stderr)
 
-    # Escape shrinks too, and is the gesture that matters: the window has no
-    # chrome, so there is nothing on screen to tell anyone which mouse button
+    # Escape shrinks too, and is the gesture that matters: the cockpit has no
+    # close button, so there is nothing on screen to tell anyone which mouse button
     # closes it, and Escape is what a person presses when a panel has taken
     # over the screen. It is not consumed — the cockpit still sees the key, so
     # an open palette closes on the same press.

@@ -352,16 +352,20 @@ def main():
         st.check(until(lambda: not st.toplevels(), 10), "the orb's hide button unmapped the window")
         proc.send_signal(signal.SIGUSR1)
         st.check(until(lambda: st.toplevels(), 10), "SIGUSR1 brought it back from the button's hide")
-        press_button(wid, "win-close")
-        st.check(until(lambda: BUTTONS.get("asking"), 10), "the first press on close asks")
+        # The pointer's press left the focus on hide, so Tab is on close. A held Enter repeats its
+        # click: only the first counts, or holding the key would answer the question it asked.
+        BUTTONS.clear()
+        st.run("xdotool", "windowfocus", str(wid))
+        st.run("xdotool", "key", "--clearmodifiers", "Tab")
+        st.run("xdotool", "keydown", "Return")
+        time.sleep(1.5)
+        st.run("xdotool", "keyup", "Return")
+        st.check(until(lambda: BUTTONS.get("asking"), 10), "Enter held on close asks, and only asks")
         if shutil.which("import"):
             (HERE / "shots").mkdir(exist_ok=True)
             st.run("import", "-window", "root", str(HERE / "shots" / "window-close-asked.png"))
         st.check(proc.poll() is None and size(wid) == st.SIZE, "asking neither closed nor grew the window")
-        time.sleep(0.6)  # past the double-click time, or the press counts as one
-        # No mousemove: the pointer is there already, and Ubuntu 24.04's xdotool `--sync` waits
-        # 15 s for it to move, past the 6 s the question stands.
-        st.run("xdotool", "click", "1")
+        press_button(wid, "win-close")
         st.check(until(lambda: proc.poll() is not None, 10) and proc.returncode == 0,
                  f"the second press closed the window with exit 0: {proc.returncode}")
 

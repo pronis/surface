@@ -105,8 +105,9 @@ body:hover #dnd,#dnd.on,#dnd.focus{opacity:1}
 /* Hide and close, inside the always-on window only: the page's top-right corner, outside the
    ring and above its dot. Seen like #dnd, only with the pointer on the window, and reported as a
    hole too. Sized off the width: 16px is what the narrowest orb (120px) has beside the ring. */
-#win{position:absolute;right:3px;top:2px;z-index:3;display:flex;gap:2px;opacity:0;transition:opacity .15s}
-body:hover #win,#win:focus-within,#win.asking{opacity:1}
+#win{position:absolute;right:3px;top:2px;z-index:3;display:flex;gap:2px;opacity:0;pointer-events:none;transition:opacity .15s}
+body:hover #win,#win.asking{opacity:1;pointer-events:auto}
+#win:has(:focus-visible){opacity:1}
 #win[hidden],html.mini #win,html.mini #win-say{display:none}
 #win button{display:flex;align-items:center;justify-content:center;box-sizing:border-box;padding:0;
   width:clamp(16px,13vw,24px);height:clamp(16px,13vw,24px);border-radius:5px;color:#d9e1e8;

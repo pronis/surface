@@ -747,6 +747,10 @@ def main(argv=None):
             set_options(asked["options"])
         if asked.get("minimise") is True:
             minimise()
+        # The orb's close button, pressed twice. Exit 0, which `Restart=on-failure` leaves
+        # ended: the summon key, `window-toggle` or `pronis up` starts the unit again.
+        if asked.get("close") is True:
+            Gtk.main_quit()
         if asked.get("face") in FACE_NAMES:
             pages.set_face(asked["face"])
         # The cockpit's module script can run after the load's FINISHED, whose
@@ -785,7 +789,8 @@ def main(argv=None):
     DRAG_SLOP = 6  # px of travel before a press is a move, not a click
 
     def on_orb(event):
-        if any(x <= event.x < x + w and y <= event.y < y + h for x, y, w, h in ui["hole"]):
+        # The page's buttons over the orb take the left button only.
+        if event.button != 3 and any(x <= event.x < x + w and y <= event.y < y + h for x, y, w, h in ui["hole"]):
             return False
         return ui["orb"] is not None and event.y <= ui["orb"]
 
@@ -862,8 +867,8 @@ def main(argv=None):
         except (ImportError, ValueError) as exc:  # no GStreamer typelib: the page plays it itself
             print(f"window: no music player: {exc}", file=sys.stderr)
 
-    # Escape shrinks too, and is the gesture that matters: the window has no
-    # chrome, so there is nothing on screen to tell anyone which mouse button
+    # Escape shrinks too, and is the gesture that matters: the cockpit has no
+    # close button, so there is nothing on screen to tell anyone which mouse button
     # closes it, and Escape is what a person presses when a panel has taken
     # over the screen. It is not consumed — the cockpit still sees the key, so
     # an open palette closes on the same press.
@@ -924,7 +929,7 @@ def main(argv=None):
 
     win.connect("key-press-event", on_key)
 
-    # A close collapses to the orb; it must never end the process. GTK3 destroys
+    # The compositor's close collapses to the orb; it must never end the process. GTK3 destroys
     # the window on the default `delete-event`, the `destroy` handler above then
     # quits the main loop, and the unit's `Restart=on-failure` does not bring an
     # exit 0 back — which is how the window went away on 2026-09-11 and stayed

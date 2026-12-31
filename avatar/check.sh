@@ -128,8 +128,10 @@ run d dump 'state=thinking' 1200
 run d dump 'state=research' 1200
 run d dump 'state=speaking' 1200
 run d dump 'state=working' 1200
+# 700, not 900: the scripted lip movement passes through 0 around 900, and a busy
+# box can still read 0 at 300, so the two agreed with nothing wrong.
 run d dump 'state=speaking' 300
-run d dump 'state=speaking' 900
+run d dump 'state=speaking' 700
 run d dump 'state=idle&cue=success' 300
 run d dump 'state=idle&cue=success' 2500
 run d dump "$NOTIF_Q" 700
@@ -145,7 +147,7 @@ run d dumpAsk "$ASK2_Q" 900
 for f in axela lantern owl; do
   for s in idle listening thinking research speaking working; do run d dump "face=$f&state=$s" 1200; done
   run d dump "face=$f&state=speaking" 300
-  run d dump "face=$f&state=speaking" 900
+  run d dump "face=$f&state=speaking" 700
 done
 run d dump 'face=nonsense&state=idle' 600
 for s in idle listening thinking research working speaking; do run s shoot "$s" "state=$s"; done

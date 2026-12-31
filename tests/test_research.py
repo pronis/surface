@@ -170,15 +170,14 @@ async def test_each_step_reaches_the_caller_as_it_happens_and_never_the_error_te
     async def step(text):
         seen.append((text, asyncio.get_running_loop().time()))
 
-    started = asyncio.get_running_loop().time()
     with pytest.raises(research.ResearchError) as failed:
         await research.run("q", [sys.executable, "-c", script], on_progress=step)
     assert str(failed.value) == "boom"
     assert [text for text, _ in seen] == [
         "Reading https://a.example", "Dropped https://a.example: timed out",
     ]
-    # The first step arrived while the CLI still ran, not when it exited.
-    assert seen[0][1] - started < 0.4
+    # The first step arrived while the CLI still ran, not with the last one when it exited.
+    assert seen[1][1] - seen[0][1] > 0.1
 
 
 async def test_a_clean_exit_with_no_json_object_is_still_an_error():

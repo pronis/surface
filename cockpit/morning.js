@@ -79,7 +79,7 @@
      <- CUSTOM brief.read {part, date, text, quote?} | {error}
    and reads the mail the morning job rated Important (addons/morning/morning/mail_rank.py):
      -> {"type":"work"}  (after a day.read whose commit count moved)
-     <- CUSTOM work.read {date, repos:{"<repo>": text}, overall, error?}
+     <- CUSTOM work.read {date, repos:{"<repo>": text}, overall, places:{"<repo>": where}, error?}
      -> {"type":"mail.rank"}
      <- CUSTOM mail.ranked {keys:["<date>|<from>|<subject>", ...], picks:[{date, from, subject,
         account, personal, urgent, body, score}, ...], at, error?}
@@ -1782,6 +1782,15 @@ function repoCost(cost) {
   return parts;
 }
 
+// Where a repository's work is when it is not all here (brief.places).
+function repoPlace(repo) {
+  const place = lastWork?.places?.[repo];
+  if (!place) return [];
+  const s = node("span", "day-place", place);
+  s.title = "Commits reach your other computers once they are pushed; a repository has to be cloned here to be kept up to date.";
+  return [s];
+}
+
 // The day in the mail panel's place, in the mail rows' own shape.
 function renderDay(d) {
   const items = [];
@@ -1798,7 +1807,10 @@ function renderDay(d) {
     }
     into.push(li);
   };
-  if (d.commits.length) {
+  // What another computer summarised and this one saw no commit of: named with its summary, nothing to open.
+  const here = new Set(d.commits.map((r) => r.repo));
+  const elsewhere = Object.entries(lastWork?.repos || {}).filter(([repo]) => !here.has(repo));
+  if (d.commits.length || elsewhere.length) {
     items.push(node("li", "mail-section", "Work"));
     if (lastWork?.overall) items.push(node("li", "day-overall", lastWork.overall));
     // Each repository is one closed line: its name, how much it moved and the
@@ -1816,7 +1828,7 @@ function renderDay(d) {
       });
       const summary = document.createElement("summary");
       const head = node("span", "day-repo-head", `${r.repo}: ${n(r.subjects.length, "commit")}${size}`);
-      head.append(...repoCost(r.cost));
+      head.append(...repoCost(r.cost), ...repoPlace(r.repo));
       summary.append(head);
       const resume = lastWork?.repos?.[r.repo];
       // Until the model has answered, the newest subject stands in, dimmed.
@@ -1831,6 +1843,14 @@ function renderDay(d) {
       details.append(summary, list);
       const li = node("li", "day-repo-item");
       li.append(details);
+      items.push(li);
+    }
+    for (const [repo, resume] of elsewhere) {
+      const head = node("span", "day-repo-head", repo);
+      const place = repoPlace(repo);
+      head.append(...(place.length ? place : [node("span", "day-place", "from your other computer")]));
+      const li = node("li", "day-repo-item day-repo-away");
+      li.append(head, node("span", "day-repo-resume", resume));
       items.push(li);
     }
   }

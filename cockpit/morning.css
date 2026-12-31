@@ -297,6 +297,8 @@ body[data-phase="dusk"] .dawn {
 .day-cost.paid { color: var(--ink); font-weight: 600; }
 .day-cost.subscription { color: var(--dim); font-style: italic; }
 .day-cost.local { color: var(--dim); }
+.day-place { margin-left: 10px; font-size: var(--fs-0); color: var(--dim); }
+.day-repo-away { padding: 6px 8px 6px 18px; }
 .day-repo-resume { display: block; margin-top: 2px; font-size: var(--fs-1); color: var(--dim); line-height: 1.4; }
 .day-repo-resume.pending { font-style: italic; opacity: .7; }
 .day-commits { list-style: none; margin: 2px 0 6px; padding: 0 0 0 12px; }

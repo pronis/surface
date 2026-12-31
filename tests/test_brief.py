@@ -414,6 +414,26 @@ def test_the_other_boxs_summaries_are_shown_and_never_asked_again(box, monkeypat
     assert brief.work_cached(day.noon(datetime(2026, 10, 6).date()))["repos"] == {"old": "Kept."}
 
 
+def test_the_page_says_where_work_that_is_not_all_here_is(box, monkeypatch, tmp_path):
+    monkeypatch.setattr(day, "code_root", lambda: tmp_path / "code")
+    monkeypatch.setattr(brief, "_host", lambda: "laptop")
+    for name in ("app", "site", "level"):
+        (tmp_path / "code" / name / ".git").mkdir(parents=True)
+    (tmp_path / "projects").mkdir()
+    state = lambda s, n: {"state": s, "branch": "main", "head": "abc", "count": n}  # noqa: E731
+    (tmp_path / "projects" / "desk.json").write_text(json.dumps({"repos": {
+        "app": state("unpushed", 1), "gone": state("diverged", 3), "level": state("level", 0),
+        "unasked": state("unpushed", 9)}}))
+    (tmp_path / "projects" / "laptop.json").write_text(json.dumps({"repos": {"site": state("unpushed", 2)}}))
+    (tmp_path / "projects" / "broken.json").write_text("[]")
+    repos = ["app", "site", "level", "gone"]
+    assert brief.places(repos) == {
+        "app": "1 commit only on desk, not pushed", "site": "2 commits only on this computer, not pushed",
+        "gone": "not on this computer, 3 commits only on desk, not pushed"}
+    # A past day keeps only what is still true of it.
+    assert brief.places(repos, now=False) == {"gone": "not on this computer"}
+
+
 def test_a_box_with_one_repository_still_gets_the_days_overview(box, monkeypatch, tmp_path):
     """The other box committed elsewhere: two repositories in the day, so one overview,
     though this box alone saw one (2026-12-11: the Galaxy Book summed up none)."""

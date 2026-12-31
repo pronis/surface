@@ -1171,7 +1171,8 @@ MAIL_SEEN: list[dict] = []
 #: What the fake gateway answers {type:"work"} with (brief.work's shape); loci has
 #: no summary yet, so its newest subject stands in. Markup proves it renders as text.
 WORK_VIEW = {"date": "2026-10-07", "overall": "Two repos <b>moved</b>.",
-             "repos": {"pronis": "One and two <img src=x> landed."}}
+             "repos": {"pronis": "One and two <img src=x> landed.", "away": "Moved elsewhere."},
+             "places": {"loci": "2 commits only on desk, not pushed", "away": "not on this computer"}}
 #: What the fake gateway answers {type:"memory.review"} with (facts.py's shape),
 #: and the lists the page asked it to archive. One fact is markup, to prove it
 #: renders as text.
@@ -11583,8 +11584,9 @@ def main() -> int:
         want_day = ["feat: one", "fix: two", "docs: three", "konsole", "brave", "konsole: pronis",
                     "1 coding and research run"]
         want_repos = ["pronis: 2 commits, 3 files +40 −2$0.25 paid$12.40 API equiv.2k local tokens",
-                      "loci: 1 commit, 1 file +5 −0"]
-        if (dusk["resumes"] != ["One and two <img src=x> landed.", "docs: three"]
+                      "loci: 1 commit, 1 file +5 −02 commits only on desk, not pushed",
+                      "awaynot on this computer"]
+        if (dusk["resumes"] != ["One and two <img src=x> landed.", "docs: three", "Moved elsewhere."]
                 or dusk["overall"] != "Two repos <b>moved</b>." or dusk["injected_work"]
                 or dusk["opened"] != [False, False] or dusk["shown_rows"] != 5):
             return fail(f"the repositories are not closed lines carrying their summary: {dusk}")

@@ -1029,6 +1029,28 @@ def work_cached(when: datetime | None = None) -> dict | None:
     return {"repos": repos, "overall": overall or _overview_from_note(date)}
 
 
+def places(repos: list[str], now: bool = True) -> dict[str, str]:
+    """Where a repository's work is, for those of `repos` it is not all here: not on this computer, or, `now`,
+    in commits a computer has not pushed (what each box's git_sync wrote in `projects/<host>.json`)."""
+    root = day.code_root()
+    out = {r: "not on this computer" for r in repos if not (root / r / ".git").exists()}
+    if not now:
+        return out
+    for path in sorted((work_dir().parent / "projects").glob("*.json")):
+        try:
+            standing = json.loads(path.read_text(encoding="utf-8"))["repos"].items()
+        except (OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
+            logger.warning("project states in %s not read: %s", path.name, exc)
+            continue
+        where = "this computer" if path.stem == _host() else path.stem
+        for repo, state in standing:
+            if repo in repos and isinstance(state, dict) and state.get("state") in ("unpushed", "diverged"):
+                n = state.get("count")
+                said = f"{n} commit{'' if n == 1 else 's'} only on {where}, not pushed"
+                out[repo] = f"{out[repo]}, {said}" if repo in out else said
+    return out
+
+
 #: The overview's line in the note's `## The day`, as `day.summary` writes it.
 _OVERVIEW_LINE = re.compile(r"^- \d+ commits in \d+ repositories: (.+)$", re.M)
 

@@ -1569,7 +1569,7 @@ async def test_only_the_cockpit_reads_the_work_cache(monkeypatch, token, allowed
     assert answer["name"] == ("work.read" if allowed else "refused")
     if allowed:
         assert answer["value"] == {"date": time.strftime("%Y-%m-%d"), "repos": {"a": "b"},
-                                   "overall": ""}
+                                   "overall": "", "places": {"a": "not on this computer"}}
         assert asked == [()]
     else:
         assert "may not send" in answer["value"]["error"]
@@ -1645,7 +1645,7 @@ async def test_a_past_day_is_read_from_the_cache_and_asks_no_model(monkeypatch, 
     assert answer["value"] == {"part": "dusk", "date": "2026-10-07", "text": "Kept.",
                                "cached": True}
     answer = await ask_over_the_socket({"type": "work", "date": "2026-10-07"})
-    assert answer["value"] == {"date": "2026-10-07", "repos": {}, "overall": ""}
+    assert answer["value"] == {"date": "2026-10-07", "repos": {}, "overall": "", "places": {}}
 
 
 async def test_a_past_morning_leaves_the_mail_out(monkeypatch):

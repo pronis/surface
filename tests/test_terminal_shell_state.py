@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import os
+import signal
 import time
+from pathlib import Path
 
 import pytest
 
@@ -112,19 +115,38 @@ def test_a_background_job_is_flagged_and_a_stopped_one_is_not(shell, monkeypatch
 
 
 def test_an_agent_in_the_shell_speaks_only_while_it_runs(shell):
-    def says(state):
-        for option, value in ((terminal_tmux.STATE_AT_OPTION, str(time.time_ns())),
-                              (terminal_tmux.STATE_OPTION, state)):
-            terminal_tmux._tmux("set-option", "-p", "-t", f"={NAME}:", option, value)
+    def option(name, value):
+        terminal_tmux._tmux("set-option", "-p", "-t", f"={NAME}:", name, value)
 
-    shell.run("sleep 30")
+    def says(state):
+        option(terminal_tmux.STATE_AT_OPTION, str(time.time_ns()))
+        option(terminal_tmux.STATE_OPTION, state)
+
+    shell.run("sleep 30; sleep 31")
     shell.state("working")
+    time.sleep(0.05)  # the kernel dates a process to its clock tick
     says("waiting")
-    shell.state("waiting")
-    shell.keys("C-c")
-    shell.state("done")
-    shell.run("sleep 30")
+    assert shell.state("waiting")["plain"] is False
+    # A gateway that never looked at this tab before (an update) believes it too.
+    option(terminal_tmux.SHELL_STATE_OPTION, "")
+    assert shell.tab()["state"] == "waiting"
+    # The next command follows at once, with no look at the prompt between.
+    pane = terminal_tmux._tmux("display-message", "-p", "-t", f"={NAME}:", "#{pane_pid}").stdout.strip()
+    os.kill(int(terminal_tmux._stat(pane, Path("/proc"))[1][5]), signal.SIGTERM)
+    assert shell.until(lambda s: s["state"] == "working", "past the agent's word")["plain"] is True
+
+
+def test_a_program_name_cut_inside_a_letter_is_read(shell, tmp_path):
+    program = tmp_path / ("\u00e9" * 8)
+    program.symlink_to("/usr/bin/sleep")
+    shell.run(f"{program} 30")
     shell.state("working")
+
+
+def test_a_wait_is_dated_from_the_question(shell):
+    shell.run("sh -c 'sleep 0.5; read x'")
+    working = shell.state("working")
+    assert int(shell.state("waiting")["since"]) > int(working["since"])
 
 
 def test_a_script_run_by_a_shell_program_keeps_no_dot(tmp_path, monkeypatch):

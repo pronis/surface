@@ -290,13 +290,15 @@ def _sessions_frame(table: dict[str, dict[str, Any]]) -> dict[str, Any]:
         # (terminal.tmux.conf), so the pane outlives its program: the tab
         # row would read that stillness as an agent still working.
         state = "done" if dead == "1" else tmux.effective_state(state, tmux._stamp(stamp), name=name)
+        plain = False
         shells = state == "done" and dead != "1" and tmux.runs_shell(pid)
         if dead != "1" and key in table and reads_commands_interactively(table[key]["argv"]):
-            own, began, jobs, prompt = tmux.shell_tab(name, pid, tty, kept, tmux._stamp(stamp))
             # An agent typed into the shell speaks for itself, but only while it runs: its last
             # word stays on the pane after it, older than whatever command came next.
-            if prompt or not state or not (since.isdigit() and int(since) > int(began)):
-                state, since, shells = own, began, jobs
+            began = tmux.command_began(pid)
+            if not (state and began and since.isdigit() and int(since) > began):
+                state, since, shells = tmux.shell_tab(name, pid, tty, kept, tmux._stamp(stamp))
+                plain = True
         sessions.append({
             "name": name,
             "key": key,
@@ -304,6 +306,8 @@ def _sessions_frame(table: dict[str, dict[str, Any]]) -> dict[str, Any]:
             "task": task,
             "state": state,
             "shells": shells,
+            # The state is a shell's own (`tmux.shell_tab`), which holds no shutdown by itself.
+            "plain": plain,
             # A launcher that exited non-zero, or was killed (a signal and no status), is
             # done too, but must not read as a success.
             "failed": dead == "1" and (status not in ("", "0") or killed_by != ""),

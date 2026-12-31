@@ -99,7 +99,7 @@ STATE_OPTION = "@hai_state"
 STATE_AT_OPTION = "@hai_state_at"
 STATES = frozenset({"working", "waiting", "done"})
 
-#: What a shell tab last did, "working <stamp>" or "done <stamp>": no hook speaks
+#: What a shell tab last did (working, waiting, quiet, done) and since when: no hook speaks
 #: for a shell, so `shell_tab` reads the kernel and keeps the edge here, on the
 #: pane, where it outlives the gateway and ends with the shell.
 SHELL_STATE_OPTION = "@shell_state"
@@ -445,7 +445,8 @@ def _children(pid: str, proc: Path) -> list[str]:
 def _stat(pid: str, proc: Path) -> tuple[str, list[str]] | None:
     """`(comm, the fields after it)`, the first of those being the state."""
     try:
-        comm, _, rest = (proc / pid / "stat").read_text().partition("(")[2].rpartition(")")
+        # The kernel cuts a name at 15 bytes, which can be the middle of a letter.
+        comm, _, rest = (proc / pid / "stat").read_text(errors="replace").partition("(")[2].rpartition(")")
     except OSError:
         return None
     return comm, rest.split()
@@ -536,9 +537,10 @@ def shell_state(pid: str, tty: str, *, drawing: bool, proc: Path = Path("/proc")
     ssh session; whether it waits or works cannot be told from outside). `jobs`
     is whether a job left in the background is running.
 
-    shortcut: a shell started inside the shell reads as the command it is, and a
-    `read` typed at the prompt itself as the prompt; shell hooks would tell, at
-    the price of writing into the owner's shell configuration.
+    shortcut: a shell started inside the shell reads as the command it is, and
+    what the shell does itself (`read`, `x=$(...)`, a loop of its own commands)
+    as the prompt; shell hooks would tell, at the price of writing into the
+    owner's shell configuration.
     """
     stat = _stat(pid, proc)
     if not stat:
@@ -567,8 +569,18 @@ def shell_state(pid: str, tty: str, *, drawing: bool, proc: Path = Path("/proc")
     return "working", False
 
 
-def shell_tab(name: str, pid: str, tty: str, kept: str, activity: float | None) -> tuple[str, str, bool, bool]:
-    """`(state, since, jobs, at the prompt)` for the tab row, `kept` being its `SHELL_STATE_OPTION`.
+def command_began(pid: str, proc: Path = Path("/proc")) -> int | None:
+    """When the command in front of the shell `pid` started, in nanoseconds like
+    `STATE_AT_OPTION`; None at the prompt, or once that process is gone."""
+    stat = _stat(pid, proc)
+    if not stat or stat[1][5] == stat[1][2]:
+        return None
+    front = _stat(stat[1][5], proc)
+    return time.time_ns() - int(_age_s(front[1]) * 1e9) if front else None
+
+
+def shell_tab(name: str, pid: str, tty: str, kept: str, activity: float | None) -> tuple[str, str, bool]:
+    """`(state, since, jobs)` for the tab row, `kept` being its `SHELL_STATE_OPTION`.
 
     A shell nothing was run in has no state, like an agent nobody has prompted;
     one whose command ended is done, stamped once so the page can tell a finish
@@ -578,13 +590,13 @@ def shell_tab(name: str, pid: str, tty: str, kept: str, activity: float | None) 
     state, jobs = shell_state(pid, tty, drawing=drawing)
     was, _, since = kept.partition(" ")
     prompt = state == "prompt"
-    now = "working" if not prompt else "done" if was else ""
+    now = (state or "quiet") if not prompt else "done" if was else ""
     if now != was:
         since = str(time.time_ns())
         _tmux("set-option", "-p", "-t", f"={name}:", SHELL_STATE_OPTION, f"{now} {since}")
     if prompt:
         state = "done" if now or jobs else ""
-    return state, since, jobs, prompt
+    return state, since, jobs
 
 
 #: Where `machine/policy/pane_state.sh` records a pane's running subagents, one

@@ -62,14 +62,15 @@ Wire protocol, several live terminals, one socket attached to at most one:
               the table, and again to every socket after an add/remove
           {"cwd": "<abs>", "up": bool, "dirs": [...], "used": {...}, "pins": [<abs>...]}
               on connect and per cd; `pins` only in the composition root
-          {"sessions": [{"name","key","title","task","state","shells","since","cwd"}]}
+          {"sessions": [{"name","key","title","task","state","shells","plain","since","cwd"}]}
               on connect, on change, pushed to every open socket, not only the
               one that caused it, and again whenever a `task` or `state`
               changes; `task` is the title the program set, "" until it does;
               `state` is "working"|"waiting"|"done" from the agent's hooks, or for a
               plain shell from the kernel (`tmux.shell_state`), or "";
               `shells` is true while a done agent or shell still runs a command
-              it left in the background; `since` is the stamp of the last
+              it left in the background; `plain` is true when the state is a
+              shell's own and no agent's; `since` is the stamp of the last
               state change, "" before the first
           {"started": "<key>", "session": "<name>", "title": "..."}
           {"attached": "<name>", "key": "<key>", "title": "..."}

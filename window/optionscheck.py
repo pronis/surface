@@ -12,6 +12,8 @@ window and the saved state file:
   starts small and after the cockpit closes;
 * minimise (a message from the page, then SIGUSR1): the window unmaps, SIGUSR1
   maps it again where it was, and a minimised window returns by itself on the timer.
+* the orb's hide and close buttons under a real pointer: hide unmaps, close asks on
+  the first press and ends the process with exit 0 on the second;
 * the tray icon, on a private session bus (optionscheck.sh starts one): a stub
   StatusNotifierWatcher records the registration while the window is hidden, the
   item's properties are read, `Activate` brings the window back, and the item
@@ -28,6 +30,7 @@ import importlib.util
 import json
 import os
 import pathlib
+import shutil
 import signal
 import socketserver
 import subprocess
@@ -35,6 +38,7 @@ import sys
 import tempfile
 import threading
 import time
+import urllib.parse
 
 HERE = pathlib.Path(__file__).resolve().parent
 _SPEC = importlib.util.spec_from_file_location("window_selftest", HERE / "selftest.py")
@@ -86,8 +90,16 @@ REPORT = """<script>let pending = null;
 # The orb page says whether it wears its mini look: the window can be mini-sized
 # while the page still draws its dock and corner buttons.
 ORB_MINI: list = []
+# It says too where its hide and close buttons are (centres, device pixels) and whether close asks.
+BUTTONS: dict = {}
 ORB_REPORT = """<script>setInterval(() => {
   fetch("/__orbmini?" + document.documentElement.classList.contains("mini")).catch(() => {});
+  const said = { asking: !document.getElementById("win-say").hidden };
+  for (const id of ["win-hide", "win-close"]) {
+    const r = document.getElementById(id).getBoundingClientRect();
+    if (r.width) said[id] = [(r.left + r.width / 2) * devicePixelRatio, (r.top + r.height / 2) * devicePixelRatio];
+  }
+  fetch("/__buttons?" + encodeURIComponent(JSON.stringify(said))).catch(() => {});
 }, 200);</script>"""
 
 
@@ -105,6 +117,9 @@ class Handler(st.QuietHandler):
             data = b"null"
         elif self.path.startswith("/__orbmini?"):
             ORB_MINI.append(self.path.split("?", 1)[1])
+            data = b"null"
+        elif self.path.startswith("/__buttons?"):
+            BUTTONS.update(json.loads(urllib.parse.unquote(self.path.split("?", 1)[1])))
             data = b"null"
         elif self.path.split("?")[0] == "/index.html":
             page = (HERE.parent / "cockpit" / "index.html").read_text()
@@ -320,6 +335,39 @@ def main():
         proc.send_signal(signal.SIGUSR1)
         st.check(until(lambda: st.toplevels(), 10), "SIGUSR1 brought it back")
         stop(proc)
+
+        # The orb's own two buttons, pressed with a real pointer: each sits over the orb, where a
+        # press is otherwise the window's "open the cockpit". Hide unmaps; close asks, then ends
+        # the process with exit 0, which `Restart=on-failure` leaves ended.
+        def press_button(wid, name):
+            box = until(lambda: BUTTONS.get(name))
+            st.check(box, f"the orb page shows {name}")
+            g = st.geometry(wid)
+            st.run("xdotool", "mousemove", "--sync", str(g["X"] + round(box[0])),
+                   str(g["Y"] + round(box[1])), "click", "1")
+        proc, log, wid, state = start(None)
+        until(lambda: size(wid) == st.SIZE)
+        BUTTONS.clear()
+        press_button(wid, "win-hide")
+        st.check(until(lambda: not st.toplevels(), 10), "the orb's hide button unmapped the window")
+        proc.send_signal(signal.SIGUSR1)
+        st.check(until(lambda: st.toplevels(), 10), "SIGUSR1 brought it back from the button's hide")
+        # The pointer's press left the focus on hide, so Tab is on close. A held Enter repeats its
+        # click: only the first counts, or holding the key would answer the question it asked.
+        BUTTONS.clear()
+        st.run("xdotool", "windowfocus", str(wid))
+        st.run("xdotool", "key", "--clearmodifiers", "Tab")
+        st.run("xdotool", "keydown", "Return")
+        time.sleep(1.5)
+        st.run("xdotool", "keyup", "Return")
+        st.check(until(lambda: BUTTONS.get("asking"), 10), "Enter held on close asks, and only asks")
+        if shutil.which("import"):
+            (HERE / "shots").mkdir(exist_ok=True)
+            st.run("import", "-window", "root", str(HERE / "shots" / "window-close-asked.png"))
+        st.check(proc.poll() is None and size(wid) == st.SIZE, "asking neither closed nor grew the window")
+        press_button(wid, "win-close")
+        st.check(until(lambda: proc.poll() is not None, 10) and proc.returncode == 0,
+                 f"the second press closed the window with exit 0: {proc.returncode}")
 
         # The tray icon: only while hidden, a click on it summons the window.
         proc, log, wid, state = start(None, ("--minimise-minutes", "0"))

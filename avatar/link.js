@@ -143,6 +143,48 @@ function showAsk() {
   if (out) out.textContent = JSON.stringify({ waiting: asks.size, id: id || null, ...(id ? askLines(value) : {}) });
 }
 
+/* The window's own buttons, at the top right. Hide is the window's `minimise`, one press as on any
+   window. Close ends the window's process, so its first press only asks, on the page: `confirm()`
+   freezes WebKitGTK. */
+const SAY_MS = 6000;
+let summonKey = "", sayTimer = null;
+function winSay(text, asking = false) {
+  clearTimeout(sayTimer);
+  $("win-say").textContent = text;
+  $("win-say").hidden = !text;
+  $("win").classList.toggle("asking", asking);
+  if (text) sayTimer = setTimeout(winSay, SAY_MS, "");
+}
+window.pronisWindowOptions = (o) => {
+  summonKey = o.summon || "";
+  const ways = ["the tray icon", summonKey, o.minutes > 0 && `waiting ${o.minutes} minutes`].filter(Boolean);
+  $("win-hide").title = `Hide the orb. Back by: ${ways.join(", ")}`;
+  $("win").hidden = false; // only a window that calls this can close
+  reportHole();
+};
+if (window.webkit?.messageHandlers?.pronis) {
+  const post = (msg) => window.webkit.messageHandlers.pronis.postMessage({ window: msg });
+  $("win-close").title = "Close the orb, the cockpit, the music and every app's popups (asks first). "
+    + "Jobs and terminals keep running";
+  // A held Enter repeats its click: only the first is a press.
+  $("win-close").onkeydown = (e) => { if (e.repeat) e.preventDefault(); };
+  $("win-hide").onclick = () => {
+    // The window stays up while a question waits (window.py minimise): say why nothing moved.
+    if (asks.size) return winSay("Answer the waiting question first, then hide the orb.");
+    winSay("");
+    post({ minimise: true });
+  };
+  $("win-close").onclick = (e) => {
+    if (!$("win").classList.contains("asking")) {
+      winSay(`${asks.size ? "A question is waiting. " : ""}Press × again to close: no popups from any app until `
+        + `${summonKey ? `${summonKey} or ` : ""}“pronis up” brings it back.`, true);
+    } else if (e.detail < 2) { // a double click is one press, never the confirmation
+      winSay("");
+      post({ close: true });
+    }
+  };
+}
+
 /* The window keeps this page loaded but hidden while the cockpit is open, and
    drops what a hidden page posts. It calls this when the orb comes back so the
    dock's height, the button over the orb and a waiting question are said again,
@@ -161,6 +203,7 @@ window.pronisMini = (on) => {
 window.webkit?.messageHandlers?.pronis?.postMessage({ window: { state: true } });
 
 window.pronisShown = () => {
+  winSay(""); // a close asked before the cockpit opened is not still armed
   // The cockpit's theme may have been changed while this page was hidden,
   // and index.html reads it only at load: the orb kept the old theme until a restart.
   try {
@@ -433,7 +476,7 @@ function showHush() {
    `orb` below. A message on mousedown instead arrived after a quick click's
    release, which had already opened the cockpit. */
 function reportHole() {
-  const rects = ["hush", "dnd"].map($).filter((b) => b && !b.hidden)
+  const rects = ["hush", "dnd", "win"].map($).filter((b) => b && !b.hidden)
     .map((b) => b.getBoundingClientRect())
     .map((r) => [r.left, r.top, r.width, r.height].map((v) => Math.round(v * devicePixelRatio)));
   window.webkit?.messageHandlers?.pronis?.postMessage({ hole: rects });

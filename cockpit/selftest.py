@@ -93,6 +93,8 @@ MESSAGES_SERVED = [True]
 #: `/addons/panels.json` rows, files served by path, and answers to socket messages (a function
 #: of the message returning the frames to send back, or None to leave it to the gateway below).
 EXTRA_PANELS: list[dict] = []
+#: How many {type:"work"} the fake gateway answered.
+WORK_ASKS = [0]
 EXTRA_FILES: dict[str, Path] = {}
 EXTRA_ANSWERS: list = []
 #: How many times the page asked which addon panels there are (the last leg waits on it).
@@ -2424,6 +2426,7 @@ class Handler(BaseHTTPRequestHandler):
                 send_frame(self.connection, json.dumps(reply).encode(), mask=False)
                 continue
             if message.get("type") == "work":
+                WORK_ASKS[0] += 1
                 reply = {"type": "CUSTOM", "name": "work.read", "value": WORK_VIEW}
                 send_frame(self.connection, json.dumps(reply).encode(), mask=False)
                 continue
@@ -11597,14 +11600,17 @@ def main() -> int:
         def day_frame(value):
             send_frame(PAGE_SOCKET[0], json.dumps(
                 {"type": "CUSTOM", "name": "day.read", "value": value}).encode(), mask=False)
+        asked = WORK_ASKS[0]
         day_frame({**DAY_VIEW, "date": "2026-10-08", "commits": []})
-        until(lambda: cdp.evaluate(day_list), lambda rows: "pronis" not in " ".join(rows), 5)
-        time.sleep(0.5)  # the work answer the page asked for with it, still the old day's
+        if not until(lambda: WORK_ASKS[0] > asked, bool, 5):
+            return fail("a day with no commit here did not ask for its work")
+        time.sleep(0.5)  # that answer, still the old day's, reaches the page
         midnight = cdp.evaluate(day_list)
         if not midnight or "Work" in midnight:
             return fail(f"the day after a day of work shows the old work: {midnight}")
         day_frame(DAY_VIEW)
-        until(lambda: cdp.evaluate(day_list), lambda rows: "Work" in rows, 5)
+        if "Work" not in (until(lambda: cdp.evaluate(day_list), lambda rows: "Work" in rows, 5) or []):
+            return fail("the day's work did not come back with its own day")
         cdp.evaluate("document.querySelector('#day-list details.day-repo > summary').click()")
         commit_rows = until(lambda: cdp.evaluate(
             "[...document.querySelectorAll('#day-list .mail-row')]"

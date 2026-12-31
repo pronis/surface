@@ -78,7 +78,7 @@
      -> {"type":"brief.edit", part:"dawn"|"dusk"|"week", text, date?}
      <- CUSTOM brief.read {part, date, text, quote?} | {error}
    and reads the mail the morning job rated Important (addons/morning/morning/mail_rank.py):
-     -> {"type":"work"}  (after a day.read whose commit count moved)
+     -> {"type":"work"}  (after every day.read)
      <- CUSTOM work.read {date, repos:{"<repo>": text}, overall, places:{"<repo>": where}, error?}
      -> {"type":"mail.rank"}
      <- CUSTOM mail.ranked {keys:["<date>|<from>|<subject>", ...], picks:[{date, from, subject,

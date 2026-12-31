@@ -529,6 +529,18 @@ def _tty_flags(tty: str) -> int | None:
         os.close(fd)
 
 
+def _in_front(pid: str, foreground: str, proc: Path) -> list[tuple[str, list[str]]]:
+    """`(pid, stat fields)` of every process under the shell `pid` in the group `foreground`."""
+    out, todo = [], _children(pid, proc)
+    while todo:
+        child = todo.pop()
+        stat = _stat(child, proc)
+        if stat and stat[1][2] == foreground:
+            out.append((child, stat[1]))
+        todo.extend(_children(child, proc))
+    return out
+
+
 def shell_state(pid: str, tty: str, *, drawing: bool, proc: Path = Path("/proc")) -> tuple[str, bool]:
     """`(state, jobs)` of the interactive shell `pid`, from the kernel alone.
 
@@ -559,24 +571,19 @@ def shell_state(pid: str, tty: str, *, drawing: bool, proc: Path = Path("/proc")
         return ("working" if drawing else ""), False
     if not flags & termios.ECHO:
         return "waiting", False  # a password prompt: `sudo` runs as root and shows nothing else
-    todo = _children(pid, proc)
-    while todo:
-        child = todo.pop()
-        found = _stat(child, proc)
-        if found and found[1][2] == foreground and _asks(child, proc):
-            return "waiting", False
-        todo.extend(_children(child, proc))
-    return "working", False
+    asks = any(_asks(child, proc) for child, _ in _in_front(pid, foreground, proc))
+    return ("waiting" if asks else "working"), False
 
 
 def command_began(pid: str, proc: Path = Path("/proc")) -> int | None:
     """When the command in front of the shell `pid` started, in nanoseconds like
-    `STATE_AT_OPTION`; None at the prompt, or once that process is gone."""
+    `STATE_AT_OPTION`; None at the prompt. The oldest process still there dates it: a
+    pipe's first program, which names the group, often ends before the rest."""
     stat = _stat(pid, proc)
     if not stat or stat[1][5] == stat[1][2]:
         return None
-    front = _stat(stat[1][5], proc)
-    return time.time_ns() - int(_age_s(front[1]) * 1e9) if front else None
+    ages = [_age_s(fields) for _, fields in _in_front(pid, stat[1][5], proc)]
+    return time.time_ns() - int(max(ages) * 1e9) if ages else None
 
 
 def shell_tab(name: str, pid: str, tty: str, kept: str, activity: float | None) -> tuple[str, str, bool]:

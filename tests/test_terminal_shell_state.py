@@ -114,7 +114,8 @@ def test_a_background_job_is_flagged_and_a_stopped_one_is_not(shell, monkeypatch
     shell.until(lambda s: not s["shells"], "clear of the stopped job")
 
 
-def test_an_agent_in_the_shell_speaks_only_while_it_runs(shell):
+@pytest.mark.parametrize("line", ["sleep 30; sleep 31", "echo a spec | sleep 30; sleep 31"])
+def test_an_agent_in_the_shell_speaks_only_while_it_runs(shell, line):
     def option(name, value):
         terminal_tmux._tmux("set-option", "-p", "-t", f"={NAME}:", name, value)
 
@@ -122,7 +123,7 @@ def test_an_agent_in_the_shell_speaks_only_while_it_runs(shell):
         option(terminal_tmux.STATE_AT_OPTION, str(time.time_ns()))
         option(terminal_tmux.STATE_OPTION, state)
 
-    shell.run("sleep 30; sleep 31")
+    shell.run(line)
     shell.state("working")
     time.sleep(0.05)  # the kernel dates a process to its clock tick
     says("waiting")
@@ -132,7 +133,7 @@ def test_an_agent_in_the_shell_speaks_only_while_it_runs(shell):
     assert shell.tab()["state"] == "waiting"
     # The next command follows at once, with no look at the prompt between.
     pane = terminal_tmux._tmux("display-message", "-p", "-t", f"={NAME}:", "#{pane_pid}").stdout.strip()
-    os.kill(int(terminal_tmux._stat(pane, Path("/proc"))[1][5]), signal.SIGTERM)
+    os.killpg(int(terminal_tmux._stat(pane, Path("/proc"))[1][5]), signal.SIGTERM)
     assert shell.until(lambda s: s["state"] == "working", "past the agent's word")["plain"] is True
 
 
@@ -143,9 +144,11 @@ def test_a_program_name_cut_inside_a_letter_is_read(shell, tmp_path):
     shell.state("working")
 
 
-def test_a_wait_is_dated_from_the_question(shell):
-    shell.run("sh -c 'sleep 0.5; read x'")
+def test_a_wait_is_dated_from_the_question(shell, tmp_path):
+    go = tmp_path / "go"
+    shell.run(f"sh -c 'until [ -e {go} ]; do sleep 0.05; done; read x'")
     working = shell.state("working")
+    go.touch()
     assert int(shell.state("waiting")["since"]) > int(working["since"])
 
 

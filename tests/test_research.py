@@ -622,6 +622,64 @@ async def test_research_in_the_vault_uses_a_friends_model_only_where_sharing_say
     assert done["value"]["model"] == model
 
 
+FLASH_TIER = {"name": "flash", "runner": "ctx", "model": "hai/deepseek/flash"}
+CLAUDE_TIER = {"name": "sonnet", "runner": "claude", "model": "sonnet"}
+
+
+@pytest.mark.parametrize(("pick", "where", "purpose", "places", "said"), [
+    # No place named is the Research panel: left to choose, research would read code and docs too.
+    ("cloud:cheap", None, "cheap", "web", "reads the web only"),
+    ("cloud:reason", ["web"], "reason", "web", "reads the web only"),
+    ("tier:flash", None, "cheap", "web", "reads the web only"),
+    # The owner's own files never go to a cloud model, whatever is picked.
+    ("cloud:cheap", ["vault"], None, "vault", "your own files"),
+    ("cloud:cheap", ["web", "docs"], None, "web,docs", "your own files"),
+    # Research cannot run on these: said, never a silent switch.
+    ("cloud:code", None, None, None, "cannot do research"),
+    ("tier:sonnet", None, None, None, "cannot do research"),
+    ("", None, None, None, None),
+])
+async def test_a_cloud_pick_does_the_whole_research_run_when_it_reads_only_the_web(
+    running, tmp_path, monkeypatch, pick, where, purpose, places, said
+):
+    # The owner picked DeepSeek in the header and the Research panel still ran on the local
+    # model, saying nothing (2026-12-31).
+    from surface import coding
+
+    async def options(_config, **_kwargs):
+        return {"configured": True, "local_only": False,
+                "routes": [{"purpose": "cheap", "model": "deepseek/flash"}]}
+
+    monkeypatch.setattr(sources, "cloud_options", options)
+    monkeypatch.setattr(coding, "tiers", lambda: [FLASH_TIER, CLAUDE_TIER])
+    script = tmp_path / "ask.py"
+    script.write_text(
+        "import json, os, sys\n"
+        "a = sys.argv\n"
+        "print(json.dumps({'purpose': os.environ.get('PRONIS_RESEARCH_ESCALATE'),\n"
+        "                  'model': os.environ.get('PRONIS_RESEARCH_MODEL'),\n"
+        "                  'where': a[a.index('--where') + 1] if '--where' in a else None}))\n"
+    )
+    monkeypatch.setenv("PRONIS_RESEARCH_CLI", f"{sys.executable} {script}")
+    monkeypatch.delenv("PRONIS_RESEARCH_MODEL", raising=False)
+    monkeypatch.delenv("PRONIS_RESEARCH_ESCALATE", raising=False)
+    gateway, url = running
+    gateway._pick = pick
+    steps = []
+    async with connect(url, additional_headers={"x-pronis-token": TOKEN}) as ws:
+        await drain_snapshot(ws)
+        message = {"type": "research.run", "question": "q"}
+        await ws.send(json.dumps(message if where is None else {**message, "where": where}))
+        while True:
+            frame = json.loads(await asyncio.wait_for(ws.recv(), 10))
+            if frame.get("name") == "research.progress":
+                steps.append(frame["value"]["text"])
+            if frame.get("name") in ("research.done", "research.error"):
+                break
+    assert frame["value"] == {"purpose": purpose, "model": None, "where": places}
+    assert (said is None and not steps) or any(said in text for text in steps), steps
+
+
 async def test_a_research_run_streams_each_step_to_the_window(running, tmp_path, monkeypatch):
     script = tmp_path / "ask.py"
     script.write_text(

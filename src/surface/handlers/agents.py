@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING
 from websockets.asyncio.server import ServerConnection
 from websockets.exceptions import ConnectionClosed
 
-from surface import ceiling, choices, coding, research
+from surface import ceiling, choices, coding, models, research, sources
 from surface.agui import EventType as AG
 from surface.agui import event
 from surface.config import COCKPIT, GATEWAY, OMP
@@ -243,6 +243,25 @@ async def on_research_stop(
         gw._research_task.cancel()
 
 
+async def _cloud_purpose(gw, pick: str) -> str | None:
+    """The purpose of the cloud model ``pick`` names: None when it names no cloud or
+    subscription model, "" for one research cannot run on."""
+    if pick.startswith(models.CLOUD_PREFIX):
+        purpose = pick.removeprefix(models.CLOUD_PREFIX)
+    elif pick.startswith(choices.TIER):
+        name = pick.removeprefix(choices.TIER)
+        tier = next((t for t in await asyncio.to_thread(coding.tiers)
+                     if t.get("name") == name), {})
+        kind = choices.tier_kind(tier)
+        if kind == "local":
+            return None
+        purpose = choices.route_for(tier, await sources.cloud_options(gw.config)) \
+            if kind == "cloud" else ""
+    else:
+        return None
+    return purpose if purpose in research.ESCALATABLE else ""
+
+
 async def _run_research(
     gw, question: str, sources: int, where: list[str] | None, selection: str | None = None,
     depth: str | None = None, talk: str | None = None, asked_by: str = "",
@@ -284,11 +303,24 @@ async def _run_research(
                 await step("The picked model could send your notes to someone else's computer,"
                            " so the local model answers.")
 
+        # A cloud model does the whole run or none of it, and never sees the owner's own files;
+        # each time it cannot, the run says so rather than switching silently.
+        purpose = await _cloud_purpose(gw, pick)
+        if purpose == "":
+            await step("The picked model cannot do research, so the local model answers.")
+        elif purpose and any(place != "web" for place in where or ()):
+            purpose = None
+            await step("This run reads your own files, which stay off cloud models,"
+                       " so the local model answers.")
+        elif purpose:
+            where = ["web"]
+            await step("The picked cloud model does this run, so it reads the web only.")
+
         async def ask() -> dict:
             return await research.run(
                 question, sources=sources, where=where, selection=selection, depth=depth,
                 model=pick if pick.startswith((choices.BOX, choices.SHARED)) else None,
-                on_progress=step, asked_by=asked_by, local_models=local_models,
+                escalate=purpose or None, on_progress=step, asked_by=asked_by, local_models=local_models,
             )
 
         try:

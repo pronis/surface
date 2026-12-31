@@ -60,6 +60,7 @@ import "./microphone.js"; // its listeners and buttons arm on load
 import { initChecks } from "./checks.js";
 import { loadCatalog, a2uiNode, renderPanels, renderPage } from "./a2ui.js";
 import { quiet, renderGpu } from "./header.js";
+import { feedBoxNow } from "./model-select.js";
 
 // The face itself reacts to raw AG-UI events (thinking on RUN_STARTED, working
 // while a tool call is open, ...); the mode badge below it mirrors the
@@ -313,6 +314,7 @@ function handle(ev) {
       break;
     case "gpu.state": // gpu.py: the card's power state and who holds it; resent on connect
       renderGpu(ev);
+      feedBoxNow(ev.box_now);
       break;
     case "dnd": // dnd.py: the box's do not disturb switch
       quiet.dnd(ev.on);

@@ -30,6 +30,9 @@ let store = {};
 // The friends' models and the owner's own boxes' (gateway models.shared), asked only when the
 // header menu opens and kept between lists so a repaint does not drop them.
 let shared = [];
+// What each box of the owner's and each friend's box says is loaded now (gateway models.shared
+// `now`, choices.box_now): {name: {state: ok|none|down, text, loaded: [id]}}.
+let now = {};
 // The Talk limit (gateway models.list `ceiling`): {value, friends, choices:[{id,label}]}, or null;
 // `friends` is false when privacy mode keeps friends' computers out.
 let limit = null;
@@ -72,6 +75,59 @@ const rowOf = (o, group) => ({
   rest_until: o.rest_until || 0, waiting: o.waiting || 0,
   held_until: o.held_until || 0, gap_waiting: o.gap_waiting || 0,
 });
+
+/** The truth about the box the pick is on, as the closed button shows it: `{state, note}`.
+ *  `state` is "match" (the pick is what the box runs: no note, a ready dot), "other" (the box runs
+ *  another model, which a use of the pick evicts), or the box's own state (none, down, off,
+ *  fault) with a short note; "" when the box said nothing. The full sentence goes in the title. */
+const boxOf = (id) => (/^(?:shared|box)\/([^/]+)\//.exec(id || "") || [])[1];
+const lastPart = (id) => String(id).split("/").pop();
+/** A loaded entry's short name: context's own name for it, else the id's last part. */
+const shortName = (info, i) => {
+  if ((info.names || []).length === info.loaded.length) return info.names[i];
+  // A gateway that sends no names: an own computer's id ends in "local", which the rows call this computer.
+  const last = lastPart(info.loaded[i]);
+  return last === "local" ? GROUP_NAME.local : last;
+};
+const SHORT = { none: "nothing loaded", down: "not answering", off: "not shared", fault: "not usable" };
+function boxTruth(id) {
+  const info = now[boxOf(id)];
+  if (!info) return { state: "", full: "" };
+  const loaded = info.loaded || [];
+  // Qualified ids, exactly as the picker's rows name them: a suffix match took a model of
+  // another box of the same node for this one.
+  if (loaded.includes(id)) return { state: "match", full: "" };
+  // An "ok" naming nothing is a box with nothing loaded, never a note that reads "undefined".
+  if (info.state === "ok" && !loaded.length) return { state: "none", full: info.text, short: SHORT.none };
+  if (info.state === "ok") {
+    return { state: "other", full: info.text, short: shortName({ ...info, loaded }, 0), more: loaded.length - 1 };
+  }
+  return { state: info.state, full: info.text, short: SHORT[info.state] || info.text };
+}
+
+/** The box state in one group's heading, set in place: a poll that only changed what a box has
+ *  loaded must not rebuild the menu under the pointer. A loaded model is named only when the menu
+ *  lists no row for it (one not offered for this use); a listed one already shows "loaded". */
+function paintGroupNow(box, listed) {
+  const head = box.querySelector(".model-group");
+  if (!head) return;
+  const info = now[box.dataset.group];
+  let span = head.querySelector(".model-group-now");
+  const loaded = (info && info.loaded) || [];
+  const hidden = loaded.map((id, i) => [id, shortName({ ...info, loaded }, i)]).filter(([id]) => !listed.has(id));
+  const words = !info ? [] : info.state !== "ok" ? [info.text] : hidden.length ? ["loaded now:", ...hidden.map(([, n]) => n)] : [];
+  if (!words.length) { if (span) span.remove(); return; }
+  if (!span) {
+    span = node("span");
+    span.className = "model-group-now";
+    head.append(span);
+  }
+  // One item per span, never broken inside: the line wraps between them.
+  span.replaceChildren(...words.flatMap((w, i) => (i ? [" "] : []).concat(node("span", w))));
+  span.dataset.state = info.state;
+}
+const listedIds = (m, group) => new Set(m.rows.filter((r) => r.group === group).map((r) => r.id));
+const paintNow = (m) => m.ui.list.querySelectorAll("[data-group]").forEach((b) => paintGroupNow(b, listedIds(m, b.dataset.group)));
 
 /** A box group's state, for its header: a bench cell holding the box and the friends waiting
  * for the gap after it, the rest left counting down, and who waits it out. */
@@ -176,16 +232,28 @@ function refresh(m) {
   const row = m.rows.find((r) => r.id === select.value && r.group !== "power");
   const text = row ? row.label : (select.selectedOptions[0] || {}).textContent || "";
   ui.name.textContent = text;
-  ui.dot.dataset.state = (row && row.state) || "";
+  const truth = boxTruth(select.value);
+  const note = truth.full;
+  // Green says "loaded on its machine": once the box is read, only a match gets it.
+  ui.dot.dataset.state = truth.state ? (truth.state === "match" ? "loaded" : "idle") : (row && row.state) || "";
+  // The header hides the dot unless the box's truth is on it; a mismatch or a fault warns.
+  if (truth.state) ui.dot.dataset.box = truth.state; else delete ui.dot.dataset.box;
+  // The loaded model's name shrinks first inside the note; its verdict word never does.
+  ui.now.replaceChildren(...(truth.short ? [node("span", truth.short), ...(truth.state === "other" ? [node("span", `${truth.more ? ` +${truth.more}` : ""} loaded`)] : [])] : []));
+  ui.now.hidden = !truth.short;
+  ui.now.dataset.state = truth.state;
+  ui.wrap.dataset.note = truth.short ? "1" : "";
   ui.btn.disabled = select.disabled;
   ui.btn.hidden = select.hidden;
   if (ui.owned) ui.wrap.hidden = select.hidden;
   const label = select.getAttribute("aria-label") || select.title || "model";
-  ui.btn.setAttribute("aria-label", `${label}: ${text}`);
-  ui.btn.title = select.title;
+  ui.btn.setAttribute("aria-label", `${label}: ${text}${note ? `, ${note}` : ""}`);
+  if (ui.list) ui.list.setAttribute("aria-label", ui.btn.getAttribute("aria-label"));
+  ui.btn.title = note ? [select.title, note].filter(Boolean).join(" · ") : select.title;
   if (m.open) {
     const sig = JSON.stringify(m.rows) + select.value;
     if (sig !== m.sig) renderList(m);
+    else paintNow(m);
   }
 }
 
@@ -214,12 +282,15 @@ function adopt(m) {
   dot.className = "model-dot";
   const name = node("span");
   name.className = "model-name";
-  btn.append(dot, name);
+  const note = node("span");
+  note.className = "model-now";
+  note.hidden = true;
+  btn.append(dot, name, note);
   select.after(btn);
   select.dataset.drawn = "";
   select.tabIndex = -1;
   select.setAttribute("aria-hidden", "true");
-  m.ui = { wrap, btn, dot, name, owned, menu: null };
+  m.ui = { wrap, btn, dot, name, now: note, owned, menu: null };
   btn.onclick = () => (m.open ? close(m, true) : open(m));
   btn.onkeydown = (ev) => {
     if (ev.key === "ArrowDown" || ev.key === "ArrowUp") { ev.preventDefault(); open(m); }
@@ -357,7 +428,12 @@ function renderList(m) {
     const chosen = live.find((r) => r.id === m.select.value && r.group !== "power");
     m.active = chosen ? chosen.id : live[0] ? live[0].id : "";
   }
-  list.replaceChildren();
+  // The groups scroll in a body of their own; the Talk limit sits below it, never over a row.
+  const body = node("div");
+  body.className = "model-body";
+  const before = list.querySelector(".model-body");
+  const top = before ? before.scrollTop : 0;
+  list.replaceChildren(body);
   let group = null, box = null;
   shown.forEach((r, n) => {
     if (r.group !== group || !box) {
@@ -386,8 +462,9 @@ function renderList(m) {
         box.dataset.group = group;
         box.setAttribute("aria-label", group === "limit" ? `${name}: ${LIMIT_NOTE}. ${friendsNote()}` : name);
         box.append(head);
+        paintGroupNow(box, listedIds(m, group));
       }
-      list.append(box);
+      (group === "limit" ? list : body).append(box);
     }
     const row = node("div");
     row.className = "model-row";
@@ -431,11 +508,14 @@ function renderList(m) {
   if (!shown.length) {
     const none = node("div", "no model matches");
     none.className = "model-none";
-    list.append(none);
+    body.append(none);
   }
   input.setAttribute("aria-activedescendant", "");
   place(m);
-  mark(m, true);
+  body.scrollTop = top; // a rebuild under an open menu keeps the reader's place
+  const moved = m.lastActive !== m.active;
+  m.lastActive = m.active;
+  mark(m, !before || moved);
 }
 
 /** Show which row is active: the highlight and `aria-activedescendant`; the card is hidden
@@ -512,16 +592,24 @@ function place(m) {
   left = Math.max(EDGE, Math.min(left, window.innerWidth - EDGE - width));
   menu.style.width = `${width}px`;
   menu.style.left = `${left}px`;
+  // Measuring uncapped lets the body grow to its full height, which clamps its scroll to 0.
+  const body = menu.querySelector(".model-body"), kept = body ? body.scrollTop : 0;
   menu.style.maxHeight = "none";
   list.style.maxHeight = "none";
   const need = Math.min(menu.scrollHeight, MENU_H);
   const below = window.innerHeight - r.bottom - GAP - EDGE, above = r.top - GAP - EDGE;
   const down = below >= need || below >= above;
-  const room = Math.max(120, Math.min(MENU_H, down ? below : above));
-  menu.style.maxHeight = `${room}px`;
-  if (down) { menu.style.top = `${r.bottom + GAP}px`; menu.style.bottom = "auto"; }
+  // The scrolling body gives way first, so the filter and the Talk limit stay whole. Where
+  // neither side of the button has room even for them, the menu covers the button instead: a
+  // fixed menu cut off by the window cannot be scrolled to.
+  const chrome = menu.scrollHeight - (body ? body.scrollHeight : 0) + 2;
+  const over = (down ? below : above) < chrome;
+  menu.style.maxHeight = `${over ? Math.max(0, window.innerHeight - 2 * EDGE) : Math.min(MENU_H, down ? below : above)}px`;
+  if (body) body.scrollTop = kept;
+  if (over) { menu.style.top = `${EDGE}px`; menu.style.bottom = "auto"; }
+  else if (down) { menu.style.top = `${r.bottom + GAP}px`; menu.style.bottom = "auto"; }
   else { menu.style.bottom = `${window.innerHeight - r.top + GAP}px`; menu.style.top = "auto"; }
-  menu.dataset.side = down ? "below" : "above";
+  menu.dataset.side = over ? "over" : down ? "below" : "above";
 }
 
 /** Fill `select` for `consumer`. `opts`: `auto` (label of an empty first choice), `selected`
@@ -560,9 +648,23 @@ export function feedModels(choices, ceiling) {
 
 /** The friends' models for the pickers that mount with `shared: true`. A list equal to the
  *  one shown repaints nothing, so an open menu is not rebuilt under the pointer. */
-export function feedShared(options) {
+export function feedShared(options, truth) {
   const next = Array.isArray(options) ? options : [];
-  if (JSON.stringify(next) === JSON.stringify(shared)) return;
+  // No `truth` (a failed read, an older gateway) keeps what was known: a blank would say nothing.
+  const words = truth && typeof truth === "object" ? truth : now;
+  if (JSON.stringify([next, words]) === JSON.stringify([shared, now])) return;
   shared = next;
+  now = words;
   for (const m of mounted) if (m.opts.shared && m.select.isConnected) paint(m);
+}
+
+// The gateway's box poll (gpu.state `box_now`) sent last, so a frame that only repeats it, sent
+// for another reason, does not undo a fresher answer the menu fetched meanwhile.
+let polled = "";
+/** What each plugged-in box has loaded, from the gateway's 30 s poll: merged over what is known. */
+export function feedBoxNow(truth) {
+  if (!truth || typeof truth !== "object" || JSON.stringify(truth) === polled) return;
+  polled = JSON.stringify(truth);
+  now = { ...now, ...truth };
+  for (const m of mounted) if (m.select.isConnected) refresh(m);
 }

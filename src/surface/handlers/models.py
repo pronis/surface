@@ -187,7 +187,7 @@ async def shared_menu(gw) -> dict:
     except httpx.HTTPError as exc:
         logger.debug("no box rest for the menu: %s", exc)
     return {"options": mark_limited(gw, options), "status": choices.shared_status(listed),
-            "load": choices.shared_load(listed),
+            "load": choices.shared_load(listed), "now": choices.box_now(listed),
             "boxes": await asyncio.to_thread(boxes.state)}
 
 

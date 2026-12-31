@@ -44,6 +44,8 @@ class SessionLog:
         # Every streamed token is one append, on the event loop: without WAL each waits for the disk.
         self._conn.execute("PRAGMA journal_mode = WAL")
         self._conn.execute("PRAGMA synchronous = NORMAL")
+        # A prune or a slow outside reader grows the -wal file past the cap, and it never shrinks by itself.
+        self._conn.execute("PRAGMA journal_size_limit = 4194304")
         self._conn.execute(
             "CREATE TABLE IF NOT EXISTS events ("
             "id INTEGER PRIMARY KEY AUTOINCREMENT,"

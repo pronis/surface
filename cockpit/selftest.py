@@ -9970,10 +9970,10 @@ def main() -> int:
                     "gamma": ["Comes with Voice and Mic Kit"]}:
             return fail(f"the addon cards do not say what comes with them (or offer before any switch-on): {said}")
         # Every addon's name keeps one line on its card, drawn smaller when it must, its chips on the picture clear of
-        # the switch: each real catalogue name in turn on beta's card, in every theme (their fonts differ in width: a
+        # the switch: every real catalogue name at once, a card each (longest first, for the picture), in every theme (their fonts differ in width: a
         # monospace one wrapped "Morning brief, mail", then put "Stable" under it), at widths down to the narrowest card.
         names = sorted(set(re.findall(r'^name\s*=\s*"([^"]+)"', CATALOGUE_TOML.read_text(), re.M))
-                       if CATALOGUE_TOML.exists() else set()) or ["Morning brief, mail", "Bank statements"]
+                       if CATALOGUE_TOML.exists() else set(), key=lambda n: (-len(n), n)) or ["Morning brief, mail", "Bank statements"]
         if "Morning brief, mail" not in names and CATALOGUE_TOML.exists():
             return fail(f"the catalogue's names were not read: {names}")
         one_line = "(() => { const n = document.querySelector('#market-addons [data-card=beta] .market-name');" \

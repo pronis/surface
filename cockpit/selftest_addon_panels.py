@@ -64,7 +64,7 @@ def leg(st, cdp) -> str | None:
         return doc
 
     # A run's progress is watched by the Marketplace leg of selftest.py; here only its end matters,
-    # and each poll the page makes costs 1.5 s.
+    # so the fake run finishes on its first poll.
     st.BETA["polls_to_done"] = 1
     room = with_last([{"surface": other, "x": 0, "y": 0, "w": 4, "h": 4}])
     full = with_last([{"surface": other, "x": 0, "y": 0, "w": 12, "h": 12}])

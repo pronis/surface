@@ -189,6 +189,17 @@ def test_pending_invite_is_marked_tentative_once(world):
     assert "STATUS:CONFIRMED" in unfolded(world.body("acc@example.com"))
 
 
+@pytest.mark.parametrize(
+    ("summary", "marked"),
+    [
+        ('SUMMARY;LANGUAGE="en:gb":Intro', 'SUMMARY;LANGUAGE="en:gb":(?) Intro'),
+        ("SUMMARY;X=" + '"a"' * 5000 + " no colon", "SUMMARY;X=" + '"a"' * 5000 + " no colon"),
+    ],
+)
+def test_a_pending_summary_is_marked_after_its_quoted_parameters(summary, marked):
+    assert marked in mirror._clean([summary], mark=True)
+
+
 def test_override_travels_with_its_master_and_zone_with_its_events(world):
     world.run()
     series = world.body("series@example.com")

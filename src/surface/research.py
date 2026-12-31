@@ -212,20 +212,23 @@ async def run(
     back what it says. ``model``, when given, is the one every model call names;
     ``on_progress``, when given, gets each step of the run as it happens.
     ``local_models`` keeps every call on the owner's own computers: no critic, which ranks
-    the search results on a cloud model, and no `PRONIS_RESEARCH_ESCALATE` (a run Talk starts
+    the search results on a cloud model in a research not yet updated (pronis D.207), and no `PRONIS_RESEARCH_ESCALATE` (a run Talk starts
     under the Talk limit, pronis D.207).
     """
     # One pass per place, plus one model call for the presentation step; an
     # extended run reads the web once per angle, and one more call splits them.
+    # Each web pass also ranks its search results in one call.
     passes = len(where) if where else MOST_PLACES
+    rankings = 1 if not where or "web" in where else 0
     if depth == "extended":
         passes += MAX_ANGLES - 1
+        rankings *= MAX_ANGLES
     try:
         per = float(read_env(MODEL_TIMEOUT_ENV))
     except (TypeError, ValueError):  # unset, or text the CLI itself will refuse
         per = PER_SOURCE_S
     bound = timeout if timeout is not None else max(
-        TIMEOUT_S, per * sources * passes + per * (2 if depth == "extended" else 1)
+        TIMEOUT_S, per * (sources * passes + rankings + (2 if depth == "extended" else 1))
     )
     tail = ["ask", "--max-sources", str(sources)]
     if where:  # none named: the CLI's selection picks the places

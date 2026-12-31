@@ -87,8 +87,8 @@ class H(st.Handler):
         if path == "/probe.js":
             return self._send(PROBE_JS.encode(), "text/javascript")
         if path.startswith("/avatar/"):
-            f = REPO / path.lstrip("/")
-            if f.is_file():
+            f = (REPO / path.lstrip("/")).resolve()
+            if f.is_relative_to((REPO / "avatar").resolve()) and f.is_file():
                 return self._send(
                     f.read_bytes(),
                     {".html": "text/html", ".js": "text/javascript", ".css": "text/css"}.get(

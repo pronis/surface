@@ -3646,6 +3646,40 @@ OVERLAPPING = """(() => {
   return {seen: els.length, out};
 })()"""
 
+#: A same-row fit needs breathing room beside the controls, not just no intersection.
+HEADER_ROW_FIT = """(() => {
+  const box = selector => document.querySelector(selector).getBoundingClientRect();
+  const title = box('header h1'), pages = box('#modes'), controls = box('#head-controls');
+  return {gap: controls.left - pages.right,
+          sameRow: pages.top < title.bottom && title.top < pages.bottom};
+})()"""
+
+#: A queued fit can replace a sentinel at the old width, even with the expected step.
+#: Watch only writes after the resize. fitHeader tries steps synchronously and removes
+#: data-tight at step zero; a later edit change invalidates the fit until it runs again.
+HEADER_REFIT = """(([width, height, edit]) => {
+  window.__headerRefit?.stop();
+  const header = document.querySelector('header'), body = document.body;
+  const atViewport = () => innerWidth === width && innerHeight === height;
+  const atTarget = () => atViewport() && !!body.dataset.edit === edit;
+  let step = null;
+  const observer = new MutationObserver(records => {
+    step = atTarget() && records.at(-1).target === header ? (header.dataset.tight || '') : null;
+  });
+  const resize = () => {
+    observer.disconnect();
+    step = null;
+    if (!atViewport()) return;
+    observer.observe(header, {attributes: true, attributeFilter: ['data-tight']});
+    observer.observe(body, {attributes: true, attributeFilter: ['data-edit']});
+  };
+  addEventListener('resize', resize);
+  window.__headerRefit = {
+    read: () => atTarget() ? step : null,
+    stop: () => { observer.disconnect(); removeEventListener('resize', resize); },
+  };
+})(%s)"""
+
 #: Click the setup card's own × and wait for it to go. False when the card is
 #: not showing a dismiss button at all; True when it is gone (or was already).
 DISMISS_SETUP = """(() => {
@@ -8616,6 +8650,7 @@ def main() -> int:
         # normal mode at 800 and edit mode at 840 take one step more, edit mode at 760 folds as at 680.
         FIT = {(False, 1440): "", (False, 1100): "1", (False, 1000): "1", (False, 880): "1",
                (False, 840): "1", (False, 800): "1", (False, 760): "2", (False, 680): "3",
+               (False, 650): "3",  # With six pages 680px no longer exercises the settings fold.
                (False, 600): "6", (False, 540): "6", (False, 450): "6", (False, 400): "6",
                (False, 320): "7",
                (True, 1440): "1", (True, 1100): "1", (True, 1000): "1", (True, 880): "2",
@@ -8842,23 +8877,33 @@ def main() -> int:
             # button, where the theme button lands once unfolded, and its hover list then hung
             # over the deck's line (the intermittent "drawn over each other" at 760px).
             cdp.call("Input.dispatchMouseEvent", type="mouseMoved", x=0, y=400)
-            # The last width's step is marked stale, so the wait below sees only this width's
-            # fit: it once read 760's "2" at 800 before the refit landed on "1", and the table's
-            # wrong "2" there passed only when the read beat the refit.
-            cdp.evaluate("document.querySelector('header').dataset.tight = 'stale'")
-            cdp.evaluate("document.body.dataset.edit = 'on'" if edit
+            # Start observing before either change. A queued refit can still finish at the
+            # old width or edit state, even when the next case expects the same step.
+            cdp.evaluate(HEADER_REFIT % json.dumps([narrow, 700, edit]))
+            # Only change edit mode when needed: rewriting it also queues a fit and
+            # could make a width-only case pass without the header reacting to resize.
+            cdp.evaluate("if (!document.body.dataset.edit) document.body.dataset.edit = 'on'" if edit
                          else "delete document.body.dataset.edit")
             cdp.call("Emulation.setDeviceMetricsOverride", width=narrow, height=700,
                      deviceScaleFactor=1, mobile=False)
+            want = FIT[(edit, narrow)]
+            tight = until(lambda: cdp.evaluate(
+                "window.__headerRefit.read()"),
+                lambda v, want=want: v == want, 3)
+            if tight is None:
+                actual = cdp.evaluate("[innerWidth, innerHeight, !!document.body.dataset.edit]")
+                return fail(f"no header refit at {narrow}x700 (edit={edit}); viewport/edit: {actual!r}")
+            if tight != want:
+                return fail(f"at {narrow}px{' in edit mode' if edit else ''} the header took step"
+                            f" {tight!r}, not {want!r}")
             squeezed = until(lambda: cdp.evaluate(OVERLAPPING % json.dumps(
                 "header h1, header button, header select:not([data-drawn]), header .gpu-dot")),
                 lambda v: v and v["seen"] >= 5 and not v["out"], 3)
-            # A refit after a width or edit change lands a frame later: wait for the step the
-            # table wants, then the check below re-asserts it on what comes back.
-            want = FIT.get((edit, narrow))
-            tight = until(lambda: cdp.evaluate(
-                "document.querySelector('header').dataset.tight || ''"),
-                lambda v, want=want: want is None or v == want, 3)
+            if int(tight or 0) < 5:
+                row_fit = cdp.evaluate(HEADER_ROW_FIT)
+                if not row_fit["sameRow"] or row_fit["gap"] < 8:
+                    return fail(f"at {narrow}px{' in edit mode' if edit else ''} the header's"
+                                f" page strip does not fit beside the controls: {row_fit!r}")
             # Edit mode shows the digits as the rest does and shrinks the same way
             # down to them, so each × names the page it deletes: a digit alone does
             # not. Its + is only text, and the steps' zero font size once left it an
@@ -8905,9 +8950,6 @@ def main() -> int:
                 base64.b64decode(cdp.call("Page.captureScreenshot", format="png",
                                           clip=head)["data"]))
             close_fold()
-            if tight != FIT.get((edit, narrow), tight):
-                return fail(f"at {narrow}px{' in edit mode' if edit else ''} the header took step"
-                            f" {tight!r}, not {FIT[(edit, narrow)]!r}")
             if edit and tight == "5":
                 return fail(f"edit mode gave the page names a row of their own at {narrow}px:"
                             f" it shows digits as normal mode does")
@@ -8933,6 +8975,7 @@ def main() -> int:
                             f" {strip!r}")
             if strip is not None and edit and plus in (None, "0px"):
                 return fail(f"at {narrow}px in edit mode the strip's + shows no label: {plus!r}")
+        cdp.evaluate("window.__headerRefit.stop(); delete window.__headerRefit")
         # Once, not per width: each clear relaid the whole dashboard at 1440px only for the
         # next width to replace it.
         cdp.call("Emulation.clearDeviceMetricsOverride")

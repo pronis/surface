@@ -10638,9 +10638,12 @@ def main() -> int:
         # context restarts, then lights the new position; pressing the lit one sends nothing.
         lit = "[...document.querySelectorAll('#trust-privacy .lit')].map(s => s.dataset.privacy)"
         note = "document.getElementById('trust-privacy-note').textContent"
+        label = cdp.evaluate("document.querySelector('#trust-privacy [data-privacy=cloud]').textContent")
+        if label != "no cloud":
+            return fail(f"the privacy position that blocks the cloud reads {label!r}")
         if cdp.evaluate(lit) != ["cloud"] or cdp.evaluate(note) != "" or "friends' boxes still answer" \
                 not in cdp.evaluate("document.getElementById('trust-privacy').title"):
-            return fail(f"privacy mode not shown as cloud only: {cdp.evaluate(lit)} {cdp.evaluate(note)!r}")
+            return fail(f"privacy mode not shown as no cloud: {cdp.evaluate(lit)} {cdp.evaluate(note)!r}")
         cdp.evaluate("document.querySelector('#trust-privacy [data-privacy=cloud]').click()")
         cdp.evaluate("document.querySelector('#trust-privacy [data-privacy=strict]').click()")
         held = cdp.evaluate(note)

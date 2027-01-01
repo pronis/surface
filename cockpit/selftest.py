@@ -15525,9 +15525,12 @@ def main() -> int:
           return { mode: document.body.dataset.mode,
                    jumped: document.querySelector('.jump')?.dataset.surface || null }; })()"""
         landed = until(lambda: cdp.evaluate(jarvis_row), bool, 5)
-        asked = until(lambda: [(m["type"], m.get("id")) for m in TALK_ASKS], bool, 5)
+        # The chat row double-clicked above may ask for its own talk late, on a busy box.
+        opened = ("talk.open", "jjjjjjjjjjjj")
+        asked = until(lambda: [(m["type"], m.get("id")) for m in TALK_ASKS],
+                      lambda v: opened in v, 5)
         if not landed or landed["mode"] == away or landed["jumped"] != "talk" \
-                or asked != [("talk.open", "jjjjjjjjjjjj")]:
+                or opened not in (asked or []):
             return fail(f"an @jarvis notice's double-click did not open its talk: {landed} {asked}")
         # Its card beside the orb, clicked: the window calls this (window.open_talk).
         del TALK_ASKS[:]

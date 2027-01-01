@@ -133,7 +133,7 @@ def write_override(dream_toml: str | Path, dial: str, field: str, value: object)
 def publish(caps: dict[str, float] | None, path: Path | None = None) -> None:
     """Write the caps in force where context reads them, atomically.
 
-    Called on every dial click and every cap edit — that is what makes the
+    Called on every dial click, every cap edit and every budget poll — that is what makes the
     change bind the next escalation instead of the next restart. Nothing is
     published for a dial with no preset: an unreadable level must leave the
     proxy on its configured numbers rather than on a guess.
@@ -141,10 +141,13 @@ def publish(caps: dict[str, float] | None, path: Path | None = None) -> None:
     if caps is None:
         return
     target = path or CAPS_FILE
+    text = json.dumps({name: caps[name] for name in FIELDS}, indent=1) + "\n"
     try:
+        if target.is_file() and target.read_text() == text:
+            return
         target.parent.mkdir(parents=True, exist_ok=True)
         tmp = target.with_suffix(".json.tmp")
-        tmp.write_text(json.dumps({name: caps[name] for name in FIELDS}, indent=1) + "\n")
+        tmp.write_text(text)
         tmp.replace(target)
     except OSError as exc:
         raise CapError(f"can't publish caps to {target}: {exc}") from exc

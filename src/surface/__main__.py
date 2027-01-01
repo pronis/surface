@@ -40,6 +40,7 @@ from surface.dbus_notify import dbus_notifications
 from surface.gateway import Gateway
 from surface.handlers import chat as chat_area
 from surface.handlers import inbox as inbox_area
+from surface.handlers import policy
 from surface.runs import poll_runs
 from surface.sessionlog import SessionLog
 from surface.sources import (
@@ -116,6 +117,7 @@ async def run(config: Config) -> None:
 
     async def pump_budget() -> None:
         async for payload in poll_budget(config):
+            policy.publish_synced_caps(gateway)
             await gateway.ingest_bus(payload)
 
     async def pump_terminal() -> None:

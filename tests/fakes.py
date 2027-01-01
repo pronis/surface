@@ -108,6 +108,7 @@ CLOUD_LEDGER_BODY = {
     "caps": {"per_day_usd": 5.0, "per_task_usd": 1.0, "per_month_usd": 50.0},
     "spent_today_usd": 0.0,
     "spent_this_month_usd": 0.0,
+    "other_boxes": [{"host": "desk", "spent_today_usd": 0.0, "spent_this_month_usd": 0.0}],
     "configured": False,
     "allow_auto": False,
     # Privacy mode off, as context's ledger reports it (`strict` only counts while it is on).

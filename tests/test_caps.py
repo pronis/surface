@@ -106,3 +106,28 @@ def test_publishing_writes_the_three_caps_where_the_proxy_reads_them(tmp_path):
     # context was configured with keeps standing.
     caps.publish(None, target)
     assert json.loads(target.read_text()) == caps.PRESETS["observer"]
+
+
+def test_a_cap_changed_on_the_other_box_is_enforced_here(tmp_path):
+    """Syncthing brings the overlay; the file context reads is this box's own."""
+    from types import SimpleNamespace
+
+    from surface.handlers import policy
+
+    dream = tmp_path / "dream.toml"
+    dream.write_text('[operator.gates]\ndial = "partner"\n')
+    published = tmp_path / "cloud-caps.json"
+    gw = SimpleNamespace(config=SimpleNamespace(dream_toml=str(dream), caps_file=str(published)))
+    caps.publish({**caps.PRESETS["partner"], "per_day_usd": 6.0}, published)
+
+    (tmp_path / "dream.local.toml").write_text("[operator.budget.partner]\nper_day_usd = 2.0\n")
+    policy.publish_synced_caps(gw)
+    assert json.loads(published.read_text())["per_day_usd"] == 2.0
+
+    before = published.stat().st_mtime_ns, published.stat().st_ino
+    policy.publish_synced_caps(gw)
+    assert (published.stat().st_mtime_ns, published.stat().st_ino) == before
+
+    dream.write_text("")  # a dial nobody can read moves nothing
+    policy.publish_synced_caps(gw)
+    assert json.loads(published.read_text())["per_day_usd"] == 2.0

@@ -95,11 +95,14 @@ def main() -> int:
         GLib.timeout_add(1800, listed)
         return False
 
-    def listed():
+    def listed(tries=40):
+        heard = any(s.get("src") == "music/tone-b.mp3" and "bands" not in s for s in states)
+        if not heard and tries:  # 1.8 s was too short on a loaded box (2027-01-01)
+            GLib.timeout_add(200, listed, tries - 1)
+            return False
         check(music.queue == ["music/tone.mp3", "music/tone-b.mp3"],
               f"a playlist keeps only shipped tracks: {music.queue}")
-        check(any(s.get("src") == "music/tone-b.mp3" and "bands" not in s for s in states),
-              "the end of a track plays the next in the list, and the page hears it")
+        check(heard, "the end of a track plays the next in the list, and the page hears it")
         caps = sink.get_static_pad("sink").get_current_caps()
         rate = caps.get_structure(0).get_value("rate") if caps else None
         # A rate change makes pulsesink reconnect, and PipeWire pins the new stream
@@ -112,7 +115,12 @@ def main() -> int:
         return False
 
     GLib.timeout_add(2600, playing)
-    GLib.timeout_add(17000, loop.quit)
+    def too_long():
+        check(False, "every step ran within 40 s")  # quitting alone skipped the rest as a pass
+        loop.quit()
+        return False
+
+    GLib.timeout_add(40000, too_long)
     loop.run()
     # Stopped before exit: still playing, a GStreamer thread's signal entered Python while it
     # shut down and segfaulted the check after every line had passed (2026-12-02, under strace).

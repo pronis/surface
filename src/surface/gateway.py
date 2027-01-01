@@ -68,7 +68,7 @@ logger = logging.getLogger(__name__)
 TURN_TOOL_EVENTS = frozenset({"tool_call_start", "tool_call_end", "tool_call_progress"})
 #: Tools whose output is the owner's own data: notes, day, past talks, mail, chats, contacts,
 #: Google account, or the store that indexes them. One that ran marks its talk secret for good.
-#: `knowledge_search` and its kin also hold Pronis's docs, but a call does not say which it read.
+#: `knowledge_search` and its kin also hold this system's own docs, but a call does not say which it read.
 #: pronis's `machine/system/test_private_tools.py` fails when the engine gains a Google reader
 #: missing here.
 SECRET_TOOLS = frozenset({

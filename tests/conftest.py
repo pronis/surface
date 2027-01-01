@@ -5,17 +5,11 @@ import subprocess
 import sys
 import tempfile
 import uuid
+from importlib.machinery import PathFinder
 from pathlib import Path
 
 import httpx
 import pytest
-
-from surface import agent_spend, boxes, dnd, inbox, jobs, morning, privacy, runs, sources, talks
-from surface.handlers import inbox as inbox_area
-from surface.terminals import records as terminal_records
-from surface.terminals import table as terminal_table
-from surface.terminals import tmux as terminal_tmux
-from tests.support.terminal_kit import TABLE
 
 # A bare `pytest` gets what gpu-quiet.sh gives the gate: the tests that start Xvfb and
 # test windows would otherwise wake a suspended NVIDIA card (2026-10-16).
@@ -64,15 +58,49 @@ _LIVE_HITS: list[int] = []
 sys.addaudithook(_no_live_service)
 
 
+@pytest.fixture
+def on_load(monkeypatch):
+    """`on_load("surface.jobs", patch)` calls `patch(module)` now if the test has the module loaded, else as it loads.
+
+    This file imports nothing of surface: what it imports, every test depends on, and the map of the tests
+    (pronis `background/affected.py`) then runs all of them on almost any edit."""
+    patches: dict[str, list] = {}
+
+    class Finder:
+        @staticmethod
+        def find_spec(name, path=None, target=None):
+            spec = PathFinder.find_spec(name, path) if name in patches else None
+            if spec and spec.loader:
+                load = spec.loader.exec_module
+
+                def exec_module(module):
+                    load(module)
+                    for patch in patches[name]:
+                        patch(module)
+
+                spec.loader.exec_module = exec_module
+            return spec
+
+    def register(name, patch):
+        patches.setdefault(name, []).append(patch)
+        if module := sys.modules.get(name):
+            patch(module)
+
+    finders = sys.meta_path
+    finders.insert(0, Finder)
+    yield register
+    finders.remove(Finder)
+
+
 @pytest.fixture(autouse=True)
-def no_desktop(monkeypatch, tmp_path):
+def no_desktop(monkeypatch, on_load, tmp_path):
     """No test reaches the owner's desktop. `_desktop_env` reads DISPLAY from the user manager,
     which holds the real one even when this process has none, so a pane's fixture xclip wrote
     `fixture-selection-text` to the real clipboard. With no names to read it answers {} for
     every caller (panes, notifications, idle). The test process's own display goes too, since a pane
     inherits the tmux server's environment: a bare `pytest` from a desktop shell carries it. A check
     that needs a display starts its own Xvfb."""
-    monkeypatch.setattr(terminal_tmux, "DESKTOP_VARS", ())
+    on_load("surface.terminals.tmux", lambda tmux: monkeypatch.setattr(tmux, "DESKTOP_VARS", ()))
     for name in ("DISPLAY", "WAYLAND_DISPLAY", "XAUTHORITY"):
         monkeypatch.delenv(name, raising=False)
     # Named, never unset: unset means the running cockpit's socket, which writes the real clipboard.
@@ -92,12 +120,10 @@ def talk_ceiling_file(monkeypatch, tmp_path):
 
 
 @pytest.fixture(autouse=True)
-def no_live_context(monkeypatch):
+def no_live_context(monkeypatch, on_load):
     """context is a closed port in the suite: a test that wants it fakes it."""
-    from surface import llm
-
-    for module in (llm, sources):
-        monkeypatch.setattr(module, "CONTEXT_URL", "http://127.0.0.1:9")
+    on_load("surface.llm", lambda llm: monkeypatch.setattr(llm, "CONTEXT_URL", "http://127.0.0.1:9"))
+    on_load("surface.sources", lambda sources: monkeypatch.setattr(sources, "CONTEXT_URL", "http://127.0.0.1:9"))
 
 
 @pytest.fixture(autouse=True)
@@ -117,14 +143,15 @@ def no_outside_root(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
-def no_live_setup(monkeypatch):
+def no_live_setup(monkeypatch, on_load):
     """Saved browser-site settings start install.sh through the composition's check (setup.web_setup): never
     this box's. A card read in a test started a real run once (2026-12-21); a test that wants it fakes it."""
-    from surface import setup
+    def patch(setup):
+        async def refused(key, argv=None):
+            raise setup.SetupError("the suite starts no setup run")
+        monkeypatch.setattr(setup, "web_setup", refused)
 
-    async def refused(key, argv=None):
-        raise setup.SetupError("the suite starts no setup run")
-    monkeypatch.setattr(setup, "web_setup", refused)
+    on_load("surface.setup", patch)
 
 
 @pytest.fixture(autouse=True)
@@ -137,72 +164,74 @@ def no_real_companion_install(monkeypatch, tmp_path):
 
 
 @pytest.fixture(autouse=True)
-def talks_in_tmp(monkeypatch, tmp_path):
+def talks_in_tmp(monkeypatch, on_load, tmp_path):
     """Every chat turn saves the talk (talks.py): never into the owner's state."""
-    monkeypatch.setattr(talks, "talks_dir", lambda: tmp_path / "talks")
+    on_load("surface.talks", lambda talks: monkeypatch.setattr(talks, "talks_dir", lambda: tmp_path / "talks"))
 
 
 @pytest.fixture(autouse=True)
-def privacy_in_tmp(monkeypatch, tmp_path):
+def privacy_in_tmp(monkeypatch, on_load, tmp_path):
     """The budget frame reads privacy mode's file (privacy.py): never the owner's."""
-    monkeypatch.setattr(privacy, "PRIVACY_FILE", tmp_path / "privacy.env")
+    on_load("surface.privacy", lambda privacy: monkeypatch.setattr(privacy, "PRIVACY_FILE", tmp_path / "privacy.env"))
 
 
 @pytest.fixture(autouse=True)
-def talk_turns_in_tmp(monkeypatch, tmp_path):
+def talk_turns_in_tmp(monkeypatch, on_load, tmp_path):
     """A Talk turn writes its run row: never the owner's records."""
-    monkeypatch.setattr(runs, "TALK_TURNS", tmp_path / "talk-turns.jsonl")
+    on_load("surface.runs", lambda runs: monkeypatch.setattr(runs, "TALK_TURNS", tmp_path / "talk-turns.jsonl"))
 
 
 @pytest.fixture(autouse=True)
-def job_runs_in_tmp(monkeypatch, tmp_path):
+def job_runs_in_tmp(monkeypatch, on_load, tmp_path):
     """The Jobs panel asks the runner's record which jobs run now: never the owner's."""
-    monkeypatch.setattr(jobs, "JOB_RUNS", tmp_path / "job-runs.jsonl")
+    on_load("surface.jobs", lambda jobs: monkeypatch.setattr(jobs, "JOB_RUNS", tmp_path / "job-runs.jsonl"))
 
 
 @pytest.fixture(autouse=True)
-def agent_transcripts_in_tmp(monkeypatch, tmp_path):
+def agent_transcripts_in_tmp(monkeypatch, on_load, tmp_path):
     """The Day panel prices each repository off the agents' transcripts (day.priced):
     never the owner's ~/.claude or ~/.omp."""
-    monkeypatch.setattr(agent_spend, "SHARED", agent_spend.AgentSpend(tmp_path / "claude"))
-    monkeypatch.setattr(agent_spend, "OMP_HOME", tmp_path / "omp")
+    def patch(agent_spend):
+        monkeypatch.setattr(agent_spend, "SHARED", agent_spend.AgentSpend(tmp_path / "claude"))
+        monkeypatch.setattr(agent_spend, "OMP_HOME", tmp_path / "omp")
+
+    on_load("surface.agent_spend", patch)
     # Past sessions list omp's profiles and the tabs' own session directories too (transcripts.roots).
     monkeypatch.setenv("PRONIS_OMP_PROFILES", str(tmp_path / "omp-profiles"))
-    monkeypatch.setattr(terminal_records, "STATE_DIR", tmp_path / "state")
+    on_load("surface.terminals.records", lambda records: monkeypatch.setattr(records, "STATE_DIR", tmp_path / "state"))
 
 
 @pytest.fixture(autouse=True)
-def no_live_queue(monkeypatch):
+def no_live_queue(monkeypatch, on_load):
     """No test reaches the live context's queue: the Sharing panel and the model menu both
     read it. A test that wants one sets it."""
     async def down(*_a, **_k):
         raise httpx.ConnectError("refused")
 
-    monkeypatch.setattr(sources, "guest_queue", down)
+    on_load("surface.sources", lambda sources: monkeypatch.setattr(sources, "guest_queue", down))
 
 
 @pytest.fixture(autouse=True)
-def no_real_systemd(monkeypatch):
+def no_real_systemd(monkeypatch, on_load):
     """The Background panel reads the user's timers and Run now starts a timer's service:
     never the owner's systemd. Unanswered by default; a test that wants timers fakes them."""
-    from surface import jobs
+    def patch(jobs):
+        def refuse(*args):
+            raise jobs.JobsError("systemd is not reachable in the suite")
 
-    def refuse(*args):
-        raise jobs.JobsError("systemd is not reachable in the suite")
+        monkeypatch.setattr(jobs, "_systemctl", refuse)
+        # Nor the owner's crontab: none by default; a test that wants lines fakes them.
+        monkeypatch.setattr(jobs, "_crontab", lambda: "")
 
-    monkeypatch.setattr(jobs, "_systemctl", refuse)
-    # Nor the owner's crontab: none by default; a test that wants lines fakes them.
-    monkeypatch.setattr(jobs, "_crontab", lambda: "")
+    on_load("surface.jobs", patch)
 
 
 @pytest.fixture(autouse=True)
-def no_real_desktop_idle(monkeypatch):
+def no_real_desktop_idle(monkeypatch, on_load):
     """`shutdown.run` asks the live compositor whether someone is at the desk: never the
     real one, whose typing owner would hold every test's poweroff. Unknown, as on a box
     with no session; a test that wants a person there sets `in_use` itself."""
-    from surface import desk_idle
-
-    monkeypatch.setattr(desk_idle.Desk, "start", lambda self: None)
+    on_load("surface.desk_idle", lambda desk_idle: monkeypatch.setattr(desk_idle.Desk, "start", lambda self: None))
 
 
 @pytest.fixture(autouse=True)
@@ -214,14 +243,14 @@ def no_real_speaker(monkeypatch, tmp_path):
 
 
 @pytest.fixture(autouse=True)
-def prospects_in_tmp(monkeypatch, tmp_path):
+def prospects_in_tmp(monkeypatch, on_load, tmp_path):
     """The Morning read reaches the vault and the suggestion store (prospects.py):
     never the owner's."""
     monkeypatch.setenv("PRONIS_VAULT", str(tmp_path / "vault"))
     monkeypatch.delenv("PRONIS_MORNING_LINKS", raising=False)
     # The clash rule reads the calendar cache of the first Thunderbird profile it finds.
-    monkeypatch.setattr(morning, "THUNDERBIRD", tmp_path / "thunderbird")
-    monkeypatch.delenv(morning.PROFILE_ENV, raising=False)
+    on_load("surface.morning", lambda morning: monkeypatch.setattr(morning, "THUNDERBIRD", tmp_path / "thunderbird"))
+    monkeypatch.delenv("PRONIS_THUNDERBIRD_PROFILE", raising=False)
 
 
 @pytest.fixture(autouse=True)
@@ -245,9 +274,9 @@ def tour_markers_in_tmp(monkeypatch, tmp_path):
 
 
 @pytest.fixture(autouse=True)
-def dnd_in_tmp(monkeypatch, tmp_path):
+def dnd_in_tmp(monkeypatch, on_load, tmp_path):
     """The gateway reads do not disturb at start and writes it on a change: never the owner's."""
-    monkeypatch.setattr(dnd, "DND_FILE", tmp_path / "state" / "dnd.json")
+    on_load("surface.dnd", lambda dnd: monkeypatch.setattr(dnd, "DND_FILE", tmp_path / "state" / "dnd.json"))
 
 
 @pytest.fixture(autouse=True)
@@ -286,28 +315,28 @@ def sharing_in_tmp(monkeypatch, tmp_path):
 
 
 @pytest.fixture(autouse=True)
-def boxes_in_tmp(monkeypatch, tmp_path):
+def boxes_in_tmp(monkeypatch, on_load, tmp_path):
     """Every setup read looks for a box on the USB link and may write boxes.json and a
     key: never the owner's ~/.config/pronis, and no test shells out to `ip` or asks an address."""
     monkeypatch.setenv("PRONIS_BOXES_FILE", str(tmp_path / "boxes.json"))
     monkeypatch.setenv("PRONIS_BOX_KEY_DIR", str(tmp_path / "box-keys"))
-    monkeypatch.setattr(boxes, "_peers", lambda: [])
+    on_load("surface.boxes", lambda boxes: monkeypatch.setattr(boxes, "_peers", lambda: []))
 
 
 @pytest.fixture(autouse=True)
-def inbox_in_tmp(monkeypatch, tmp_path):
+def inbox_in_tmp(monkeypatch, on_load, tmp_path):
     """Every notification a test raises is offered to the Inbox (inbox.py): never the
     owner's store or remembered facts, never the live model, and a due draft is not
     waited for."""
     monkeypatch.setenv("PRONIS_INBOX_DIR", str(tmp_path / "inbox"))
     monkeypatch.setenv("PRONIS_FACTS_PATH", str(tmp_path / "memory_facts.jsonl"))
     monkeypatch.setenv("PRONIS_BRIDGES_FILE", str(tmp_path / "bridges"))
-    monkeypatch.setattr(inbox_area, "INBOX_SETTLE_S", 0.0)
+    on_load("surface.handlers.inbox", lambda inbox_area: monkeypatch.setattr(inbox_area, "INBOX_SETTLE_S", 0.0))
 
     def no_model(*_args, **_kwargs):
         raise RuntimeError("no local model in the suite")
 
-    monkeypatch.setattr(inbox, "chat", no_model)
+    on_load("surface.inbox", lambda inbox: monkeypatch.setattr(inbox, "chat", no_model))
 
 
 # The terminal tests' isolation, asked for by name (a file's `pytestmark`), never autouse:
@@ -316,6 +345,8 @@ def inbox_in_tmp(monkeypatch, tmp_path):
 def _terminal_state(monkeypatch, tmp_path):
     """The record of what was open is a real file in the composition root; no
     test may write there, and each one starts with nothing remembered."""
+    from surface.terminals import records as terminal_records
+
     monkeypatch.setattr(terminal_records, "STATE_DIR", tmp_path / "state")
     monkeypatch.setattr(socket, "gethostname", lambda: "box-a")
     # The owner's live dial would opt the shell in (`table.shell_opted_in`).
@@ -335,6 +366,8 @@ def _tmux_test_socket(monkeypatch, request):
     units in the owner's user manager. `@pytest.mark.real_scope` keeps the scope
     for the one test whose subject it is.
     """
+    from surface.terminals import tmux as terminal_tmux
+
     name = f"hai-test-{uuid.uuid4().hex[:10]}"
     # Short: a unix socket path is capped near 107 bytes, which a pytest tmp_path can exceed.
     tmux_tmp = Path(tempfile.mkdtemp(prefix="hai-tmux-"))
@@ -350,6 +383,9 @@ def _tmux_test_socket(monkeypatch, request):
 
 @pytest.fixture
 def table(tmp_path):
+    from surface.terminals import table as terminal_table
+    from tests.support.terminal_kit import TABLE
+
     path = tmp_path / "terminals.toml"
     path.write_text(TABLE)
     return terminal_table.load_table(path)

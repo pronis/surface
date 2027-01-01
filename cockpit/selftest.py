@@ -1135,6 +1135,8 @@ PROSPECT_NEWS = {"total": 3, "feeds": [
     {"url": "https://n.example/old", "title": "Older", "feed": "https://feed.example/rss",
      "published": "", "graded": "2026-10-12", "score": 4, "why": "meh", "kept": False,
      "same_as": ""}]}
+for _item in PROSPECT_NEWS["items"]:
+    _item["starred"] = False
 PROSPECT_NEWS["drawer"] = {"day": "2026-10-14", "today": True,
                            "items": PROSPECT_NEWS["items"][:2]}
 PROSPECT_ASKS: list[dict] = []
@@ -2372,6 +2374,22 @@ class Handler(BaseHTTPRequestHandler):
                 left = [e for e in MORNING_VIEW["prospects"]["pending"] if e["id"] != message["id"]]
                 reply = {"type": "CUSTOM", "name": "prospects.read",
                          "value": {**MORNING_VIEW["prospects"], "pending": left}}
+                send_frame(self.connection, json.dumps(reply).encode(), mask=False)
+                continue
+            if message.get("type") == "prospects.star":
+                for i in PROSPECT_NEWS["items"]:
+                    if i["url"] == message["url"]:
+                        i["starred"] = message["starred"]
+                reply = {"type": "CUSTOM", "name": "prospects.star",
+                         "value": {"url": message["url"], "starred": message["starred"]}}
+                send_frame(self.connection, json.dumps(reply).encode(), mask=False)
+                continue
+            if message.get("type") == "prospects.news" and message.get("range", "day") != "day":
+                kept = [i for i in PROSPECT_NEWS["items"]
+                        if i["starred"] or message["range"] != "starred"]
+                reply = {"type": "CUSTOM", "name": "prospects.news", "value": {
+                    **PROSPECT_NEWS, "drawer": {"day": "", "today": False,
+                                                "range": message["range"], "items": kept}}}
                 send_frame(self.connection, json.dumps(reply).encode(), mask=False)
                 continue
             if message.get("type") in ("prospects.sources", "prospects.log", "prospects.news",
@@ -14523,6 +14541,31 @@ def main() -> int:
                             or drawer["scores"] != ["9", "6"] or not drawer["closeHit"]
                             or drawer["booting"]):
                         return fail(f"the news drawer did not open on today's items: {drawer}")
+                    # An older addon draws no star and no choice of days; the rest of the drawer stands.
+                    if cdp.evaluate("!!document.querySelector('#drawer-news .news-range')"):
+                        stars = []
+                        for step in ("const r = document.querySelector('.news-range');"
+                                     " r.value = 'week'; r.onchange();",
+                                     "document.querySelector('#news-list .news-star').click();",
+                                     "const r = document.querySelector('.news-range');"
+                                     " r.value = 'starred'; r.onchange();"):
+                            cdp.evaluate(f"(() => {{ {step} }})()")
+                            want = [["<b>Big</b> story", "false"], ["Older", "false"]], [
+                                ["<b>Big</b> story", "true"], ["Older", "false"]], [
+                                ["<b>Big</b> story", "true"]]
+                            now = want[len(stars)]
+                            stars.append(until(lambda: cdp.evaluate(
+                                "[...document.querySelectorAll('#news-list .news-star')].map((b) =>"
+                                " [b.closest('li').querySelector('.news-title').textContent,"
+                                "  b.getAttribute('aria-pressed')])"),
+                                lambda v, now=now: v == now, 5))
+                        if stars != list(want):
+                            return fail(f"the news drawer's star or its choice of days failed: {stars}")
+                        cdp.evaluate("(() => { const r = document.querySelector('.news-range');"
+                                     " r.value = 'week'; r.onchange(); })()")
+                        until(lambda: cdp.evaluate(
+                            "document.querySelectorAll('#news-list .news-title').length"),
+                            lambda n: n == 3, 5)
                     morning_drawer_shot = shot.with_name("cockpit-selftest-news-drawer.png")
                     morning_drawer_shot.write_bytes(base64.b64decode(
                         cdp.call("Page.captureScreenshot", format="png")["data"]))

@@ -145,6 +145,9 @@ MANIFEST: tuple[Entry, ...] = (
           "Profile/feeds.md", INSTRUCTIONS, _PROSPECTING, job="prospect-news", prospect=True),
     Entry("prospect-news", "What news is for", "The topics and tools the news grader watches",
           "Profile/news.md", INSTRUCTIONS, _PROSPECTING, prospect=True),
+    Entry("prospect-stack", "What you run",
+          "Your systems, tools and services: security news about them is graded as yours",
+          "Profile/stack.md", INSTRUCTIONS, _PROSPECTING, job="prospect-news", prospect=True),
     Entry("prospect-ranking", "How each feed scores", "Rewritten by prospect-news after every run",
           "Feeds.md", INSTRUCTIONS, _PROSPECTING, prospect=True),
     # Beside the profile notes, though it steers the Morning page's mail (addons/morning/morning/mail_rank.py).

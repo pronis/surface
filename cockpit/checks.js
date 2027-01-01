@@ -504,7 +504,7 @@ function limitField(check, rule, level) {
   Object.assign(input, { name: `${rule.metric} ${level}`, type: "number", min: 0, step: "any", value: rule[level] ?? "" });
   if (rule.default[level] == null) Object.assign(input, { placeholder: "no limit", className: "check-open" });
   input.title = `${m.label}: ${level === "warn" ? "warns" : "critical"} at this or ${rule.below ? "less" : "more"}`
-    + (rule.hold_s ? `, once it has lasted ${Math.round(rule.hold_s / 60)} min` : "")
+    + (rule.hold_s ? `, ${lasted(rule)}` : "")
     + (rule.default[level] == null ? ". Empty, it never warns." : `. It ships as ${rule.default[level]}.`);
   input.onchange = () => {
     // A half-typed figure ("5e", "-") reads as "" too: put the field back rather than switch the limit off.
@@ -517,10 +517,13 @@ function limitField(check, rule, level) {
   return label;
 }
 
+/** How long a line has to stay crossed; a `sooner` rule's wait shrinks as the figure passes it. */
+const lasted = (rule) => `once it has lasted ${Math.round(rule.hold_s / 60)} min${rule.sooner ? ", sooner the faster it goes" : ""}`;
+
 /** What a line means in plain figures: how long it has to last, and for a line against the
  *  usual, the rate it stands for at this hour (`rule.usual` names the figure holding the usual). */
 function ruleSays(check, rule) {
-  const lasts = rule.hold_s >= 60 ? `once it has lasted ${Math.round(rule.hold_s / 60)} min` : "";
+  const lasts = rule.hold_s >= 60 ? lasted(rule) : "";
   if (rule.person_sets && rule.warn == null) return "Off until you type a limit.";
   if (!rule.usual) return lasts ? `${lasts[0].toUpperCase()}${lasts.slice(1)}.` : "";
   const m = check.metrics[rule.usual];

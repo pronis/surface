@@ -121,7 +121,7 @@ def view() -> dict:
                                               "up_usual_mbps": 0.8, "down_usual_mbps": 16, "day_line_gb": 1.91},
                     "lines": {"down_mbps": _line(4, 3, None), "up_mbps": _line(0.5, 0.3, None),
                               "day_down_gb": _days(RECEIVED), "day_up_gb": _days([None] * 30 + [0.21])}}],
-                  [_rule("up_x", "This computer is sending much more than usual", 2, None, hold_s=1800,
+                  [_rule("up_x", "This computer is sending much more than usual", 2, None, hold_s=900, sooner=True,
                          also=["up_mbps", 3], usual="up_usual_mbps", usual_of="up_mbps", usual_set=None),
                    _rule("down_x", "This computer is receiving much more than usual", 2, None, hold_s=1800,
                          also=["down_mbps", 20], usual="down_usual_mbps", usual_of="down_mbps", usual_set=None),
@@ -439,7 +439,7 @@ def leg(cdp, until, url: str, shot) -> str | None:
         return f"a state offers a limit to move, or a figure has none: {states}"
     traffic = cdp.evaluate("""[...document.querySelectorAll('#checks-watching [data-check="traffic"] .check-rules li')].map((l) =>
       [l.querySelector('.check-says')?.textContent ?? null, l.querySelector('input')?.value, l.querySelector('input')?.placeholder])""")
-    if traffic != [["At this hour it warns past 1.4 GB an hour (3 Mbit/s), once it has lasted 30 min.", "2", ""],
+    if traffic != [["At this hour it warns past 1.4 GB an hour (3 Mbit/s), once it has lasted 15 min, sooner the faster it goes.", "2", ""],
                    ["At this hour it warns past 14 GB an hour (32 Mbit/s), once it has lasted 30 min.", "2", ""],
                    ["Off until you type a limit.", "", "no limit"]]:
         return f"a line against the usual does not say its amount, or the daily limit is not empty: {traffic}"
@@ -472,7 +472,7 @@ def leg(cdp, until, url: str, shot) -> str | None:
     usual = {k: values.pop(k) for k in ("up_usual_mbps", "down_usual_mbps")}
     cdp.evaluate("document.dispatchEvent(new CustomEvent('pronis:layout', {detail: {}}))")
     learning = until(lambda: cdp.evaluate(says), lambda t: t[0].startswith("What is usual is not known"), 5)
-    if learning[:2] != ["What is usual is not known yet: it is learned once a full day has passed and this hour has been seen; until then it does not warn. Then it warns past 2 × usual and at least 1.4 GB an hour (3 Mbit/s), once it has lasted 30 min.",
+    if learning[:2] != ["What is usual is not known yet: it is learned once a full day has passed and this hour has been seen; until then it does not warn. Then it warns past 2 × usual and at least 1.4 GB an hour (3 Mbit/s), once it has lasted 15 min, sooner the faster it goes.",
                         "What is usual is not known yet: it is learned once a full day has passed and this hour has been seen; until then it does not warn. Then it warns past 2 × usual and at least 9 GB an hour (20 Mbit/s), once it has lasted 30 min."]:
         return f"a line still learning the usual does not say so, or its least amount: {learning}"
     if cdp.evaluate(f"{field}.placeholder") != "not yet":

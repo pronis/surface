@@ -128,6 +128,15 @@ def no_live_setup(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def no_real_companion_install(monkeypatch, tmp_path):
+    """Ticking a companion app starts companions.sh in the background (marketplace.start_run): never this box's
+    installer, its log or its lock. A test that wants a run names its own script."""
+    monkeypatch.setenv("PRONIS_SETUP_COMPANIONS_SCRIPT", "false")
+    monkeypatch.setenv("PRONIS_MARKETPLACE_LOG_DIR", str(tmp_path / "marketplace-logs"))
+    monkeypatch.setenv("PRONIS_COMPANIONS_LOCK", str(tmp_path / "companions.lock"))
+
+
+@pytest.fixture(autouse=True)
 def talks_in_tmp(monkeypatch, tmp_path):
     """Every chat turn saves the talk (talks.py): never into the owner's state."""
     monkeypatch.setattr(talks, "talks_dir", lambda: tmp_path / "talks")

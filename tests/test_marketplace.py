@@ -55,6 +55,13 @@ def fake(tmp_path, monkeypatch):
     return lambda: [json.loads(line) for line in log.read_text().splitlines()] if log.exists() else []
 
 
+def test_a_test_that_names_no_installer_starts_none_of_this_box(tmp_path):
+    """Ticking an app starts companions.sh on the gateway: the test of who may tick one ran the real installer."""
+    (_, argv), = marketplace._steps("companions")
+    assert not argv[0].endswith("companions.sh")
+    assert marketplace.log_path("companions").is_relative_to(tmp_path) and marketplace.lock_path().is_relative_to(tmp_path)
+
+
 def test_default_command_points_at_pronis_beside_this_repo(monkeypatch):
     monkeypatch.delenv("PRONIS_ADDONS_CLI", raising=False)
     argv = setup.command(env="PRONIS_ADDONS_CLI", default=marketplace.ADDONS_COMMAND)

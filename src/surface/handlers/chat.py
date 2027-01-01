@@ -230,6 +230,11 @@ async def switch_talk(gw, client: _Client, message: dict) -> dict:
     gw._talk_id = talk_id
     gw._talk_meta = {k: v for k, v in saved.items()
                      if k not in ("id", "title", "updated", "messages", "unread")}
+    from surface.gateway import SECRET_TOOLS  # gateway -> chat: a cycle at import time
+    # A talk saved before its tool counted as private. A saved row does not say whether its
+    # call failed, so a refused read counts too.
+    if any(row.get("name") in SECRET_TOOLS for m in messages for row in m.get("tools") or ()):
+        gw._talk_meta["secret"] = True
     if saved.get("unread"):  # opened: read. The file is cleared before the live meta can write it back.
         await asyncio.to_thread(talks.save, talk_id, messages, {"unread": False})
     gw.state.replace_messages(messages)

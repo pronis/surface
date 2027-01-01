@@ -73,8 +73,8 @@ const WAIT_NOTE = {
 };
 
 const PRIVATE_NOTE = {
-  yours: "Your boxes: once a talk has read your notes or calendar, it runs on this computer or another box of yours; a friend's model picked for it is set aside.",
-  friends: "Friends too: such a talk may also run on friends' models, with no approval card, so a friend's box receives your notes when you pick its model. A cloud model is still set aside.",
+  yours: "Your boxes: once a talk has read your notes, calendar, mail, chats, contacts or Drive, it runs on this computer or another box of yours; a friend's model picked for it is set aside.",
+  friends: "Friends too: such a talk may also run on friends' models, with no approval card, so a friend's box receives what it read when you pick its model. A cloud model is still set aside.",
 };
 
 const OWNER_FIRST_NOTE = {

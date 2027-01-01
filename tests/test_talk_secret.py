@@ -9,10 +9,10 @@ import httpx
 import pytest
 
 from surface import coding, sources, talks
-from surface import gateway as gateway_module
 from surface.config import Config
 from surface.gateway import KEPT_HOME_NOTE, Gateway
 from surface.handlers import sharing
+from surface.handlers.chat import _Owner, switch_talk
 
 CONFIG = Config(tokens={"cockpit": "cockpit-token"})
 ASKED = [{"role": "user", "content": "go on"}]
@@ -163,5 +163,46 @@ async def test_a_broken_sharing_file_keeps_a_private_talk_here(monkeypatch):
     assert "model" not in chat.requests[-1]
 
 
-def test_only_the_note_day_and_past_talk_readers_mark_a_talk():
-    assert gateway_module.SECRET_TOOLS == {"vault_read", "today", "past_talks"}
+#: What the engine offers that reads the owner's own accounts, chats or stored copies of them.
+PERSONAL = [
+    "vault_read", "today", "past_talks", "mail", "chat_messages", "contacts_find",
+    "contacts_get_info", "gmail_search_emails", "gmail_get_thread", "gmail_list_unread",
+    "gdrive_search_files", "gdrive_get_document", "gdrive_list_recent",
+    "calendar_get_events_today", "calendar_search_events", "calendar_next_meeting",
+    "knowledge_search", "digest_collect",
+]
+
+
+@pytest.mark.parametrize("tool", PERSONAL)
+async def test_a_talk_that_read_personal_data_is_private_from_then_on(monkeypatch, tool):
+    monkeypatch.setattr(coding, "tiers", lambda: TIERS)
+    chat = Chat([end(tool)])
+    gateway = Gateway(CONFIG, chat=chat)
+    gateway._pick = "cloud:chat"
+    await gateway.run_chat({"messages": ASKED})
+    assert talks.load(gateway._talk_id)["secret"] is True
+    chat.frames = []
+    await gateway.run_chat({"messages": ASKED})
+    assert "model" not in chat.requests[-1] and chat.requests[-1]["talk_secret"] is True
+
+
+@pytest.mark.parametrize("tool", ["web_search", "research", "docs", "calculator", "vault_find",
+                                  "gmail_draft", "gdrive_save", "calendar_add_event"])
+async def test_a_tool_that_reads_nothing_personal_leaves_the_talk_open(tool):
+    gateway = Gateway(CONFIG, chat=Chat([end(tool)]))
+    await gateway.run_chat({"messages": ASKED})
+    assert "secret" not in gateway._talk_meta
+
+
+@pytest.mark.parametrize("tool,private", [("mail", True), ("web_search", False)])
+async def test_a_talk_saved_before_its_tool_counted_is_private_once_opened(tool, private):
+    talk = talks.new_id()
+    talks.save(talk, [{"id": "u", "role": "user", "content": "hi"},
+                      {"id": "a", "role": "assistant", "content": "ok", "tools": [
+                          {"id": "t", "name": tool, "args": "{}", "result": "x"}]}])
+    chat = Chat()
+    gateway = Gateway(CONFIG, chat=chat)
+    await switch_talk(gateway, _Owner(), {"type": "talk.open", "id": talk})
+    assert bool(gateway._talk_meta.get("secret")) is private
+    await gateway.run_chat({"messages": ASKED})
+    assert chat.requests[-1]["talk_secret"] is private

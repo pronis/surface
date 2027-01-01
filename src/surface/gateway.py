@@ -66,10 +66,21 @@ logger = logging.getLogger(__name__)
 
 #: Bus events a running Talk turn's own stream already carries.
 TURN_TOOL_EVENTS = frozenset({"tool_call_start", "tool_call_end", "tool_call_progress"})
-#: Tools whose output is the owner's notes, day or past talks: one that ran marks its talk
-#: secret for good.
-SECRET_TOOLS = frozenset({"vault_read", "today", "past_talks"})
-KEPT_HOME_NOTE = ("This talk read your notes, calendar or past talks, so it stays on this computer: the picked model "
+#: Tools whose output is the owner's own data: notes, day, past talks, mail, chats, contacts,
+#: Google account, or the store that indexes them. One that ran marks its talk secret for good.
+#: `knowledge_search` and its kin also hold Pronis's docs, but a call does not say which it read.
+#: pronis's `machine/system/test_private_tools.py` fails when the engine gains a Google reader
+#: missing here.
+SECRET_TOOLS = frozenset({
+    "vault_read", "today", "past_talks", "mail", "chat_messages", "digest_collect",
+    "gmail_search_emails", "gmail_get_thread", "gmail_list_unread",
+    "gdrive_search_files", "gdrive_get_document", "gdrive_list_recent",
+    "contacts_find", "contacts_get_info",
+    "calendar_get_events_today", "calendar_search_events", "calendar_next_meeting",
+    "calendar_upcoming", "calendar_search",
+    "knowledge_search", "knowledge_sql", "scan_chunks", "retrieval",
+})
+KEPT_HOME_NOTE = ("This talk read your notes, mail, chats or other private data, so it stays on this computer: the picked model "
                   "would have sent them off it, and the local model answers instead.")
 
 

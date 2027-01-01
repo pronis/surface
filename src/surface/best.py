@@ -17,7 +17,7 @@ from surface.models import CLOUD_PREFIX
 #: context's names for the model on this computer's card (its `modeltier.CARD_ALIASES`).
 CARD = frozenset({"own-local", "hai-local", "local"})
 #: Why a talk that read the owner's notes asks for a local model (the composition's D.129).
-NOTES_READ = "this talk read your notes"
+NOTES_READ = "this talk read your private data"
 #: Why a turn under the Talk limit asks for one of the owner's own computers (pronis D.207):
 #: `local` and `subscription` both rule out a model paid per token, which is all `route`'s cloud
 #: offers, and a friend's model is the owner's to pick by name, never `best`'s.

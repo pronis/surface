@@ -144,6 +144,7 @@ async def test_poll_budget_joins_the_two_context_bodies_with_the_owners_dial(tmp
                 "allow_auto": CLOUD_LEDGER_BODY["allow_auto"],
                 "local_only": False,
                 "strict": False,
+                "other_boxes": CLOUD_LEDGER_BODY["other_boxes"],
             },
             # No privacy.env: a box installed before the setting, off.
             "privacy": "off",

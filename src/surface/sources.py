@@ -75,7 +75,7 @@ DAILY_TOKENS: dict[str, int | None] = {
 #: `dream.toml`'s `[operator.budget.<dial>]`.
 SOFT_BUDGET_RATIO = 0.8
 CLOUD_FIELDS = ("spent_today_usd", "spent_this_month_usd", "configured", "allow_auto",
-                "local_only", "strict")
+                "local_only", "strict", "other_boxes")
 
 
 async def bus_events(config: Config) -> AsyncIterator[dict]:

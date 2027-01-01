@@ -192,7 +192,10 @@ export function renderTrust() {
     : `cloud ${usd(c.spent_today_usd)} billed today, ${usd(c.spent_this_month_usd)} month · `
       + (c.allow_auto ? "auto allowed" : "asks first");
   el.trustCloud.title = "What OpenRouter billed for calls through context's egress fence,"
-    + " the coder lane's omp (Qwen) runs included. The only figure the caps refuse on.";
+    + " the coder lane's omp (Qwen) runs included. The only figure the caps refuse on."
+    + (c.other_boxes || []).map((o) => o.spent_today_usd == null
+      ? ` ${o.host}'s spend could not be read and is not counted.`
+      : ` Includes ${usd(o.spent_today_usd)} today and ${usd(o.spent_this_month_usd)} this month on ${o.host}.`).join("");
   // Only the part of the lane's runs the cloud line does not already hold (claude
   // tiers are subscription and never money here, `run_totals`), so
   // the two lines add up to the headline. Printing the whole run figure here

@@ -169,12 +169,26 @@ def _set_cap(gw, client: _Client, field: object, value: object) -> float | None:
     return written
 
 
-def _publish_caps(gw, lit: str) -> None:
+def _publish_caps(gw, lit: str | None) -> None:
     """The lit level's three caps, where context reads them."""
     caps.publish(
         caps.caps_for(lit, caps.read_overrides(gw.config.dream_toml))["caps"],
         Path(gw.config.caps_file).expanduser(),
     )
+
+
+def publish_synced_caps(gw) -> None:
+    """Put a dial or cap changed on the owner's other box in force here.
+
+    The overlay that holds them is synced, the file context enforces is this box's own, so
+    without this the panel shows the new cap while the old one keeps judging calls
+    (2027-01-01: $2 shown, $6 enforced). Read and written in one step, so a click landing
+    during the poll is never undone by what the poll read before it.
+    """
+    try:
+        _publish_caps(gw, sources.read_dial(gw.config.dream_toml))
+    except caps.CapError as exc:
+        logger.warning("synced caps: %s", exc)
 
 
 async def republish_budget(gw, cloud: dict | None = None) -> list[dict]:

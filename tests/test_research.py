@@ -15,11 +15,12 @@ import os
 import sys
 import textwrap
 
+import httpx
 import pytest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "src"))
 
-from surface import research, sources  # noqa: E402
+from surface import chats, research, sources  # noqa: E402
 from surface.name import NAME  # noqa: E402
 
 # Echoes back whatever subcommand and arguments it was called with, so a test
@@ -622,6 +623,142 @@ async def test_research_in_the_vault_uses_a_friends_model_only_where_sharing_say
     assert done["value"]["model"] == model
 
 
+FLASH_TIER = {"name": "flash", "runner": "ctx", "model": "hai/deepseek/flash"}
+CLAUDE_TIER = {"name": "sonnet", "runner": "claude", "model": "sonnet"}
+
+
+@pytest.mark.parametrize(("pick", "where", "purpose", "places", "said"), [
+    # No place named is the Research panel: left to choose, research would read code and docs too.
+    ("cloud:cheap", None, "cheap", "web", "reads the web only"),
+    ("cloud:reason", ["web"], "reason", "web", "reads the web only"),
+    ("tier:flash", None, "cheap", "web", "reads the web only"),
+    # The owner's own files never go to a cloud model, whatever is picked.
+    ("cloud:cheap", ["vault"], "", "vault", "your own files"),
+    ("cloud:cheap", ["web", "docs"], "", "web,docs", "your own files"),
+    # Research cannot run on these: said, never a silent switch.
+    ("cloud:code", None, "", None, "cannot do research"),
+    ("tier:sonnet", None, "", None, "cannot do research"),
+    ("", None, None, None, None),
+])
+async def test_a_cloud_pick_does_the_whole_research_run_when_it_reads_only_the_web(
+    running, tmp_path, monkeypatch, pick, where, purpose, places, said
+):
+    # The owner picked DeepSeek in the header and the Research panel still ran on the local
+    # model, saying nothing (2026-12-31).
+    from surface import coding
+
+    async def options(_config, **_kwargs):
+        return {"configured": True, "local_only": False,
+                "routes": [{"purpose": "cheap", "model": "deepseek/flash"}]}
+
+    monkeypatch.setattr(sources, "cloud_options", options)
+    monkeypatch.setattr(coding, "tiers", lambda: [FLASH_TIER, CLAUDE_TIER])
+    script = tmp_path / "ask.py"
+    script.write_text(
+        "import json, os, sys\n"
+        "a = sys.argv\n"
+        "print(json.dumps({'purpose': os.environ.get('PRONIS_RESEARCH_ESCALATE'),\n"
+        "                  'model': os.environ.get('PRONIS_RESEARCH_MODEL'),\n"
+        "                  'where': a[a.index('--where') + 1] if '--where' in a else None}))\n"
+    )
+    monkeypatch.setenv("PRONIS_RESEARCH_CLI", f"{sys.executable} {script}")
+    monkeypatch.delenv("PRONIS_RESEARCH_MODEL", raising=False)
+    monkeypatch.delenv("PRONIS_RESEARCH_ESCALATE", raising=False)
+    gateway, url = running
+    gateway._pick = pick
+    steps = []
+    async with connect(url, additional_headers={"x-pronis-token": TOKEN}) as ws:
+        await drain_snapshot(ws)
+        message = {"type": "research.run", "question": "q"}
+        await ws.send(json.dumps(message if where is None else {**message, "where": where}))
+        while True:
+            frame = json.loads(await asyncio.wait_for(ws.recv(), 10))
+            if frame.get("name") == "research.progress":
+                steps.append(frame["value"]["text"])
+            if frame.get("name") in ("research.done", "research.error"):
+                break
+    assert frame["value"] == {"purpose": purpose, "model": None, "where": places}
+    assert (said is None and not steps) or any(said in text for text in steps), steps
+
+
+@pytest.mark.parametrize(("pick", "who", "case", "purpose", "said"), [
+    ("cloud:cheap", "cockpit", {"limit": "local"}, "", "outside the Talk limit"),
+    ("cloud:cheap", "gateway", {"limit": "subscription"}, "", "outside the Talk limit"),
+    ("cloud:cheap", "gateway", {}, "cheap", "reads the web only"),
+    # A talk that read the owner's notes: its question goes no further than its turns may.
+    ("cloud:cheap", "gateway", {"secret": True}, "", "may carry private notes"),
+    # An @jarvis talk holds a room's messages, open here or answering in the background; a run
+    # no open turn asked for may be one of those.
+    ("cloud:cheap", "gateway", {"local_only": True}, "", "may carry private notes"),
+    ("cloud:cheap", "gateway", {"jarvis": True}, "", "may carry private notes"),
+    ("cloud:cheap", "gateway", {"turn": False}, "", "may carry private notes"),
+    ("", "gateway", {"secret": True}, "", None),
+    # The panel's own question is not the talk's, whatever talk is open.
+    ("cloud:cheap", "cockpit", {"secret": True}, "cheap", "reads the web only"),
+    ("cloud:cheap", "cockpit", {"cloud": {"configured": False, "local_only": True}}, "",
+     "Privacy mode"),
+    ("tier:flash", "cockpit", {"cloud": {"configured": False}}, "", "No cloud key"),
+    ("cloud:cheap", "cockpit", {"cloud": None}, "", "could not be read"),
+    ("tier:gone", "cockpit", {}, "", "could not be looked up"),
+    # Another purpose set to the same model comes first in the list.
+    ("tier:flash", "cockpit", {"cloud": {"routes": [
+        {"purpose": "code", "model": "deepseek/flash"},
+        {"purpose": "cheap", "model": "deepseek/flash"}]}}, "cheap", "reads the web only"),
+    ("best", "cockpit", {}, "", "for the chat only"),
+    ("box/desk/qwen", "cockpit", {"down": True}, "", "computer is not running it"),
+    ("box/desk/qwen", "cockpit", {}, "", None),  # the box does it all, nothing to say
+])
+async def test_a_pick_that_cannot_do_the_research_is_said_and_stays_local(
+    tmp_path, monkeypatch, talk_ceiling_file, pick, who, case, purpose, said
+):
+    from surface import coding
+
+    async def options(_config, **_kwargs):
+        if "cloud" in case and case["cloud"] is None:
+            raise httpx.ConnectError("context is down")
+        return {"configured": True, "local_only": False,
+                "routes": [{"purpose": "cheap", "model": "deepseek/flash"}],
+                **case.get("cloud", {})}
+
+    monkeypatch.setattr(sources, "cloud_options", options)
+    monkeypatch.setattr(coding, "tiers", lambda: [FLASH_TIER, CLAUDE_TIER])
+    if "limit" in case:
+        talk_ceiling_file.write_text(json.dumps({"ceiling": case["limit"]}))
+    script = tmp_path / "ask.py"
+    script.write_text(
+        "import json, os\n"
+        "print(json.dumps({'purpose': os.environ.get('PRONIS_RESEARCH_ESCALATE')}))\n"
+    )
+    monkeypatch.setenv("PRONIS_RESEARCH_CLI", f"{sys.executable} {script}")
+    # Set on the unit, it must not undo what the step says.
+    monkeypatch.setenv("PRONIS_RESEARCH_ESCALATE", "reason")
+    tokens = {"cockpit": TOKEN, "gateway": "gateway-token"}
+    gateway = Gateway(Config(tokens=tokens, host="127.0.0.1", port=0))
+    steps = []
+    async with gateway.serve() as server:
+        gateway._pick = pick
+        gateway._talk_meta.update({k: True for k in ("secret", "local_only") if case.get(k)})
+        monkeypatch.setattr(chats, "jarvis_running", lambda talk_id="": case.get("jarvis", False))
+        turn = asyncio.create_task(asyncio.sleep(30))
+        if case.get("turn", True):
+            gateway._turn = turn
+        if case.get("down"):
+            gateway._box_rows = [{"name": "desk", "state": "down"}]
+        url = f"ws://127.0.0.1:{next(iter(server.sockets)).getsockname()[1]}"
+        async with connect(url, additional_headers={"x-pronis-token": tokens[who]}) as ws:
+            await drain_snapshot(ws)
+            await ws.send(json.dumps({"type": "research.run", "question": "q"}))
+            while True:
+                frame = json.loads(await asyncio.wait_for(ws.recv(), 10))
+                if frame.get("name") == "research.progress":
+                    steps.append(frame["value"]["text"])
+                if frame.get("name") in ("research.done", "research.error"):
+                    break
+    assert frame["value"] == {"purpose": purpose}
+    turn.cancel()
+    assert steps == [] if said is None else len(steps) == 1 and said in steps[0], steps
+
+
 async def test_a_research_run_streams_each_step_to_the_window(running, tmp_path, monkeypatch):
     script = tmp_path / "ask.py"
     script.write_text(
@@ -693,6 +830,40 @@ async def test_a_run_that_failed_for_its_own_reason_is_not_tried_again(
     assert names == ["research.error"]
 
 
+@pytest.mark.parametrize("code", [402, 403])
+async def test_a_cloud_model_that_refuses_is_not_asked_again(running, tmp_path, monkeypatch, code):
+    # A spent budget (2026-12-31) read as "did not answer" and waited three minutes to fail again.
+    async def options(_config, **_kwargs):
+        return {"configured": True, "local_only": False, "routes": []}
+
+    monkeypatch.setattr(sources, "cloud_options", options)
+    running[0]._pick = "cloud:cheap"
+    refused = f"context proxy at http://127.0.0.1:18701 did not answer: HTTP Error {code}: no"
+    names, calls = await _retry_run(running, tmp_path, monkeypatch, [refused])
+    assert calls == 1
+    assert names[-1] == "research.error" and not any("Trying again" in n for n in names)
+
+
+async def test_a_question_that_quotes_a_refusal_is_not_read_as_one(running, tmp_path, monkeypatch):
+    async def options(_config, **_kwargs):
+        return {"configured": True, "local_only": False, "routes": []}
+
+    monkeypatch.setattr(sources, "cloud_options", options)
+    running[0]._pick = "cloud:cheap"
+    frames = []
+    emit = running[0].emit
+
+    async def seen(events):
+        frames.extend(events)
+        await emit(events)
+
+    monkeypatch.setattr(running[0], "emit", seen)
+    await _retry_run(running, tmp_path, monkeypatch,
+                     ["nothing readable was found for 'fix HTTP Error 403 in nginx'"])
+    errors = [f["value"]["error"] for f in frames if f.get("name") == "research.error"]
+    assert errors and "budget" not in errors[0]
+
+
 async def test_a_retry_that_fails_too_ends_failed_and_starts_no_third_run(
     running, tmp_path, monkeypatch
 ):
@@ -726,12 +897,14 @@ async def test_a_run_talk_starts_under_the_talk_limit_keeps_off_the_cloud(
     tokens = {"cockpit": TOKEN, "gateway": "gateway-token"}
     gateway = Gateway(Config(tokens=tokens, host="127.0.0.1", port=0))
     async with gateway.serve() as server:
+        turn = gateway._turn = asyncio.create_task(asyncio.sleep(30))  # the talk that asks
         url = f"ws://127.0.0.1:{next(iter(server.sockets)).getsockname()[1]}"
         async with connect(url, additional_headers={"x-pronis-token": tokens[who]}) as ws:
             await drain_snapshot(ws)
             await ws.send(json.dumps({"type": "research.run", "question": "why is the sky blue?"}))
             done = (await next_named(ws, "research.done"))["value"]
 
+    turn.cancel()
     assert ("--no-critic" in done["argv"]) is local
     assert done["escalate"] == ("" if local else "reason")
 
@@ -757,10 +930,12 @@ async def test_research_keeps_the_menus_any_shared_at_every_limit(
     gateway = Gateway(Config(tokens=tokens, host="127.0.0.1", port=0))
     gateway._pick = "shared/any"
     async with gateway.serve() as server:
+        turn = gateway._turn = asyncio.create_task(asyncio.sleep(30))  # the talk that asks
         url = f"ws://127.0.0.1:{next(iter(server.sockets)).getsockname()[1]}"
         async with connect(url, additional_headers={"x-pronis-token": tokens["gateway"]}) as ws:
             await drain_snapshot(ws)
             await ws.send(json.dumps({"type": "research.run", "question": "why is the sky blue?"}))
             done = (await next_named(ws, "research.done"))["value"]
 
+    turn.cancel()
     assert done["model"] == sent

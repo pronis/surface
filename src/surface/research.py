@@ -59,6 +59,8 @@ MODEL_TIMEOUT_ENV = "PRONIS_RESEARCH_MODEL_TIMEOUT_S"
 MODEL_ENV = "PRONIS_RESEARCH_MODEL"
 #: research's opt-in that sends every call of a run to a cloud model (its `synth.ESCALATE_ENV`).
 ESCALATE_ENV = "PRONIS_RESEARCH_ESCALATE"
+#: The purposes that opt-in takes (its `synth.ESCALATABLE`).
+ESCALATABLE = ("reason", "cheap")
 #: Asks the CLI to print each step on stderr, prefixed, as it happens.
 PROGRESS_ENV = "PRONIS_RESEARCH_PROGRESS"
 PROGRESS_PREFIX = "progress: "
@@ -200,6 +202,7 @@ async def run(
     selection: str | None = None,
     depth: str | None = None,
     model: str | None = None,
+    escalate: str | None = None,
     on_progress: Callable[[str], Awaitable[None]] | None = None,
     asked_by: str = "",
     local_models: bool = False,
@@ -210,6 +213,8 @@ async def run(
     gateway's call (`MAX_QUESTION` and `MAX_SOURCES`, checked before a run
     starts, not here) — this function's job is only to run the CLI and hand
     back what it says. ``model``, when given, is the one every model call names;
+    ``escalate``, one of ``ESCALATABLE``, sends every call to that cloud model instead, which
+    research refuses unless ``where`` is the web alone, and "" sends none there;
     ``on_progress``, when given, gets each step of the run as it happens.
     ``local_models`` keeps every call on the owner's own computers: no critic, which ranks
     the search results on a cloud model in a research not yet updated (pronis D.207), and no `PRONIS_RESEARCH_ESCALATE` (a run Talk starts
@@ -244,6 +249,8 @@ async def run(
     # `--` ends the options, so a question that starts with a dash is still the question.
     tail += ["--", question]
     extra = {MODEL_ENV: model} if model else {}
+    if escalate is not None:  # "" keeps a purpose set in the environment off this run
+        extra[ESCALATE_ENV] = escalate
     if local_models:
         extra[ESCALATE_ENV] = ""  # research reads an empty value as off
     if on_progress is not None:

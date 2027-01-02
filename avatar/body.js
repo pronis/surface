@@ -242,6 +242,24 @@
     ctx.fill();
   }
 
+  // The light round an eye, painted as a gradient and never as a canvas shadow:
+  // the orb's window (WebKitGTK) showed a dashed box jumping from eye to eye, the
+  // size of an eye's shadow and its blur margin (2027-01-02).
+  const EYE_GLOW = 11;
+  function eyeGlow(x, y, rx, ry, rgb, a) {
+    const w = rx + EYE_GLOW, h = ry + EYE_GLOW;
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.scale(1, h / w);
+    const g = ctx.createRadialGradient(0, 0, 0, 0, 0, w);
+    g.addColorStop(0, `rgba(${rgb},${a})`);
+    g.addColorStop(0.45, `rgba(${rgb},${a * 0.6})`);
+    g.addColorStop(0.75, `rgba(${rgb},${a * 0.16})`);
+    g.addColorStop(1, `rgba(${rgb},0)`);
+    ellipse(0, 0, w, w, g);
+    ctx.restore();
+  }
+
   // The classic face's geometry, off the prototype SVG's 72-unit viewBox.
   const C_EYE_DX = 11.5 * S, C_EYE_DY = -1 * S, C_EYE_RX = 6 * S, C_EYE_RY = 4 * S;
   const C_HALO_RX = 7.5 * S, C_HALO_RY = 5.5 * S;
@@ -393,23 +411,20 @@
     const atRest = state === "idle" || state === "listening";
     for (const side of [-1, 1]) {
       const ex = CX + side * EYE_DX + gaze.x * GAZE_PX;
-      ctx.shadowColor = `rgba(${rgb},0.65)`;
       if (atRest) {
         // A smiling crescent; the blink flattens the arc instead of the eye.
+        eyeGlow(ex, ey - 0.5 * S, 5 * S, 1.5 * S, rgb, 0.35);
         ctx.strokeStyle = `rgba(${rgb},0.9)`;
         ctx.lineWidth = 2 * S;
         ctx.lineCap = "round";
-        ctx.shadowBlur = 8;
         ctx.beginPath();
         ctx.moveTo(ex - 5 * S, ey + 1 * S);
         ctx.quadraticCurveTo(ex, ey - 4.5 * S * Math.max(blink, 0.3), ex + 5 * S, ey + 1 * S);
         ctx.stroke();
-        ctx.shadowBlur = 0;
         wing(ex + side * 5 * S, ey + 1 * S, side, rgb, 0.7);
       } else {
-        ctx.shadowBlur = 10;
+        eyeGlow(ex, ey - 0.5 * S, EYE_W, EYE_H * blink, rgb, 0.4);
         almond(ex, ey, side, blink, `rgba(${rgb},0.92)`);
-        ctx.shadowBlur = 0;
         // A catch-light makes the eye read glossy, not a lamp.
         ellipse(ex - side * 1.4 * S + gaze.x * S, ey - 1.1 * S * blink, 1.3 * S, 1.1 * S * blink, "rgba(255,255,255,0.85)");
         wing(ex + side * EYE_W, ey - EYE_LIFT, side, rgb, 0.85);
@@ -603,10 +618,8 @@
       g.addColorStop(0, "rgba(255,255,255,0.95)");
       g.addColorStop(0.45, `rgba(${rgb},0.95)`);
       g.addColorStop(1, `rgba(${rgb},0.35)`);
-      ctx.shadowColor = `rgba(${rgb},0.7)`;
-      ctx.shadowBlur = 10;
+      eyeGlow(ex, ey, 4.6 * S, 4 * S * blink, rgb, 0.55);
       ellipse(ex, ey, 4.6 * S, 4 * S * blink, g);
-      ctx.shadowBlur = 0;
       // Brows: arched, the right one a touch higher, for the playful tilt.
       const by = ey - 7 * S - lift - (side > 0 ? 1 * S : 0);
       ctx.strokeStyle = `rgba(${rgb},0.75)`;
@@ -707,10 +720,8 @@
     for (const side of [-1, 1]) {
       const ex = CX + side * 11 * S + gaze.x * GAZE_PX;
       ellipse(ex, ey, 9.5 * S, 9.5 * S * blink, `rgba(${rgb},0.10)`);   // the facial disc
-      ctx.shadowColor = `rgba(${rgb},0.6)`;
-      ctx.shadowBlur = 10;
+      eyeGlow(ex, ey, 6 * S, 6 * S * blink, rgb, 0.6);
       ellipse(ex, ey, 6 * S, 6 * S * blink, `rgba(${rgb},0.92)`);
-      ctx.shadowBlur = 0;
       ctx.strokeStyle = `rgba(${gold},0.95)`;
       ctx.lineWidth = 1.3 * S;
       ctx.beginPath();

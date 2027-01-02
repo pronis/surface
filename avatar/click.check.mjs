@@ -235,6 +235,32 @@ try {
   await value("pronisSetFace('nonsense')");
   assert.equal(await value("__avatar.face"), "classic", "an unknown face did not fall back to the classic one");
   console.log("ok face      the picker's pronisSetFace redraws the loaded orb");
+  // The eyes' light is never a canvas shadow: WebKitGTK showed a dashed box the size of one,
+  // jumping from eye to eye (2027-01-02). Only the ring, a stroke, may still be blurred.
+  await value(`window.__blurred = { fill: 0, stroke: 0 };
+    for (const k of ["fill", "stroke"]) {
+      const draw = CanvasRenderingContext2D.prototype[k];
+      CanvasRenderingContext2D.prototype[k] = function (...a) {
+        if (this.shadowBlur > 0) __blurred[k]++;
+        return draw.apply(this, a);
+      };
+    } true`);
+  for (const face of ["axela", "lantern", "owl"]) {
+    for (const state of ["idle", "working"]) {
+      await value(`pronisSetFace("${face}"); setAvatarState("${state}");
+        __blurred.fill = __blurred.stroke = 0; window.__from = __avatar.frames; true`);
+      let seen = [0];
+      for (let i = 0; i < 60 && seen[0] < 3; i++) {
+        await until(50);
+        seen = await value("[__avatar.frames - __from, __blurred.fill, __blurred.stroke]");
+      }
+      assert.ok(seen[0] >= 3, `${face} ${state} drew no frames`);
+      assert.equal(seen[1], 0, `${face} ${state} fills an eye with a canvas shadow`);
+      if (face === "axela") assert.equal(seen[2], seen[0], `${face} ${state} blurs more than its ring`);
+    }
+  }
+  await value("pronisSetFace('classic')");
+  console.log("ok eyes      no face lights its eyes with a canvas shadow");
   // Working shared idle's teal and read as idle at a glance (2026-12-15).
   for (const [name, want] of [["idle", "0,229,204"], ["working", "74,222,128"]]) {
     await value(`setAvatarState("${name}"); true`);

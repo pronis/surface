@@ -145,6 +145,19 @@ async def test_a_finished_reply_is_said_out_loud(tmp_path, monkeypatch):
     await speech_area._drop_speaker(gateway)
 
 
+async def test_a_reply_the_phone_reads_out_itself_is_not_said_here(tmp_path, monkeypatch):
+    gateway, log = speaking_gateway(tmp_path, monkeypatch)
+    ask = [{"role": "user", "content": "hello"}]
+    assert await gateway.run_chat({"messages": ask, "speak": False})
+    assert gateway._speaker_task is None and said(log) == []
+    assert gateway.state.messages[-1]["content"] == "hi there"
+
+    # The next question, asked at the desk, is spoken again.
+    await gateway.run_chat({"messages": ask})
+    assert await until(lambda: said(log)) == [{"text": "hi there"}]
+    await speech_area._drop_speaker(gateway)
+
+
 async def test_the_synthesizer_loads_while_the_model_is_still_thinking(tmp_path, monkeypatch):
     """Started when the chat starts, not on the reply's first sentence, so Kokoro's
     load overlaps the model's wait instead of adding to it."""

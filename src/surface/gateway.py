@@ -1366,7 +1366,9 @@ class Gateway:
         hushed = asyncio.Event()
         self._active_speech_hush = hushed
         sentences: asyncio.Queue[str | None] = asyncio.Queue()
-        self._speak_task = asyncio.create_task(speech_area._speak_turn(self, sentences, hushed))
+        # `speak: false`: the phone's assistant reads its own answer out, and the desk would say it twice.
+        if request.get("speak") is not False:
+            self._speak_task = asyncio.create_task(speech_area._speak_turn(self, sentences, hushed))
         try:
             async for chunk in self._reply_frames(request):
                 sources.check_chat_frame(chunk)
